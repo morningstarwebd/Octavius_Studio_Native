@@ -125,6 +125,9 @@ const SAMPLE_ANCHOR: NativePlaybackAnchor = {
 	anchor_epoch_ms: 0,
 	playback_rate: 1,
 	playing: true,
+	loop_enabled: false,
+	loop_in_ms: 0,
+	loop_out_ms: 1_600,
 };
 
 // ---------------------------------------------------------------------------
@@ -143,6 +146,9 @@ test("NATIVE_ANCHOR_FIELDS matches the Rust PlaybackAnchor payload shape", () =>
 			"anchor_epoch_ms",
 			"playback_rate",
 			"playing",
+			"loop_enabled",
+			"loop_in_ms",
+			"loop_out_ms",
 		],
 	);
 });

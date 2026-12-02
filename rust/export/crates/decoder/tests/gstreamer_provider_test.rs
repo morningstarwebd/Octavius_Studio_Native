@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 const SDK: &str = r"C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64";
 const FFMPEG_BIN: &str = r"D:\Octavius_Studio_Native\apps\desktop\src-tauri\ffmpeg-9.0.2-essentials_build\bin";
 const CLIP: &str = r"D:\Octavius_Studio_Native\verify\parity\media\clip.mp4";
+const CLIP663: &str = r"D:\Octavius_Studio_Native\verify\parity\media\clip663.mp4";
 
 fn enabled() -> bool {
     std::env::var("OCTAVIUS_GSTREAMER_TEST")
@@ -161,6 +162,89 @@ fn runtime_measurements() {
         diagnostics.restarts
     );
     assert!(delivered > 0, "provider must deliver real frames");
+}
+
+#[test]
+fn first_frame_after_a_long_seek_is_bounded() {
+    if !enabled() {
+        return;
+    }
+    setup_env();
+    let path = PathBuf::from(CLIP663);
+    assert!(path.is_file(), "missing 663s fixture: {}", path.display());
+    let provider = GStreamerVideoProvider::open_blocking_with_timeout(&path, Duration::from_secs(10))
+        .expect("open 663s clip with GStreamer");
+    let target = 31_500.0;
+    let t0 = Instant::now();
+    provider.prime_for_consumer("seek-a", target);
+    let frame = wait_for_frame(&provider, "seek-a", target, Duration::from_secs(20))
+        .expect("first frame after a 31.5s seek");
+    eprintln!(
+        "SEEK_ELAPSED_MS={} first_pts_ms={}",
+        t0.elapsed().as_millis(),
+        frame.pts_ms
+    );
+    assert!(
+        t0.elapsed() < Duration::from_secs(3),
+        "first frame after a seek took {:?}; the program monitor stays stale this long",
+        t0.elapsed()
+    );
+}
+
+#[test]
+fn sustained_663s_sweep_reports_real_measurements() {
+    if !enabled() {
+        return;
+    }
+    setup_env();
+    let path = PathBuf::from(CLIP663);
+    assert!(path.is_file(), "missing 663s fixture: {}", path.display());
+    let provider = GStreamerVideoProvider::open_blocking_with_timeout(&path, Duration::from_secs(10))
+        .expect("open 663s clip with GStreamer");
+    let duration = provider.duration_ms();
+    let t0 = Instant::now();
+    let mut hits = 0u64;
+    let mut misses = 0u64;
+    let mut max_pts_error = 0.0f64;
+    let mut past_duration = 0u64;
+    let mut target = 0.0f64;
+    while target < duration {
+        provider.prime_for_consumer("sweep", target);
+        let deadline = Instant::now() + Duration::from_millis(250);
+        let mut frame = None;
+        while Instant::now() < deadline {
+            frame = provider.try_get_frame_for("sweep", target);
+            if frame.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        match frame {
+            Some(frame) => {
+                hits += 1;
+                max_pts_error = max_pts_error.max((frame.pts_ms - target).abs());
+                if frame.pts_ms > duration + 100.0 {
+                    past_duration += 1;
+                }
+            }
+            None => misses += 1,
+        }
+        target += 1_000.0;
+    }
+    let diagnostics = provider.stream_diagnostics().expect("sweep diagnostics");
+    eprintln!(
+        "SWEEP duration_ms={duration:.0} elapsed_ms={} targets={} hits={hits} misses={misses} \
+         max_pts_error_ms={max_pts_error:.1} past_duration={past_duration} \
+         restarts={} deferrals={} recycled={} dropped_stale={}",
+        t0.elapsed().as_millis(),
+        hits + misses,
+        diagnostics.restarts,
+        diagnostics.capacity_deferrals,
+        diagnostics.recycled_windows,
+        diagnostics.dropped_stale
+    );
+    assert!(hits * 100 >= (hits + misses) * 90, "less than 90% of sweep targets served");
+    assert_eq!(past_duration, 0, "a frame was served past the source duration");
 }
 
 #[test]

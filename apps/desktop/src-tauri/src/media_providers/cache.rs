@@ -346,6 +346,40 @@ impl MediaProviderCache {
                 }
             };
             let clip_id = slot.clip_ids.first().cloned().unwrap_or_default();
+
+            // Fail closed on formats only a vendor SDK can decode. Refusing
+            // HERE — before `open_provider_with_timeout` spawns a decoder —
+            // turns a generic GStreamer open failure into an attributable
+            // diagnostic that names the format and the missing SDK. Detection
+            // is by extension, so this needs neither the SDK nor sample media.
+            if let Some(format) = vendor_format_for_path(&path) {
+                let error = AssetResolutionError::RequiresExternalSdk {
+                    clip_id: clip_id.clone(),
+                    path: redacted_name(&path),
+                    format,
+                };
+                let reason = error.to_string();
+                tracing::warn!(
+                    target: "native_preview",
+                    src = slot.src.as_str(),
+                    reason = reason.as_str(),
+                    "media source requires an external SDK",
+                );
+                let mut inner = self.inner.lock();
+                inner.cursors.remove(&slot.token);
+                inner.token_base.remove(&slot.token);
+                inner.routes.retain(|_, tok| tok != &slot.token);
+                inner.failed.insert(slot.src.clone(), reason);
+                if base_dependent {
+                    inner
+                        .failure_base
+                        .insert(slot.src.clone(), current_base.clone());
+                } else {
+                    inner.failure_base.remove(&slot.src);
+                }
+                continue;
+            }
+
             match open_provider_with_timeout(&path, remaining, &clip_id, self.decode_config()) {
                 Ok(provider) => {
                     let mut inner = self.inner.lock();

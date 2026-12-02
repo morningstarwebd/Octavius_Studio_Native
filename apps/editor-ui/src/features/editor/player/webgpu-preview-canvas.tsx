@@ -186,6 +186,9 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 	const rendererRef = useRef<BlitRenderer | null>(null);
 	const frameHandler = useRef<(() => void) | null>(null);
 	const detachHandler = useRef<(() => void) | null>(null);
+	// R12: the context this canvas owns. Detach must target it, not whatever
+	// stream happens to be attached when the component unmounts.
+	const boundContextId = useRef<number | null>(null);
 	/** Guards against a stale retry installing a dead context after a newer init. */
 	const initEpoch = useRef(0);
 
@@ -261,7 +264,9 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					return;
 				}
 				detachHandler.current = () => {
-					void internals.invoke("octavius_preview_detach_stream", {});
+					void internals.invoke("octavius_preview_detach_stream", {
+						contextId: boundContextId.current ?? undefined,
+					});
 				};
 
 				const onFrame = (data: unknown) => {
@@ -342,6 +347,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					}
 					// The attach result is the ONLY active-context authority.
 					setActiveBinding(binding);
+					boundContextId.current = binding.context_id;
 					// Phase 5: a new composition context changes the expected
 					// structure; previously painted pixels are retained but are
 					// OBSOLETE until a frame of the new composition is accepted.
@@ -397,6 +403,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 			// Detach the native channel and drop authority so late frames from
 			// this attachment cannot be admitted by a remounted canvas.
 			detachHandler.current?.();
+			boundContextId.current = null;
 			detachHandler.current = null;
 			noteDetached();
 			clearPreviewAuthority();

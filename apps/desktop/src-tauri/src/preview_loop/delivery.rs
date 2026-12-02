@@ -134,6 +134,9 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
         // newest-wins ring means a burst of publications still delivers one
         // frame.
         let (frame, descriptor, coalesced) = state.preview_delivery.take_latest_blocking();
+        // MEASUREMENT ONLY: carry the frame's stage stamps and mark consumption.
+        let mut frame_timings = descriptor.timings;
+        frame_timings.delivery_take_at = Some(std::time::Instant::now());
         state.perf.increment_by("render-loop.coalesced", coalesced);
         trace_counter(state.inner(), "render-loop.consumed");
         // Boundary 6/7 discriminator: a DELIVERY worker that stopped taking is a
@@ -261,6 +264,13 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             &*state, &composition, age_us, newer_available, frame_deadline_us, grace_us,
         );
         let first = state.monitor_state.counters().first_frame_accepted == 0;
+        let decision_key: &'static str = match decision {
+            PresentationDecision::Present => "Present",
+            PresentationDecision::PresentLate => "PresentLate",
+            PresentationDecision::Drop => "Drop",
+            PresentationDecision::HoldPrevious => "HoldPrevious",
+            PresentationDecision::ReportFailure => "ReportFailure",
+        };
         if !matches!(decision, PresentationDecision::Present | PresentationDecision::PresentLate) {
             // Drop/HoldPrevious is a PRESENTATION decision only. The retained
             // image stays on screen, audio keeps playing, and the 8 ms clock
@@ -275,6 +285,7 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             } else {
                 "render-loop.presentation-held"
             });
+            state.perf.frame_latency.record_frame(frame_timings, decision_key, age_us);
             tracing::debug!(
                 target: "native_preview",
                 frame = delivered_frame_index,
@@ -344,11 +355,18 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
                     );
                 }
             }
+            // MEASUREMENT ONLY: no IPC on the native surface path.
+            state
+                .perf
+                .frame_latency
+                .record_frame(frame_timings, decision_key, age_us);
             // Same slot contract as the channel path (L248): a dropped frame
             // must never wedge its slot in CONSUMED.
             state.preview_delivery.release(descriptor.slot());
             continue;
         }
+        // MEASUREMENT ONLY: the IPC send boundary for this frame.
+        frame_timings.ipc_send_at = Some(std::time::Instant::now());
         let (outcome, _sequence) = state.frame_stream.send_frame_with_composition(
             &frame, &identity, &state.presentation_sidecar, composition.clone(),
         );
@@ -374,6 +392,11 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             };
             state.preview_sink_us_ema.store(next, Ordering::Relaxed);
         }
+        // MEASUREMENT ONLY: record the completed frame regardless of sink outcome.
+        state
+            .perf
+            .frame_latency
+            .record_frame(frame_timings, decision_key, age_us);
         // Release even on failure: a dropped frame is recoverable and must
         // never wedge its slot in CONSUMED.
         state.preview_delivery.release(descriptor.slot());

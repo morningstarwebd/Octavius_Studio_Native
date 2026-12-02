@@ -123,7 +123,20 @@ export function deriveAnchorPlayheadMs(
 ): number {
 	const elapsedMs = nowMs - receivedAtMs;
 	const rate = anchor.playing ? anchor.playback_rate : 0;
-	return anchor.anchor_playhead_ms + elapsedMs * rate;
+	const raw = anchor.anchor_playhead_ms + elapsedMs * rate;
+	// Paused: the engine only folds while advancing, and `pause` already froze
+	// the WRAPPED position into the anchor, so return it untouched. Folding a
+	// paused anchor could otherwise make a seek outside the loop jump on read.
+	if (!anchor.playing) return raw;
+	// Same predicate and fold as `PlaybackEngine::loop_wrap` (engine.rs):
+	// usable loop = enabled AND a non-empty range; overshoot is preserved as
+	// `in + (raw - out) % span`, so the out-point frame is neither skipped nor
+	// repeated. A missing/NaN field fails the `span > 0` check and falls back to
+	// linear extrapolation instead of producing NaN.
+	const span = anchor.loop_out_ms - anchor.loop_in_ms;
+	if (!anchor.loop_enabled || !(span > 0)) return raw;
+	if (raw < anchor.loop_out_ms) return raw;
+	return Math.max(0, anchor.loop_in_ms + ((raw - anchor.loop_out_ms) % span));
 }
 
 /**
@@ -188,6 +201,9 @@ export function installNativeAnchor(): UnlistenFn {
 				anchor_epoch_ms: 0,
 				playback_rate: t.playback_rate,
 				playing: t.playing,
+				loop_enabled: t.loop_enabled,
+				loop_in_ms: t.loop_in_ms,
+				loop_out_ms: t.loop_out_ms,
 			});
 		}
 	});

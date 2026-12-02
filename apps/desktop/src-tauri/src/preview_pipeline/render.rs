@@ -300,6 +300,36 @@ pub enum FastTickOutcome {
     Fallback,
 }
 
+/// Map the transport's timeline loop range onto this plan's SOURCE timebase.
+///
+/// The fast plan is a static mapping with `display_from` as the timeline origin
+/// and `trim_from` as the source origin. A range that does not intersect the
+/// clip, or has no positive span, yields `None`: retaining nothing is the only
+/// correct answer there.
+pub(crate) fn map_loop_range_to_source(
+    plan: &octavius_playback::fast_path::FastPathPlan,
+    range: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    let (timeline_in, timeline_out) = range?;
+    let display_end = if plan.display_to > plan.display_from {
+        plan.display_to
+    } else {
+        f64::INFINITY
+    };
+    let source_end = if plan.trim_to > plan.trim_from {
+        plan.trim_to
+    } else {
+        f64::INFINITY
+    };
+    let start = (plan.trim_from + (timeline_in - plan.display_from)).max(plan.trim_from);
+    let end = (plan.trim_from + (timeline_out.min(display_end) - plan.display_from)).min(source_end);
+    if end > start {
+        Some((start, end))
+    } else {
+        None
+    }
+}
+
 /// Try one live tick without evaluation or compositing.
 ///
 /// `width`/`height`/`fps` are the transport values the frame key is quantized
@@ -319,6 +349,7 @@ pub fn render_frame_fast(
     cancel: &Arc<AtomicBool>,
     snapshot_us: u64,
     warm_requests: Option<&octavius_playback::scene::WarmRequestQueue>,
+    loop_range: Option<(f64, f64)>,
 ) -> FastTickOutcome {
     use octavius_playback::fast_path::{
         compile_fast_plan, render_fast, FastOutcome, FAST_PATH_MAX_MISSES,
@@ -351,15 +382,15 @@ pub fn render_frame_fast(
     // fast-path scenes, including misses: without it a seek/underflow can
     // leave the non-blocking decoder permanently behind while every tick only
     // returns HoldLast.
-    if let Some(warm_requests) = warm_requests {
-        // The CLIP-SPECIFIC provider first — the key names the decoder CURSOR
-        // this clip reads from. The bare `src` is the source's PRIMARY cursor
-        // and is a fallback only.
-        let provider = snapshot
-            .providers
-            .get(&plan.provider_key)
-            .or_else(|| snapshot.providers.get(&plan.src));
-        if let Some(provider) = provider {
+    // The CLIP-SPECIFIC provider first — the key names the decoder CURSOR
+    // this clip reads from. The bare `src` is the source's PRIMARY cursor and
+    // is a fallback only.
+    let provider = snapshot
+        .providers
+        .get(&plan.provider_key)
+        .or_else(|| snapshot.providers.get(&plan.src));
+    if let Some(provider) = provider {
+        if let Some(warm_requests) = warm_requests {
             queue_fast_path_warm_requests(
                 &plan,
                 time_ms,
@@ -368,6 +399,10 @@ pub fn render_frame_fast(
                 warm_requests,
             );
         }
+        // Loop-boundary retention: tell the provider which SOURCE span the
+        // armed loop will request again, so its peek path can keep those
+        // frames. A wrap then costs a memory hit instead of a backward seek.
+        provider.set_loop_range(map_loop_range_to_source(&plan, loop_range));
     }
     match render_fast(&plan, &snapshot.providers, time_ms, cancel) {
         FastOutcome::Presented {

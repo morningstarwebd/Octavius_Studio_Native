@@ -5,6 +5,11 @@ use super::governor::*;
 use super::perf::*;
 use super::warmer_and_rebuilder::*;
 
+/// R3: speculative prime rendering is disabled until it can be proven not to
+/// consume frames live playback needs or cache incomplete results. It remains
+/// implemented so it can be re-enabled behind measurement, per the plan.
+const SPECULATIVE_PRIME_ENABLED: bool = false;
+
 /// Render worker ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â owns the actual cancellable preview render call.
 ///
 /// Responsibilities:
@@ -38,6 +43,29 @@ pub(crate) fn spawn_render_worker(app: tauri::AppHandle) {
             });
         })
         .expect("render worker thread spawn must succeed");
+}
+
+/// Report the interval from the first tick that observed a backward playhead
+/// jump (the loop fold) to the first frame actually published afterwards.
+///
+/// This is the only honest end-to-end number for "did the wrap cost a
+/// starvation interval": decode readiness, scaling, and ring publication all
+/// have to complete before a frame is visible, and a hold delays it further.
+fn note_wrap_to_first_frame(
+    wrap_started: &mut Option<std::time::Instant>,
+    time_ms: f64,
+    frame_index: u64,
+) {
+    if let Some(t0) = wrap_started.take() {
+        let elapsed_ms = t0.elapsed().as_millis() as u64;
+        tracing::info!(
+            target: "native_preview",
+            wrap_to_first_frame_ms = elapsed_ms,
+            frame = frame_index,
+            time_ms = time_ms,
+            "[NATIVE-PREVIEW][RENDER] loop wrap -> first frame",
+        );
+    }
 }
 
 pub(crate) fn render_worker_main(app: tauri::AppHandle) {
@@ -112,9 +140,21 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
     // Cleared by any successful publication so the lead re-arms as soon as
     // the stream is running ahead again.
     let mut lead_collapsed = false;
+    // Loop-boundary timing (diagnostic): armed when the scheduler's desired
+    // frame jumps backwards (the engine folded the playhead at a wrap), and
+    // consumed by the next published frame. This is the interval the
+    // loop-boundary retention exists to remove; without it a wrap shows up
+    // only as an `liveUnderrun` increment 50–180 ms later.
+    let mut last_desired_index: Option<u64> = None;
+    let mut wrap_started: Option<std::time::Instant> = None;
     // Correlated live tick (Task 1): per-render-tick id fanned out to the
     // render context and every provider before any fetch.
     let mut live_tick: u64 = 0;
+    // One-per-second supply record for the 4K freeze investigation.
+    // Behaviour-neutral: the same `stream_diagnostics()` call already ran every
+    // tick at this site; only the reporting is new, and it is throttled so it
+    // never logs per frame.
+    let mut last_supply_at = std::time::Instant::now();
     let mut tick_line_state = TickLineState::new();
     // Run-gate visibility (frozen-live-preview guard). The gate is the FIRST
     // stage of the live chain: if it is closed while the transport is playing,
@@ -288,6 +328,15 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         };
         // Boundary 4: worker woke and consumed the scheduler request.
         preview_diag::diag().worker_desired(desired.frame_index);
+        // A backward jump of more than one frame is the engine's loop fold.
+        // (A seek also looks like this; the timing is still the right number
+        // for "first frame after the discontinuity".)
+        if let Some(previous) = last_desired_index {
+            if desired.frame_index.saturating_add(1) < previous {
+                wrap_started = Some(std::time::Instant::now());
+            }
+        }
+        last_desired_index = Some(desired.frame_index);
         // CACHE SKIP (channel A optimization): when the reader worker
         // already published THIS exact frame from a validated cached
         // segment, a live render would be redundant work on the same
@@ -385,6 +434,38 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // Use the same cap for generic rendering and the simple-video path.
         const LIVE_MAX_DECODE_EDGE: u32 = 1920;
         let decode_edge = raster_w.max(raster_h).clamp(16, LIVE_MAX_DECODE_EDGE);
+        // SIZE TRACE — one line per distinct geometry, never per frame.
+        //
+        // Four numbers have been conflated in every report of this defect:
+        // what the UI asked for (cfg), what the decoder was told to produce
+        // (decode_edge), what the compositor actually rasterised, and what
+        // GStreamer finally negotiated. This line publishes the first three;
+        // the decoder publishes the fourth once per window. Packed into one
+        // atomic so the comparison costs a single relaxed load on the hot path.
+        {
+            const BITS: u32 = 12;
+            let key = (u64::from(cfg.width) & 0xFFF)
+                | ((u64::from(cfg.height) & 0xFFF) << BITS)
+                | ((u64::from(decode_edge) & 0xFFF) << (BITS * 2))
+                | ((u64::from(raster_w) & 0xFFF) << (BITS * 3))
+                | ((u64::from(raster_h) & 0xFFF) << (BITS * 4));
+            static LAST_SIZE_KEY: std::sync::atomic::AtomicU64 =
+                std::sync::atomic::AtomicU64::new(u64::MAX);
+            if LAST_SIZE_KEY.swap(key, Ordering::Relaxed) != key {
+                tracing::info!(
+                    target: "native_preview",
+                    transport_w = cfg.width,
+                    transport_h = cfg.height,
+                    decode_edge,
+                    raster_w,
+                    raster_h,
+                    raster_scale = raster_scale,
+                    canvas_w,
+                    canvas_h,
+                    "[NATIVE-PREVIEW][SIZE]"
+                );
+            }
+        }
         let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
         state.media.set_decode_config(decode_config);
         let budget = preview_pipeline::frame_deadline_rate(rate);
@@ -547,6 +628,11 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                     Ok(descriptor) => {
                         trace_counter(state.inner(), "render-loop.published");
                         preview_diag::diag().render_outcome("cache-hit", 0, diag_corr);
+                        note_wrap_to_first_frame(
+                            &mut wrap_started,
+                            time_ms,
+                            descriptor.frame_index(),
+                        );
                         report_tick_line(
                             &mut tick_line_state,
                             transport.sequence,
@@ -694,16 +780,70 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             },
         };
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
+        // R2: the revision that belongs to the snapshot we are about to render.
+        // The tick-start `tick_revision` may already be newer when
+        // stale-while-revalidate served this snapshot; caching or labelling
+        // these pixels under that newer revision would make pre-edit pixels
+        // look current.
+        let snapshot_revision = snapshot_arc.revision;
 
         // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ 4. Render the target frame ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
         // Correlated live tick cont'd (Task 1): fan the tick (assigned at
         // the top of this iteration) out to every provider for decoder-side
         // logs. Covers the fast path too, which bypasses the render context.
-        for provider in snapshot_arc.providers.values() {
+        let supply_due = last_supply_at.elapsed() >= std::time::Duration::from_secs(1);
+        for (provider_key, provider) in snapshot_arc.providers.iter() {
             provider.note_live_tick(live_tick);
+            // Observational: the provider publishes its own window/backpressure
+            // snapshot here, so a held-underrun reports WHY no frame arrived.
+            // The returned value is now reported once per second as [SUPPLY]
+            // instead of being discarded.
+            let stream_diag = provider.stream_diagnostics();
+            if supply_due {
+                if let Some(d) = stream_diag.as_ref() {
+                    let app = state.inner();
+                    tracing::info!(
+                        target: "native_preview",
+                        provider = provider_key.as_str(),
+                        live_tick = live_tick,
+                        playing = transport.playing,
+                        playhead_ms = time_ms,
+                        pushed = d.frames_pushed,
+                        consumed = d.frames_consumed,
+                        buf = d.buffer_depth,
+                        cap = d.buffer_capacity,
+                        hwm = d.buffer_high_watermark,
+                        stale = d.dropped_stale,
+                        prod_pts = ?d.last_produced_pts_ms,
+                        cons_pts = ?d.last_consumed_pts_ms,
+                        prod_age_ms = ?d.ms_since_last_produce,
+                        cons_age_ms = ?d.ms_since_last_consume,
+                        hits = d.try_hits,
+                        misses = d.try_misses,
+                        miss = %d.last_miss_reason,
+                        win_err = %d.window_error,
+                        windows = d.live_windows,
+                        dead_windows = d.dead_windows,
+                        restarts = d.restarts,
+                        deferrals = d.capacity_deferrals,
+                        recycled = d.recycled_windows,
+                        published = app.perf.counter("render-loop.published"),
+                        presented = app.perf.counter("render-loop.native-presented"),
+                        streamed = app.perf.counter("render-loop.stream-sent"),
+                        underruns = app.perf.counter("render-loop.live-underrun"),
+                        render_req = app.perf.counter("render-loop.render-request"),
+                        overrun = app.perf.counter("render-loop.overrun"),
+                        ring_pub = app.preview_delivery.published_count(),
+                        ring_ready = app.preview_delivery.ready_len() as u64,
+                        ring_drop = app.preview_delivery.dropped_count(),
+                        "[NATIVE-PREVIEW][SUPPLY]",
+                    );
+                }
+            }
         }
-        // Observational only: publish the decoder's own window/backpressure
-        // snapshot so a held-underrun reports WHY no frame was available.
+        if supply_due {
+            last_supply_at = std::time::Instant::now();
+        }
         preview_diag::diag().set_gstreamer_stream(ner_decoder::gstreamer_last_diagnostics());
         AppState::apply_decode_config(&snapshot_arc.providers, decode_config);
         // Fast path first: simple single-video scenes skip evaluation +
@@ -713,6 +853,19 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // to the generic render with pixels identical to before.
         let _fast_t0 = std::time::Instant::now();
         let mut from_fast_path = false;
+        // The transport's loop range, in TIMELINE ms. The fast render maps it
+        // to the clip's source timebase before telling the provider what to
+        // retain. `loop_out_ms` is clamped to the content end exactly like the
+        // engine's effective out, so a configured out-point beyond the content
+        // cannot ask retention for frames that never play.
+        let loop_out = transport.loop_out_ms.min(duration_ms.max(0.0));
+        let loop_range = if transport.loop_enabled && loop_out > transport.loop_in_ms {
+            Some((transport.loop_in_ms.max(0.0), loop_out))
+        } else {
+            None
+        };
+        // MEASUREMENT ONLY: join decode/eval/readback stamps by frame index.
+        ner_protocol::perf::note_frame_eval_start(target.frame_index, tick_generation);
         let fast_outcome = preview_pipeline::render_frame_fast(
             &mut fast_cache,
             &snapshot_arc,
@@ -725,10 +878,12 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             &cancel,
             snapshot_us,
             Some(&state.warm_requests),
+            loop_range,
         );
         let fast_presented = match fast_outcome {
             preview_pipeline::FastTickOutcome::Presented(presented) => {
                 trace_perf(state.inner(), "render-loop.render", _fast_t0);
+                ner_protocol::perf::note_frame_readback_complete(target.frame_index, tick_generation);
                 state.still_executor.set_live_underrun(false);
                 from_fast_path = true;
                 Some((presented.frame, presented.timing))
@@ -770,6 +925,19 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             }
             preview_pipeline::FastTickOutcome::Fallback => None,
         };
+        // The generic renderer is about to run: the fast plan either refused
+        // this scene (it cannot composite) or this frame needs the evaluator.
+        // Its live fetch peeks each provider with the clip's SOURCE time, so
+        // arm loop-boundary retention here in source terms. Without this a
+        // wrap pays the decoder's backward seek (the measured per-wrap
+        // underrun) even though the frames are about to be requested again.
+        if fast_presented.is_none() {
+            octavius_playback::fast_path::arm_loop_retention(
+                &snapshot_arc.state,
+                &snapshot_arc.providers,
+                loop_range,
+            );
+        }
         // Any iteration that reaches the generic path breaks a hold streak:
         // the stall signature is consecutive holds with nothing else.
         hold_streak = 0;
@@ -804,6 +972,8 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                 // used by still renders, and one owner's flag must never abort
                 // another owner's decode wait.
                 preview_diag::diag().active_stage("render-call", diag_corr);
+                // MEASUREMENT ONLY: join decode/eval/readback stamps by frame index.
+                ner_protocol::perf::note_frame_eval_start(target.frame_index, tick_generation);
                 let outcome = preview_pipeline::render_frame_cancellable(
                     &mut render_ctx,
                     &snapshot_arc,
@@ -817,6 +987,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                 );
                 preview_diag::diag().active_stage("render-returned", diag_corr);
                 trace_perf(state.inner(), "render-loop.render", _render_t0);
+                ner_protocol::perf::note_frame_readback_complete(target.frame_index, tick_generation);
 
                 match outcome {
                     Ok(Some((rendered, timing))) => {
@@ -1137,7 +1308,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                 RgbaFrame::new(rendered.width, rendered.height, rendered.rgba.clone()),
                 fps,
                 tick_generation,
-                tick_revision,
+                snapshot_revision,
             ) {
                 LiveCacheInsert::Inserted => {}
                 LiveCacheInsert::Superseded { cache_revision } => {
@@ -1173,7 +1344,10 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             transport.sequence,
             (time_ms.max(0.0) * 1000.0).round() as i64,
             tick_generation,
-            tick_revision,
+            // R2: label the frame with the revision it was actually rendered
+            // from. Delivery drops a stale-revision frame instead of showing
+            // pre-edit pixels as current.
+            snapshot_revision,
         );
         // Delivered dims for the overrun line below (`rendered` moves into
         // the ring publish). The still path reports raster vs delivered for
@@ -1213,6 +1387,11 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                 }
                 consecutive_issues = 0;
                 hold_streak = 0;
+                note_wrap_to_first_frame(
+                    &mut wrap_started,
+                    time_ms,
+                    descriptor.frame_index(),
+                );
                 // ONE correlated line per second: the frame was PRODUCED and
                 // PUBLISHED. The decoder's lines carry the same frame index,
                 // so "produced" and "presented" can be read as one story.
@@ -1447,7 +1626,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // moved (`cache_insert_is_current`). A primed frame becomes visible
         // only when a later iteration legitimately requests that exact frame.
         // ------------------------------------------------------------------
-        if !lead_collapsed {
+        if SPECULATIVE_PRIME_ENABLED && !lead_collapsed {
             let budget_us = budget.as_micros() as u64;
             let elapsed_us = loop_t0.elapsed().as_micros() as u64;
             let ahead_index = target.frame_index.saturating_add(1);
@@ -1538,7 +1717,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                             RgbaFrame::new(frame.width, frame.height, frame.rgba),
                             fps,
                             tick_generation,
-                            tick_revision,
+                            snapshot_revision,
                         ) {
                             LiveCacheInsert::Inserted => {
                                 trace_counter(state.inner(), "render-loop.primed");

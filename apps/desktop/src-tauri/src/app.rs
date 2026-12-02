@@ -472,6 +472,13 @@ pub fn run() {
             std::process::id()
         );
 
+        // The resource governor is ALWAYS on, unlike the report sampler below.
+        // It is what gives the pressure policy a view of the MACHINE rather
+        // than only the editor's own accounting — without it, a host at 1.5 GB
+        // free reports `Normal` and every subsystem behaves as if nothing is
+        // wrong. One 500 ms thread, one syscall per tick.
+        resource_governor::start();
+
         // Phase 0 resource telemetry is opt-in and instrumentation-only.
         if std::env::var_os(resource_telemetry::RESOURCE_ENV).is_some() {
             resource_telemetry::start_sampler();

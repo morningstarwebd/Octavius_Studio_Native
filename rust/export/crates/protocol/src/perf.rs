@@ -55,6 +55,199 @@ pub use crate::perf_decoder::{
 use crate::perf_import::IMPORT_RING_CAPACITY;
 use crate::perf_decoder::DECODE_RING_CAPACITY;
 
+// ── Per-frame presentation timings (Phase 0 playback instrumentation) ────────
+//
+// These stamps are MEASUREMENT ONLY. No decision reads them; the deadline gate,
+// generation fences and frame selection are untouched. The type lives here so
+// both the decoder crate and the desktop shell can use it without reversing
+// dependency direction.
+//
+// `decode_complete_at` is stamped when a decoded sample has been copied and
+// ENQUEUED into the provider's bounded window queue — NOT at hardware decode
+// completion (no GStreamer callback establishes that stronger guarantee).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FrameTimings {
+    pub decode_complete_at: Option<std::time::Instant>,
+    pub eval_start_at: Option<std::time::Instant>,
+    pub readback_complete_at: Option<std::time::Instant>,
+    pub ring_publish_at: Option<std::time::Instant>,
+    pub delivery_take_at: Option<std::time::Instant>,
+    pub ipc_send_at: Option<std::time::Instant>,
+}
+
+const FRAME_TIMING_SLOTS: usize = 256;
+
+/// Key includes the render generation so a seek/source switch (which bumps
+/// the generation) can never inherit stamps from a superseded render of the
+/// same frame index.
+type FrameTimingKey = (u64, u64); // (frame_index, generation)
+
+struct FrameTimingTable {
+    keys: [FrameTimingKey; FRAME_TIMING_SLOTS],
+    used: [bool; FRAME_TIMING_SLOTS],
+    values: [FrameTimings; FRAME_TIMING_SLOTS],
+    cursor: usize,
+}
+
+impl FrameTimingTable {
+    fn new() -> Self {
+        Self {
+            keys: [(0, 0); FRAME_TIMING_SLOTS],
+            used: [false; FRAME_TIMING_SLOTS],
+            values: [FrameTimings::default(); FRAME_TIMING_SLOTS],
+            cursor: 0,
+        }
+    }
+
+    fn find(&self, key: FrameTimingKey) -> Option<usize> {
+        (0..FRAME_TIMING_SLOTS).find(|&i| self.used[i] && self.keys[i] == key)
+    }
+
+    /// Start a fresh record. Any previous record for the same key is replaced
+    /// wholesale — never partially reused — so a superseded render cannot
+    /// leak its readback stamp into a later render of the same frame index.
+    fn begin(&mut self, key: FrameTimingKey, decode: Option<std::time::Instant>) -> &mut FrameTimings {
+        let at = match self.find(key) {
+            Some(at) => at,
+            None => {
+                let at = self.cursor;
+                self.cursor = (self.cursor + 1) % FRAME_TIMING_SLOTS;
+                self.keys[at] = key;
+                self.used[at] = true;
+                at
+            }
+        };
+        self.values[at] = FrameTimings {
+            decode_complete_at: decode,
+            ..FrameTimings::default()
+        };
+        &mut self.values[at]
+    }
+
+    fn update(&mut self, key: FrameTimingKey) -> Option<&mut FrameTimings> {
+        self.find(key).map(|at| &mut self.values[at])
+    }
+
+    fn take(&mut self, key: FrameTimingKey) -> FrameTimings {
+        match self.find(key) {
+            Some(at) => {
+                let value = self.values[at];
+                self.used[at] = false;
+                self.values[at] = FrameTimings::default();
+                value
+            }
+            None => FrameTimings::default(),
+        }
+    }
+}
+
+static LAST_DECODE_COMPLETE: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
+static FRAME_TIMINGS: OnceLock<Mutex<FrameTimingTable>> = OnceLock::new();
+
+fn decode_slot() -> &'static Mutex<Option<std::time::Instant>> {
+    LAST_DECODE_COMPLETE.get_or_init(|| Mutex::new(None))
+}
+
+fn timing_table() -> &'static Mutex<FrameTimingTable> {
+    FRAME_TIMINGS.get_or_init(|| Mutex::new(FrameTimingTable::new()))
+}
+
+/// Record the decode → bounded-queue boundary for the most recent frame.
+pub fn note_decode_complete() {
+    if let Ok(mut slot) = decode_slot().lock() {
+        *slot = Some(std::time::Instant::now());
+    }
+}
+
+/// Record evaluation start for a (frame index, generation), joining the
+/// latest decode stamp. A repeat call starts a fresh record for that key.
+pub fn note_frame_eval_start(frame_index: u64, generation: u64) {
+    let decode = decode_slot().lock().ok().and_then(|slot| *slot);
+    if let Ok(mut table) = timing_table().lock() {
+        let timings = table.begin((frame_index, generation), decode);
+        timings.eval_start_at = Some(std::time::Instant::now());
+    }
+}
+
+/// Record completion of GPU composition + CPU readback. A missing entry is a
+/// no-op (e.g. a cache-hit frame that never ran evaluation).
+pub fn note_frame_readback_complete(frame_index: u64, generation: u64) {
+    if let Ok(mut table) = timing_table().lock() {
+        if let Some(timings) = table.update((frame_index, generation)) {
+            timings.readback_complete_at = Some(std::time::Instant::now());
+        }
+    }
+}
+
+/// Remove and return the accumulated stamps for a (frame index, generation).
+pub fn take_frame_timings(frame_index: u64, generation: u64) -> FrameTimings {
+    let mut timings = match timing_table().lock() {
+        Ok(mut table) => table.take((frame_index, generation)),
+        Err(_) => FrameTimings::default(),
+    };
+    if timings.decode_complete_at.is_none() {
+        timings.decode_complete_at = decode_slot().lock().ok().and_then(|slot| *slot);
+    }
+    timings
+}
+
+const IPC_SAMPLE_SLOTS: usize = 120;
+
+struct IpcSamples {
+    copy_us: [u64; IPC_SAMPLE_SLOTS],
+    send_us: [u64; IPC_SAMPLE_SLOTS],
+    cursor: usize,
+    len: usize,
+}
+
+impl IpcSamples {
+    fn new() -> Self {
+        Self {
+            copy_us: [0; IPC_SAMPLE_SLOTS],
+            send_us: [0; IPC_SAMPLE_SLOTS],
+            cursor: 0,
+            len: 0,
+        }
+    }
+}
+
+static IPC_SAMPLES: OnceLock<Mutex<IpcSamples>> = OnceLock::new();
+
+fn ipc_samples() -> &'static Mutex<IpcSamples> {
+    IPC_SAMPLES.get_or_init(|| Mutex::new(IpcSamples::new()))
+}
+
+/// Record the ORPV full-frame copy and channel-send durations (measurement only).
+pub fn note_ipc(copy_us: u64, send_us: u64) {
+    if let Ok(mut samples) = ipc_samples().lock() {
+        let at = samples.cursor;
+        samples.copy_us[at] = copy_us;
+        samples.send_us[at] = send_us;
+        samples.cursor = (at + 1) % IPC_SAMPLE_SLOTS;
+        if samples.len < IPC_SAMPLE_SLOTS {
+            samples.len += 1;
+        }
+    }
+}
+
+/// (copy p50, copy p95, send p50, send p95) in microseconds.
+pub fn ipc_percentiles() -> (u64, u64, u64, u64) {
+    let samples = match ipc_samples().lock() {
+        Ok(samples) => samples,
+        Err(_) => return (0, 0, 0, 0),
+    };
+    let mut copy = samples.copy_us[..samples.len].to_vec();
+    let mut send = samples.send_us[..samples.len].to_vec();
+    copy.sort_unstable();
+    send.sort_unstable();
+    (
+        nearest_rank(&copy, 50.0),
+        nearest_rank(&copy, 95.0),
+        nearest_rank(&send, 50.0),
+        nearest_rank(&send, 95.0),
+    )
+}
+
 /// Fixed capacity of the frame-sample ring. Oldest samples are overwritten;
 /// the buffer never grows and never allocates after first fill.
 pub const PERF_RING_CAPACITY: usize = 4096;
@@ -1387,6 +1580,163 @@ mod tests {
             decode_us: decode,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn frame_timing_table_is_bounded_and_take_is_one_shot() {
+        let mut table = FrameTimingTable::new();
+        for index in 0..(FRAME_TIMING_SLOTS as u64 - 1) {
+            table
+                .begin((index, 1), Some(std::time::Instant::now()))
+                .eval_start_at = Some(std::time::Instant::now());
+        }
+        // The table is a fixed array: it never allocates, and a taken entry
+        // is returned exactly once.
+        assert!(table.used.iter().filter(|used| **used).count() <= FRAME_TIMING_SLOTS);
+        let first = table.take((0, 1));
+        assert!(first.eval_start_at.is_some());
+        let second = table.take((0, 1));
+        assert!(second.eval_start_at.is_none());
+    }
+
+    #[test]
+    fn frame_index_reuse_does_not_leak_a_prior_readback_stamp() {
+        let mut table = FrameTimingTable::new();
+        table.begin((7, 1), None).eval_start_at = Some(std::time::Instant::now());
+        table.update((7, 1)).unwrap().readback_complete_at = Some(std::time::Instant::now());
+        // A superseded render of the same frame index starts a FRESH record.
+        let fresh = table.begin((7, 1), None);
+        assert!(fresh.readback_complete_at.is_none());
+        assert!(fresh.eval_start_at.is_none());
+    }
+
+    #[test]
+    fn generation_change_isolates_stale_epoch_stamps() {
+        let mut table = FrameTimingTable::new();
+        table.begin((12, 1), None).eval_start_at = Some(std::time::Instant::now());
+        let old = table.take((12, 1));
+        assert!(old.eval_start_at.is_some());
+        // Same frame index in a new generation must not inherit the old entry.
+        assert!(table.take((12, 2)).eval_start_at.is_none());
+        let new = table.begin((12, 2), None);
+        new.eval_start_at = Some(std::time::Instant::now());
+        assert!(table.take((12, 2)).eval_start_at.is_some());
+    }
+
+    #[test]
+    fn missing_timing_entry_is_a_safe_no_op() {
+        let mut table = FrameTimingTable::new();
+        assert!(table.update((99, 1)).is_none());
+        assert_eq!(table.take((99, 1)), FrameTimings::default());
+        // Public entry points must not panic when the entry is missing.
+        note_frame_readback_complete(99, 1);
+    }
+
+    #[test]
+    fn capacity_exhaustion_wraps_without_growth() {
+        let mut table = FrameTimingTable::new();
+        for i in 0..(FRAME_TIMING_SLOTS as u64 * 3) {
+            table.begin((i, 1), None).eval_start_at = Some(std::time::Instant::now());
+        }
+        assert_eq!(table.used.iter().filter(|used| **used).count(), FRAME_TIMING_SLOTS);
+        assert!(table.cursor < FRAME_TIMING_SLOTS);
+    }
+
+    #[test]
+    fn out_of_order_updates_do_not_corrupt_other_keys() {
+        let mut table = FrameTimingTable::new();
+        table.begin((3, 1), None).eval_start_at = Some(std::time::Instant::now());
+        table.begin((9, 1), None).eval_start_at = Some(std::time::Instant::now());
+        table.update((3, 1)).unwrap().readback_complete_at = Some(std::time::Instant::now());
+        assert!(table.update((9, 1)).unwrap().readback_complete_at.is_none());
+        let first = table.take((3, 1));
+        assert!(first.eval_start_at.is_some() && first.readback_complete_at.is_some());
+        assert!(table.take((9, 1)).eval_start_at.is_some());
+    }
+
+    #[test]
+    fn concurrent_frame_publication_and_consumption_is_safe() {
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let mut handles = Vec::new();
+        for writer in 0..2u64 {
+            let barrier = std::sync::Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                for i in 0..2000u64 {
+                    note_frame_eval_start(i, writer);
+                    note_frame_readback_complete(i, writer);
+                    let _ = take_frame_timings(i, writer);
+                }
+            }));
+        }
+        let barrier = std::sync::Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            for i in 0..2000u64 {
+                note_ipc(i, i * 2);
+                let _ = ipc_percentiles();
+            }
+        }));
+        for handle in handles {
+            handle.join().expect("instrumentation threads must not panic");
+        }
+        let (copy_p50, copy_p95, _, _) = ipc_percentiles();
+        assert!(copy_p50 <= copy_p95);
+    }
+
+    #[test]
+    fn sustained_telemetry_does_not_grow_beyond_fixed_slots() {
+        for i in 0..20_000u64 {
+            note_frame_eval_start(i % 64, 1);
+            note_frame_readback_complete(i % 64, 1);
+            note_ipc(i % 32, i % 16);
+        }
+        assert!(timing_table().lock().map(|t| t.used.iter().filter(|u| **u).count() <= FRAME_TIMING_SLOTS).unwrap_or(false));
+        assert!(ipc_samples().lock().map(|s| s.len <= IPC_SAMPLE_SLOTS).unwrap_or(false));
+    }
+
+    #[test]
+    fn instrumentation_hot_path_overhead_is_measured() {
+        // Measurement of the telemetry itself (run with --nocapture to see the
+        // numbers). These are costs on THIS machine, not a performance claim
+        // about the preview pipeline.
+        let iterations = 50_000u64;
+        let started = std::time::Instant::now();
+        for i in 0..iterations {
+            note_frame_eval_start(i, 1);
+            note_frame_readback_complete(i, 1);
+            let _ = take_frame_timings(i, 1);
+        }
+        let elapsed = std::time::Instant::now().saturating_duration_since(started);
+        let per_triple_us = elapsed.as_micros() as f64 / iterations as f64;
+        eprintln!(
+            "Phase0 frame-timing triple (begin+update+take, mutex + Instant): {per_triple_us:.3} us"
+        );
+
+        let started = std::time::Instant::now();
+        for i in 0..iterations {
+            note_ipc(i % 120, i % 60);
+        }
+        let elapsed = std::time::Instant::now().saturating_duration_since(started);
+        let per_ipc_us = elapsed.as_micros() as f64 / iterations as f64;
+        eprintln!("Phase0 IPC note (mutex + array write): {per_ipc_us:.3} us");
+
+        // Generous bound: catches pathological contention, not machine speed.
+        assert!(per_triple_us < 50.0);
+        assert!(per_ipc_us < 10.0);
+    }
+
+    #[test]
+    fn ipc_timing_ring_is_bounded_and_percentiles_are_ordered() {
+        for i in 0..(IPC_SAMPLE_SLOTS as u64 + 5) {
+            note_ipc(i, i * 2);
+        }
+        let (copy_p50, copy_p95, send_p50, send_p95) = ipc_percentiles();
+        assert!(copy_p50 <= copy_p95);
+        assert!(send_p50 <= send_p95);
+        assert_eq!(send_p50, copy_p50 * 2);
+        assert_eq!(send_p95, copy_p95 * 2);
+        assert!(ipc_samples().lock().map(|s| s.len <= IPC_SAMPLE_SLOTS).unwrap_or(false));
     }
 
     #[test]

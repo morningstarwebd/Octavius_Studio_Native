@@ -551,10 +551,11 @@ pub(crate) async fn octavius_render_frame(
 
     let state = app.state::<AppState>();
     let priority = RenderPriority::from_reason(reason.as_deref());
-    let generation = state
-        .preview_generation
-        .load(std::sync::atomic::Ordering::Acquire);
-    let revision = state.preview_snapshot.revision();
+    // T1: allocate the generation BEFORE submitting. The worker consumes this
+    // epoch and never bumps the generation, so the job cannot cancel itself.
+    let epoch = state.begin_still_request(time_ms, reason.as_deref() == Some("transport"))?;
+    let generation = epoch.generation;
+    let revision = epoch.revision;
     let target = RenderTargetKey {
         priority,
         width,
@@ -580,6 +581,7 @@ pub(crate) async fn octavius_render_frame(
                 reason.as_deref(),
                 still_quality.as_deref(),
                 Some(&ctx.cancel),
+                Some(epoch),
             )
         }),
     );
@@ -680,10 +682,22 @@ pub(crate) fn perf_session_id() -> String {
 /// rate, the dominant stage, the resource-lifecycle counters, and the
 /// retained per-frame samples.
 #[tauri::command]
-pub(crate) async fn octavius_preview_perf_snapshot() -> Result<serde_json::Value, String> {
+pub(crate) async fn octavius_preview_perf_snapshot(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
     let report = preview_perf::snapshot(&perf_session_id(), preview_perf::DEFAULT_BUDGET_US);
-    serde_json::to_value(report)
-        .map_err(|e| format!("cannot serialise the performance report: {e}"))
+    let mut value = serde_json::to_value(report)
+        .map_err(|e| format!("cannot serialise the performance report: {e}"))?;
+    // Phase 0: expose the bounded frame-latency accumulator without changing
+    // any existing field of the report.
+    if let serde_json::Value::Object(ref mut fields) = value {
+        fields.insert(
+            "frame_latency_stats".to_string(),
+            serde_json::to_value(state.perf.frame_latency.stats())
+                .map_err(|e| format!("cannot serialise frame latency stats: {e}"))?,
+        );
+    }
+    Ok(value)
 }
 
 /// Write the performance report as JSON and return the path it was written

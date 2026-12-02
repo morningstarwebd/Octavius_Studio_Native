@@ -239,6 +239,15 @@ pub struct PlaybackAnchor {
     /// True iff the transport is currently playing. The browser uses this
     /// to decide whether to keep advancing from the anchor or freeze it.
     pub playing: bool,
+    /// True iff a mark-in/out loop was armed at the anchor moment. The browser
+    /// folds its rAF-derived position through the same in/out rule the engine
+    /// applies (see `native-playhead-anchor.ts::deriveAnchorPlayheadMs`), so
+    /// the visible playhead cannot run past the out point while the transport loops.
+    pub loop_enabled: bool,
+    /// Loop in-point (ms) at the anchor moment.
+    pub loop_in_ms: f64,
+    /// Loop out-point (ms) at the anchor moment.
+    pub loop_out_ms: f64,
 }
 
 impl From<TransportState> for PlaybackTransport {

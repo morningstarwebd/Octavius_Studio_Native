@@ -151,6 +151,187 @@ pub fn clock_anchor() -> ClockAnchor {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Machine headroom: the second, independent pressure signal
+// ---------------------------------------------------------------------------
+
+/// What the MACHINE has left, as opposed to what the editor has allocated.
+///
+/// [`aggregate_memory_snapshot`] answers "how much has Octavius reserved"; it
+/// cannot answer "does this host have room". On a loaded machine the two
+/// answers diverge sharply: an editor holding 100 MiB inside a 768 MiB ceiling
+/// reports `Normal` while Windows has 1.5 GB free and is compressing pages.
+/// Measured on an 8 GB host, that divergence was the difference between 1249
+/// published frames and 210 — on the same binary.
+///
+/// Published by whoever can measure it (the app's governor thread) and read
+/// lock-free by every allocation gate, so no consumer calls into the OS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct SystemHeadroom {
+    pub total_physical_bytes: u64,
+    pub available_physical_bytes: u64,
+    /// Commit headroom. RAM can be free while the commit limit is exhausted —
+    /// that is the failure mode that aborts a small allocation, and physical
+    /// memory alone cannot see it.
+    pub commit_available_bytes: u64,
+}
+
+/// Available physical memory at or below this fraction of total ⇒ Elevated.
+pub const SYSTEM_ELEVATED_PER_MILLE: u64 = 150;
+/// Available physical memory at or below this fraction of total ⇒ Critical.
+pub const SYSTEM_CRITICAL_PER_MILLE: u64 = 70;
+/// Commit headroom at or below this ⇒ Elevated.
+pub const COMMIT_ELEVATED_BYTES: u64 = 768 * 1024 * 1024;
+/// Commit headroom at or below this ⇒ Critical.
+pub const COMMIT_CRITICAL_BYTES: u64 = 384 * 1024 * 1024;
+
+/// Samples required before the tier may RISE.
+pub const TIER_RISE_SAMPLES: u32 = 2;
+/// Samples required before it may FALL. Deliberately slower: releasing and
+/// re-applying pressure costs a decoder restart per cycle, which is worse than
+/// holding the reduced quality a little longer.
+pub const TIER_FALL_SAMPLES: u32 = 4;
+
+static SYS_TOTAL_PHYS: AtomicU64 = AtomicU64::new(0);
+static SYS_AVAIL_PHYS: AtomicU64 = AtomicU64::new(0);
+static SYS_COMMIT_AVAIL: AtomicU64 = AtomicU64::new(0);
+/// The LATCHED system tier, so a reader never observes a single 500 ms flap.
+static SYS_TIER: AtomicU64 = AtomicU64::new(0);
+
+/// Dwell state for the system tier.
+///
+/// Pure, so the whole policy — including the rise/fall asymmetry — is testable
+/// without a machine under pressure and without mutating process globals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TierLatch {
+    tier: ResourcePressureTier,
+    streak: u32,
+}
+
+impl TierLatch {
+    pub const fn new() -> Self {
+        Self {
+            tier: ResourcePressureTier::Normal,
+            streak: 0,
+        }
+    }
+
+    pub fn tier(&self) -> ResourcePressureTier {
+        self.tier
+    }
+
+    /// Observe one raw tier; return the latched tier after this sample.
+    ///
+    /// Rising needs [`TIER_RISE_SAMPLES`] consecutive samples, falling needs
+    /// [`TIER_FALL_SAMPLES`]. A sample in the current tier resets the streak,
+    /// so an intermittent reading can never accumulate across unrelated
+    /// conditions.
+    pub fn observe(&mut self, raw: ResourcePressureTier) -> ResourcePressureTier {
+        if raw == self.tier {
+            self.streak = 0;
+            return self.tier;
+        }
+        let needed = if raw > self.tier {
+            TIER_RISE_SAMPLES
+        } else {
+            TIER_FALL_SAMPLES
+        };
+        self.streak = self.streak.saturating_add(1);
+        if self.streak >= needed {
+            self.tier = raw;
+            self.streak = 0;
+        }
+        self.tier
+    }
+}
+
+impl Default for TierLatch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+static SYS_LATCH: Mutex<TierLatch> = Mutex::new(TierLatch::new());
+
+/// The tier implied by machine headroom alone. Pure.
+///
+/// `total_physical_bytes == 0` means "not measured", which is `Normal` on
+/// purpose: an unmeasured machine must never be treated as constrained, or a
+/// platform whose counter is unavailable would run permanently degraded.
+pub fn system_tier_for(headroom: SystemHeadroom) -> ResourcePressureTier {
+    if headroom.total_physical_bytes == 0 {
+        return ResourcePressureTier::Normal;
+    }
+    let per_mille = (headroom.available_physical_bytes as u128 * 1000
+        / headroom.total_physical_bytes as u128) as u64;
+    if per_mille <= SYSTEM_CRITICAL_PER_MILLE
+        || headroom.commit_available_bytes <= COMMIT_CRITICAL_BYTES
+    {
+        return ResourcePressureTier::Critical;
+    }
+    if per_mille <= SYSTEM_ELEVATED_PER_MILLE
+        || headroom.commit_available_bytes <= COMMIT_ELEVATED_BYTES
+    {
+        return ResourcePressureTier::Elevated;
+    }
+    ResourcePressureTier::Normal
+}
+
+/// Publish a fresh headroom reading and return the latched system tier.
+///
+/// The latch is applied HERE rather than at the reader: `current_pressure_tier`
+/// is called from every allocation gate and must stay a cheap atomic read.
+pub fn publish_system_headroom(headroom: SystemHeadroom) -> ResourcePressureTier {
+    publish_system_headroom_with(headroom, None)
+}
+
+/// As [`publish_system_headroom`], but with the RAW observation overridden.
+///
+/// The override replaces the observation, never the LATCH. A forced tier still
+/// needs its dwell samples to take effect and still needs them to be released,
+/// so a test that forces `Critical` proves the same rise/fall policy the
+/// product runs — not a shortcut path that only exists under test.
+///
+/// The headroom fields are stored as measured either way: a report must still
+/// show what the machine actually had, even while the tier is forced.
+pub fn publish_system_headroom_with(
+    headroom: SystemHeadroom,
+    raw_override: Option<ResourcePressureTier>,
+) -> ResourcePressureTier {
+    SYS_TOTAL_PHYS.store(headroom.total_physical_bytes, Ordering::Relaxed);
+    SYS_AVAIL_PHYS.store(headroom.available_physical_bytes, Ordering::Relaxed);
+    SYS_COMMIT_AVAIL.store(headroom.commit_available_bytes, Ordering::Relaxed);
+    let raw = raw_override.unwrap_or_else(|| system_tier_for(headroom));
+    let latched = match SYS_LATCH.lock() {
+        Ok(mut latch) => latch.observe(raw),
+        Err(poisoned) => poisoned.into_inner().observe(raw),
+    };
+    SYS_TIER.store(latched as u64, Ordering::Release);
+    latched
+}
+
+/// The last published headroom, or `None` before the first sample.
+pub fn system_headroom() -> Option<SystemHeadroom> {
+    let total_physical_bytes = SYS_TOTAL_PHYS.load(Ordering::Relaxed);
+    if total_physical_bytes == 0 {
+        return None;
+    }
+    Some(SystemHeadroom {
+        total_physical_bytes,
+        available_physical_bytes: SYS_AVAIL_PHYS.load(Ordering::Relaxed),
+        commit_available_bytes: SYS_COMMIT_AVAIL.load(Ordering::Relaxed),
+    })
+}
+
+/// The latched machine tier. `Normal` until the first sample arrives.
+pub fn system_pressure_tier() -> ResourcePressureTier {
+    match SYS_TIER.load(Ordering::Acquire) {
+        2 => ResourcePressureTier::Critical,
+        1 => ResourcePressureTier::Elevated,
+        _ => ResourcePressureTier::Normal,
+    }
+}
+
 static DECODER_MEMO_BYTES: AtomicU64 = AtomicU64::new(0);
 static GPU_POOL_BYTES: AtomicU64 = AtomicU64::new(0);
 static GPU_HELD_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -230,7 +411,15 @@ pub struct AggregateMemorySnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct GlobalResourceSnapshot {
     pub subsystems: AggregateMemorySnapshot,
+    /// The EFFECTIVE tier — the more restrictive of the two signals below.
     pub tier: ResourcePressureTier,
+    /// The accounting-only tier. Reported separately so a reader can tell
+    /// "we have allocated a lot" apart from "this machine is short"; when the
+    /// two disagree, the machine is the one that matters.
+    pub accounted_tier: ResourcePressureTier,
+    /// The last published machine headroom. `None` before the first sample,
+    /// which is a fact worth reporting rather than papering over with zeros.
+    pub system_headroom: Option<SystemHeadroom>,
     pub soft_ceiling_bytes: u64,
     pub hard_ceiling_bytes: u64,
     pub pressure_events_total: u64,
@@ -343,8 +532,12 @@ pub fn aggregate_memory_snapshot() -> AggregateMemorySnapshot {
     }
 }
 
-/// Evaluate the current aggregate resource-pressure tier.
-pub fn current_pressure_tier() -> ResourcePressureTier {
+/// The tier implied by the editor's OWN accounting — the original rule.
+///
+/// Kept as a named function so a report (and a test) can separate "we have
+/// allocated a lot" from "the machine is short". They are different questions
+/// and, on a loaded host, they give different answers.
+pub fn accounted_pressure_tier() -> ResourcePressureTier {
     let total = aggregate_memory_snapshot().total_bytes;
     let hard = HARD_CEILING_BYTES.load(Ordering::Relaxed);
     let soft = SOFT_CEILING_BYTES.load(Ordering::Relaxed);
@@ -355,6 +548,14 @@ pub fn current_pressure_tier() -> ResourcePressureTier {
     } else {
         ResourcePressureTier::Normal
     }
+}
+
+/// The EFFECTIVE tier: the more restrictive of the two independent signals.
+///
+/// Acting on accounting alone is how the editor reported `Normal` for an entire
+/// run while the host had ~1.5 GB free of 8 GB and was compressing pages.
+pub fn current_pressure_tier() -> ResourcePressureTier {
+    accounted_pressure_tier().max(system_pressure_tier())
 }
 
 /// Trigger priority-based reclamation across registered subsystems when
@@ -471,6 +672,8 @@ pub fn global_resource_snapshot() -> GlobalResourceSnapshot {
     GlobalResourceSnapshot {
         subsystems,
         tier: current_pressure_tier(),
+        accounted_tier: accounted_pressure_tier(),
+        system_headroom: system_headroom(),
         soft_ceiling_bytes: SOFT_CEILING_BYTES.load(Ordering::Relaxed),
         hard_ceiling_bytes: HARD_CEILING_BYTES.load(Ordering::Relaxed),
         pressure_events_total: PRESSURE_COUNT.load(Ordering::Relaxed),
@@ -777,5 +980,118 @@ mod tests {
         drop(non_reclaimable);
         assert_eq!(aggregate_memory_snapshot().frame_cache_bytes, 0);
         set_memory_ceilings(DEFAULT_SOFT_CEILING_BYTES, DEFAULT_HARD_CEILING_BYTES);
+    }
+}
+
+#[cfg(test)]
+mod headroom_tests {
+    //! Deterministic coverage for the machine-headroom signal.
+    //!
+    //! Every assertion here is a pure function of its inputs — no process
+    //! globals, no clock, no OS query. That is deliberate: the tier policy must
+    //! be provable without arranging for a machine to actually run out of
+    //! memory, and without racing other tests over the shared atomics.
+
+    use super::*;
+
+    const GIB: u64 = 1024 * 1024 * 1024;
+
+    fn headroom(total: u64, avail: u64, commit: u64) -> SystemHeadroom {
+        SystemHeadroom {
+            total_physical_bytes: total,
+            available_physical_bytes: avail,
+            commit_available_bytes: commit,
+        }
+    }
+
+    #[test]
+    fn the_documented_fractions_map_to_the_documented_tiers() {
+        // 8 GiB host, commit never the limiting factor.
+        let total = 8 * GIB;
+        let commit = 8 * GIB;
+
+        // 1.5 GiB of 8 GiB = 18.75% > 15% ⇒ Normal.
+        assert_eq!(
+            system_tier_for(headroom(total, 1536 * 1024 * 1024, commit)),
+            ResourcePressureTier::Normal
+        );
+        // 900 MiB = 11% ⇒ Elevated.
+        assert_eq!(
+            system_tier_for(headroom(total, 900 * 1024 * 1024, commit)),
+            ResourcePressureTier::Elevated
+        );
+        // 400 MiB = 5% ⇒ Critical.
+        assert_eq!(
+            system_tier_for(headroom(total, 400 * 1024 * 1024, commit)),
+            ResourcePressureTier::Critical
+        );
+    }
+
+    #[test]
+    fn commit_exhaustion_raises_the_tier_even_with_physical_memory_free() {
+        // 6 GiB of 8 GiB available: physical memory says Normal.
+        let total = 8 * GIB;
+        let avail = 6 * GIB;
+        assert_eq!(
+            system_tier_for(headroom(total, avail, 8 * GIB)),
+            ResourcePressureTier::Normal
+        );
+        // But the commit limit is nearly gone — that is what aborts a small
+        // allocation, and physical headroom cannot see it.
+        assert_eq!(
+            system_tier_for(headroom(total, avail, 700 * 1024 * 1024)),
+            ResourcePressureTier::Elevated
+        );
+        assert_eq!(
+            system_tier_for(headroom(total, avail, 300 * 1024 * 1024)),
+            ResourcePressureTier::Critical
+        );
+    }
+
+    #[test]
+    fn an_unmeasured_machine_is_never_treated_as_constrained() {
+        assert_eq!(
+            system_tier_for(headroom(0, 0, 0)),
+            ResourcePressureTier::Normal
+        );
+    }
+
+    #[test]
+    fn rising_needs_two_samples_and_falling_needs_four() {
+        let mut latch = TierLatch::new();
+        assert_eq!(latch.tier(), ResourcePressureTier::Normal);
+
+        // One sample is not enough to act on: a single slow tick must not
+        // restart a pipeline.
+        assert_eq!(latch.observe(ResourcePressureTier::Elevated), ResourcePressureTier::Normal);
+        assert_eq!(latch.observe(ResourcePressureTier::Elevated), ResourcePressureTier::Elevated);
+
+        // Falling is slower than rising, so a momentary recovery cannot
+        // re-arm full quality only to lose it again.
+        for _ in 0..(TIER_FALL_SAMPLES - 1) {
+            assert_eq!(latch.observe(ResourcePressureTier::Normal), ResourcePressureTier::Elevated);
+        }
+        assert_eq!(latch.observe(ResourcePressureTier::Normal), ResourcePressureTier::Normal);
+    }
+
+    #[test]
+    fn an_intermittent_reading_cannot_accumulate_across_conditions() {
+        let mut latch = TierLatch::new();
+        // Elevated, Normal, Elevated, Normal … never two in a row, so the tier
+        // never rises. The streak resets on every sample in the current tier.
+        for _ in 0..8 {
+            latch.observe(ResourcePressureTier::Elevated);
+            assert_eq!(latch.observe(ResourcePressureTier::Normal), ResourcePressureTier::Normal);
+        }
+    }
+
+    #[test]
+    fn a_direct_jump_lands_on_the_observed_tier_not_one_rung() {
+        let mut latch = TierLatch::new();
+        latch.observe(ResourcePressureTier::Critical);
+        assert_eq!(
+            latch.observe(ResourcePressureTier::Critical),
+            ResourcePressureTier::Critical
+        );
     }
 }

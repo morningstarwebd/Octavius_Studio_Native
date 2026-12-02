@@ -245,9 +245,13 @@ impl AppState {
     pub(crate) fn transport_pause(&self) -> TransportState {
         let _transition = self.transport_gate.lock();
         self.bump_audio_transition_seq();
+        // Fold against the same effective content/loop bound every other
+        // position path uses, so pausing a looping transport freezes where
+        // the user is looking rather than at a stale content end.
+        let upper = content_upper_ms(self);
         let t = {
             let mut pb = self.playback.lock();
-            pb.pause();
+            pb.pause(upper);
             pb.transport
         };
         {
@@ -522,9 +526,16 @@ impl AppState {
     /// Configure mark-in/out loop. Transport-local ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â there is no Store command
     /// for loop, so it is intentionally not mirrored into the project.
     pub(crate) fn transport_set_loop(&self, enabled: bool, in_ms: f64, out_ms: f64) -> TransportState {
+        // Read the content bound before taking the playback lock (lock order:
+        // store → playback, never the reverse). The engine keeps the
+        // configured out-point; the wire snapshot exposes the effective one so
+        // the browser fold cannot disagree about where the loop ends.
+        let upper = content_upper_ms(self);
         let mut pb = self.playback.lock();
         pb.set_loop(enabled, in_ms, out_ms);
-        pb.transport
+        let mut t = pb.transport;
+        t.loop_out_ms = t.loop_out_ms.min(upper.max(0.0));
+        t
     }
 
     /// One manual clock tick (the UI-driven alternative to the clock thread).
@@ -654,8 +665,7 @@ impl AppState {
     }
 
     pub(crate) fn preview_configure(&self, enabled: bool, width: u32, height: u32) -> PreviewConfig {
-        let (w, h) = if width == 0 || height == 0 {
-            let geometry = {
+        let (w, h) = if width == 0 || height == 0 {            let geometry = {
                 let s = self.store.lock();
                 let (canvas_width, canvas_height) = select_canvas(&s.project);
                 SequenceGeometry::new(
@@ -680,6 +690,32 @@ impl AppState {
         } else {
             PreviewConfig::clamp_dimensions(width, height)
         };
+        // TEST-ONLY transport override. The transport size is normally
+        // display-driven (monitor CSS box × zoom × dpr, then the quality cap),
+        // which makes it impossible to exercise a 1080p transport from a
+        // harness on a small window. This lever replaces the REQUESTED size
+        // only — aspect preserved, the same clamp applied — so every
+        // downstream stage (decode edge, raster, readback) sees a genuine
+        // 1920-wide request rather than a faked measurement.
+        let (w, h) = match forced_transport_size(w, h) {
+            Some((fw, fh)) => {
+                static REPORTED: std::sync::atomic::AtomicU32 =
+                    std::sync::atomic::AtomicU32::new(0);
+                let key = fw << 16 | fh;
+                if REPORTED.swap(key, std::sync::atomic::Ordering::Relaxed) != key {
+                    tracing::warn!(
+                        target: "native_preview",
+                        requested_w = w,
+                        requested_h = h,
+                        forced_w = fw,
+                        forced_h = fh,
+                        "OCTAVIUS_PREVIEW_TRANSPORT_EDGE is overriding the transport size (test lever)"
+                    );
+                }
+                (fw, fh)
+            }
+            None => (w, h),
+        };
         let cfg = PreviewConfig {
             enabled,
             width: w,
@@ -699,3 +735,127 @@ impl AppState {
     }
 }
 
+
+/// The test-only transport override, if this launch is entitled to it.
+///
+/// Three conditions, all required, mirroring `OCTAVIUS_PREVIEW_CONVERT` and
+/// `OCTAVIUS_FORCE_PRESSURE_TIER`:
+///
+/// 1. `cfg!(debug_assertions)` — a release build cannot honour it at all;
+/// 2. `OCTAVIUS_ALLOW_TEST_LEVERS=1` — a second key, so a stray environment
+///    variable inherited from a shell cannot silently change what is measured;
+/// 3. `OCTAVIUS_PREVIEW_TRANSPORT_EDGE` — either `<edge>` (longest edge, aspect
+///    preserved from the natural request) or `<w>x<h>` (exact).
+///
+/// The exact form exists because the display-driven request is rounded from a
+/// CSS box and is rarely a clean ratio: a 486x272 box scaled to a 1920 edge
+/// yields 1920x1075, which is a legitimate size but not the 1920x1080 the
+/// acceptance criterion names. Asking for `1920x1080` removes that ambiguity
+/// instead of letting rounding decide what was "verified".
+///
+/// Unset is the normal case and returns `None`, leaving the display-driven
+/// size untouched.
+fn forced_transport_size(w: u32, h: u32) -> Option<(u32, u32)> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let allowed = std::env::var("OCTAVIUS_ALLOW_TEST_LEVERS")
+        .map(|value| value.trim() == "1")
+        .unwrap_or(false);
+    if !allowed {
+        return None;
+    }
+    let raw = std::env::var("OCTAVIUS_PREVIEW_TRANSPORT_EDGE").ok()?;
+    let raw = raw.trim().to_ascii_lowercase();
+    if raw.is_empty() {
+        return None;
+    }
+
+    if let Some((lhs, rhs)) = raw.split_once('x') {
+        let fw: u32 = lhs.trim().parse().ok()?;
+        let fh: u32 = rhs.trim().parse().ok()?;
+        if fw == 0 || fh == 0 {
+            return None;
+        }
+        return Some(PreviewConfig::clamp_dimensions(fw, fh));
+    }
+
+    let edge: u32 = raw.parse().ok()?;
+    if edge < PreviewConfig::MIN_DIMENSION {
+        return None;
+    }
+    Some(scale_to_edge(w, h, edge.min(PreviewConfig::MAX_DIMENSION)))
+}
+
+/// Scale `(w, h)` so its longest edge is `edge`, preserving aspect ratio.
+///
+/// The transport size must keep the canvas aspect: Rust clamps each axis
+/// independently, so an unscaled override would distort the frame. Both
+/// results are clamped through the same boundary the normal path uses.
+fn scale_to_edge(w: u32, h: u32, edge: u32) -> (u32, u32) {
+    let long = w.max(h).max(1);
+    if long == edge {
+        return PreviewConfig::clamp_dimensions(w, h);
+    }
+    let k = f64::from(edge) / f64::from(long);
+    let fw = ((f64::from(w) * k).round() as u32).max(PreviewConfig::MIN_DIMENSION);
+    let fh = ((f64::from(h) * k).round() as u32).max(PreviewConfig::MIN_DIMENSION);
+    PreviewConfig::clamp_dimensions(fw, fh)
+}
+
+#[cfg(test)]
+mod transport_edge_tests {
+    //! Deterministic coverage for the test-only transport override's geometry.
+    //!
+    //! `scale_to_edge` is a pure function of its arguments, so the guarantee it
+    //! has to keep — aspect preserved, longest edge exactly the requested one —
+    //! is provable without a window, a GPU, or a decoder.
+
+    use super::*;
+
+    #[test]
+    fn scaling_preserves_aspect_and_lands_on_the_requested_edge() {
+        assert_eq!(scale_to_edge(960, 540, 1920), (1920, 1080));
+        // A portrait canvas keeps its shape rather than being forced landscape.
+        assert_eq!(scale_to_edge(360, 640, 1920), (1080, 1920));
+        // 1:1 stays 1:1.
+        assert_eq!(scale_to_edge(400, 400, 1280), (1280, 1280));
+    }
+
+    #[test]
+    fn a_display_box_that_is_not_sixteen_by_nine_keeps_its_own_aspect() {
+        // 486x272 is the measured monitor box on this host: 1.787, not 1.778.
+        // Scaling it to a 1920 edge therefore yields 1920x1075, NOT 1920x1080.
+        // This is the reason the exact `<w>x<h>` form of the lever exists —
+        // edge scaling cannot invent a ratio the source does not have.
+        let (w, h) = scale_to_edge(486, 272, 1920);
+        assert_eq!(w, 1920);
+        assert!(
+            (h as i32 - 1075).abs() <= 1,
+            "expected ~1075 (aspect preserved), got {h}"
+        );
+    }
+
+    #[test]
+    fn a_request_already_at_the_edge_is_returned_unchanged() {
+        assert_eq!(scale_to_edge(1920, 1080, 1920), (1920, 1080));
+        assert_eq!(scale_to_edge(960, 540, 1920), (1920, 1080));
+    }
+
+    #[test]
+    fn a_degenerate_request_still_lands_inside_the_renderable_range() {
+        // A zero axis must not produce a zero dimension: the transport is
+        // clamped to the same floor the command boundary applies.
+        let (w, h) = scale_to_edge(0, 0, 1920);
+        assert!(w >= PreviewConfig::MIN_DIMENSION);
+        assert!(h >= PreviewConfig::MIN_DIMENSION);
+    }
+
+    #[test]
+    fn the_override_never_escapes_the_renderable_range() {
+        // Downward too: an edge below the floor is clamped, not honoured.
+        let (w, h) = scale_to_edge(1920, 1080, 4);
+        assert!(w >= PreviewConfig::MIN_DIMENSION);
+        assert!(h >= PreviewConfig::MIN_DIMENSION);
+    }
+}

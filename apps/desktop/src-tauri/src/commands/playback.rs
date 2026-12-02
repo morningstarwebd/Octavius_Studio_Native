@@ -197,7 +197,14 @@ pub(crate) fn octavius_playback_set_loop(
 /// Read the current transport (UI hydration / polling fallback).
 #[tauri::command]
 pub(crate) fn octavius_playback_get_transport(state: State<'_, AppState>) -> PlaybackTransport {
-    PlaybackTransport::from(state.playback.lock().transport)
+    // The stored `transport.playhead_ms` is the anchor written at play/seek.
+    // The clock advances from that anchor, so a polling reader must ask for the
+    // CURRENT playhead; otherwise a running clock looks frozen at 0.
+    let upper = content_upper_ms(&state);
+    let playback = state.playback.lock();
+    let mut transport = PlaybackTransport::from(playback.transport);
+    transport.playhead_ms = playback.current_playhead_ms(upper);
+    transport
 }
 
 /// Manual clock tick the UI can drive from its own rAF (alternative to the

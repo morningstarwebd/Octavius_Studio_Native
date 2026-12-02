@@ -128,6 +128,22 @@ impl FrameStream {
         tracing::info!("[FRAME-STREAM] stream detached");
     }
 
+    /// R12: detach only if `context_id` is still the live attachment. A canvas
+    /// unmounting must not tear down a newer canvas's stream; without this
+    /// guard a remount/compare view could detach another context's frames.
+    pub fn detach_if_context(&self, context_id: u64) -> bool {
+        let mut guard = self.inner.lock();
+        if guard.is_none() || self.context_id.load(Ordering::Acquire) != context_id {
+            return false;
+        }
+        *guard = None;
+        tracing::info!(
+            context_id,
+            "[FRAME-STREAM] stream detached for its own context"
+        );
+        true
+    }
+
     /// True while a channel is attached and the JS side is the live consumer.
     pub fn is_attached(&self) -> bool {
         self.inner.lock().is_some()
@@ -234,11 +250,18 @@ impl FrameStream {
             identity,
             sequence,
         );
+        // MEASUREMENT ONLY: full-frame copy and channel-send are timed
+        // separately so the accumulator can attribute IPC cost correctly.
+        let copy_started = std::time::Instant::now();
         message.extend_from_slice(pixels);
+        let copy_us = copy_started.elapsed().as_micros() as u64;
 
         // Stage D: the real ORPV wire byte count, measured at the send site.
         let wire_bytes = message.len() as u64;
+        let send_started = std::time::Instant::now();
         let sent = matches!(channel.send(InvokeResponseBody::Raw(message)), Ok(()));
+        let send_us = send_started.elapsed().as_micros() as u64;
+        ner_protocol::perf::note_ipc(copy_us, send_us);
         let outcome = if sent {
             ner_protocol::perf::perf().orpv_payload(wire_bytes);
             self.sent.fetch_add(1, Ordering::Relaxed);

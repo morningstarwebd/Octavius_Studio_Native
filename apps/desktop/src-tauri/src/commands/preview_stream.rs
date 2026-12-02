@@ -90,9 +90,21 @@ pub async fn octavius_preview_attach_stream(
 
 /// Detach the frontend frame stream. After this call no frame reaches the
 /// monitor until a new attach.
+///
+/// R12: when `context_id` is supplied, only that attachment is torn down, so
+/// one canvas unmounting cannot detach another canvas's live stream.
 #[command]
-pub fn octavius_preview_detach_stream(app: AppHandle) -> Result<(), String> {
-    app.state::<AppState>().frame_stream.detach();
+pub fn octavius_preview_detach_stream(
+    app: AppHandle,
+    context_id: Option<u64>,
+) -> Result<(), String> {
+    let stream = &app.state::<AppState>().frame_stream;
+    match context_id {
+        Some(id) => {
+            stream.detach_if_context(id);
+        }
+        None => stream.detach(),
+    }
     Ok(())
 }
 

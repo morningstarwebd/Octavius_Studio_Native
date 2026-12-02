@@ -614,6 +614,168 @@ fn transport_loop_keeps_playing_past_the_loop_out_point() {
 
 
 #[test]
+fn transport_loop_wraps_repeatedly_and_never_reaches_the_end() {
+    let app = seeded_app();
+    let end = content_end(&app);
+    app.transport_set_loop(true, 0.0, 200.0);
+    play_and_promote(&app);
+
+    for _ in 0..6 {
+        let (playing, t) = app.transport_tick(300.0);
+        assert!(playing, "a looping transport must keep playing");
+        assert!(
+            t.playhead_ms < 200.0,
+            "each wrap must land inside [in,out), got {}",
+            t.playhead_ms
+        );
+        assert!(t.playhead_ms <= end);
+    }
+}
+
+
+#[test]
+fn live_clock_sample_wraps_inside_the_loop_instead_of_reaching_the_end() {
+    // The desktop clock samples `current_playhead_ms`, not `advance`. Before
+    // the fix that sampler clamped to [0, upper] and ignored the loop, so a
+    // looping transport ran to the content end and paused there — the
+    // mark-in/out no-op.
+    let app = seeded_app();
+    app.transport_set_loop(true, 0.0, 200.0);
+    play_and_promote(&app);
+    // Move the monotonic anchor past the out point without a manual tick —
+    // exactly the raw position the clock would sample mid-loop.
+    {
+        let mut pb = app.playback.lock();
+        pb.transport.anchor_playhead_ms = 1_500.0;
+        pb.transport.anchor_instant = Some(std::time::Instant::now());
+        pb.transport.playhead_ms = 1_500.0;
+    }
+    let upper = content_upper_ms(&app);
+    let sampled = app.playback.lock().current_playhead_ms(upper);
+    assert!(
+        sampled < 200.0,
+        "the live sample must wrap into the loop, got {sampled}"
+    );
+    assert!(
+        app.playback.lock().is_looping(),
+        "the armed loop is the predicate both position models share"
+    );
+}
+
+
+#[test]
+fn transport_loop_disabled_pauses_at_the_content_end() {
+    let app = seeded_app();
+    let end = content_end(&app);
+    app.transport_set_loop(true, 0.0, 200.0);
+    app.transport_set_loop(false, 0.0, 200.0);
+    play_and_promote(&app);
+
+    let (playing, t) = app.transport_tick(end + 5_000.0);
+
+    assert!(!playing, "loop off restores the pause-at-end rule");
+    assert_eq!(end, t.playhead_ms);
+}
+
+
+#[test]
+fn transport_loop_out_beyond_content_wraps_at_the_content_end() {
+    // A configured out-point past the current content must be SHORTENED to the
+    // content end (wrap, not freeze) while the span stays positive. The
+    // browser/clock/store fold then all see the same effective range.
+    let app = seeded_app();
+    let end = content_end(&app);
+    let t = app.transport_set_loop(true, 0.0, end + 5_000.0);
+    assert_eq!(
+        end, t.loop_out_ms,
+        "the wire snapshot exposes the effective out-point, not the configured one"
+    );
+    play_and_promote(&app);
+
+    let (playing, ticked) = app.transport_tick(end + 500.0);
+
+    assert!(playing, "a shortened loop must keep playing, never freeze");
+    assert!(
+        ticked.playhead_ms < end,
+        "the playhead must wrap inside the effective loop, got {}",
+        ticked.playhead_ms
+    );
+    assert!((ticked.playhead_ms - 500.0).abs() < 1.0);
+}
+
+
+#[test]
+fn transport_loop_in_at_content_end_parks_at_the_content_end() {
+    // No usable span (in-point at/past the content end): playback must park at
+    // the content end instead of freezing at a position the content no longer
+    // contains.
+    let app = seeded_app();
+    let end = content_end(&app);
+    app.transport_set_loop(true, end, end + 5_000.0);
+    play_and_promote(&app);
+
+    let (playing, ticked) = app.transport_tick(end + 5_000.0);
+
+    assert!(!playing, "an unusable loop restores the pause-at-end rule");
+    assert_eq!(end, ticked.playhead_ms, "playback clamps exactly to the end");
+}
+
+
+#[test]
+fn transport_seek_during_looping_keeps_the_loop_armed_and_resumes() {
+    // Seek during playback rebases and resumes at the landed position (the
+    // seek-while-playing contract). It must not clear the armed loop, and the
+    // resumed clock must still wrap at the out point.
+    let app = seeded_app();
+    app.transport_set_loop(true, 0.0, 200.0);
+    play_and_promote(&app);
+
+    let t = app.transport_seek(150.0);
+
+    assert!(
+        t.playing,
+        "seek during playback resumes at the landed position"
+    );
+    assert_eq!(150.0, t.playhead_ms);
+    assert!(t.loop_enabled, "seek must not clear the armed loop");
+
+    // Resuming still loops at the out point.
+    let (playing, resumed) = app.transport_tick(300.0);
+    assert!(playing, "resume after a seek keeps playing");
+    assert!(
+        resumed.playhead_ms < 200.0,
+        "resume must wrap inside the loop, got {}",
+        resumed.playhead_ms
+    );
+}
+
+
+#[test]
+fn transport_seek_while_paused_keeps_the_loop_and_stays_paused() {
+    // A paused seek stays paused; resuming afterwards still loops.
+    let app = seeded_app();
+    app.transport_set_loop(true, 0.0, 200.0);
+
+    let t = app.transport_seek(150.0);
+
+    assert!(!t.playing, "paused seek stays paused");
+    assert_eq!(150.0, t.playhead_ms);
+    assert!(t.loop_enabled);
+
+    let (playing, resumed) = {
+        play_and_promote(&app);
+        app.transport_tick(300.0)
+    };
+    assert!(playing);
+    assert!(
+        resumed.playhead_ms < 200.0,
+        "resume must wrap inside the loop, got {}",
+        resumed.playhead_ms
+    );
+}
+
+
+#[test]
 fn transport_sync_from_store_pushes_store_truth_into_the_clock() {
     let app = seeded_app();
 

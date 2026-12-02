@@ -377,8 +377,10 @@ pub(crate) fn octavius_undo(app: tauri::AppHandle, state: State<'_, AppState>) -
         (ok, revision, changed)
     };
     if ok {
-        // Phase 11: restored content invalidates every cached frame.
-        state.invalidate_render_caches();
+        // Phase 11: restored content invalidates every cached frame. Undo is a
+        // CONTENT boundary, not a transport boundary — retarget an armed
+        // preroll at the restored identity instead of dropping the play intent.
+        state.supersede_preview_for_history_restore();
         emit_project_changed(&app, revision, changed);
     }
     ok
@@ -394,8 +396,10 @@ pub(crate) fn octavius_redo(app: tauri::AppHandle, state: State<'_, AppState>) -
         (ok, revision, changed)
     };
     if ok {
-        // Phase 11: restored content invalidates every cached frame.
-        state.invalidate_render_caches();
+        // Phase 11: restored content invalidates every cached frame. Redo is a
+        // CONTENT boundary, not a transport boundary — retarget an armed
+        // preroll at the restored identity instead of dropping the play intent.
+        state.supersede_preview_for_history_restore();
         emit_project_changed(&app, revision, changed);
     }
     ok
@@ -426,7 +430,9 @@ pub(crate) fn octavius_batch_end(app: tauri::AppHandle, state: State<'_, AppStat
     };
     if after != before {
         if is_render_relevant(&changed) {
-            state.invalidate_render_caches();
+            // Batch close is a CONTENT boundary: keep and retarget an armed
+            // preroll rather than superseding the play intent.
+            state.supersede_preview_for_history_restore();
         }
         emit_project_changed(&app, after, changed);
     }
@@ -446,7 +452,9 @@ pub(crate) fn octavius_batch_cancel(app: tauri::AppHandle, state: State<'_, AppS
     };
     if after != before {
         if is_render_relevant(&changed) {
-            state.invalidate_render_caches();
+            // Batch rollback is a CONTENT boundary: keep and retarget an armed
+            // preroll rather than superseding the play intent.
+            state.supersede_preview_for_history_restore();
         }
         emit_project_changed(&app, after, changed);
     }

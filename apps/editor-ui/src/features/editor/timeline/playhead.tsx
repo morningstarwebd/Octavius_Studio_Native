@@ -24,7 +24,7 @@ import {
 	noteNativeSeek,
 } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
-import { noteUserSeekCommitted } from "../player/live-playhead";
+import { noteUserSeekCommitted, livePlayheadRef } from "../player/live-playhead";
 import { finishNativeSeekSession } from "../player/native-seek-session";
 import { refreshNativePreviewNow } from "../player/native-preview-scrub";
 
@@ -56,6 +56,8 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
   const fps = useEngineFps();
   const engineDispatch = useEngineDispatch();
   const activeTool = useEngineSelector((state) => state.ui?.activeTool ?? "select");
+
+  const isPlaying = useEngineSelector((state) => state.ui?.isPlaying ?? false);
 
   // NOTE: deliberately NO useCurrentPlayerFrame() here. The playhead's
   // position comes from the engine store; the earlier per-frame hook
@@ -119,6 +121,24 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 			name: "Playhead.position",
 		});
 	}, [applyLeft]);
+
+	// U1: while playing, sample the frame-accurate `livePlayheadRef` on every
+	// animation frame instead of waiting for the ~10 Hz store mirror. This is
+	// the same value the store eventually reflects, so the two agree; the rAF
+	// loop just stops the playhead from visibly stepping.
+	useEffect(() => {
+		if (!isPlaying) return;
+		let raf = 0;
+		const loop = () => {
+			if (!reactOwnsLeftRef.current) {
+				const ms = livePlayheadRef.current;
+				applyLeft(headLeft(ms, pixelsPerMsRef.current) + overlayOffsetRef.current);
+			}
+			raf = requestAnimationFrame(loop);
+		};
+		raf = requestAnimationFrame(loop);
+		return () => cancelAnimationFrame(raf);
+	}, [isPlaying, applyLeft]);
 
 	// React → style, for everything the store does not own: a drag in flight and
 	// a scroll/zoom change (the overlay offset moves the head without the

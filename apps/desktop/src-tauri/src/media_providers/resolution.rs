@@ -91,6 +91,24 @@ pub enum AssetResolutionError {
         path: String,
         reason: String,
     },
+    /// The file IS this project's media, but its container is a vendor-raw
+    /// format that only the vendor's SDK can decode (Blackmagic RAW, RED RAW,
+    /// ARRIRAW, CinemaDNG). GStreamer cannot open it and no vendor SDK is
+    /// bundled.
+    ///
+    /// Returned **before** a decoder is spawned, so the user gets an
+    /// attributable "needs an external SDK" reason instead of a generic open
+    /// failure. This is a refusal, not a claim that the format is playable.
+    #[error(
+        "clip {clip_id} references {path}, which requires an external {format} SDK to decode"
+    )]
+    RequiresExternalSdk {
+        clip_id: String,
+        /// The file NAME only — never the full user path.
+        path: String,
+        /// The detected vendor-raw format, named in the message.
+        format: VendorSdkFormat,
+    },
 }
 
 /// The asset id reported for a clip that names no asset at all.

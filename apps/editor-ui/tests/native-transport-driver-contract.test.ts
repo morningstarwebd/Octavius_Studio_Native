@@ -788,6 +788,9 @@ test("the rAF clock derives motion from the anchor with no further ticks", () =>
 			anchor_epoch_ms: 0,
 			playback_rate: 1,
 			playing: true,
+			loop_enabled: false,
+			loop_in_ms: 0,
+			loop_out_ms: 1_600,
 		});
 		const t0 = performance.now();
 		const first = stepNativePlayheadClock(t0);

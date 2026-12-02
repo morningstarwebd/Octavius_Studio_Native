@@ -56,6 +56,7 @@
 pub mod cache;
 pub mod slots;
 pub mod resolution;
+pub mod vendor_formats;
 
 #[cfg(test)]
 mod tests;
@@ -63,3 +64,4 @@ mod tests;
 pub use cache::*;
 pub use slots::*;
 pub use resolution::*;
+pub use vendor_formats::*;

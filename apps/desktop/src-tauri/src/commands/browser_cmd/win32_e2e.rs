@@ -316,6 +316,25 @@ pub(crate) fn spawn_preview_verify(app: tauri::AppHandle) {
             }
         }
 
+        // Pre-play baseline. The frontend attaches a frame stream and renders
+        // boot stills BEFORE we drive anything, so "ring_published > 0" alone
+        // is a false positive (it counted those attach stills in an earlier
+        // run and reported PASS while the live preview was frozen). The only
+        // honest PASS is a delta measured against this snapshot.
+        let baseline = {
+            let s = preview_diag::diag().snapshot();
+            let num = |k: &str| s.get(k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            (
+                num("diag.ring_published"),
+                num("diag.delivery_takes"),
+                num("diag.render_requests"),
+            )
+        };
+        say(format!(
+            "baseline_before_play ring_published={} delivery_takes={} render_requests={}",
+            baseline.0, baseline.1, baseline.2
+        ));
+
         // ---- Phase 1: Play -------------------------------------------------
         say("--- PHASE 1: play ---".into());
         {
@@ -366,31 +385,129 @@ pub(crate) fn spawn_preview_verify(app: tauri::AppHandle) {
             sample("P2", start.elapsed());
         }
 
+        // ---- Phase 3: T1 transport still ----------------------------------
+        // T1 fixed a still request cancelling itself after it bumped the
+        // still generation. Exercise the real allocation (`begin_still_request`,
+        // the exact fn T1 changed) plus a real still render at a paused,
+        // near-start position. A deep AV1 seek can fail for decode reasons
+        // unrelated to T1, so we probe near t=0 where decode is known good.
+        say("--- PHASE 3: T1 transport still ---".into());
+        {
+            let state = app.state::<AppState>();
+            let _ = state.transport_pause();
+            let t = AppState::transport_seek(&state, 500.0);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let head = t.playhead_ms;
+            match state.begin_still_request(head, true) {
+                Ok(epoch) => {
+                    let self_cancel = epoch
+                        .cancel
+                        .load(std::sync::atomic::Ordering::Acquire);
+                    say(format!(
+                        "T1 begin_still_request OK gen={} rev={} self_cancel={} (head={head:.1})",
+                        epoch.generation, epoch.revision, self_cancel
+                    ));
+                    let t0 = std::time::Instant::now();
+                    match state.render_frame_with_app(
+                        Some(&app),
+                        head,
+                        726,
+                        409,
+                        Some(99_001),
+                        Some("transport"),
+                        None,
+                    ) {
+                        Ok(_) => say(format!(
+                            "T1 transport still rendered in {}us",
+                            t0.elapsed().as_micros()
+                        )),
+                        Err(e) => say(format!("T1 transport still render ERR: {e}")),
+                    }
+                }
+                Err(e) => {
+                    say(format!("T1 begin_still_request ERR: {e} (head={head:.1})"));
+                    let t0 = std::time::Instant::now();
+                    match state.render_frame_with_app(
+                        Some(&app),
+                        head,
+                        726,
+                        409,
+                        Some(99_002),
+                        Some("manual"),
+                        None,
+                    ) {
+                        Ok(_) => say(format!(
+                            "T1-direct still rendered in {}us",
+                            t0.elapsed().as_micros()
+                        )),
+                        Err(e2) => say(format!("T1-direct still render ERR: {e2}")),
+                    }
+                }
+            }
+        }
+
+        // ---- Phase 4: R12 context-scoped detach ---------------------------
+        // Last, because detaching our own context tears the live stream down. A
+        // canvas unmount must never tear down a newer canvas's stream: a bogus
+        // context id MUST return false and leave the stream attached.
+        say("--- PHASE 4: R12 context detach ---".into());
+        {
+            let state = app.state::<AppState>();
+            if state.frame_stream.is_attached() {
+                let ctx = state.frame_stream.context_id();
+                let bogus_ctx = ctx.wrapping_add(1);
+                let bogus = state.frame_stream.detach_if_context(bogus_ctx);
+                let still_attached = state.frame_stream.is_attached();
+                say(format!(
+                    "R12 detach_bogus({bogus_ctx})={bogus} still_attached={still_attached} ctx={ctx}"
+                ));
+                let own = state.frame_stream.detach_if_context(ctx);
+                say(format!("R12 detach_own(ctx={ctx})={own}"));
+            } else {
+                say("R12 frame stream not attached; probe skipped".into());
+            }
+        }
+
         // ---- Verdict -------------------------------------------------------
         let d = preview_diag::diag();
         let s = d.snapshot();
         let num = |k: &str| s.get(k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let ring = num("diag.ring_published");
+        let delivery = num("diag.delivery_takes");
+        let requests = num("diag.render_requests");
+        let d_ring = ring.saturating_sub(baseline.0);
+        let d_delivery = delivery.saturating_sub(baseline.1);
+        let d_requests = requests.saturating_sub(baseline.2);
         say("--- VERDICT ---".into());
         say(format!(
             "clock_ticks={} render_completed={} ring_published={} delivery_takes={} \
              sink_shared_ok={} sink_png_ok={} worker_state={}",
             num("diag.clock_ticks"),
             num("diag.render_completed"),
-            num("diag.ring_published"),
-            num("diag.delivery_takes"),
+            ring,
+            delivery,
             num("diag.sink_shared_ok"),
             num("diag.sink_png_ok"),
             s.get("diag.worker_state").cloned().unwrap_or_default(),
         ));
         say(format!(
+            "live_delta render_requests=+{d_requests} ring_published=+{d_ring} \
+             delivery_takes=+{d_delivery} (baseline ring={} delivery={})",
+            baseline.0, baseline.1
+        ));
+        say(format!(
             "last_error={}",
             s.get("diag.last_error").cloned().unwrap_or_default()
         ));
+        // A live preview must advance frames PAST the boot stills. If the ring
+        // and delivery counters do not move during the driven playback window,
+        // the preview is frozen and this is a FAIL no matter how many clock
+        // ticks or render requests ran.
         say(
-            if num("diag.ring_published") > 1 && num("diag.delivery_takes") > 1 {
-                "RESULT=PASS (frames reached the ring and the delivery worker)"
+            if d_ring >= 3 && d_delivery >= 3 {
+                "RESULT=PASS (live playback advanced frames past the pre-play baseline)"
             } else {
-                "RESULT=FAIL (clock ran but frames did not reach the ring/delivery)"
+                "RESULT=FAIL (preview frozen: no frames advanced during live playback)"
             }
             .into(),
         );

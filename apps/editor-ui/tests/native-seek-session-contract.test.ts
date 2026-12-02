@@ -287,6 +287,9 @@ test("the rAF anchor clock stands down while seeking", () => {
 			anchor_epoch_ms: 0,
 			playback_rate: 1,
 			playing: true,
+			loop_enabled: false,
+			loop_in_ms: 0,
+			loop_out_ms: 1_600,
 		});
 		const t0 = performance.now();
 		assert.notEqual(stepNativePlayheadClock(t0), null, "precondition: clock runs");

@@ -1,5 +1,4 @@
 use crate::*;
-use std::sync::atomic::Ordering;
 use super::perf::*;
 
 /// Background decode warmer.
@@ -72,8 +71,12 @@ pub(crate) fn spawn_decode_warmer(app: tauri::AppHandle) {
                 // live tick misses until this thread respawns the stream, so
                 // every 100 ms of park is ~3 held frames. The drain itself is
                 // a lock + empty-vec check — negligible at 40 Hz.
+                // T6: wait on the waker's OWN counter. Passing
+                // `preview_generation` (a different counter) made the wait
+                // return immediately or park past an edge whenever the two
+                // diverged.
                 state.preview_waker.wait_for_change_timeout(
-                    state.preview_generation.load(Ordering::Acquire),
+                    state.preview_waker.generation(),
                     std::time::Duration::from_millis(25),
                 );
             }
