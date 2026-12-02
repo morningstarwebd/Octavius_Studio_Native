@@ -110,19 +110,69 @@ impl PlaybackEngine {
         self.transport.sequence = self.transport.sequence.wrapping_add(1);
     }
 
-    /// Advance clock by dt; applies mark-in/out loop clamp (TS loop behavior).
-    pub fn advance(&mut self, dt_ms: f64) {
+    /// True when a usable mark-in/out range is armed (`out > in`).
+    ///
+    /// This is the ONE owner of the loop predicate. The anchor sampler, the
+    /// legacy manual `tick`, and the desktop clock's end detection all consult
+    /// it, so the two position models can never disagree about whether
+    /// playback is looping. Previously the anchor model ignored loop entirely
+    /// while `tick` honoured it — the defect that made mark-in/out a no-op on
+    /// the live desktop clock.
+    pub fn is_looping(&self) -> bool {
+        self.is_looping_within(f64::MAX)
+    }
+
+    /// The loop out-point clamped into the current content: a loop cannot
+    /// extend past the end of the timeline, so the content end is the
+    /// effective bound. Derived, not written back — the configured out-point
+    /// survives a temporary content shrink.
+    fn effective_loop_out(&self, upper_ms: f64) -> f64 {
+        self.transport.loop_out_ms.min(upper_ms.max(0.0))
+    }
+
+    /// True when a usable loop exists after clamping `out` into content.
+    ///
+    /// This is the runtime predicate every position model uses: an out-point
+    /// beyond the content end is shortened to that end (wrap, not freeze), and
+    /// an in-point at/past the end has no usable span (park at the end).
+    pub fn is_looping_within(&self, upper_ms: f64) -> bool {
+        self.transport.loop_enabled && self.effective_loop_out(upper_ms) > self.transport.loop_in_ms
+    }
+
+    /// Fold a raw (unwrapped) position into the armed loop, clamped to content.
+    ///
+    /// Overshoot is preserved exactly like the legacy `advance`: the first
+    /// position past `out` maps to `in + (raw - out)`, so no frame is skipped
+    /// or repeated across the boundary. A no-op when no usable loop is armed.
+    fn loop_wrap(&self, raw: f64, upper_ms: f64) -> f64 {
+        if !self.is_looping_within(upper_ms) {
+            return raw;
+        }
+        let out = self.effective_loop_out(upper_ms);
+        if raw < out {
+            return raw;
+        }
+        let span = out - self.transport.loop_in_ms;
+        self.transport.loop_in_ms + (raw - out) % span
+    }
+
+    /// Advance clock by dt; applies the loop fold and the effective content
+    /// bound.
+    ///
+    /// `upper_ms` is the same bound `tick`, the sampler, and the desktop clock
+    /// use: a loop beyond the content end is shortened to it, and a
+    /// non-looping advance cannot run past it (the tick then parks at the end).
+    pub fn advance(&mut self, dt_ms: f64, upper_ms: f64) {
         if !self.transport.playing {
             return;
         }
-        let mut t = self.transport.playhead_ms + dt_ms * self.transport.playback_rate;
-        if self.transport.loop_enabled
-            && self.transport.loop_out_ms > self.transport.loop_in_ms
-            && t >= self.transport.loop_out_ms
-        {
-            t = self.transport.loop_in_ms + (t - self.transport.loop_out_ms);
-        }
-        self.transport.playhead_ms = t.max(0.0);
+        let next = self.transport.playhead_ms + dt_ms * self.transport.playback_rate;
+        let upper = upper_ms.max(0.0);
+        self.transport.playhead_ms = if self.is_looping_within(upper) {
+            self.loop_wrap(next, upper).max(0.0)
+        } else {
+            next.max(0.0).min(upper)
+        };
     }
 
     /// SET_PLAYING(true). Restart from 0 when parked at/past the end, so
@@ -142,8 +192,18 @@ impl PlaybackEngine {
     /// SET_PLAYING(false). Freezes the continuous position into `playhead_ms`
     /// before clearing the anchor, so pause cannot fall back to a stale
     /// pre-play position. Every pause is also a new transport transition.
-    pub fn pause(&mut self) {
-        self.transport.playhead_ms = self.current_raw_playhead_ms();
+    pub fn pause(&mut self, upper_ms: f64) {
+        // Freeze the position the user is actually looking at: while a loop
+        // is armed that is the wrapped position, not the runaway raw anchor
+        // (which would make the playhead jump to the content end on pause).
+        // A redundant pause must not move a position that is already frozen.
+        if self.transport.playing {
+            let upper = upper_ms.max(0.0);
+            self.transport.playhead_ms = self
+                .loop_wrap(self.current_raw_playhead_ms(), upper)
+                .max(0.0)
+                .min(upper);
+        }
         self.transport.playing = false;
         self.transport.anchor_playhead_ms = self.transport.playhead_ms;
         self.transport.anchor_instant = None;
@@ -219,10 +279,8 @@ impl PlaybackEngine {
         if !self.transport.playing {
             return false;
         }
-        self.advance(dt_ms);
-        if !(self.transport.loop_enabled && self.transport.loop_out_ms > self.transport.loop_in_ms)
-            && self.transport.playhead_ms >= upper_ms
-        {
+        self.advance(dt_ms, upper_ms);
+        if !self.is_looping_within(upper_ms) && self.transport.playhead_ms >= upper_ms {
             self.pause_at_end(upper_ms);
             return false;
         }
@@ -255,14 +313,22 @@ impl PlaybackEngine {
     /// the clock thread can sample at any cadence without stepping. While
     /// paused/stopped, it falls back to the frozen `playhead_ms`.
     ///
-    /// `upper_ms` is applied identically to [`Self::tick`]: the function
-    /// clamps to `[0, upper_ms]` and reports whether the playhead is still
-    /// inside content. Returning `current_playhead_ms().max(0.0).min(upper_ms)`
-    /// is what the preview render loop wants.
+    /// `upper_ms` is applied identically to [`Self::tick`]: while a usable loop
+    /// is armed the raw anchor is wrapped at the out point (see
+    /// [`Self::loop_wrap`]) and then clamped to `[0, upper_ms]`. The clock
+    /// thread can therefore sample a looping transport and never see the
+    /// playhead run to the content end.
     pub fn current_playhead_ms(&self, upper_ms: f64) -> f64 {
-        self.current_raw_playhead_ms()
-            .max(0.0)
-            .min(upper_ms.max(0.0))
+        let raw = self.current_raw_playhead_ms();
+        // The fold only applies while advancing. A paused transport keeps the
+        // frozen position (which `pause` already froze in wrapped space), so a
+        // seek to a position outside the loop does not silently jump on read.
+        let positioned = if self.transport.playing {
+            self.loop_wrap(raw, upper_ms)
+        } else {
+            raw
+        };
+        positioned.max(0.0).min(upper_ms.max(0.0))
     }
 
     /// Trim the running clock without starting a new transport transition.
@@ -316,7 +382,7 @@ mod tests {
         assert_eq!(e.transport.sequence, 1);
         assert_eq!(e.transport.playhead_ms, 500.0);
         // pause freezes the clock
-        e.pause();
+        e.pause(3000.0);
         assert_eq!(e.transport.sequence, 2);
         assert!(!e.tick(500.0, 3000.0));
         assert!(
@@ -364,7 +430,7 @@ mod tests {
         e.play(10_000.0);
         std::thread::sleep(std::time::Duration::from_millis(20));
         let expected = e.current_playhead_ms(10_000.0);
-        e.pause();
+        e.pause(10_000.0);
         assert!(!e.transport.playing);
         assert!(
             (e.transport.playhead_ms - expected).abs() < 5.0,
@@ -405,8 +471,206 @@ mod tests {
         e.transport.loop_in_ms = 0.0;
         e.transport.loop_out_ms = 1000.0;
         e.transport.playhead_ms = 900.0;
-        e.advance(200.0);
+        e.advance(200.0, 10_000.0);
         assert!(e.transport.playhead_ms < 1000.0);
+    }
+
+    #[test]
+    fn loop_wrap_preserves_overshoot_like_advance() {
+        // 900 + 300 = 1200 → out 1000, in 0, span 1000 → 200 (not 0).
+        let mut e = PlaybackEngine::new();
+        e.transport.playing = true;
+        e.transport.loop_enabled = true;
+        e.transport.loop_in_ms = 0.0;
+        e.transport.loop_out_ms = 1000.0;
+        e.transport.playhead_ms = 900.0;
+        e.advance(300.0, 10_000.0);
+        assert!(
+            (e.transport.playhead_ms - 200.0).abs() < 1e-9,
+            "wrap must preserve overshoot, got {}",
+            e.transport.playhead_ms
+        );
+
+        // Exact out point: landing on `out` maps to `in` (0), not `out`.
+        let mut e = PlaybackEngine::new();
+        e.transport.playing = true;
+        e.transport.loop_enabled = true;
+        e.transport.loop_in_ms = 0.0;
+        e.transport.loop_out_ms = 1000.0;
+        e.transport.playhead_ms = 900.0;
+        e.advance(100.0, 10_000.0);
+        assert!(
+            e.transport.playhead_ms.abs() < 1e-9,
+            "landing exactly on out must wrap to in, got {}",
+            e.transport.playhead_ms
+        );
+    }
+
+    #[test]
+    fn anchor_sample_wraps_into_the_armed_loop() {
+        // The live desktop clock samples `current_playhead_ms`, not `advance`.
+        // Before the fix that function clamped to [0, upper] and never wrapped,
+        // so a 600→1600 mark ran to the content end and paused.
+        let mut e = PlaybackEngine::new();
+        e.set_loop(true, 0.0, 1000.0);
+        e.transport.playing = true;
+        e.transport.anchor_playhead_ms = 1500.0;
+        e.transport.anchor_instant = Some(std::time::Instant::now());
+        e.transport.playhead_ms = 1500.0;
+        let p = e.current_playhead_ms(2000.0);
+        assert!(
+            (0.0..1000.0).contains(&p),
+            "anchor sample must wrap into [in,out), got {p}"
+        );
+        assert!(
+            (p - 500.0).abs() < 50.0,
+            "1500 at out=1000 wraps to ~500, got {p}"
+        );
+    }
+
+    #[test]
+    fn anchor_sample_does_not_wrap_without_a_usable_loop() {
+        // Disabled loop, and the degenerate out<=in: both must report the raw
+        // clamped position (no silent wrap).
+        for (enabled, out) in [(false, 1000.0), (true, 0.0)] {
+            let mut e = PlaybackEngine::new();
+            e.set_loop(enabled, 0.0, out);
+            e.transport.playing = true;
+            e.transport.anchor_playhead_ms = 1500.0;
+            e.transport.anchor_instant = Some(std::time::Instant::now());
+            e.transport.playhead_ms = 1500.0;
+            let p = e.current_playhead_ms(2000.0);
+            assert!(
+                (p - 1500.0).abs() < 50.0,
+                "no usable loop must not wrap (enabled={enabled}, out={out}), got {p}"
+            );
+        }
+    }
+
+    #[test]
+    fn pause_freezes_the_wrapped_loop_position() {
+        // Pausing mid-loop must freeze where the user is looking, not the
+        // runaway raw anchor (which would jump to the content end on resume).
+        let mut e = PlaybackEngine::new();
+        e.set_loop(true, 0.0, 1000.0);
+        e.transport.playing = true;
+        e.transport.anchor_playhead_ms = 1200.0;
+        e.transport.anchor_instant = Some(std::time::Instant::now());
+        e.transport.playhead_ms = 1200.0;
+        e.pause(2000.0);
+        assert!(!e.transport.playing);
+        assert!(
+            e.transport.playhead_ms < 1000.0,
+            "pause must freeze the wrapped position, got {}",
+            e.transport.playhead_ms
+        );
+        assert!(
+            (e.transport.playhead_ms - 200.0).abs() < 50.0,
+            "1200 at out=1000 freezes near 200, got {}",
+            e.transport.playhead_ms
+        );
+    }
+
+    #[test]
+    fn is_looping_requires_a_non_empty_range() {
+        let mut e = PlaybackEngine::new();
+        assert!(!e.is_looping());
+        e.set_loop(true, 500.0, 500.0);
+        assert!(!e.is_looping(), "in == out is not a usable loop");
+        e.set_loop(true, 600.0, 500.0);
+        assert!(!e.is_looping(), "out < in is not a usable loop");
+        e.set_loop(true, 0.0, 1600.0);
+        assert!(e.is_looping());
+    }
+
+    #[test]
+    fn loop_out_beyond_content_wraps_at_content_end() {
+        // A loop whose configured out-point lies past the current content end
+        // must wrap at that end while the span stays positive, never freeze.
+        let mut e = PlaybackEngine::new();
+        e.transport.playing = true;
+        e.set_loop(true, 0.0, 1000.0);
+        e.transport.playhead_ms = 500.0;
+        // Content shrinks to 600: effective out = min(1000, 600) = 600.
+        assert!(e.is_looping_within(600.0));
+        e.advance(200.0, 600.0);
+        assert!(
+            e.transport.playhead_ms < 600.0,
+            "advance past the effective out must wrap, got {}",
+            e.transport.playhead_ms
+        );
+        assert!(
+            (e.transport.playhead_ms - 100.0).abs() < 1e-9,
+            "700 at effective out=600 wraps to 100, got {}",
+            e.transport.playhead_ms
+        );
+        // The configured out-point is derived, not destroyed: a later content
+        // regrow restores the original span.
+        assert_eq!(
+            e.transport.loop_out_ms, 1000.0,
+            "effective clamping must not rewrite the configured out-point"
+        );
+    }
+
+    #[test]
+    fn loop_in_at_or_past_content_end_parks_at_content_end() {
+        // No usable span once the content shrinks below the in-point: the loop
+        // is unusable, so playback clamps to the content end instead of
+        // freezing at a position the content no longer contains.
+        let mut e = PlaybackEngine::new();
+        e.transport.playing = true;
+        e.set_loop(true, 800.0, 1000.0);
+        e.transport.playhead_ms = 500.0;
+        assert!(
+            !e.is_looping_within(600.0),
+            "in-point past the content end has no usable span"
+        );
+        e.advance(200.0, 600.0);
+        assert!(
+            (e.transport.playhead_ms - 600.0).abs() < 1e-9,
+            "an unusable loop must clamp to the content end, got {}",
+            e.transport.playhead_ms
+        );
+        // The tick that reaches the end parks there rather than spinning.
+        assert!(!e.tick(16.0, 600.0), "parked at the content end");
+        assert!(!e.transport.playing);
+        assert!((e.transport.playhead_ms - 600.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn advance_without_a_loop_clamps_to_content_upper() {
+        let mut e = PlaybackEngine::new();
+        e.transport.playing = true;
+        e.transport.playhead_ms = 500.0;
+        e.advance(200.0, 600.0);
+        assert!(
+            (e.transport.playhead_ms - 600.0).abs() < 1e-9,
+            "no loop → advance clamps to upper, got {}",
+            e.transport.playhead_ms
+        );
+    }
+
+    #[test]
+    fn redundant_pause_does_not_move_a_frozen_position() {
+        // A second pause (e.g. the clock parking at the end just after a
+        // command pause) must not re-fold an already-frozen position.
+        let mut e = PlaybackEngine::new();
+        e.set_loop(true, 0.0, 1000.0);
+        e.transport.playing = true;
+        e.transport.anchor_playhead_ms = 1200.0;
+        e.transport.anchor_instant = Some(std::time::Instant::now());
+        e.transport.playhead_ms = 1200.0;
+        e.pause(2000.0);
+        let frozen = e.transport.playhead_ms;
+        assert!(
+            (frozen - 200.0).abs() < 50.0,
+            "the first pause freezes the wrapped position, got {frozen}"
+        );
+        e.pause(2000.0);
+        assert_eq!(
+            e.transport.playhead_ms, frozen,
+            "a redundant pause must not move a position that is already frozen"
+        );
     }
 
     // ── monotonic anchor ─────────────────────────────────────────────────
@@ -448,7 +712,7 @@ mod tests {
         );
         // Without the anchor (paused), the value freezes — even though wall
         // time keeps passing.
-        e.pause();
+        e.pause(10_000.0);
         let frozen = e.current_playhead_ms(10_000.0);
         std::thread::sleep(std::time::Duration::from_millis(5));
         let still_frozen = e.current_playhead_ms(10_000.0);
@@ -554,7 +818,7 @@ mod tests {
             "resumed clock must read ~2000ms at the new origin; got {now}"
         );
         // Paused seek stays paused (the other half of the contract).
-        e.pause();
+        e.pause(10_000.0);
         e.seek(3000.0, 10_000.0);
         assert!(!e.transport.playing);
         assert!((e.current_playhead_ms(10_000.0) - 3000.0).abs() < 1e-9);
