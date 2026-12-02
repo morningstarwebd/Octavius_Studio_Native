@@ -19,6 +19,15 @@ impl PlaybackPreroll {
     }
 }
 
+/// Identity allocated for ONE IPC still request before it enters the render
+/// scheduler (T1). The worker consumes this epoch instead of mutating the
+/// generation, so a request can never cancel itself.
+pub(crate) struct StillEpoch {
+    pub(crate) generation: u64,
+    pub(crate) revision: u64,
+    pub(crate) cancel: Arc<std::sync::atomic::AtomicBool>,
+}
+
 /// Play must start from a rendered frame; if the pipeline cannot produce one
 /// (broken media, disabled worker, cold snapshot that never completes), play
 /// still starts — bounded, so latency never becomes a lock.
@@ -592,9 +601,11 @@ impl AppState {
         self.bump_preview_generation_locked();
     }
 
-    /// Caller holds `publish_gate`. Used by transitions that must move the
-    /// snapshot revision and the generation inside ONE publish boundary.
-    fn bump_preview_generation_locked(&self) {
+    /// Caller holds `publish_gate`. Advance the live generation and cancel
+    /// in-flight live work. It deliberately does NOT touch the armed preroll:
+    /// each caller decides whether this boundary supersedes the play INTENT
+    /// (transport) or only the prerolled pixels (content edit).
+    fn advance_preview_generation_locked(&self) -> u64 {
         // Only the LIVE operation is superseded. Stills own `preview_cancel`
         // and remain valid until their own token is cancelled; a transport
         // transition must not abort an independent still render.
@@ -608,24 +619,47 @@ impl AppState {
             current_rev,
             crate::commands::preview::RENDER_SUPERSEDED_MESSAGE,
         );
-        // PR2: a bump is a transport-level transition (pause, stop, seek, a
-        // newer arm, promotion). Any armed play-preroll request's identity is
-        // now officially stale, so drop it here rather than waiting for the
-        // preroll loop's next generation check — an explicitly disarmed
-        // request must not keep the render worker rendering preroll frames
-        // its ready-check could no longer satisfy.
+        next_gen
+    }
+
+    /// Transport-boundary bump. A pause/stop/seek/newer arm/promotion
+    /// supersedes the play INTENT, so any armed play-preroll request's identity
+    /// is now officially stale and it is dropped here rather than waiting for
+    /// the preroll loop's next generation check — an explicitly disarmed
+    /// request must not keep the render worker rendering preroll frames its
+    /// ready-check could no longer satisfy.
+    ///
+    /// A content edit is NOT a transport boundary; it uses
+    /// [`Self::supersede_preview_for_edit`], which keeps the pending play and
+    /// retargets it at the new pixels.
+    fn bump_preview_generation_locked(&self) {
+        self.advance_preview_generation_locked();
         *self.playback_preroll.lock() = None;
         preview_diag::diag().wake_notify();
         self.preview_waker.notify();
     }
 
-    /// Drop an armed play-preroll request if it is still the armed one. Called
-    /// when the request became stale (its generation was superseded) so a
-    /// later transition can arm its own from a clean field.
-    pub fn discard_playback_preroll(&self, expected: &PlaybackPreroll) {
+    /// Re-target an armed play-preroll request at a newer render identity,
+    /// preserving its deadline (`started`).
+    ///
+    /// Called when the content moved under a pending play (an edit or a
+    /// revision invalidation). The play INTENT is unchanged — only the frame it
+    /// will start on is newer — so the bounded `PREROLL_MAX_WAIT` keeps running
+    /// from the original arm instant. Identity-checked: if the slot was cleared
+    /// or replaced by a transport transition between the caller's read and this
+    /// call, nothing changes and the caller's next read observes that.
+    pub(crate) fn retarget_playback_preroll(
+        &self,
+        expected: &PlaybackPreroll,
+        generation: u64,
+        revision: u64,
+    ) {
         let mut slot = self.playback_preroll.lock();
-        if slot.as_ref() == Some(expected) {
-            *slot = None;
+        if let Some(current) = slot.as_mut() {
+            if current == expected {
+                current.generation = generation;
+                current.revision = revision;
+            }
         }
     }
 
@@ -657,20 +691,34 @@ impl AppState {
     /// separately, then call this: stale snapshot plus superseded generation,
     /// so an in-flight render is cancelled at its next stage boundary and
     /// parked workers wake to target the edited project. A bare snapshot
-    /// invalidate here would leave the old generation live ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the "edit does
+    /// invalidate here would leave the old generation live — the "edit does
     /// not appear in native preview" failure.
+    ///
+    /// Unlike a transport transition, an edit must NOT cancel a pending Play:
+    /// it supersedes the prerolled PIXELS, not the play INTENT. The armed
+    /// request is therefore retargeted at the new generation/revision (keeping
+    /// its original deadline) and the preroll loop keeps driving toward
+    /// promotion. Stale-frame protection is preserved — readiness still
+    /// requires the ring frame to match the NEW identity exactly.
     pub fn supersede_preview_for_edit(&self) {
         let _publish_gate = self.publish_gate.lock();
         self.preview_snapshot.invalidate();
+        let revision = self.preview_snapshot.revision();
         // Keep the cache era locked to the snapshot revision (same rule as
         // `note_preview_content_edit`, on the explicit-transition boundary);
         // the live worker's cache-insert guard compares against exactly this
         // revision, so any invalidate that skips the alignment would wedge
         // inserts until an unrelated edit moved them again.
-        self.frame_cache
-            .lock()
-            .set_revision(self.preview_snapshot.revision());
-        self.bump_preview_generation_locked();
+        self.frame_cache.lock().set_revision(revision);
+        let next_gen = self.advance_preview_generation_locked();
+        // Retarget a pending play instead of dropping it. The loop also
+        // self-heals on any identity it observes, but doing it here removes a
+        // beat of latency and keeps the invariant local to the bump.
+        if let Some(req) = self.playback_preroll.lock().as_mut() {
+            req.generation = next_gen;
+            req.revision = revision;
+        }
+        preview_diag::diag().wake_notify();
         // Wake the snapshot rebuilder thread so it starts rebuilding the
         // snapshot and opening new media providers without waiting the 6s retry timeout.
         self.preview_waker.notify();
@@ -682,6 +730,19 @@ impl AppState {
         if let Some(service) = self.preview_render.get() {
             service.shared.gate.wake();
         }
+    }
+
+    /// Content-history restore boundary (undo / redo / batch rollback).
+    ///
+    /// A history restore is a CONTENT boundary, not a transport boundary: the
+    /// play INTENT survives, only the pixels it will start on moved. It
+    /// therefore takes the same non-clearing path as an edit — snapshot
+    /// invalidated, generation advanced, an armed preroll retargeted at the
+    /// restored identity with its original deadline kept — instead of
+    /// `invalidate_render_caches`, which drops the armed request. Project
+    /// replacement / import still use `invalidate_render_caches`.
+    pub fn supersede_preview_for_history_restore(&self) {
+        self.supersede_preview_for_edit();
     }
 
     /// Content-edit boundary for high-frequency edits (effect-slider ticks,
@@ -754,9 +815,51 @@ impl AppState {
             current_rev,
             crate::commands::preview::RENDER_SUPERSEDED_MESSAGE,
         );
+        // T7: a paused still must not stay parked behind a live-underrun gate
+        // that only a PUBLISH can clear. Requesting a still is itself proof
+        // that still work is wanted now.
+        self.still_executor.set_live_underrun(false);
         *self.playback_preroll.lock() = None;
         preview_diag::diag().wake_notify();
         self.preview_waker.notify();
+    }
+
+    /// Allocate the identity for an IPC still request *before* it is submitted.
+    ///
+    /// T1 fix: the scheduler admits a job under a generation snapshot. The old
+    /// code submitted under generation N, then the worker called
+    /// `bump_still_generation()` (N → N+1), whose `cancel_obsolete(N+1)` then
+    /// cancelled the very job that had just bumped — a deterministic
+    /// self-cancel that surfaced as "superseded" stills on pause and scrub.
+    ///
+    /// The bump now happens here, before submission, so the job is admitted
+    /// with the new generation and the worker never moves it. Transport
+    /// validation stays inside the same `transport_gate` hold so a pause
+    /// position and its generation advance are atomic.
+    pub(crate) fn begin_still_request(
+        &self,
+        time_ms: f64,
+        transport_still: bool,
+    ) -> Result<StillEpoch, String> {
+        let _transition = self.transport_gate.lock();
+        if transport_still {
+            let transport = self.playback.lock().transport;
+            if transport.playing
+                || self.playback_preroll.lock().is_some()
+                || (transport.playhead_ms - time_ms).abs() > 0.5
+            {
+                return Err(crate::commands::preview::RENDER_SUPERSEDED_MESSAGE.to_string());
+            }
+        }
+        self.bump_still_generation();
+        self.cancel_still_render();
+        Ok(StillEpoch {
+            generation: self.preview_generation.load(Ordering::Acquire),
+            revision: self.preview_snapshot.revision(),
+            // `cancel_still_render` just set the current flag; this replaces it
+            // with a fresh unset token for THIS request.
+            cancel: self.cancel_flag_for_still(),
+        })
     }
 
     /// Cancellation flag for a starting still render: the current flag,
