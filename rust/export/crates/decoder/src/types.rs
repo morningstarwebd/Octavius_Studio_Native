@@ -657,6 +657,16 @@ pub trait FrameProvider: Send + Sync {
         preview_decode_config()
     }
 
+    /// Loop-range hint for live playback, in this provider's SOURCE timebase.
+    ///
+    /// With a loop armed, the frames inside `[start, end)` are guaranteed to be
+    /// requested again after a wrap. A provider that keeps decoded frames may
+    /// retain them so the wrap is served from memory instead of repositioning
+    /// the stream (a backward seek costs 10–70 ms and is the measured per-wrap
+    /// underrun). `None` clears the hint. The default keeps nothing: a
+    /// one-shot or stateless provider has no store to retain into.
+    fn set_loop_range(&self, _range: Option<(f64, f64)>) {}
+
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame>;
     fn duration_ms(&self) -> f64 {
         0.0
