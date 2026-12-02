@@ -245,9 +245,13 @@ impl AppState {
     pub(crate) fn transport_pause(&self) -> TransportState {
         let _transition = self.transport_gate.lock();
         self.bump_audio_transition_seq();
+        // Fold against the same effective content/loop bound every other
+        // position path uses, so pausing a looping transport freezes where
+        // the user is looking rather than at a stale content end.
+        let upper = content_upper_ms(self);
         let t = {
             let mut pb = self.playback.lock();
-            pb.pause();
+            pb.pause(upper);
             pb.transport
         };
         {
@@ -522,9 +526,16 @@ impl AppState {
     /// Configure mark-in/out loop. Transport-local ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â there is no Store command
     /// for loop, so it is intentionally not mirrored into the project.
     pub(crate) fn transport_set_loop(&self, enabled: bool, in_ms: f64, out_ms: f64) -> TransportState {
+        // Read the content bound before taking the playback lock (lock order:
+        // store → playback, never the reverse). The engine keeps the
+        // configured out-point; the wire snapshot exposes the effective one so
+        // the browser fold cannot disagree about where the loop ends.
+        let upper = content_upper_ms(self);
         let mut pb = self.playback.lock();
         pb.set_loop(enabled, in_ms, out_ms);
-        pb.transport
+        let mut t = pb.transport;
+        t.loop_out_ms = t.loop_out_ms.min(upper.max(0.0));
+        t
     }
 
     /// One manual clock tick (the UI-driven alternative to the clock thread).
@@ -654,8 +665,7 @@ impl AppState {
     }
 
     pub(crate) fn preview_configure(&self, enabled: bool, width: u32, height: u32) -> PreviewConfig {
-        let (w, h) = if width == 0 || height == 0 {
-            let geometry = {
+        let (w, h) = if width == 0 || height == 0 {            let geometry = {
                 let s = self.store.lock();
                 let (canvas_width, canvas_height) = select_canvas(&s.project);
                 SequenceGeometry::new(
@@ -679,6 +689,34 @@ impl AppState {
             (w, h)
         } else {
             PreviewConfig::clamp_dimensions(width, height)
+        };
+        // TEST-ONLY transport override. The transport size is normally
+        // display-driven (monitor CSS box × zoom × dpr, then the quality cap),
+        // which makes it impossible to exercise a 1080p transport from a
+        // harness on a small window. This lever replaces the REQUESTED size
+        // only — aspect preserved, the same clamp applied — so every
+        // downstream stage (decode edge, raster, readback) sees a genuine
+        // 1920-wide request rather than a faked measurement.
+        let (w, h) = match forced_transport_edge() {
+            Some(edge) => {
+                let (fw, fh) = scale_to_edge(w, h, edge);
+                static REPORTED: std::sync::atomic::AtomicU32 =
+                    std::sync::atomic::AtomicU32::new(0);
+                let key = fw << 16 | fh;
+                if REPORTED.swap(key, std::sync::atomic::Ordering::Relaxed) != key {
+                    tracing::warn!(
+                        target: "native_preview",
+                        requested_w = w,
+                        requested_h = h,
+                        forced_w = fw,
+                        forced_h = fh,
+                        edge,
+                        "OCTAVIUS_PREVIEW_TRANSPORT_EDGE is overriding the transport size (test lever)"
+                    );
+                }
+                (fw, fh)
+            }
+            None => (w, h),
         };
         let cfg = PreviewConfig {
             enabled,
