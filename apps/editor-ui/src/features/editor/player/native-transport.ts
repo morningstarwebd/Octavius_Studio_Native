@@ -97,15 +97,24 @@ export interface NativePlaybackAnchor {
 	playback_rate: number;
 	/** True iff the transport is currently playing at the anchor moment. */
 	playing: boolean;
+	/** True iff a mark-in/out loop was armed at the anchor moment. */
+	loop_enabled: boolean;
+	/** Loop in-point (ms) at the anchor moment. */
+	loop_in_ms: number;
+	/** Loop out-point (ms) at the anchor moment. */
+	loop_out_ms: number;
 }
 
-/** The five wire fields, used by the contract test to detect drift. */
+/** The eight wire fields, used by the contract test to detect drift. */
 export const NATIVE_ANCHOR_FIELDS = [
 	"sequence",
 	"anchor_playhead_ms",
 	"anchor_epoch_ms",
 	"playback_rate",
 	"playing",
+	"loop_enabled",
+	"loop_in_ms",
+	"loop_out_ms",
 ] as const satisfies readonly (keyof NativePlaybackAnchor)[];
 
 export type NativeAnchorListener = (anchor: NativePlaybackAnchor) => void;
