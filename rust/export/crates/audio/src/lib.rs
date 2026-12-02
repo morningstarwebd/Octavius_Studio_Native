@@ -48,6 +48,34 @@ static DECODED_AUDIO_CACHE: std::sync::LazyLock<Mutex<HashMap<PathBuf, DecodedCa
 
 const MAX_CACHE_BYTES: usize = 128 * 1024 * 1024; // 128 MB
 
+/// True when a Symphonia track carries audio codec parameters.
+///
+/// `default_track()` returns the first track regardless of kind, which for
+/// MP4/MOV/WebM is often the video track — creating an audio decoder for it
+/// fails and the clip plays silent (A1). Audio tracks are the ones with a
+/// channel layout / sample rate.
+fn is_audio_track(track: &symphonia::core::formats::Track) -> bool {
+    track.codec_params.channels.is_some() || track.codec_params.sample_rate.is_some()
+}
+
+/// Choose a decodable audio track: the format's default when it really is
+/// audio, otherwise the first audio track. `None` means the container has no
+/// audio stream (a valid video-only file).
+fn select_audio_track(
+    tracks: &[symphonia::core::formats::Track],
+    default_id: Option<u32>,
+) -> Option<&symphonia::core::formats::Track> {
+    if let Some(id) = default_id {
+        if let Some(track) = tracks
+            .iter()
+            .find(|track| track.id == id && is_audio_track(track))
+        {
+            return Some(track);
+        }
+    }
+    tracks.iter().find(|track| is_audio_track(track))
+}
+
 /// Reserve room for `frames * channels` samples before appending a decoded
 /// packet. `try_reserve` reports allocation failure as an error we can return;
 /// plain `Vec::push` growth aborts the process on failure, which is exactly
@@ -657,10 +685,11 @@ impl AudioMixer {
 
         let mut format_reader = probed.format;
 
-        let track = format_reader
-            .default_track()
-            .context("No audio tracks found")?;
-
+        let track = select_audio_track(
+            format_reader.tracks(),
+            format_reader.default_track().map(|track| track.id),
+        )
+        .context("No audio tracks found")?;
         let track_id = track.id;
         let codec_params = track.codec_params.clone();
 
@@ -722,7 +751,74 @@ impl AudioMixer {
     /// Decode only the `[start_ms, end_ms]` source range of an audio file when
     /// bounded (avoiding full-file PCM materialization for short subclips of
     /// long media). Returns `(DecodedAudioData, actual_start_ms)`.
+    ///
+    /// A1: Symphonia first, then the shared FFmpeg fallback. Containers it
+    /// cannot probe (TS/AVI) or whose first track is video used to fail into
+    /// silence; the fallback decodes the whole file and slices the requested
+    /// window so a valid file can no longer become a silent clip.
     pub fn decode_audio_range(
+        &self,
+        path: &Path,
+        start_ms: f64,
+        end_ms: Option<f64>,
+    ) -> Result<(DecodedAudioData, f64)> {
+        match self.decode_audio_range_symphonia(path, start_ms, end_ms) {
+            Ok(decoded) => Ok(decoded),
+            Err(symphonia_err) => {
+                debug!(
+                    "symphonia could not decode range of {} ({symphonia_err:#}); retrying via ffmpeg",
+                    path.display()
+                );
+                Self::decode_audio_range_ffmpeg(path, start_ms, end_ms).with_context(|| {
+                    format!(
+                        "Failed to decode audio range {} (in-process decoder: {symphonia_err:#})",
+                        path.display()
+                    )
+                })
+            }
+        }
+    }
+
+    /// Slice a range out of the full-file FFmpeg decode. Only used as the
+    /// fallback for containers/codecs Symphonia does not carry.
+    fn decode_audio_range_ffmpeg(
+        path: &Path,
+        start_ms: f64,
+        end_ms: Option<f64>,
+    ) -> Result<(DecodedAudioData, f64)> {
+        let decoded = ner_decoder::decode_audio_via_ffmpeg(path)?;
+        let sample_rate = decoded.sample_rate;
+        let channels = decoded.channels as usize;
+        if sample_rate == 0 || channels == 0 {
+            anyhow::bail!("ffmpeg returned no audio stream for {}", path.display());
+        }
+        let total_frames = decoded.data.len() / channels;
+        let start_frame = (((start_ms.max(0.0) / 1000.0) * sample_rate as f64).round() as usize)
+            .min(total_frames);
+        let end_frame = end_ms
+            .map(|end| {
+                (((end.max(0.0) / 1000.0) * sample_rate as f64).round() as usize)
+                    .min(total_frames)
+            })
+            .unwrap_or(total_frames)
+            .max(start_frame);
+        let samples = decoded.data[start_frame * channels..end_frame * channels].to_vec();
+        let duration_secs =
+            samples.len() as f64 / (sample_rate as f64 * channels as f64);
+        let actual_start_ms =
+            start_frame as f64 * 1000.0 / sample_rate as f64;
+        Ok((
+            DecodedAudioData {
+                sample_rate,
+                channels: decoded.channels,
+                samples,
+                duration_secs,
+            },
+            actual_start_ms,
+        ))
+    }
+
+    fn decode_audio_range_symphonia(
         &self,
         path: &Path,
         start_ms: f64,
@@ -745,9 +841,11 @@ impl AudioMixer {
             .context("Failed to probe audio format")?;
 
         let mut format_reader = probed.format;
-        let track = format_reader
-            .default_track()
-            .context("No audio tracks found")?;
+        let track = select_audio_track(
+            format_reader.tracks(),
+            format_reader.default_track().map(|track| track.id),
+        )
+        .context("No audio tracks found")?;
         let track_id = track.id;
         let codec_params = track.codec_params.clone();
         let time_base = codec_params.time_base;
@@ -1469,5 +1567,39 @@ mod tests {
         );
         let peak = decoded.samples.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
         assert!(peak > 0.1, "decoded range should contain audible sine wave, peak={peak}");
+    }
+
+    // ── A1: an audio decoder must bind to an AUDIO track, not track[0] ────
+    fn symphonia_track(id: u32, audio: bool) -> symphonia::core::formats::Track {
+        let mut params = symphonia::core::codecs::CodecParameters::new();
+        if audio {
+            params.with_sample_rate(48_000).with_channels(
+                symphonia::core::audio::Channels::FRONT_LEFT
+                    | symphonia::core::audio::Channels::FRONT_RIGHT,
+            );
+        }
+        symphonia::core::formats::Track::new(id, params)
+    }
+
+    #[test]
+    fn audio_track_selection_skips_a_default_video_track() {
+        // MP4/MOV/WebM often list video first, and `default_track()` returns
+        // it; binding an audio decoder to it failed into silence.
+        let tracks = [symphonia_track(1, false), symphonia_track(2, true)];
+        let chosen = select_audio_track(&tracks, Some(1)).expect("audio track found");
+        assert_eq!(chosen.id, 2, "must skip the video track even when it is default");
+    }
+
+    #[test]
+    fn audio_track_selection_prefers_the_default_audio_track() {
+        let tracks = [symphonia_track(1, true), symphonia_track(2, true)];
+        let chosen = select_audio_track(&tracks, Some(2)).expect("audio track found");
+        assert_eq!(chosen.id, 2);
+    }
+
+    #[test]
+    fn audio_track_selection_reports_video_only_containers() {
+        let tracks = [symphonia_track(1, false)];
+        assert!(select_audio_track(&tracks, Some(1)).is_none());
     }
 }
