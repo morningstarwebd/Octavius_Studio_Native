@@ -281,6 +281,7 @@ impl AppState {
             reason,
             still_quality,
             None,
+            None,
         )
     }
 
@@ -298,6 +299,12 @@ impl AppState {
         reason: Option<&str>,
         still_quality: Option<&str>,
         job_cancel: Option<&crate::state::render_scheduler::RenderCancelToken>,
+        // T1: identity allocated by `begin_still_request` before the scheduler
+        // admitted this job. `Some` means the generation was already advanced
+        // for this request and must NOT be bumped here (that bumped-then-
+        // cancelled the job itself). `None` is the synchronous test/legacy
+        // path, which keeps the self-contained allocation below.
+        epoch: Option<StillEpoch>,
     ) -> Result<RenderedFrameView, String> {
         use crate::state::render_scheduler::CancelCheckpoint;
         let check_cancel = |cp: CancelCheckpoint| -> Result<(), String> {
@@ -315,26 +322,29 @@ impl AppState {
             PreviewConfig::clamp_dimensions(width, height)
         };
         let transport_still = reason == Some("transport");
-        let (generation, revision, cancel) = {
-            // A delayed Pause IPC must not invalidate the preroll of the Play
-            // gesture that followed it, or replace a newer paused position.
-            let _transition = self.transport_gate.lock();
-            if transport_still {
-                let transport = self.playback.lock().transport;
-                if transport.playing
-                    || self.playback_preroll.lock().is_some()
-                    || (transport.playhead_ms - time_ms).abs() > 0.5
-                {
-                    return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+        let (generation, revision, cancel) = match epoch {
+            Some(epoch) => (epoch.generation, epoch.revision, epoch.cancel),
+            None => {
+                // A delayed Pause IPC must not invalidate the preroll of the Play
+                // gesture that followed it, or replace a newer paused position.
+                let _transition = self.transport_gate.lock();
+                if transport_still {
+                    let transport = self.playback.lock().transport;
+                    if transport.playing
+                        || self.playback_preroll.lock().is_some()
+                        || (transport.playhead_ms - time_ms).abs() > 0.5
+                    {
+                        return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+                    }
                 }
+                self.bump_still_generation();
+                self.cancel_still_render();
+                (
+                    self.preview_generation.load(Ordering::Acquire),
+                    self.preview_snapshot.revision(),
+                    self.cancel_flag_for_still(),
+                )
             }
-            self.bump_still_generation();
-            self.cancel_still_render();
-            (
-                self.preview_generation.load(Ordering::Acquire),
-                self.preview_snapshot.revision(),
-                self.cancel_flag_for_still(),
-            )
         };
         // Reason-derived quality base (the full display-need ladder runs after
         // the snapshot build): gesture intermediates render Half, everything
