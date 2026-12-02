@@ -973,6 +973,122 @@ fn live_transition_holds_when_the_outgoing_tail_is_not_decoded_yet() {
     );
 }
 
+/// R1: a BETWEEN (two-layer) dissolve must not publish a darkened blend when
+/// one layer has no frame.
+///
+/// The live worker only holds its last complete composite if the renderer
+/// RECORDS the miss, so a missing INCOMING side must record exactly one live
+/// underrun and must never run the blocking recovery ladder.
+///
+/// This is the symmetric partner of
+/// `live_transition_holds_when_the_outgoing_tail_is_not_decoded_yet`, but it
+/// exercises the REAL two-layer opacity path: both clips are present and the
+/// clip deliberately carries NO `transition_kind`, matching `transition_eval`,
+/// which "never stamps" BETWEEN dissolves (`core.rs`: "BETWEEN dissolves are
+/// never stamped").
+#[test]
+fn live_two_layer_dissolve_holds_when_the_incoming_head_is_missing() {
+    struct ProbeProvider {
+        ready: bool,
+        get_calls: std::sync::Mutex<usize>,
+        peeks: std::sync::Mutex<Vec<f64>>,
+    }
+    impl FrameProvider for ProbeProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            *self.get_calls.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            // The stall this test proves is avoided.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data: vec![50, 100, 50, 255].repeat(16),
+                pts_ms: time_ms,
+                synthetic: false,
+            })
+        }
+        fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+            self.peeks
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(time_ms);
+            if !self.ready {
+                return None;
+            }
+            Some(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data: vec![50, 100, 50, 255].repeat(16),
+                pts_ms: time_ms,
+                synthetic: false,
+            })
+        }
+    }
+    let outgoing_provider = Arc::new(ProbeProvider {
+        ready: true,
+        get_calls: std::sync::Mutex::new(0),
+        peeks: std::sync::Mutex::new(Vec::new()),
+    });
+    let incoming_provider = Arc::new(ProbeProvider {
+        ready: false, // the incoming head has not been decoded yet
+        get_calls: std::sync::Mutex::new(0),
+        peeks: std::sync::Mutex::new(Vec::new()),
+    });
+    let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    providers.insert(
+        "live://a.mp4".to_string(),
+        outgoing_provider.clone() as Arc<dyn FrameProvider>,
+    );
+    providers.insert(
+        "live://b.mp4".to_string(),
+        incoming_provider.clone() as Arc<dyn FrameProvider>,
+    );
+
+    // Halfway through a BETWEEN cross-dissolve: two opacity-0.5 layers, and no
+    // `transition_kind` (the evaluator never stamps it for BETWEEN dissolves).
+    let mut outgoing = temporal_media_clip("live://a.mp4", 500.0, vec![]);
+    outgoing.clip_id = "clip-out".to_string();
+    outgoing.transition_opacity = 0.5;
+    let mut incoming = temporal_media_clip("live://b.mp4", 500.0, vec![]);
+    incoming.clip_id = "clip-in".to_string();
+    incoming.transition_opacity = 0.5;
+    let frame = EvaluatedFrame {
+        global_grading: Default::default(),
+        clips: vec![outgoing, incoming],
+        frame_index: 300,
+        time_ms: 1000.0,
+        background_color: Some([0, 0, 0, 255]),
+    };
+
+    let renderer = TimelineRenderer::new(4, 4);
+    renderer.set_live_nonblocking(true);
+    let started = std::time::Instant::now();
+    let _ = renderer
+        .render_frame_timed(&frame, &providers)
+        .expect("a dissolve with one missing layer must still complete the frame");
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(50),
+        "an un-decoded dissolve layer must not trigger the blocking ladder",
+    );
+    assert_eq!(
+        *incoming_provider
+            .get_calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()),
+        0,
+        "the missing incoming layer must be peeked, never fetched",
+    );
+    assert_eq!(
+        renderer.take_live_underruns(),
+        1,
+        "one missing dissolve layer must record exactly one live underrun so \
+         the worker holds its last complete composite instead of publishing a \
+         darkened blend",
+    );
+}
+
 #[test]
 fn live_temporal_neighbour_never_blocks() {
     // A temporal effect looks at ANOTHER frame. In live mode that
