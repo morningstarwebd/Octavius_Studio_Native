@@ -57,25 +57,36 @@ pub(crate) fn publish_desired_preview_frame(
 ///
 /// Loop body, until one of three exits:
 ///
-/// 1. **Stale** — any explicit transition since arming bumped the preview
-///    generation; the request identities are no longer current, so the arm is
-///    (conditionally) dropped and NO play happens. The transition that bumped
-///    the generation owns the transport now.
-/// 2. **Ready** — [`preview_pipeline::preroll_frame_ready`] saw a ring frame
-///    published under the request's generation, revision, and frame window.
-///    Promote: run the full production play path.
-/// 3. **Forced start** — [`PREROLL_MAX_WAIT`] elapsed with no matching frame
+/// 1. **Abandoned** — the armed slot is GONE. Only an explicit transport
+///    boundary (pause / stop / seek / a newer arm / promotion) clears the slot,
+///    so an empty slot means the play INTENT itself was superseded: nothing
+///    starts and the transition owns the transport now. A content edit does
+///    NOT clear the slot (see exit 2), which is the fix for a render-relevant
+///    dispatch abandoning a live preroll.
+/// 2. **Retarget** — the slot is armed, but a render-relevant edit moved the
+///    live `generation` / `revision` under it. The play INTENT is unchanged —
+///    only the pixels it will start on are newer — so the armed request is
+///    re-fenced to the live identity ([`AppState::retarget_playback_preroll`],
+///    identity-checked) and the loop continues from the ORIGINAL deadline.
+///    Stale-frame protection is intact: readiness still requires the ring
+///    frame to match the new identity exactly.
+/// 3. **Ready** — [`preview_pipeline::preroll_frame_ready`] saw a ring frame
+///    published under the request's (current) generation, revision, and frame
+///    window. Promote: run the full production play path.
+/// 4. **Forced start** — [`PREROLL_MAX_WAIT`] elapsed with no matching frame
 ///    (offline media, a snapshot that never completes, a paused worker that
 ///    cannot run). Play starts anyway — bounded latency, never a lock.
 ///
-/// Each iteration re-publishes the start frame as the desired preview target,
-/// so the render worker produces exactly the frame the decision reads.
+/// Each iteration re-reads the slot and re-publishes the start frame as the
+/// desired preview target, so the render worker produces exactly the frame the
+/// decision reads, and a retarget/re-arm that lands mid-wait is observed
+/// instead of slept through. The `req` parameter is the arm-time snapshot used
+/// for correlation only; the loop drives whatever is actually armed.
 pub(crate) fn run_playback_preroll(state: &AppState, req: &PlaybackPreroll) {
     let poll = std::time::Duration::from_millis(8);
     let _corr = preview_diag::Correlation::new(0, 0, req.generation, req.revision, req.time_ms);
     loop {
-        if state.preview_generation.load(Ordering::Acquire) != req.generation {
-            state.discard_playback_preroll(req);
+        let Some(armed) = state.playback_preroll.lock().clone() else {
             trace_counter(state, "clock.preroll-abandoned");
             preview_diag::diag().clock_preroll("abandoned", _corr);
             tracing::debug!(
@@ -85,28 +96,128 @@ pub(crate) fn run_playback_preroll(state: &AppState, req: &PlaybackPreroll) {
                 "preroll.abandoned",
             );
             return;
+        };
+        let live_generation = state.preview_generation.load(Ordering::Acquire);
+        let live_revision = state.preview_snapshot.revision();
+        if armed.generation != live_generation || armed.revision != live_revision {
+            // The content moved under a pending play. Re-fence the armed
+            // request at the live identity and keep waiting on the SAME
+            // deadline; `retarget_playback_preroll` no-ops if the slot was
+            // cleared/replaced between the read above and now, so the next
+            // iteration observes that instead.
+            //
+            // The deadline check runs here too: if identity churn outpaces the
+            // retarget (or a concurrent replacement keeps defeating it), the
+            // play still starts at `PREROLL_MAX_WAIT` rather than spinning.
+            // Promotion is identity-checked, so a replaced arm is left for the
+            // next iteration/clock pass.
+            if armed.started.elapsed() >= PREROLL_MAX_WAIT {
+                trace_counter(state, "clock.preroll-forced");
+                preview_diag::diag().clock_preroll("forced", _corr);
+                state.promote_playback_preroll(&armed, content_upper_ms(state));
+                return;
+            }
+            state.retarget_playback_preroll(&armed, live_generation, live_revision);
+            std::thread::sleep(poll);
+            continue;
         }
-        publish_desired_preview_frame(state, req.time_ms, req.fps);
+        publish_desired_preview_frame(state, armed.time_ms, armed.fps);
         if preview_pipeline::preroll_frame_ready(
             &state.preview_delivery,
-            req.generation,
-            req.revision,
-            req.time_ms,
-            req.frame_window_ms(),
+            armed.generation,
+            armed.revision,
+            armed.time_ms,
+            armed.frame_window_ms(),
         ) {
             trace_counter(state, "clock.preroll-ready");
             preview_diag::diag().clock_preroll("ready", _corr);
-            state.promote_playback_preroll(req, content_upper_ms(state));
+            state.promote_playback_preroll(&armed, content_upper_ms(state));
             return;
         }
-        if req.started.elapsed() >= PREROLL_MAX_WAIT {
+        if armed.started.elapsed() >= PREROLL_MAX_WAIT {
             trace_counter(state, "clock.preroll-forced");
             preview_diag::diag().clock_preroll("forced", _corr);
-            state.promote_playback_preroll(req, content_upper_ms(state));
+            state.promote_playback_preroll(&armed, content_upper_ms(state));
             return;
         }
         std::thread::sleep(poll);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Paused-clock gate
+// ---------------------------------------------------------------------------
+
+/// Test-only seam that fires at the exact former lost-wakeup boundary: between
+/// the waker-generation snapshot and the armed-preroll read. A regression test
+/// arms a play (and notifies) from here, so the interleaving is deterministic
+/// instead of relying on a sleep. Production never installs the probe.
+#[cfg(test)]
+thread_local! {
+    static PARK_BOUNDARY_PROBE: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+        std::cell::RefCell::new(None);
+}
+
+#[cfg(test)]
+pub(crate) fn set_park_boundary_probe(probe: Option<Box<dyn FnMut()>>) {
+    PARK_BOUNDARY_PROBE.with(|slot| *slot.borrow_mut() = probe);
+}
+
+/// Fire and consume the boundary probe. One-shot: the test's arm must land
+/// once, exactly at the boundary, not again on later iterations.
+#[inline(always)]
+fn fire_park_boundary_probe() {
+    #[cfg(test)]
+    PARK_BOUNDARY_PROBE.with(|slot| {
+        let probe = slot.borrow_mut().take();
+        if let Some(mut probe) = probe {
+            probe();
+        }
+    });
+}
+
+/// One iteration of the paused-clock gate: drive an armed preroll, park on
+/// the waker, or report that the transport has resumed.
+///
+/// Returns `true` when the caller must re-anchor pacing and loop (the gate did
+/// work, or it parked and has now been woken); `false` when the transport is
+/// already playing, so the caller should fall through to a normal tick.
+///
+/// WHY THE GENERATION IS SNAPSHOTTED FIRST (the defect this encodes)
+/// ----------------------------------------------------------------
+/// `transport_play` arms `playback_preroll` and then calls `notify()`. The old
+/// order read `playback_preroll` BEFORE snapshotting the waker generation. A
+/// play that landed in that window armed the request *after* the read (which
+/// saw `None`) and moved the generation *before* the snapshot (which captured
+/// the already-bumped value). The clock then read `playing == false` (still in
+/// preroll) and waited for a generation change that had already happened — a
+/// lost wakeup, so playback never started.
+///
+/// Snapshotting first makes both orderings safe: an arm after the snapshot is
+/// either visible in the armed read below, or it bumped the generation the wait
+/// compares against, so the wait returns immediately.
+pub(crate) fn run_parked_playback_clock(state: &AppState) -> bool {
+    // Generation first. See the ordering rule above.
+    let generation = state.preview_waker.generation();
+    // Test seam: the regression test arms a play here, in the exact window the
+    // old ordering slept through.
+    fire_park_boundary_probe();
+    // PR2 preroll: an armed play request has work for this thread before the
+    // engine anchors. Route it through the bounded preroll loop (publish the
+    // start frame → wait for a matching delivery-ring frame or the 500 ms
+    // fallback → promote or abandon).
+    let armed = state.playback_preroll.lock().clone();
+    if let Some(req) = armed {
+        run_playback_preroll(state, &req);
+        return true;
+    }
+    // Re-check under the same generation: a play that landed between the
+    // snapshot and here must not be slept through.
+    if !state.playback.lock().transport.playing {
+        state.preview_waker.wait_for_change(generation);
+        return true;
+    }
+    false
 }
 
 /// Native playback clock ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â anchor-based monotonic time.
@@ -184,43 +295,25 @@ fn playback_clock_main(app: tauri::AppHandle) {
             }
 
             // Idle park: while paused there is nothing to sample, publish,
-            // or emit, so block instead of waking every 8 ms. The generation
-            // snapshot below guards against lost wakeups: a `notify()` that
-            // lands between this check and the wait bumps the generation, so
-            // the wait returns immediately.
+            // or emit, so block instead of waking every 8 ms. The gate
+            // snapshots the waker generation BEFORE reading the run
+            // conditions, so an arm/notify that lands at the boundary cannot
+            // be slept through (see `run_parked_playback_clock`).
             //
             // Only `transport_play` / `transport_sync_from_store(playing)`
             // resume the cadence (both notify); the pause-at-end flip below
             // parks on its next iteration without needing a notify.
-            if !state.playback.lock().transport.playing {
-                // PR2 preroll: an armed play request has work for this thread
-                // before the engine anchors. Route it through the bounded
-                // preroll loop (publish start frame → wait for a matching
-                // delivery-ring frame or the 500 ms fallback → promote or
-                // abandon); the loop restarts either way.
-                let armed = state.playback_preroll.lock().clone();
-                if let Some(req) = armed {
-                    run_playback_preroll(state.inner(), &req);
-                    // After promotion the engine is playing; after abandonment
-                    // nothing is. Re-anchor pacing and force the transition
-                    // edge below to re-emit `SetPlaying` + anchor on resume —
-                    // the promotion itself dispatches into the store, so the
-                    // flip is the clock's view of it, not a second dispatch.
-                    next_tick = std::time::Instant::now() + tick_interval;
-                    last_emitted_playing = None;
-                    continue;
-                }
-                let generation = state.preview_waker.generation();
-                // Re-check under the same generation: a play that landed
-                // between the two reads must not be slept through.
-                if !state.playback.lock().transport.playing {
-                    state.preview_waker.wait_for_change(generation);
-                    // Re-anchor pacing and force the transition edge below
-                    // to re-emit `SetPlaying` + anchor on resume.
-                    next_tick = std::time::Instant::now() + tick_interval;
-                    last_emitted_playing = None;
-                    continue;
-                }
+            if !state.playback.lock().transport.playing
+                && run_parked_playback_clock(state.inner())
+            {
+                // After promotion the engine is playing; after abandonment
+                // nothing is. Re-anchor pacing and force the transition edge
+                // below to re-emit `SetPlaying` + anchor on resume — the
+                // promotion itself dispatches into the store, so the flip is
+                // the clock's view of it, not a second dispatch.
+                next_tick = std::time::Instant::now() + tick_interval;
+                last_emitted_playing = None;
+                continue;
             }
 
             // Deadline-aware sleep: rest until `next_tick`, no debt.
@@ -250,7 +343,7 @@ fn playback_clock_main(app: tauri::AppHandle) {
                         // drift without seeking the video or invalidating frames.
                         if playback.transport.playing
                             && playback.transport.playback_rate == 1.0
-                            && !playback.transport.loop_enabled
+                            && !playback.is_looping_within(upper)
                             && video_ms < upper
                         {
                             let drift_ms = audio_ms - video_ms;
@@ -288,8 +381,13 @@ fn playback_clock_main(app: tauri::AppHandle) {
                 if !playing {
                     (false, pb.transport.playhead_ms, false)
                 } else {
+                    // The sampler already folds a looping transport into the
+                    // mark-in/out range, so `cp` never runs to `upper` while a
+                    // usable loop is armed. The guard below is the same
+                    // predicate `tick` uses; without it, a loop whose out-point
+                    // sits beyond the content end would still pause here.
                     let cp = pb.current_playhead_ms(upper);
-                    let hit_end = cp >= upper;
+                    let hit_end = !pb.is_looping_within(upper) && cp >= upper;
                     (true, cp, hit_end)
                 }
             };
@@ -380,6 +478,15 @@ fn playback_clock_main(app: tauri::AppHandle) {
                     anchor_epoch_ms: 0.0,
                     playback_rate: anchor_t.playback_rate,
                     playing: anchor_t.playing,
+                    // Loop fields travel with the anchor so the browser derives
+                    // the same wrapped position the engine does; without them the
+                    // rAF playhead would run past the out point while frames and
+                    // the store wrap.
+                    loop_enabled: anchor_t.loop_enabled,
+                    loop_in_ms: anchor_t.loop_in_ms,
+                    // Effective out-point: the browser fold must shorten a
+                    // loop beyond the content end exactly like the engine.
+                    loop_out_ms: anchor_t.loop_out_ms.min(upper.max(0.0)),
                 };
                 let _ = app.emit("octavius://playback-anchor", anchor);
             }
@@ -440,7 +547,9 @@ fn playback_clock_main(app: tauri::AppHandle) {
                 playback_rate: transport.playback_rate,
                 loop_enabled: transport.loop_enabled,
                 loop_in_ms: transport.loop_in_ms,
-                loop_out_ms: transport.loop_out_ms,
+                // Keep the wire shape consistent with the engine's effective
+                // bound so the UI never sees an out-point past content end.
+                loop_out_ms: transport.loop_out_ms.min(upper.max(0.0)),
                 anchor_playhead_ms: transport.anchor_playhead_ms,
                 anchor_instant: transport.anchor_instant,
             };
