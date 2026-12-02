@@ -628,6 +628,192 @@ fn playback_preroll_abandons_when_the_generation_moves() {
 
 
 #[test]
+fn content_edit_supersede_keeps_and_retargets_the_armed_preroll() {
+    // Defect A regression. A render-relevant edit bumps the preview
+    // generation and moves the snapshot revision, but it does NOT supersede
+    // the play INTENT: the pending play must survive, re-fenced at the new
+    // identity and keeping its original deadline.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(100.0);
+    app.transport_play();
+    let armed = app.playback_preroll.lock().as_ref().cloned().expect("armed");
+    let before_gen = app.preview_generation.load(Ordering::Acquire);
+
+    app.supersede_preview_for_edit();
+
+    assert!(
+        app.preview_generation.load(Ordering::Acquire) > before_gen,
+        "the edit must still advance the render generation"
+    );
+    let after = app
+        .playback_preroll
+        .lock()
+        .as_ref()
+        .cloned()
+        .expect("a content edit must NOT drop the pending play");
+    assert_eq!(
+        app.preview_generation.load(Ordering::Acquire),
+        after.generation,
+        "the pending play is re-fenced to the new generation"
+    );
+    assert_eq!(
+        app.preview_snapshot.revision(),
+        after.revision,
+        "the pending play is re-fenced to the new revision"
+    );
+    assert_eq!(armed.time_ms, after.time_ms, "retarget preserves the start");
+    assert_eq!(
+        armed.started, after.started,
+        "retarget preserves the bounded deadline"
+    );
+    assert!(
+        !app.playback.lock().transport.playing,
+        "the transport is still prerolling after the edit"
+    );
+}
+
+
+#[test]
+fn history_restore_keeps_and_retargets_the_armed_preroll() {
+    // Undo/redo/batch-close are CONTENT-history restores, not transport
+    // boundaries: the armed play must survive and re-fence at the restored
+    // identity. The commands route here instead of `invalidate_render_caches`,
+    // which would drop the request and abandon the play intent.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(100.0);
+    app.transport_play();
+    let armed = app.playback_preroll.lock().as_ref().cloned().expect("armed");
+    let before_gen = app.preview_generation.load(Ordering::Acquire);
+
+    app.supersede_preview_for_history_restore();
+
+    assert!(
+        app.preview_generation.load(Ordering::Acquire) > before_gen,
+        "a history restore must advance the render generation"
+    );
+    let after = app
+        .playback_preroll
+        .lock()
+        .as_ref()
+        .cloned()
+        .expect("a history restore must NOT drop the pending play");
+    assert_eq!(
+        app.preview_generation.load(Ordering::Acquire),
+        after.generation,
+        "the pending play is re-fenced to the restored generation"
+    );
+    assert_eq!(
+        app.preview_snapshot.revision(),
+        after.revision,
+        "the pending play is re-fenced to the restored revision"
+    );
+    assert_eq!(armed.time_ms, after.time_ms, "retarget preserves the start");
+    assert_eq!(
+        armed.started, after.started,
+        "retarget preserves the bounded deadline"
+    );
+    assert!(
+        !app.playback.lock().transport.playing,
+        "the transport is still prerolling after the history restore"
+    );
+}
+
+
+#[test]
+fn retarget_playback_preroll_re_fences_the_matching_request() {
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(140.0);
+    app.transport_play();
+    let armed = app.playback_preroll.lock().as_ref().cloned().expect("armed");
+
+    app.retarget_playback_preroll(&armed, armed.generation + 7, armed.revision + 9);
+
+    let after = app.playback_preroll.lock().as_ref().cloned().expect("still armed");
+    assert_eq!(armed.generation + 7, after.generation);
+    assert_eq!(armed.revision + 9, after.revision);
+    assert_eq!(armed.time_ms, after.time_ms, "retarget preserves position");
+    assert_eq!(armed.started, after.started, "retarget preserves the deadline");
+}
+
+
+#[test]
+fn retarget_playback_preroll_ignores_a_stale_identity() {
+    // Identity-checked: if the slot was replaced between the caller's read
+    // and the retarget, nothing changes (the caller's next read observes it).
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(120.0);
+    app.transport_play();
+    let stale = app.playback_preroll.lock().as_ref().cloned().expect("armed");
+
+    let mut replacement = stale.clone();
+    replacement.time_ms = 999.0;
+    *app.playback_preroll.lock() = Some(replacement.clone());
+
+    app.retarget_playback_preroll(&stale, 12_345, 67_890);
+
+    let after = app.playback_preroll.lock().as_ref().cloned().expect("still armed");
+    assert_eq!(999.0, after.time_ms, "the replacement request is untouched");
+    assert_eq!(replacement.generation, after.generation);
+    assert_eq!(replacement.revision, after.revision);
+}
+
+
+#[test]
+fn playback_preroll_self_heals_an_identity_move_instead_of_abandoning() {
+    // Defect A regression. Simulate a render-relevant edit that moved the
+    // live generation/revision under the arm WITHOUT a transport boundary:
+    // the slot survives but its identity is stale. The old loop abandoned on
+    // the mismatch; the fixed loop re-fences and still starts the play.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(150.0);
+    app.transport_play();
+    {
+        let mut slot = app.playback_preroll.lock();
+        let req = slot.as_mut().expect("armed");
+        req.generation = req.generation.wrapping_sub(1);
+        req.revision = req.revision.wrapping_sub(1);
+    }
+    let armed = app.playback_preroll.lock().as_ref().cloned().expect("armed");
+
+    run_playback_preroll(&app, &armed);
+
+    let engine = app.playback.lock().transport;
+    assert!(
+        engine.playing,
+        "an identity move under a live arm must not abandon the play"
+    );
+    assert_eq!(150.0, engine.playhead_ms);
+    assert!(app.playback_preroll.lock().is_none(), "slot consumed on promotion");
+}
+
+
+#[test]
+fn playback_preroll_abandons_only_when_the_slot_is_cleared() {
+    // The complement of the self-heal test: a genuine transport boundary
+    // clears the slot, and the loop must abandon rather than start.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(130.0);
+    app.transport_play();
+    let armed = app.playback_preroll.lock().as_ref().cloned().expect("armed");
+
+    app.transport_pause(); // transport boundary: clears the arm
+
+    run_playback_preroll(&app, &armed);
+
+    assert!(
+        !app.playback.lock().transport.playing,
+        "a cleared slot means the play intent was superseded"
+    );
+}
+
+
+#[test]
 fn playback_preroll_forces_start_after_the_bounded_wait() {
     // No render worker is running in this test, so no frame can ever be
     // published into the ring — the preroll MUST still start the play
@@ -660,6 +846,88 @@ fn playback_preroll_forces_start_after_the_bounded_wait() {
         waited
     );
     assert!(app.playback_preroll.lock().is_none(), "slot consumed");
+}
+
+/// REGRESSION for the paused-clock lost wakeup (generation-first ordering).
+///
+/// The old gate read `playback_preroll` and *then* snapshotted the waker
+/// generation. A `transport_play` that armed + notified between those two
+/// reads bumped the generation first, so the clock parked on a generation that
+/// had already moved, read `playing == false` (the transport is still in
+/// preroll), and slept through the play forever.
+///
+/// The probe fires inside `run_parked_playback_clock` at exactly that
+/// boundary, so the interleaving is deterministic (no timing sleeps); the
+/// preroll loop's own bounded wait still applies.
+#[test]
+fn paused_clock_observes_a_play_armed_at_the_generation_boundary() {
+    let app = Arc::new(seeded_app());
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(200.0);
+    assert!(!app.playback.lock().transport.playing, "start parked");
+    assert!(app.playback_preroll.lock().is_none(), "start unarmed");
+
+    let clock_app = Arc::clone(&app);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        // Arm the play exactly between the generation snapshot and the
+        // armed-preroll read — the former lost-wakeup window.
+        let probe_app = Arc::clone(&clock_app);
+        crate::playback_clock::set_park_boundary_probe(Some(Box::new(move || {
+            probe_app.transport_play();
+        })));
+        let rerun = crate::playback_clock::run_parked_playback_clock(&clock_app);
+        crate::playback_clock::set_park_boundary_probe(None);
+        let _ = tx.send(rerun);
+    });
+
+    // A parked gate must return; the old order blocks forever here.
+    let rerun = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the paused clock stayed parked through an armed play (lost wakeup)");
+    worker.join().expect("clock thread must not panic");
+
+    assert!(rerun, "the gate must report that it handled the play");
+    let engine = app.playback.lock().transport;
+    assert!(
+        engine.playing,
+        "the armed play must reach playing == true (frame readiness or forced start)"
+    );
+    assert_eq!(200.0, engine.playhead_ms);
+    assert!(
+        app.playback_preroll.lock().is_none(),
+        "promotion must clear the armed request"
+    );
+}
+
+/// The complementary ordering: the play is armed and notified BEFORE the gate
+/// snapshots the generation. The arm must be observed through the state read
+/// (the generation is already spent), not through a future wakeup.
+#[test]
+fn paused_clock_observes_a_play_armed_before_the_generation_snapshot() {
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(250.0);
+    let t = app.transport_play();
+    assert!(!t.playing, "play arms a preroll instead of anchoring");
+    assert!(app.playback_preroll.lock().is_some(), "preroll armed");
+
+    let rerun = crate::playback_clock::run_parked_playback_clock(&app);
+
+    assert!(
+        rerun,
+        "an already-armed play must be handled, not slept through"
+    );
+    let engine = app.playback.lock().transport;
+    assert!(
+        engine.playing,
+        "the armed play must reach playing == true (frame readiness or forced start)"
+    );
+    assert_eq!(250.0, engine.playhead_ms);
+    assert!(
+        app.playback_preroll.lock().is_none(),
+        "promotion must clear the armed request"
+    );
 }
 
 #[test]
