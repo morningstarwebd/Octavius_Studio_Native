@@ -774,6 +774,9 @@ fn playback_anchor_payload_matches_the_ui_contract() {
         anchor_epoch_ms: 0.0,
         playback_rate: 1.0,
         playing: true,
+        loop_enabled: true,
+        loop_in_ms: 0.0,
+        loop_out_ms: 1_600.0,
     };
     let v = serde_json::to_value(&payload).unwrap();
     let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
@@ -782,6 +785,9 @@ fn playback_anchor_payload_matches_the_ui_contract() {
         vec![
             "anchor_epoch_ms",
             "anchor_playhead_ms",
+            "loop_enabled",
+            "loop_in_ms",
+            "loop_out_ms",
             "playback_rate",
             "playing",
             "sequence",
@@ -795,6 +801,11 @@ fn playback_anchor_payload_matches_the_ui_contract() {
     assert_eq!(7, back.sequence);
     assert_eq!(12_500.0, back.anchor_playhead_ms);
     assert!(back.playing);
+    // The loop fields must survive the wire, or the browser silently falls
+    // back to linear extrapolation (the pre-fix behavior).
+    assert!(back.loop_enabled);
+    assert_eq!(0.0, back.loop_in_ms);
+    assert_eq!(1_600.0, back.loop_out_ms);
 }
 
 
