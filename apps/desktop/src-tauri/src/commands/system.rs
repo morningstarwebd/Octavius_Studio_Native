@@ -206,6 +206,29 @@ pub(crate) fn octavius_perf_snapshot(state: State<'_, AppState>) -> std::collect
                 .map(|(k, v)| ((*k).to_string(), *v)),
         )
         .chain(state.perf.percentile_samples())
+        .chain(state.perf.frame_latency.stats())
+        .chain(
+            [
+                (
+                    "frame.ipc_copy.p50_us",
+                    ner_protocol::perf::ipc_percentiles().0,
+                ),
+                (
+                    "frame.ipc_copy.p95_us",
+                    ner_protocol::perf::ipc_percentiles().1,
+                ),
+                (
+                    "frame.ipc_send.p50_us",
+                    ner_protocol::perf::ipc_percentiles().2,
+                ),
+                (
+                    "frame.ipc_send.p95_us",
+                    ner_protocol::perf::ipc_percentiles().3,
+                ),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value)),
+        )
         .chain(decode_stall_totals(&state))
         .chain(gauges.iter().map(|(k, v)| ((*k).to_string(), *v)))
         .chain(
