@@ -485,8 +485,32 @@ impl PreviewDiag {
         );
         m.insert("gst.dropped_stale".into(), diag.dropped_stale.to_string());
         m.insert(
+            "gst.buffer_high_watermark".into(),
+            diag.buffer_high_watermark.to_string(),
+        );
+        m.insert(
+            "gst.last_produced_pts".into(),
+            diag.last_produced_pts_ms
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "none".into()),
+        );
+        m.insert(
+            "gst.last_consumed_pts".into(),
+            diag.last_consumed_pts_ms
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "none".into()),
+        );
+        m.insert(
+            "gst.ms_since_last_consume".into(),
+            diag.ms_since_last_consume
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "none".into()),
+        );
+        m.insert(
             "gst.ms_since_last_produce".into(),
-            diag.ms_since_last_produce.unwrap_or_default().to_string(),
+            diag.ms_since_last_produce
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "none".into()),
         );
         *self.gstreamer_stream.lock() = m;
     }
