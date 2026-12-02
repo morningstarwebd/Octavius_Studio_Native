@@ -157,6 +157,27 @@ use ::windows::Win32::Foundation::{CloseHandle, FILETIME};
         out
     }
 
+    /// Machine headroom only — one `GlobalMemoryStatusEx`, nothing else.
+    ///
+    /// Narrower than [`capture`] on purpose. The resource governor calls this
+    /// every 500 ms for the life of the process, and must not pay for CPU
+    /// deltas, PDH GPU queries or a child-process walk to learn whether the
+    /// host has memory left.
+    pub(super) fn memory_headroom() -> Option<ner_protocol::resource_pressure::SystemHeadroom> {
+        let mut status = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            GlobalMemoryStatusEx(&mut status).ok()?;
+        }
+        Some(ner_protocol::resource_pressure::SystemHeadroom {
+            total_physical_bytes: status.ullTotalPhys,
+            available_physical_bytes: status.ullAvailPhys,
+            commit_available_bytes: status.ullAvailPageFile,
+        })
+    }
+
     fn child_processes() -> HashMap<u32, ChildResource> {
         let mut out = HashMap::new();
         let snapshot = match unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
