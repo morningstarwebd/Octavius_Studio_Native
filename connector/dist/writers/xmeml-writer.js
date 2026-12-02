@@ -235,10 +235,10 @@ function buildFilterXml(clip, snapshot, fps) {
         if (fx)
             parts.push(fx);
     }
-    // Keyframed opacity/volume: we emit a minimal keyframe hint inside the
-    // corresponding filter. Full keyframe fidelity is a V1.1 enhancement — V1
-    // emits the first value only and marks approximate confidence in TransferPlan.
-    // The classifier already warns about bezier linearization.
+    // Keyframes are NOT emitted in V1: no keyframe XML is written here. Static
+    // opacity/volume filters carry a single value only. Full keyframe fidelity
+    // is deferred to V1.1; the classifier warns about bezier linearization and
+    // time-remap clips are routed to manual/bake.
     return parts.join("");
 }
 function effectToFilterXml(eff, _fps) {
