@@ -159,6 +159,26 @@ pub fn stop_sampler() {
     st.running = false;
 }
 
+/// Machine headroom for the always-on resource governor.
+///
+/// Deliberately independent of [`RESOURCE_ENV`]. The report sampler is opt-in,
+/// but the governor must see the machine on every launch — otherwise the
+/// pressure policy silently degrades back to the accounting-only rule it
+/// exists to replace, and an out-of-memory host reports `Normal`.
+///
+/// `None` means "this platform cannot tell us", which the policy treats as
+/// unconstrained rather than inventing pressure.
+pub fn system_headroom() -> Option<ner_protocol::resource_pressure::SystemHeadroom> {
+    #[cfg(windows)]
+    {
+        platform::memory_headroom()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 pub fn capture_once() {
     #[cfg(windows)]
     let sample = platform::capture();
