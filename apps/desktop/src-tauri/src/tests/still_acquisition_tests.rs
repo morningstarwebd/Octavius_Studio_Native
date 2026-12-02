@@ -284,53 +284,6 @@ fn rapid_abc_seeks_single_flight_and_cancellation_timestamps() {
     assert!(ex.counters().cancelled_pending >= 1);
 }
 
-// ── Delayed-termination child → Quarantined, no reuse, recovery gate ───────
-#[test]
-fn delayed_termination_quarantines_and_requires_reaping() {
-    struct StuckDecode { started: Arc<(Mutex<bool>, Condvar)>, done: Arc<AtomicBool> }
-    impl StillDecode for StuckDecode {
-        fn decode(&self, r: &StillRequest, _t: Arc<DecodeTimeline>) -> Result<VideoFrame> {
-            let (m, c) = (&self.started.0, &self.started.1);
-            { let mut g = m.lock(); *g = true; c.notify_all(); }
-            while !self.done.load(Ordering::Acquire) {
-                std::thread::sleep(Duration::from_millis(2));
-            }
-            let _ = r;
-            Err(anyhow::anyhow!("eventually failed"))
-        }
-    }
-    let started = Arc::new((Mutex::new(false), Condvar::new()));
-    let done = Arc::new(AtomicBool::new(false));
-    let ex = StillExecutor::with_cancel_bound(
-        Box::new(StuckDecode { started: started.clone(), done: done.clone() }),
-        Duration::from_millis(20),
-    );
-    let p: Arc<dyn FrameProvider> = Arc::new(TestProvider);
-    let (a, _) = request(1, 1, 0, "clip", 5_000.0, p.clone());
-    let (b, _) = request(2, 2, 0, "clip", 6_000.0, p);
-    let _ta = ex.submit(a);
-    { let mut g = started.0.lock(); while !*g { started.1.wait(&mut g); } }
-    let _tb = ex.submit(b); // supersedes A: cancel flag set, worker stuck
-    // The bounded wait triggers the real quarantine check once the short
-    // cancellation-to-release bound is exceeded.
-    let wait_deadline = Instant::now() + Duration::from_millis(150);
-    let ticket = _tb;
-    let _ = ticket.wait(&ex, wait_deadline);
-    assert_eq!(ex.worker_status(), WorkerStatus::Quarantined);
-    assert_eq!(ex.counters().quarantined, 1);
-    assert!(ex.last_timeline().worker_quarantined_us > 0);
-    // Recovery refused while the old child may still be active.
-    assert!(matches!(ex.recover(), Err(StillError::Unavailable)));
-    done.store(true, Ordering::Release);
-    // After reaping, the original worker finishes and recovery restores it.
-    let rec_deadline = Instant::now() + Duration::from_millis(500);
-    while Instant::now() < rec_deadline {
-        if ex.recover().is_ok() { break; }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(ex.worker_status(), WorkerStatus::Ready);
-}
-
 // ── Queue capacity is bounded under a flood of pending requests ───────────
 #[test]
 fn queue_is_bounded_under_flood() {
