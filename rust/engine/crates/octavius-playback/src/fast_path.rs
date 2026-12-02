@@ -356,6 +356,128 @@ pub fn compile_fast_plan(
     })
 }
 
+/// Map a TIMELINE loop range onto a clip's SOURCE timebase.
+///
+/// This mirrors the static branch of `ner_evaluation::clip_eval::source_time`:
+/// `source = trim.from + (timeline - display.from) * factor`, mirrored inside
+/// the trim window when the clip plays in reverse, then clamped to the window.
+/// Reverse playback visits the same source span backwards, so the retained
+/// interval is the min/max of the mapped endpoints either way. A keyframed
+/// `timeRemap` is not a linear map, so those clips fall back to their whole
+/// trim window — more budget, never a frame the clip cannot show.
+///
+/// `None` means "retain nothing": no loop armed, an empty span, or a loop that
+/// maps onto a single source instant.
+pub fn loop_source_range(
+    display: (f64, f64),
+    trim: (f64, f64),
+    factor: f64,
+    reversed: bool,
+    keyframed: bool,
+    range: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    let (timeline_in, timeline_out) = range?;
+    if !(timeline_out > timeline_in) {
+        return None;
+    }
+    let trim_from = trim.0;
+    let trim_end = (trim.1 > trim.0).then_some(trim.1);
+    if keyframed {
+        return trim_end.map(|end| (trim_from, end));
+    }
+    let display_end = if display.1 > display.0 {
+        display.1
+    } else {
+        f64::INFINITY
+    };
+    let clamp = |value: f64| match trim_end {
+        Some(end) => value.clamp(trim_from, end),
+        None => value.max(trim_from),
+    };
+    let map = |timeline: f64| {
+        let raw = trim_from + (timeline - display.0) * factor;
+        let mirrored = if reversed && trim_end.is_some() {
+            trim.1 - (raw - trim_from)
+        } else {
+            raw
+        };
+        clamp(mirrored)
+    };
+    let first = map(timeline_in);
+    let second = map(timeline_out.min(display_end));
+    let (start, end) = if first <= second {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    (end > start).then_some((start, end))
+}
+
+/// The static source-time factor the evaluator applies (see
+/// `source_time::resolve_source_time`). Kept as a named function so the
+/// retention map uses exactly the evaluator's rule, not a second guess.
+fn static_source_factor(details: &std::collections::HashMap<String, serde_json::Value>) -> f64 {
+    let time_remap_pct = details
+        .get("timeRemap")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(100.0);
+    let playback_rate = details
+        .get("playbackRate")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0);
+    ((time_remap_pct / 100.0) * playback_rate.max(0.0)).max(0.0625)
+}
+
+/// Arm loop-boundary retention on the providers the GENERIC live path reads.
+///
+/// The generic renderer peeks `FrameProvider::try_get_frame_for` with each
+/// clip's SOURCE time, so the provider must be told the source span the armed
+/// transport loop will replay. `compile_fast_plan` cannot do this for a scene
+/// it refuses (a fitted/rotated/composited clip still plays through the generic
+/// path), which is exactly the case that paid the per-wrap decoder seek.
+///
+/// Providers are per clip cursor; arming each clip's own key keeps two clips of
+/// one source from inheriting each other's span. A provider that cannot retain
+/// (audio, stills, one-shot decoders) ignores the hint.
+pub fn arm_loop_retention(
+    state: &ProjectState,
+    providers: &HashMap<String, Arc<dyn FrameProvider>>,
+    range: Option<(f64, f64)>,
+) {
+    for clip in &state.clips {
+        if !matches!(
+            clip.clip_type,
+            SnapshotClipType::Video | SnapshotClipType::Image
+        ) {
+            continue;
+        }
+        let Some(src) = clip.details.get("src").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if src.trim().is_empty() {
+            continue;
+        }
+        let key = ner_evaluation::provider_key_for(src, &clip.id);
+        let Some(provider) = providers.get(&key).or_else(|| providers.get(src)) else {
+            continue;
+        };
+        let reversed = clip
+            .details
+            .get("reverse")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let keyframed = !clip.keyframe_ids.is_empty();
+        provider.set_loop_range(loop_source_range(
+            (clip.display.from, clip.display.to),
+            (clip.trim.from, clip.trim.to),
+            static_source_factor(&clip.details),
+            reversed,
+            keyframed,
+            range,
+        ));
+    }
+}
+
 /// Render one live tick: map target→source time, peek the decoder, scale to
 /// the raster canvas. Never blocks, never evaluates, never composites.
 pub fn render_fast(
@@ -898,5 +1020,123 @@ mod tests {
             ),
             "a flat frame without the synthetic flag is a valid frame",
         );
+    }
+
+    // ── Loop-boundary retention: TIMELINE loop → clip SOURCE span ────────
+    //
+    // The generic renderer peeks the provider with the clip's local source
+    // time, so retention is armed in source ms. These pin the map against the
+    // evaluator's static branch: forward, reverse, speed-changed, clamped,
+    // keyframed and empty spans.
+    #[test]
+    fn loop_source_range_is_the_static_display_to_trim_map() {
+        // Fixture shape: 0..2000 displayed, 0..2000 trimmed, rate 1.
+        assert_eq!(
+            loop_source_range((0.0, 2_000.0), (0.0, 2_000.0), 1.0, false, false, Some((0.0, 400.0))),
+            Some((0.0, 400.0)),
+            "the short fixture loop maps one-to-one"
+        );
+        // A trim offset shifts the mapped interval by the same amount.
+        assert_eq!(
+            loop_source_range((1_000.0, 3_000.0), (5_000.0, 7_000.0), 1.0, false, false, Some((1_200.0, 1_600.0))),
+            Some((5_200.0, 5_600.0)),
+            "display and trim offsets must both be honoured"
+        );
+        // 2× playback consumes two source ms per timeline ms.
+        assert_eq!(
+            loop_source_range((1_000.0, 3_000.0), (5_000.0, 7_000.0), 2.0, false, false, Some((1_200.0, 1_600.0))),
+            Some((5_400.0, 6_200.0)),
+            "the evaluator's speed factor must scale the retained span"
+        );
+        // The loop may run past the clip; retention clamps to the trim window.
+        assert_eq!(
+            loop_source_range((0.0, 2_000.0), (0.0, 2_000.0), 1.0, false, false, Some((1_800.0, 5_000.0))),
+            Some((1_800.0, 2_000.0)),
+            "retention must not ask for source the clip never shows"
+        );
+    }
+
+    #[test]
+    fn loop_source_range_handles_reverse_and_keyframed_clips() {
+        // Reverse maps the endpoint order: the loop head is the trim END.
+        assert_eq!(
+            loop_source_range((0.0, 2_000.0), (0.0, 2_000.0), 1.0, true, false, Some((0.0, 400.0))),
+            Some((1_600.0, 2_000.0)),
+            "reverse playback retains the mirrored span, not an empty one"
+        );
+        // Keyframed time remap is not linear: retain the whole source window.
+        assert_eq!(
+            loop_source_range((0.0, 2_000.0), (0.0, 2_000.0), 1.0, false, true, Some((100.0, 300.0))),
+            Some((0.0, 2_000.0)),
+            "a keyframed remap falls back to the full trim window"
+        );
+    }
+
+    #[test]
+    fn loop_source_range_retains_nothing_without_a_real_span() {
+        for range in [None, Some((1_000.0, 1_000.0)), Some((1_000.0, 500.0))] {
+            assert_eq!(
+                loop_source_range((0.0, 2_000.0), (0.0, 2_000.0), 1.0, false, false, range),
+                None,
+                "no loop, an empty loop or an inverted loop retains nothing: {range:?}"
+            );
+        }
+        // A loop entirely before the clip maps onto one clamped instant.
+        assert_eq!(
+            loop_source_range((1_000.0, 2_000.0), (0.0, 2_000.0), 1.0, false, false, Some((0.0, 400.0))),
+            None,
+            "a loop that never reaches the clip retains nothing"
+        );
+    }
+
+    #[test]
+    fn arm_loop_retention_uses_each_clips_own_source_span() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        #[derive(Default)]
+        struct Recorder {
+            range: std::sync::Mutex<Option<(f64, f64)>>,
+            calls: AtomicU64,
+        }
+        impl FrameProvider for Recorder {
+            fn dimensions(&self) -> (u32, u32) {
+                (1, 1)
+            }
+            fn get_frame(&self, _time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+                anyhow::bail!("not used")
+            }
+            fn set_loop_range(&self, range: Option<(f64, f64)>) {
+                *self.range.lock().unwrap() = range;
+                self.calls.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        let mut clip = video_clip("v1", "t1");
+        clip.display = TimeRange {
+            from: 1_000.0,
+            to: 3_000.0,
+        };
+        clip.trim = TimeRange {
+            from: 4_000.0,
+            to: 6_000.0,
+        };
+        clip.details.remove("playbackRate");
+        let state = state_with(vec![clip.clone()], vec![track("t1", false)]);
+        let key = ner_evaluation::provider_key_for("test://clip.mp4", &clip.id);
+        let recorder = Arc::new(Recorder::default());
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(key, recorder.clone() as Arc<dyn FrameProvider>);
+
+        arm_loop_retention(&state, &providers, Some((1_200.0, 1_600.0)));
+        assert_eq!(
+            *recorder.range.lock().unwrap(),
+            Some((4_200.0, 4_600.0)),
+            "the clip's own display/trim mapping must reach its provider"
+        );
+        assert_eq!(recorder.calls.load(Ordering::Relaxed), 1);
+
+        // Disarming is a hint too: no loop clears the retained span.
+        arm_loop_retention(&state, &providers, None);
+        assert_eq!(*recorder.range.lock().unwrap(), None);
     }
 }
