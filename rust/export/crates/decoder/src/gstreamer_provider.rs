@@ -405,8 +405,16 @@ impl WindowQueue {
     }
 }
 
-struct GstWindow {
-    consumer: String,
+/// True when a pipeline negotiated at `have` is at most half of `want`.
+///
+/// Split out from [`GstWindow`] so the threshold is a pure, testable function:
+/// building a window needs a real pipeline, and the decision is the part that
+/// has to be provable without one.
+fn geometry_is_stale_at(have_w: u32, have_h: u32, want_w: u32, want_h: u32) -> bool {
+    have_w.max(have_h).saturating_mul(2) <= want_w.max(want_h)
+}
+
+struct GstWindow {    consumer: String,
     pipeline: Pipeline,
     decodebin: Element,
     pad_handler: Mutex<Option<gstreamer::glib::SignalHandlerId>>,
@@ -418,9 +426,39 @@ struct GstWindow {
     error: Arc<Mutex<String>>,
     epoch: Arc<AtomicU64>,
     first_ms: Mutex<f64>,
+    /// The preview geometry this pipeline was NEGOTIATED at.
+    ///
+    /// The capsfilter fixes the size at spawn, and `set_decode_config` only
+    /// writes a mutex — an open pipeline keeps its caps until the next spawn.
+    /// Without this field the window cannot know it has gone stale, and the
+    /// preview silently upscales a frame decoded at whatever size the first
+    /// `configure` happened to carry. That is exactly how a 1920×1080 monitor
+    /// ended up decoding 486×272 for the life of the session.
+    width: u32,
+    height: u32,
 }
 
 impl GstWindow {
+    /// True when this pipeline decodes at less than half the requested edge.
+    ///
+    /// The asymmetry is deliberate. A window LARGER than the request is kept:
+    /// decoding above the raster and scaling down costs a little more and
+    /// looks better. A window below HALF the request is replaced. That
+    /// threshold separates the two situations that used to be indistinguishable
+    /// and must not be treated alike:
+    ///
+    ///   - the first `configure` carries a placeholder geometry (360×640, or a
+    ///     486×272 pre-layout box) and the real size lands ~150 ms later — a
+    ///     factor of ~4, so the stale pipeline is replaced ONCE;
+    ///   - the governor steps the raster down under load — measured factors of
+    ///     1.33 to 2.5 — which must never trigger a preroll mid-playback.
+    ///
+    /// `have * 2 <= want` is exactly "at most half", with no float in the
+    /// comparison.
+    fn geometry_is_stale(&self, requested: (u32, u32)) -> bool {
+        geometry_is_stale_at(self.width, self.height, requested.0, requested.1)
+    }
+
     /// Seek this window's existing pipeline in place instead of destroying and
     /// rebuilding it. This is what Playback_EXP does; recreating on every
     /// reposition caused multi-hundred-millisecond stalls during scrubbing.
@@ -723,6 +761,8 @@ fn build_window_path(
         error,
         epoch: epoch_shared,
         first_ms: Mutex::new(start_ms),
+        width,
+        height,
     })
 }
 
@@ -1090,8 +1130,10 @@ impl GStreamerVideoProvider {
         // reposition was the source of the multi-hundred-millisecond stalls.
         if let Some(index) = owned {
             let window = Arc::clone(&windows[index]);
+            let stale = window.geometry_is_stale((width, height));
             let must_rebuild = window.ended.load(Ordering::Acquire)
-                || window.dead.load(Ordering::Acquire);
+                || window.dead.load(Ordering::Acquire)
+                || stale;
             if !must_rebuild {
                 drop(windows);
                 let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
@@ -1102,6 +1144,17 @@ impl GStreamerVideoProvider {
             // D5: EOS ends the reader thread, so an in-place seek cannot
             // resume frame delivery. Replace the session instead of seeking a
             // pipeline that will never produce another frame.
+            if stale {
+                tracing::info!(
+                    target: "ner_decoder",
+                    consumer = consumer,
+                    from_w = window.width,
+                    from_h = window.height,
+                    to_w = width,
+                    to_h = height,
+                    "decoder window geometry stale (below half the requested edge); rebuilding"
+                );
+            }
             windows.remove(index);
             drop(windows);
             window.close();
@@ -1146,8 +1199,13 @@ impl GStreamerVideoProvider {
 
     fn ensure_window(&self, consumer: &str, target_ms: f64) -> Result<()> {
         let fd = self.frame_duration_ms();
+        let requested = self.preview_dims();
         if let Some(window) = self.window_for(consumer) {
             if !window.dead.load(Ordering::Acquire)
+                // A window that covers the target but decodes far below the
+                // requested geometry is NOT good enough: serving it would
+                // upscale a stale frame for the rest of the session.
+                && !window.geometry_is_stale(requested)
                 && window
                     .queue
                     .covers(target_ms, fd, *window.first_ms.lock().unwrap())
@@ -1487,6 +1545,47 @@ mod tests {
             segment_epoch: segment,
             source_ms,
         }
+    }
+
+    // Preview geometry: a stale pipeline is replaced, a governor step is not.
+    //
+    // These tests encode the asymmetry that keeps the fix from becoming a
+    // rebuild loop. The first is the defect this change exists for; the second
+    // is the regression it must not introduce.
+
+    #[test]
+    fn a_placeholder_geometry_is_replaced_by_the_real_transport_size() {
+        // The measured failure: the monitor asks for 1920x1080, but the first
+        // `configure` carried the pre-layout box, so the pipeline negotiated
+        // 486x272 and kept it for the life of the window.
+        assert!(geometry_is_stale_at(486, 272, 1920, 1080));
+        // The other placeholder actually observed: the 640x360 default,
+        // arriving as a portrait 360x640.
+        assert!(geometry_is_stale_at(360, 640, 1920, 1080));
+    }
+
+    #[test]
+    fn a_governor_step_never_rebuilds_the_pipeline() {
+        // Measured raster steps while playing: 1920 -> 1440 -> 1056 -> 768.
+        // Every one is a quality trade, not a stale negotiation, and rebuilding
+        // on them would cost a ~250 ms preroll mid-playback.
+        for want in [(1440, 810), (1056, 594), (768, 432), (960, 540)] {
+            assert!(
+                !geometry_is_stale_at(1920, 1080, want.0, want.1),
+                "1920x1080 must not be replaced for {want:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_exact_match_and_an_oversized_window_are_both_kept() {
+        assert!(!geometry_is_stale_at(1920, 1080, 1920, 1080));
+        // Larger than requested is retained: decode high, scale down.
+        assert!(!geometry_is_stale_at(3840, 2160, 1920, 1080));
+        // Exactly half IS stale: the window decodes a quarter of the pixels and
+        // every one of them is upscaled. One pixel above half is kept.
+        assert!(geometry_is_stale_at(960, 540, 1920, 1080));
+        assert!(!geometry_is_stale_at(961, 540, 1920, 1080));
     }
 
     // ── D1: observed interval is milliseconds, not microseconds ───────────
