@@ -463,6 +463,7 @@
             pixel_source: PreviewPixelSource::Rgba,
             slot: 0,
             received_at: std::time::Instant::now(),
+            timings: Default::default(),
         };
         tap.tap(&frame, &descriptor);
         let tapped = tap.snapshot().expect("tap");
@@ -2178,8 +2179,84 @@
             for frame in [0u64, 1, 17, 1000] {
                 let ms = rate.time_ms_of_frame(frame);
                 // The audio sink seeks with the same function; re-deriving the
-                // frame from it must return the frame — never a neighbor.
+                // frame from it must return the frame - never a neighbor.
                 assert_eq!(frame, rate.frame_at_ms(ms));
             }
         }
+    }
+
+    /// ── Loop-boundary retention maps the TIMELINE loop onto the clip ────
+    ///
+    /// The transport speaks timeline ms; the provider is asked about SOURCE
+    /// ms. A range handed over unconverted would retain the wrong clip span
+    /// (or nothing), so the conversion is pinned here: a static plan is an
+    /// offset, and both ends clamp to the source window the clip can show.
+    #[test]
+    fn loop_range_maps_timeline_to_source_and_clamps_to_the_clip() {
+        let plan = octavius_playback::fast_path::FastPathPlan {
+            src: "asset://clip.mp4".to_string(),
+            provider_key: ner_evaluation::provider_key_for("asset://clip.mp4", "clip-1"),
+            // Timeline 1000..2000 shows source 5000..6000: a +4000 offset.
+            display_from: 1_000.0,
+            display_to: 2_000.0,
+            trim_from: 5_000.0,
+            trim_to: 6_000.0,
+            raster_w: 320,
+            raster_h: 180,
+        };
+
+        // A range inside the visible window shifts by the same offset.
+        assert_eq!(
+            map_loop_range_to_source(&plan, Some((1_200.0, 1_500.0))),
+            Some((5_200.0, 5_500.0)),
+            "an in-window range maps one-to-one"
+        );
+        // Both ends clamp: the loop cannot retain source the clip never shows.
+        assert_eq!(
+            map_loop_range_to_source(&plan, Some((500.0, 3_000.0))),
+            Some((5_000.0, 6_000.0)),
+            "a range wider than the clip clamps to the source window"
+        );
+        // The loop head may precede the clip; its in-clip part still maps.
+        assert_eq!(
+            map_loop_range_to_source(&plan, Some((900.0, 1_200.0))),
+            Some((5_000.0, 5_200.0)),
+            "a head before the clip starts at the first source frame"
+        );
+        // Ranges that cannot retain anything answer None, never an empty span.
+        assert_eq!(
+            map_loop_range_to_source(&plan, Some((1_500.0, 1_500.0))),
+            None,
+            "a zero-length loop retains nothing"
+        );
+        assert_eq!(
+            map_loop_range_to_source(&plan, Some((0.0, 500.0))),
+            None,
+            "a loop entirely before the clip retains nothing"
+        );
+        assert_eq!(
+            map_loop_range_to_source(&plan, None),
+            None,
+            "no loop armed retains nothing"
+        );
+    }
+
+    #[test]
+    fn loop_range_mapping_keeps_an_unbounded_source_open_ended() {
+        let plan = octavius_playback::fast_path::FastPathPlan {
+            src: "asset://clip.mp4".to_string(),
+            provider_key: ner_evaluation::provider_key_for("asset://clip.mp4", "clip-1"),
+            display_from: 0.0,
+            display_to: 1_000.0,
+            // trim_to == trim_from is the "no out-point" encoding.
+            trim_from: 2_000.0,
+            trim_to: 2_000.0,
+            raster_w: 320,
+            raster_h: 180,
+        };
+        assert_eq!(
+            map_loop_range_to_source(&plan, Some((100.0, 800.0))),
+            Some((2_100.0, 2_800.0)),
+            "an open-ended source must not collapse the mapped out-point"
+        );
     }
