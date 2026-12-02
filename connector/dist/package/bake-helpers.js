@@ -44,7 +44,9 @@ export function buildPrunedSnapshot(snapshot, group) {
             to: c.display.to - windowFrom,
         },
     }));
-    // Keyframes: keep only those for kept clips
+    // Keyframes: keep only kept clips and copy their bags VERBATIM (A-04/ADR D-001).
+    // Rebasing display.from already shifts the clip-local domain; subtracting
+    // windowFrom again would make automation fire windowFrom ms early.
     const prunedKeyframes = {};
     for (const id of clipIds) {
         if (snapshot.keyframesByClip[id]) {
