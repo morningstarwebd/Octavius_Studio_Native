@@ -39,6 +39,120 @@ pub struct PerfCounters {
     /// into a window that is reset on read, and the rate is scaled by the
     /// window's real elapsed time.
     throughput: parking_lot::Mutex<ThroughputWindow>,
+    /// Bounded per-frame stage stamps (Phase 0 playback instrumentation).
+    pub frame_latency: FrameLatencyAccumulator,
+}
+
+const FRAME_LATENCY_SLOTS: usize = 120;
+
+struct FrameLatencyInner {
+    samples: std::collections::VecDeque<(ner_protocol::perf::FrameTimings, &'static str, i64)>,
+    decisions: std::collections::HashMap<&'static str, u64>,
+    presented: u64,
+    dropped: u64,
+    held: u64,
+}
+
+impl Default for FrameLatencyInner {
+    fn default() -> Self {
+        Self {
+            // Preallocated once: the hot path never allocates after warmup.
+            samples: std::collections::VecDeque::with_capacity(FRAME_LATENCY_SLOTS),
+            decisions: std::collections::HashMap::new(),
+            presented: 0,
+            dropped: 0,
+            held: 0,
+        }
+    }
+}
+
+/// Fixed-capacity accumulator of completed frame timings. Measurement only:
+/// no presentation decision reads this state.
+#[derive(Default)]
+pub struct FrameLatencyAccumulator {
+    inner: parking_lot::Mutex<FrameLatencyInner>,
+}
+
+fn nearest_rank_us(values: &mut [u64], percentile: f64) -> u64 {
+    if values.is_empty() {
+        return 0;
+    }
+    values.sort_unstable();
+    let rank = ((percentile / 100.0) * values.len() as f64).ceil() as usize;
+    values[rank.saturating_sub(1).min(values.len() - 1)]
+}
+
+impl FrameLatencyAccumulator {
+    pub(crate) fn record_frame(
+        &self,
+        timings: ner_protocol::perf::FrameTimings,
+        decision: &'static str,
+        age_us: i64,
+    ) {
+        let mut inner = self.inner.lock();
+        if inner.samples.len() >= FRAME_LATENCY_SLOTS {
+            inner.samples.pop_front();
+        }
+        inner.samples.push_back((timings, decision, age_us));
+        *inner.decisions.entry(decision).or_insert(0) += 1;
+        match decision {
+            "Present" | "PresentLate" => inner.presented += 1,
+            "Drop" => inner.dropped += 1,
+            "HoldPrevious" => inner.held += 1,
+            _ => {}
+        }
+    }
+
+    /// Flat numeric keys compatible with the existing `HashMap<String, u64>` snapshot.
+    pub(crate) fn stats(&self) -> std::collections::HashMap<String, u64> {
+        use std::time::Instant;
+        let inner = self.inner.lock();
+        let mut decode_to_eval: Vec<u64> = Vec::new();
+        let mut composite: Vec<u64> = Vec::new();
+        let mut ring_wait: Vec<u64> = Vec::new();
+        let mut gate: Vec<u64> = Vec::new();
+        let mut ages: Vec<u64> = Vec::new();
+        let delta = |a: Option<Instant>, b: Option<Instant>| -> Option<u64> {
+            match (a, b) {
+                (Some(from), Some(to)) => Some(to.saturating_duration_since(from).as_micros() as u64),
+                _ => None,
+            }
+        };
+        for (t, _, age) in inner.samples.iter() {
+            if let Some(v) = delta(t.decode_complete_at, t.eval_start_at) {
+                decode_to_eval.push(v);
+            }
+            if let Some(v) = delta(t.eval_start_at, t.readback_complete_at) {
+                composite.push(v);
+            }
+            if let Some(v) = delta(t.ring_publish_at, t.delivery_take_at) {
+                ring_wait.push(v);
+            }
+            if let Some(v) = delta(t.delivery_take_at, t.ipc_send_at) {
+                gate.push(v);
+            }
+            ages.push((*age).max(0) as u64);
+        }
+        let mut out = std::collections::HashMap::new();
+        for (name, values) in [
+            ("frame.decode_to_eval", &mut decode_to_eval),
+            ("frame.composite", &mut composite),
+            ("frame.ring_wait", &mut ring_wait),
+            ("frame.gate", &mut gate),
+            ("frame.gate_age", &mut ages),
+        ] {
+            out.insert(format!("{name}.p50_us"), nearest_rank_us(values, 50.0));
+            out.insert(format!("{name}.p95_us"), nearest_rank_us(values, 95.0));
+            out.insert(format!("{name}.max_us"), values.iter().copied().max().unwrap_or(0));
+        }
+        out.insert("frame.presented".into(), inner.presented);
+        out.insert("frame.dropped".into(), inner.dropped);
+        out.insert("frame.held".into(), inner.held);
+        for (decision, count) in inner.decisions.iter() {
+            out.insert(format!("frame.decision.{decision}"), *count);
+        }
+        out
+    }
 }
 
 /// Rolling publication-rate window (measurement only).
@@ -155,6 +269,13 @@ impl PerfCounters {
 
     pub(crate) fn increment_by(&self, counter: &'static str, count: u64) {
         *self.counts.lock().entry(counter).or_insert(0) += count;
+    }
+
+    /// Read one monotonic counter. Measurement only: used by the per-second
+    /// `[SUPPLY]` record so one line carries every stage's counter without a
+    /// second snapshot call.
+    pub(crate) fn counter(&self, counter: &str) -> u64 {
+        *self.counts.lock().get(counter).unwrap_or(&0)
     }
 
     /// Record one frameÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢s staged render costs. Measurement only: the worker
