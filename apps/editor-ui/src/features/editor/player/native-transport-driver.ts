@@ -330,6 +330,9 @@ export function applyNativeTransport(
 		anchor_epoch_ms: 0,
 		playback_rate: t.playback_rate,
 		playing: t.playing,
+		loop_enabled: t.loop_enabled,
+		loop_in_ms: t.loop_in_ms,
+		loop_out_ms: t.loop_out_ms,
 	});
 	setNativePlayheadAuthority(t.playing);
 	pushNativePlayhead(t.playhead_ms);
