@@ -382,46 +382,40 @@ pub(crate) async fn run_export_pipeline(
             .await;
         }
 
-        let mut unsupported: Vec<(String, String)> = Vec::new();
-        for t in &snapshot.transitions {
-            if let Err(msg) = ner_evaluation::validate_transition_supported(&t.kind) {
-                let family = if t.family.is_empty() {
-                    ner_evaluation::family_of(&t.kind)
-                        .unwrap_or("unknown")
-                        .to_string()
-                } else {
-                    t.family.clone()
-                };
-                unsupported.push((t.kind.clone(), family));
-                send_log(&log_tx, &job_id, None, "capability", LogLevel::Error, &msg).await;
-            }
-        }
+        // PRA-03 fail-closed gate (shared with the shell pipeline): every
+        // transition must be parity-verified for export. Anything else
+        // aborts in preflight below — it never reaches dispatch, where
+        // normalize_transition_kind would substitute cross-dissolve.
+        let blockers = ner_evaluation::export_transition_blockers(
+            snapshot.transitions.iter().map(|t| {
+                let location_ms = snapshot
+                    .clips
+                    .iter()
+                    .find(|c| c.id == t.outgoing_clip_id)
+                    .map(|c| c.display.from);
+                (t.id.as_str(), t.kind.as_str(), location_ms)
+            }),
+        );
 
-        // NEVER-FAIL contract: an unsupported transition kind must never abort
-        // the export. The renderer's normalize_transition_kind() degrades such
-        // kinds to cross-dissolve, and the CPU/GPU arms log
-        // [RENDERER_TRANSITION_DEGRADE] diagnostics at render time. The user's
-        // rule: an export always produces output â€” an approximation beats a
-        // failed job.
-        if !unsupported.is_empty() {
-            let detail = unsupported
-                .iter()
-                .map(|(k, f)| format!("kind='{}' family='{}'", k, f))
-                .collect::<Vec<_>>()
-                .join(", ");
-            send_log(
-                &log_tx,
-                &job_id,
-                None,
-                "capability",
-                LogLevel::Warning,
-                &format!(
-                    "[TRANSITION-DEGRADE] {} unsupported transition kind(s) will render as cross-dissolve fallback (export continues): {}",
-                    unsupported.len(),
-                    detail
-                ),
-            )
-            .await;
+        // Supersedes the former NEVER-FAIL degrade contract: an approximation
+        // must never be reported as a successful export of the user's edit.
+        if !blockers.is_empty() {
+            for b in &blockers {
+                send_log(
+                    &log_tx,
+                    &job_id,
+                    None,
+                    "capability",
+                    LogLevel::Error,
+                    &format!("[TRANSITION-REJECT] {b}"),
+                )
+                .await;
+            }
+            anyhow::bail!(
+                "Preflight check failed with {} blocking issue(s): {}",
+                blockers.len(),
+                blockers.join("; ")
+            );
         }
     }
 
@@ -580,17 +574,62 @@ pub(crate) async fn run_export_pipeline(
     .await;
 
     let start_frame = u64::from(snapshot.start_frame);
-    let audio_mixer = AudioMixer::new(48000, 2);
-    let mixed_audio = match audio_mixer.render_audio(&snapshot, &assets_dir) {
-        Ok(m) => m,
-        Err(e) => {
-            let msg = format!("Audio mixing failed: {e}");
-            send_log(&log_tx, &job_id, None, "audio", LogLevel::Error, &msg).await;
-            anyhow::bail!("{}", msg);
+    // PRA-02: stream audio windows to a temp raw file (bounded RAM) instead
+    // of materializing the whole-timeline mix + slicing it.
+    struct TempAudioFile(std::path::PathBuf);
+    impl Drop for TempAudioFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
         }
-    };
-    let mixed_audio =
-        pipe::slice_audio_to_window(mixed_audio, start_frame, u64::from(snapshot.end_frame), fps);
+    }
+    let audio_mixer = AudioMixer::new(48000, 2);
+    let audio_raw_path = std::env::temp_dir()
+        .join("native-export")
+        .join(format!("audio-stream-{job_id}.f32le"));
+    if let Some(parent) = audio_raw_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let audio_sample_count: usize;
+    let audio_temp: Option<TempAudioFile>;
+    {
+        use std::io::Write as _;
+        let file = std::fs::File::create(&audio_raw_path)?;
+        let mut writer = std::io::BufWriter::new(file);
+        let stats = audio_mixer.render_audio_streaming(
+            &snapshot,
+            &assets_dir,
+            Some((start_frame, u64::from(snapshot.end_frame), fps)),
+            ner_audio::AUDIO_EXPORT_WINDOW_FRAMES,
+            &|| cancellation.is_cancelled(),
+            &mut |chunk: &[f32]| {
+                let mut bytes = Vec::with_capacity(chunk.len() * 4);
+                for s in chunk {
+                    bytes.extend_from_slice(&s.to_le_bytes());
+                }
+                writer
+                    .write_all(&bytes)
+                    .map_err(|e| anyhow::anyhow!(e))
+            },
+        );
+        drop(writer);
+        match stats {
+            Ok(st) => {
+                audio_sample_count = st.frames_written as usize;
+                if st.frames_written > 0 {
+                    audio_temp = Some(TempAudioFile(audio_raw_path.clone()));
+                } else {
+                    let _ = std::fs::remove_file(&audio_raw_path);
+                    audio_temp = None;
+                }
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&audio_raw_path);
+                let msg = format!("Audio mixing failed: {e}");
+                send_log(&log_tx, &job_id, None, "audio", LogLevel::Error, &msg).await;
+                anyhow::bail!("{}", msg);
+            }
+        }
+    }
 
     if cancellation.is_cancelled() {
         anyhow::bail!("Export cancelled");
@@ -1252,19 +1291,22 @@ pub(crate) async fn run_export_pipeline(
         "[EXPORT] Writing MP4 to: '{}' ({} frames, audio={} samples)",
         output_path,
         frames.len(),
-        mixed_audio.samples.len()
+        audio_sample_count
     );
 
     let mux_start = std::time::Instant::now();
 
-    muxer.mux(
-        &frames,
-        Some(&mixed_audio.samples),
-        mixed_audio.sample_rate,
-        mixed_audio.channels,
-        &output_path,
-        Some(&cancellation),
-    )?;
+    match &audio_temp {
+        Some(f) => muxer.mux_with_audio_file(
+            &frames,
+            &f.0,
+            48000,
+            2,
+            &output_path,
+            Some(&cancellation),
+        )?,
+        None => muxer.mux(&frames, None, 48000, 2, &output_path, Some(&cancellation))?,
+    }
 
     let mux_elapsed = mux_start.elapsed().as_millis();
 
@@ -1281,7 +1323,7 @@ pub(crate) async fn run_export_pipeline(
     // Stage 16: Mux Summary
     export_diag::log_mux_summary(
         frames.len(),
-        mixed_audio.samples.len(),
+        audio_sample_count,
         &output_path,
         output_size,
         mux_elapsed,
