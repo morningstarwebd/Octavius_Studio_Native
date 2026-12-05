@@ -69,6 +69,12 @@ fn merge_asset_fields(
     field!("media_asset.decode_strategy", decode_strategy);
     field!("media_asset.native_path", native_path);
     field!("media_asset.source_url", source_url);
+    // F3 step 2: persisted storage identity merges as scalars. Divergent
+    // edits (e.g. managed vs linked on two branches) conflict explicitly —
+    // modes are never silently coerced.
+    field!("media_asset.storage_mode", storage_mode);
+    field!("media_asset.content_hash", content_hash);
+    field!("media_asset.size_bytes", size_bytes);
 
     m.probe = merge_optional_json_bag(
         "media_asset.probe", "media_asset", id,
