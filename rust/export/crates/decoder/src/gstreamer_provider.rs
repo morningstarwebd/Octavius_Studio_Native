@@ -259,9 +259,10 @@ impl WindowQueue {
         frame_duration_ms.max(observed).max(0.0)
     }
 
-    /// Consumer-scoped take. Stale epochs and frames older than one frame
-    /// interval are discarded and their byte buffers recycled to this window's
-    /// pool.
+    /// Window-scoped take. Frames from a superseded seek (`window_epoch` /
+    /// `segment_epoch`) and frames older than one frame interval are discarded;
+    /// the requester's alias key is recorded for diagnostics only, because one
+    /// provider is one cursor shared by every alias key.
     fn take_for(
         &self,
         consumer: &str,
@@ -281,8 +282,8 @@ impl WindowQueue {
         let current_segment = self.segment_epoch.load(Ordering::Acquire);
         let mut buf = self.buf.lock().unwrap();
 
-        // Drop frames that belong to another consumer or a superseded seek,
-        // plus frames already older than the currently-due frame could be.
+        // Drop frames from a superseded seek, plus frames already older than
+        // the currently-due frame could be.
         //
         // The newest owned frame must survive that age cut for a non-blocking
         // peek. A window-based decoder normally starts a little behind the
@@ -295,18 +296,26 @@ impl WindowQueue {
         // the timing rule is untouched whenever a due frame exists. Future
         // frames are still never served (the selection below requires
         // `source_ms <= target`).
+        // A decoder provider is ONE cursor (one `provider_key` slot) that any
+        // number of alias keys may address — every clip that shares the cursor.
+        // All frames in THIS window's queue were produced by this window, so
+        // `window_epoch` (seek) and `segment_epoch` (seek generation) alone
+        // scope them to the current position. Requiring the requester's alias
+        // to equal the key that happened to CREATE the window dropped every
+        // frame for the other aliases: the buffer churned as `dropped_stale`,
+        // `served_count` stayed 0, the decoder raced ahead of the requested
+        // position and the preview stalled on `no-frame`. Peer consumers must
+        // never destroy each other's frames.
         let newest_owned_ms = buf
             .iter()
             .filter(|envelope| {
-                envelope.consumer == consumer
-                    && envelope.window_epoch == window_epoch
+                envelope.window_epoch == window_epoch
                     && envelope.segment_epoch == current_segment
             })
             .map(|envelope| envelope.frame.pts_ms)
             .fold(f64::NEG_INFINITY, f64::max);
         buf.retain(|envelope| {
-            let owned = envelope.consumer == consumer
-                && envelope.window_epoch == window_epoch
+            let owned = envelope.window_epoch == window_epoch
                 && envelope.segment_epoch == current_segment;
             // Only non-blocking peeks tolerate a late frame. A blocking exact
             // request (still decode) must keep waiting for the frame that is
@@ -334,7 +343,6 @@ impl WindowQueue {
             // cadence case), repeating it is correct — not an underrun.
             if let Some(held) = self.held.lock().unwrap().clone() {
                 let still_covers = allow_reuse
-                    && held.consumer == consumer
                     && held.window_epoch == window_epoch
                     && held.segment_epoch == current_segment
                     && held.source_ms <= target_ms + 0.5
@@ -346,8 +354,11 @@ impl WindowQueue {
             }
             let newest = buf.back().map(|frame| frame.source_ms);
             let newest_epoch = buf.back().map(|frame| frame.window_epoch);
+            // The owner tag now only explains WHAT produced the newest frame;
+            // it is no longer an eligibility key (see the ownership note above).
+            let newest_owner = buf.back().map(|frame| frame.consumer.as_str());
             *self.last_miss_detail.lock().unwrap() = format!(
-                "no-frame target={target_ms:.1} newest={newest:?} epoch={newest_epoch:?} accepted_epoch={window_epoch} segment={current_segment}"
+                "no-frame consumer={consumer} owner={newest_owner:?} target={target_ms:.1} newest={newest:?} epoch={newest_epoch:?} accepted_epoch={window_epoch} segment={current_segment}"
             );
             return None;
         };
@@ -367,6 +378,17 @@ impl WindowQueue {
         envelope.map(|e| e.frame)
     }
 
+    /// Source time of the oldest frame currently buffered for this window, or
+    /// `None` when nothing is buffered (a freshly built or just-seeked window).
+    fn oldest_buffered_ms(&self) -> Option<f64> {
+        let buf = self.buf.lock().unwrap();
+        buf.iter()
+            .map(|envelope| envelope.source_ms)
+            .fold(None, |acc, ms| Some(acc.map_or(ms, |a: f64| a.min(ms))))
+    }
+
+    /// Can this window still deliver a frame for `target_ms` by decoding
+    /// FORWARD from where it is now?
     fn covers(&self, target_ms: f64, frame_duration_ms: f64, first_ms: f64) -> bool {
         let served = *self.last_served_ms.lock().unwrap();
         let diff = target_ms - served;
@@ -375,7 +397,37 @@ impl WindowQueue {
         {
             return false;
         }
-        target_ms >= first_ms - frame_duration_ms * 0.5
+        if target_ms < first_ms - frame_duration_ms * 0.5 {
+            return false;
+        }
+        // Content check. The anchor bookkeeping above can still claim coverage
+        // while the decoder has already produced frames PAST `target` — the
+        // producer raced ahead of a stalled (or alias-keyed) consumer, so the
+        // buffer holds only FUTURE frames and `take_for` can never serve
+        // `target` by decoding forward. The window must reposition instead of
+        // answering `no-frame` forever (the measured 470 ms-vs-6333 ms stall).
+        //
+        // A buffer of only-future frames is ALSO what a healthy decoder looks
+        // like immediately after it serves a frame: the due frames are consumed
+        // and the producer decodes ahead. That must NOT be mistaken for
+        // overshoot, so the rule only fires when the window can no longer
+        // serve the target at all — i.e. the last frame it served (the held
+        // frame; cleared on every seek) does not cover `target` either. An
+        // EMPTY buffer is likewise not overshoot: a freshly built or just-
+        // seeked window has produced nothing yet and must not be restarted on
+        // every tick.
+        if let Some(oldest) = self.oldest_buffered_ms() {
+            if oldest > target_ms + frame_duration_ms * 1.5 {
+                let held_covers = self.held.lock().unwrap().as_ref().is_some_and(|held| {
+                    held.source_ms <= target_ms + 0.5
+                        && target_ms - held.source_ms <= frame_duration_ms * 1.5
+                });
+                if !held_covers {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     fn shutdown(&self) {
@@ -405,13 +457,27 @@ impl WindowQueue {
     }
 }
 
-/// True when a pipeline negotiated at `have` is at most half of `want`.
+/// True when a pipeline negotiated at `have` cannot satisfy `want`.
 ///
-/// Split out from [`GstWindow`] so the threshold is a pure, testable function:
-/// building a window needs a real pipeline, and the decision is the part that
-/// has to be provable without one.
-fn geometry_is_stale_at(have_w: u32, have_h: u32, want_w: u32, want_h: u32) -> bool {
-    have_w.max(have_h).saturating_mul(2) <= want_w.max(want_h)
+/// The rule is deliberately asymmetric:
+///
+///   - **Any insufficient axis triggers a rebuild.** An open pipeline keeps its
+///     negotiated caps until it is replaced, so it would upscale stale pixels
+///     for the rest of the session. This covers both the measured 486→1920
+///     startup placeholder and genuine upscales such as 1920→2560 or
+///     2560→3840.
+///   - **A larger existing output is retained on downscale.** Decoding above
+///     the target and scaling down costs a little more bandwidth but preserves
+///     quality and avoids a preroll mid-playback.
+///   - Equality retains the window.
+///
+/// `want` must be the FITTED output size (what `preview_dims` returns), not the
+/// raw requested box: a source whose aspect differs from the box would
+/// otherwise look permanently insufficient in one axis and rebuild forever.
+///
+/// Split out from `GstWindow` so the decision is a pure, testable function.
+fn output_is_insufficient(have_w: u32, have_h: u32, want_w: u32, want_h: u32) -> bool {
+    want_w > have_w || want_h > have_h
 }
 
 struct GstWindow {    consumer: String,
@@ -439,24 +505,12 @@ struct GstWindow {    consumer: String,
 }
 
 impl GstWindow {
-    /// True when this pipeline decodes at less than half the requested edge.
+    /// True when this negotiated output cannot satisfy the requested size.
     ///
-    /// The asymmetry is deliberate. A window LARGER than the request is kept:
-    /// decoding above the raster and scaling down costs a little more and
-    /// looks better. A window below HALF the request is replaced. That
-    /// threshold separates the two situations that used to be indistinguishable
-    /// and must not be treated alike:
-    ///
-    ///   - the first `configure` carries a placeholder geometry (360×640, or a
-    ///     486×272 pre-layout box) and the real size lands ~150 ms later — a
-    ///     factor of ~4, so the stale pipeline is replaced ONCE;
-    ///   - the governor steps the raster down under load — measured factors of
-    ///     1.33 to 2.5 — which must never trigger a preroll mid-playback.
-    ///
-    /// `have * 2 <= want` is exactly "at most half", with no float in the
-    /// comparison.
-    fn geometry_is_stale(&self, requested: (u32, u32)) -> bool {
-        geometry_is_stale_at(self.width, self.height, requested.0, requested.1)
+    /// See [`output_is_insufficient`] for the full contract. In short: upscales
+    /// rebuild, downscales and equal requests retain the existing pipeline.
+    fn output_is_insufficient(&self, requested: (u32, u32)) -> bool {
+        output_is_insufficient(self.width, self.height, requested.0, requested.1)
     }
 
     /// Seek this window's existing pipeline in place instead of destroying and
@@ -1130,10 +1184,10 @@ impl GStreamerVideoProvider {
         // reposition was the source of the multi-hundred-millisecond stalls.
         if let Some(index) = owned {
             let window = Arc::clone(&windows[index]);
-            let stale = window.geometry_is_stale((width, height));
+            let insufficient = window.output_is_insufficient((width, height));
             let must_rebuild = window.ended.load(Ordering::Acquire)
                 || window.dead.load(Ordering::Acquire)
-                || stale;
+                || insufficient;
             if !must_rebuild {
                 drop(windows);
                 let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
@@ -1144,7 +1198,7 @@ impl GStreamerVideoProvider {
             // D5: EOS ends the reader thread, so an in-place seek cannot
             // resume frame delivery. Replace the session instead of seeking a
             // pipeline that will never produce another frame.
-            if stale {
+            if insufficient {
                 tracing::info!(
                     target: "ner_decoder",
                     consumer = consumer,
@@ -1152,7 +1206,7 @@ impl GStreamerVideoProvider {
                     from_h = window.height,
                     to_w = width,
                     to_h = height,
-                    "decoder window geometry stale (below half the requested edge); rebuilding"
+                    "decoder negotiated output insufficient for the requested size; rebuilding"
                 );
             }
             windows.remove(index);
@@ -1205,12 +1259,27 @@ impl GStreamerVideoProvider {
                 // A window that covers the target but decodes far below the
                 // requested geometry is NOT good enough: serving it would
                 // upscale a stale frame for the rest of the session.
-                && !window.geometry_is_stale(requested)
+                && !window.output_is_insufficient(requested)
                 && window
                     .queue
                     .covers(target_ms, fd, *window.first_ms.lock().unwrap())
             {
                 return Ok(());
+            }
+            // Observability for the cold-start positioning defect: the window
+            // exists but cannot serve the target. When the buffer is entirely
+            // AHEAD of the request the decoder has raced past it, so record
+            // the overshoot before the reposition below.
+            if let Some(oldest) = window.queue.oldest_buffered_ms() {
+                if oldest > target_ms + fd * 1.5 {
+                    tracing::debug!(
+                        target: "ner_decoder",
+                        consumer = consumer,
+                        target_ms = target_ms,
+                        oldest_buffered_ms = oldest,
+                        "decoder window is AHEAD of the requested position; repositioning",
+                    );
+                }
             }
         }
         // Coalescing: the newest target replaces any older pending seek.
@@ -1547,21 +1616,64 @@ mod tests {
         }
     }
 
-    // Preview geometry: a stale pipeline is replaced, a governor step is not.
-    //
-    // These tests encode the asymmetry that keeps the fix from becoming a
-    // rebuild loop. The first is the defect this change exists for; the second
-    // is the regression it must not introduce.
+    // Negotiated-output reconfiguration. These tests encode the asymmetry:
+    // any insufficient axis rebuilds, a downscale or equal request does not.
+
+    #[test]
+    fn a_fitted_non_sixteen_by_nine_output_does_not_rebuild_forever() {
+        // The reconfiguration check MUST compare the FITTED output, never the
+        // raw requested box. `preview_dims()` already returns fitted dims, but
+        // this test pins the composition of the two functions so a future
+        // caller cannot regress to comparing the raw box.
+        let cfg = PreviewDecodeConfig::with_output_box(1920, 1080);
+
+        // A 4:3 source fitted into a 16:9 box is 1440x1080. Comparing THAT
+        // against the raw 1920x1080 box would report a deficiency forever.
+        let fitted = preview_stream_dimensions_with(3840, 2880, cfg);
+        assert_eq!(fitted, (1440, 1080));
+        assert!(
+            output_is_insufficient(fitted.0, fitted.1, 1920, 1080),
+            "the raw box WOULD loop — documents why fitted dims are required"
+        );
+        assert!(
+            !output_is_insufficient(fitted.0, fitted.1, fitted.0, fitted.1),
+            "fitted vs fitted must be sufficient"
+        );
+
+        // The measured non-standard aspect: fit is not exactly 1080 high, and
+        // still must not trigger a second rebuild.
+        let fitted = preview_stream_dimensions_with(3840, 2160, cfg);
+        assert_eq!(fitted, (1920, 1080));
+        let odd_cfg = PreviewDecodeConfig::with_output_box(486, 272);
+        let odd = preview_stream_dimensions_with(3840, 2160, odd_cfg);
+        assert!(odd.0 <= 486 && odd.1 <= 272);
+        assert!(!output_is_insufficient(odd.0, odd.1, odd.0, odd.1));
+    }
+
+    #[test]
+    fn an_upscale_of_fitted_output_triggers_one_reconfiguration() {
+        let have = preview_stream_dimensions_with(
+            3840, 2160, PreviewDecodeConfig::with_output_box(1920, 1080),
+        );
+        let want = preview_stream_dimensions_with(
+            3840, 2160, PreviewDecodeConfig::with_output_box(2560, 1440),
+        );
+        assert_eq!(have, (1920, 1080));
+        assert_eq!(want, (2560, 1440));
+        assert!(output_is_insufficient(have.0, have.1, want.0, want.1));
+        // Once rebuilt, fitted == fitted and the loop stops.
+        assert!(!output_is_insufficient(want.0, want.1, want.0, want.1));
+    }
 
     #[test]
     fn a_placeholder_geometry_is_replaced_by_the_real_transport_size() {
         // The measured failure: the monitor asks for 1920x1080, but the first
         // `configure` carried the pre-layout box, so the pipeline negotiated
         // 486x272 and kept it for the life of the window.
-        assert!(geometry_is_stale_at(486, 272, 1920, 1080));
+        assert!(output_is_insufficient(486, 272, 1920, 1080));
         // The other placeholder actually observed: the 640x360 default,
         // arriving as a portrait 360x640.
-        assert!(geometry_is_stale_at(360, 640, 1920, 1080));
+        assert!(output_is_insufficient(360, 640, 1920, 1080));
     }
 
     #[test]
@@ -1571,21 +1683,38 @@ mod tests {
         // on them would cost a ~250 ms preroll mid-playback.
         for want in [(1440, 810), (1056, 594), (768, 432), (960, 540)] {
             assert!(
-                !geometry_is_stale_at(1920, 1080, want.0, want.1),
+                !output_is_insufficient(1920, 1080, want.0, want.1),
                 "1920x1080 must not be replaced for {want:?}"
             );
         }
     }
 
     #[test]
-    fn an_exact_match_and_an_oversized_window_are_both_kept() {
-        assert!(!geometry_is_stale_at(1920, 1080, 1920, 1080));
-        // Larger than requested is retained: decode high, scale down.
-        assert!(!geometry_is_stale_at(3840, 2160, 1920, 1080));
-        // Exactly half IS stale: the window decodes a quarter of the pixels and
-        // every one of them is upscaled. One pixel above half is kept.
-        assert!(geometry_is_stale_at(960, 540, 1920, 1080));
-        assert!(!geometry_is_stale_at(961, 540, 1920, 1080));
+    fn an_upscale_request_rebuilds_even_when_it_is_less_than_two_times() {
+        // The old `have*2 <= want` rule missed these: 1920*2 > 2560. The new
+        // rule rebuilds on ANY insufficient axis, which is what makes 1440p
+        // and 4K preview targets reachable without a manual restart.
+        assert!(output_is_insufficient(1920, 1080, 2560, 1440));
+        assert!(output_is_insufficient(2560, 1440, 3840, 2160));
+        // One pixel of deficiency on either axis is enough.
+        assert!(output_is_insufficient(1920, 1080, 1921, 1080));
+        assert!(output_is_insufficient(1920, 1080, 1920, 1081));
+    }
+
+    #[test]
+    fn a_downscale_or_equal_request_keeps_the_larger_window() {
+        assert!(!output_is_insufficient(3840, 2160, 1920, 1080));
+        assert!(!output_is_insufficient(2560, 1440, 1920, 1080));
+        assert!(!output_is_insufficient(1920, 1080, 1920, 1080));
+        // Keeping the larger output preserves quality and avoids a preroll.
+    }
+
+    #[test]
+    fn a_mixed_request_is_judged_per_axis() {
+        // Width fits but height does not: still insufficient.
+        assert!(output_is_insufficient(2560, 1080, 1920, 1440));
+        // Height fits but width does not: still insufficient.
+        assert!(output_is_insufficient(1920, 1440, 2560, 1080));
     }
 
     // ── D1: observed interval is milliseconds, not microseconds ───────────
@@ -1743,5 +1872,222 @@ mod tests {
         *queue.last_served_ms.lock().unwrap() = 100.0;
         assert!(queue.covers(90.0, 33.0, 0.0), "within one frame stays covered");
         assert!(!queue.covers(0.0, 33.0, 0.0), "a real seek must rebuild");
+    }
+
+    // ── Positioning: a window whose buffer is entirely AHEAD of the request
+    //    can never serve it by decoding forward, so it must NOT be "covered".
+    //    This is the exact runtime stall: target 470 ms, buffered 6100..6333.
+    #[test]
+    fn covers_rejects_when_the_buffered_window_is_ahead_of_the_target() {
+        let queue = WindowQueue::new(4, 0.0, 1);
+        for source_ms in [6100.0, 6133.333, 6166.667, 6200.0, 6333.333] {
+            assert!(queue.push(envelope("clip", 1, 1, source_ms)));
+        }
+        // The anchor bookkeeping (built/seeked at 0) still claims the target
+        // is within the forward window — but every buffered frame is newer.
+        assert!(
+            !queue.covers(470.0, 33.3333, 0.0),
+            "a window that raced past the target must be repositioned"
+        );
+        // A target INSIDE the buffered span is still served from this window.
+        assert!(
+            queue.covers(6300.0, 33.3333, 0.0),
+            "a target inside the buffered range stays covered"
+        );
+    }
+
+    // A HEALTHY decoder decodes ahead: right after it serves the due frame the
+    // buffer holds only future frames. That must not be mistaken for overshoot
+    // as long as the held frame still covers the (just-advanced) target.
+    #[test]
+    fn covers_keeps_a_decoding_ahead_window_after_a_serve() {
+        let queue = WindowQueue::new(4, 0.0, 1);
+        assert!(queue.push(envelope("clip", 1, 1, 0.0)));
+        assert_eq!(
+            queue.take_for("clip", 1, 0.0, 33.3333, true).map(|f| f.pts_ms),
+            Some(0.0)
+        );
+        // The producer has raced well ahead of the playhead.
+        assert!(queue.push(envelope("clip", 1, 1, 200.0)));
+        assert!(queue.push(envelope("clip", 1, 1, 233.3333)));
+        // Target 10ms is still inside the held frame's display interval, so the
+        // window is working and must NOT be repositioned.
+        assert!(
+            queue.covers(10.0, 33.3333, 0.0),
+            "a decoding-ahead window whose held frame covers the target stays covered"
+        );
+        // But a target the held frame cannot cover and that sits behind the
+        // buffered range (a real stall) IS overshoot.
+        assert!(
+            !queue.covers(100.0, 33.3333, 0.0),
+            "a target behind both the held frame and the buffer is overshoot"
+        );
+    }
+
+    // The other direction: a request far AHEAD of the window is not covered
+    // either (it needs a forward reposition), and the existing advance ceiling
+    // is preserved.
+    #[test]
+    fn covers_rejects_a_request_far_ahead_of_the_window() {
+        let queue = WindowQueue::new(4, 0.0, 1);
+        // 30 fps, `WINDOW_ADVANCE_MAX_FRAMES` = 480 frames (~16 s).
+        assert!(queue.covers(10_000.0, 33.3333, 0.0), "inside the advance window");
+        assert!(!queue.covers(30_000.0, 33.3333, 0.0), "far ahead must reposition");
+    }
+
+    // The overshoot rule must not fire on an empty buffer, or a freshly
+    // built/just-seeked window would be restarted on every tick.
+    #[test]
+    fn covers_keeps_an_empty_or_just_seeked_window_covered() {
+        let queue = WindowQueue::new(4, 0.0, 1);
+        assert!(queue.covers(470.0, 33.3333, 0.0), "empty buffer is not overshoot");
+        // A seek drains the buffer and re-anchors; the very next tick must not
+        // trigger another reposition (no restart storm).
+        queue.reset_for_seek(470.0, 2);
+        assert!(
+            queue.covers(470.0, 33.3333, 470.0),
+            "a just-seeked empty window stays covered"
+        );
+        assert!(queue.oldest_buffered_ms().is_none());
+    }
+
+    // ── Peer alias keys: one provider is one cursor, registered under every
+    //    clip key that shares it. A peek through ANY alias must consume the
+    //    window's frames instead of dropping them (the pre-fix behaviour drove
+    //    `served_count` to 0 while `dropped_stale` grew without bound).
+    #[test]
+    fn take_for_serves_frames_to_every_alias_key_of_the_cursor() {
+        let queue = WindowQueue::new(4, 0.0, 1);
+        // Frames were produced while the window's owner key was "clip-a".
+        assert!(queue.push(envelope("clip-a", 1, 1, 0.0)));
+        assert!(queue.push(envelope("clip-a", 1, 1, 40.0)));
+        // A peer clip that shares the cursor peeks under its own key.
+        assert_eq!(
+            queue.take_for("clip-b", 1, 40.0, 40.0, true).map(|f| f.pts_ms),
+            Some(40.0),
+            "a peer alias must be served, not dropped"
+        );
+        assert_eq!(
+            queue.dropped_stale.load(Ordering::Relaxed),
+            0,
+            "no frame is destroyed merely for belonging to the owning key"
+        );
+    }
+
+    /// Diagnostic-only timing probe for the startup investigation. It is
+    /// ignored so the normal suite stays fast; run it with `--ignored
+    /// --nocapture` and an explicit `OCTAVIUS_GST_REGISTRY_TEST` path to
+    /// compare a fresh registry scan against a reused registry file.
+    #[test]
+    #[ignore = "diagnostic: measures GStreamer plugin registry init; run with --ignored --nocapture"]
+    fn diagnostic_plugin_registry_init_timing() {
+        let root = std::env::var("OCTAVIUS_GST_ROOT").unwrap_or_else(|_| {
+            r"C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64".to_string()
+        });
+        let root = PathBuf::from(root);
+        let bin = root.join("bin");
+        let mut path_parts: Vec<std::ffi::OsString> = vec![bin.into_os_string()];
+        if let Some(current) = std::env::var_os("PATH") {
+            path_parts.push(current);
+        }
+        if let Ok(joined) = std::env::join_paths(path_parts) {
+            std::env::set_var("PATH", joined);
+        }
+        std::env::set_var(
+            "GST_PLUGIN_PATH",
+            root.join("lib").join("gstreamer-1.0"),
+        );
+        std::env::set_var(
+            "GST_PLUGIN_SCANNER_1_0",
+            root.join("libexec")
+                .join("gstreamer-1.0")
+                .join("gst-plugin-scanner.exe"),
+        );
+        if let Ok(registry) = std::env::var("OCTAVIUS_GST_REGISTRY_TEST") {
+            if let Some(parent) = Path::new(&registry).parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            std::env::set_var("GST_REGISTRY", &registry);
+        }
+
+        let t0 = Instant::now();
+        gstreamer_plugins_ready().expect("required GStreamer preview plugins");
+        eprintln!(
+            "[gst-init-diagnostic] elapsed_ms={} registry={:?}",
+            t0.elapsed().as_millis(),
+            std::env::var("OCTAVIUS_GST_REGISTRY_TEST").ok()
+        );
+    }
+
+    /// Diagnostic-only sustained preview throughput probe. It drives the real
+    /// provider with the real pipeline (decode -> D3D11 convert -> RGBA queue)
+    /// at the requested wall-clock frame rate and reports delivered frames,
+    /// misses, first-frame latency and stream diagnostics.
+    #[test]
+    #[ignore = "diagnostic: measures sustained preview throughput against a real media file"]
+    fn diagnostic_sustained_preview_throughput() {
+        let path = match std::env::var("OCTAVIUS_PLAYBACK_MEDIA") {
+            Ok(path) => PathBuf::from(path),
+            Err(_) => {
+                eprintln!("[playback-diagnostic] OCTAVIUS_PLAYBACK_MEDIA not set; skipped");
+                return;
+            }
+        };
+        let width: u32 = std::env::var("OCTAVIUS_PLAYBACK_W")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(724);
+        let height: u32 = std::env::var("OCTAVIUS_PLAYBACK_H")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(408);
+        let seconds: f64 = std::env::var("OCTAVIUS_PLAYBACK_SECONDS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(10.0);
+
+        let provider = GStreamerVideoProvider::open_blocking_with_timeout(
+            &path,
+            Duration::from_secs(30),
+        )
+        .expect("open media");
+        provider.set_decode_config(PreviewDecodeConfig::with_output_box(width, height));
+        let prime_t0 = Instant::now();
+        // Frames are tagged with this consumer; priming with the default
+        // consumer would make every diagnostic take a consumer mismatch.
+        provider.prime_for_consumer("diagnostic", 0.0);
+        let fps = provider.fps();
+        let frame_interval = Duration::from_secs_f64(1.0 / fps.max(1.0));
+
+        let mut first_frame_ms: Option<u128> = None;
+        let mut delivered = 0u64;
+        let mut missed = 0u64;
+        let loop_t0 = Instant::now();
+        while loop_t0.elapsed().as_secs_f64() < seconds {
+            let target_ms = loop_t0.elapsed().as_secs_f64() * 1000.0;
+            if provider.try_get_frame_for("diagnostic", target_ms).is_some() {
+                delivered += 1;
+                if first_frame_ms.is_none() {
+                    first_frame_ms = Some(prime_t0.elapsed().as_millis());
+                }
+            } else {
+                missed += 1;
+            }
+            std::thread::sleep(frame_interval);
+        }
+        let elapsed = loop_t0.elapsed().as_secs_f64();
+        let diag = provider.stream_diagnostics();
+        eprintln!(
+            "[playback-diagnostic] file={} source_fps={} output={}x{} seconds={:.2} delivered_fps={:.2} misses={} first_frame_ms={:?} diagnostics={:?}",
+            path.file_name().and_then(|s| s.to_str()).unwrap_or("?"),
+            fps,
+            width,
+            height,
+            elapsed,
+            delivered as f64 / elapsed,
+            missed,
+            first_frame_ms,
+            diag
+        );
     }
 }
