@@ -14,7 +14,9 @@
 //! flow through [`Store::dispatch`].
 
 use octavius_core::commands::EditorCommand;
-use octavius_core::history::History;
+use octavius_core::history::{
+    capture_clip_edit, finish_clip_edit, ClipEdit, History,
+};
 use octavius_core::model::{create_empty_project, AppliedEffect, Clip, Project};
 use octavius_core::reducer::{is_undoable, reduce};
 
@@ -39,6 +41,13 @@ pub struct Store {
     pub effect_clipboard: Vec<AppliedEffect>,
     batch_depth: usize,
     batch_before: Option<Project>,
+    /// Bounded edits accumulated for the current gesture.
+    ///
+    /// `Some` while every undoable member so far has an exact inverse; `None`
+    /// once a member cannot be represented that way, which forces the
+    /// whole-project snapshot at close. The fallback is explicit rather than
+    /// silent so a gesture never silently becomes O(project) *and* wrong.
+    batch_edits: Option<Vec<ClipEdit>>,
     /// Lock 3 revision counter: bumped once per applied content mutation
     /// (dispatch / batch close / undo / redo / restore / project swap).
     /// Transport-only mirrors never bump it. The shell publishes it with
@@ -60,6 +69,7 @@ impl Store {
             effect_clipboard: Vec::new(),
             batch_depth: 0,
             batch_before: None,
+            batch_edits: None,
             revision: 0,
             last_changed: Vec::new(),
         }
@@ -143,12 +153,37 @@ impl Store {
                 self.revision += 1;
                 self.last_changed = slices;
             } else {
+                // An applied effect update inside a batch has no
+                // batch-compatible inverse yet. If the accumulator survived, a
+                // gesture of `MoveClip → UpdateEffect` would merge the clip
+                // patch and push it, silently dropping the effect change from
+                // undo. Invalidate the accumulator so `end_batch` falls back to
+                // the snapshot it already holds.
+                self.batch_edits = None;
                 self.last_changed = vec![SLICE_PROJECT.to_string()];
             }
             return true;
         }
         let slices = changed_slices(&cmd);
         if self.batch_depth == 0 {
+            // Cheapest exact representation first. A clip insert/delete keeps
+            // only the touched clips, so an ordinary structural edit costs
+            // O(touched) instead of O(project) — this is what removes the
+            // quadratic timeline build and the 120x snapshot amplification.
+            if let Some(capture) = capture_clip_edit(&self.project, &cmd) {
+                if !reduce(&mut self.project, cmd) {
+                    return false;
+                }
+                if let Some(edit) = finish_clip_edit(&self.project, capture) {
+                    self.history.push_clip_edit(edit);
+                    self.revision += 1;
+                    self.last_changed = slices;
+                }
+                // If the command reduced but changed nothing (e.g. deleting an
+                // id that is not present), no undo entry is manufactured: the
+                // user cannot meaningfully replay a no-op.
+                return true;
+            }
             let before = self.project.clone();
             if !reduce(&mut self.project, cmd) {
                 return false;
@@ -157,9 +192,33 @@ impl Store {
             self.revision += 1;
             self.last_changed = slices;
         } else {
+            if let Some(capture) = capture_clip_edit(&self.project, &cmd) {
+                if !reduce(&mut self.project, cmd) {
+                    return false;
+                }
+                if let Some(edit) = finish_clip_edit(&self.project, capture) {
+                    // Once a member has invalidated the accumulator (e.g. an
+                    // applied UPDATE_EFFECT), later members must NOT recreate
+                    // it — that would silently turn a mixed gesture back into
+                    // a clip-only delta and lose the earlier change on undo.
+                    if let Some(edits) = self.batch_edits.as_mut() {
+                        edits.push(edit);
+                    }
+                }
+                // Inside a batch the member commands are not retained, so the
+                // batch as a whole reports the whole-project slice at close.
+                self.last_changed = vec![SLICE_PROJECT.to_string()];
+                return true;
+            }
+            // A member without an exact inverse: the gesture can no longer be
+            // represented as bounded edits, so `end_batch` must fall back to
+            // the snapshot it already holds. Invalidate only after the reducer
+            // confirms the command actually applied, so a failed member does
+            // not force an unnecessary snapshot.
             if !reduce(&mut self.project, cmd) {
                 return false;
             }
+            self.batch_edits = None;
             // Inside a batch the member commands are not retained, so the
             // batch as a whole reports the whole-project slice at close.
             self.last_changed = vec![SLICE_PROJECT.to_string()];
@@ -330,6 +389,7 @@ impl Store {
     pub fn begin_batch(&mut self) {
         if self.batch_depth == 0 {
             self.batch_before = Some(self.project.clone());
+            self.batch_edits = Some(Vec::new());
         }
         self.batch_depth += 1;
     }
@@ -346,50 +406,96 @@ impl Store {
             if let Some(before) = self.batch_before.take() {
                 if before != self.project {
                     let mut diff_pushed = false;
-                    if before.clips.len() == self.project.clips.len() {
-                        let mut diff_clip: Option<(&String, &Clip, &Clip)> = None;
-                        for (id, b_clip) in &before.clips {
-                            if let Some(a_clip) = self.project.clips.get(id) {
-                                if b_clip != a_clip {
-                                    if diff_clip.is_some() {
-                                        diff_clip = None;
-                                        break;
-                                    }
-                                    diff_clip = Some((id, b_clip, a_clip));
-                                }
-                            } else {
-                                diff_clip = None;
-                                break;
-                            }
-                        }
-                        if let Some((cid, b_clip, a_clip)) = diff_clip {
-                            if b_clip.applied_effects.len() == a_clip.applied_effects.len() {
-                                let mut diff_eff: Option<(&AppliedEffect, &AppliedEffect)> = None;
-                                for (be, ae) in b_clip.applied_effects.iter().zip(&a_clip.applied_effects) {
-                                    if be != ae {
-                                        if diff_eff.is_some() {
-                                            diff_eff = None;
-                                            break;
-                                        }
-                                        diff_eff = Some((be, ae));
-                                    }
-                                }
-                                if let Some((be, ae)) = diff_eff {
-                                    if be.id == ae.id && be.kind == ae.kind && be.enabled == ae.enabled {
-                                        self.history.push_param_diff(
-                                            cid.clone(),
-                                            ae.id.clone(),
-                                            be.params.clone(),
-                                            ae.params.clone(),
-                                        );
-                                        diff_pushed = true;
-                                    }
-                                }
-                            }
+
+                    // Preferred: the gesture was made entirely of reversible
+                    // clip edits, so one merged entry reproduces it with
+                    // memory proportional to the touched clips.
+                    if let Some(edits) = self.batch_edits.take() {
+                        if let Some(merged) = merge_clip_edits(edits) {
+                            self.history.push_clip_edit(merged);
+                            diff_pushed = true;
                         }
                     }
+
                     if !diff_pushed {
-                        self.history.push(&before);
+                        if before.clips.len() == self.project.clips.len() {
+                            let mut diff_clip: Option<(&String, &Clip, &Clip)> = None;
+                            for (id, b_clip) in &before.clips {
+                                if let Some(a_clip) = self.project.clips.get(id) {
+                                    if b_clip != a_clip {
+                                        if diff_clip.is_some() {
+                                            diff_clip = None;
+                                            break;
+                                        }
+                                        diff_clip = Some((id, b_clip, a_clip));
+                                    }
+                                } else {
+                                    diff_clip = None;
+                                    break;
+                                }
+                            }
+                            if let Some((cid, b_clip, a_clip)) = diff_clip {
+                                if b_clip.applied_effects.len() == a_clip.applied_effects.len() {
+                                    let mut diff_eff: Option<(&AppliedEffect, &AppliedEffect)> =
+                                        None;
+                                    for (be, ae) in b_clip
+                                        .applied_effects
+                                        .iter()
+                                        .zip(&a_clip.applied_effects)
+                                    {
+                                        if be != ae {
+                                            if diff_eff.is_some() {
+                                                diff_eff = None;
+                                                break;
+                                            }
+                                            diff_eff = Some((be, ae));
+                                        }
+                                    }
+                                    if let Some((be, ae)) = diff_eff {
+                                        if be.id == ae.id
+                                            && be.kind == ae.kind
+                                            && be.enabled == ae.enabled
+                                        {
+                                            // A single changed effect is only a
+                                            // complete inverse when NOTHING
+                                            // else changed. A move plus an
+                                            // effect update also has exactly
+                                            // one changed clip and one changed
+                                            // effect, but a ParamDiff would
+                                            // silently leave the move applied.
+                                            // Verify by replaying the candidate
+                                            // diff against the pre-gesture
+                                            // snapshot before trusting it.
+                                            let mut candidate = before.clone();
+                                            let replayed = candidate
+                                                .clips
+                                                .get_mut(cid)
+                                                .and_then(|c| {
+                                                    c.applied_effects
+                                                        .iter_mut()
+                                                        .find(|e| e.id == ae.id)
+                                                })
+                                                .map(|e| e.params = ae.params.clone());
+                                            if replayed.is_some() && candidate == self.project {
+                                                self.history.push_param_diff(
+                                                    cid.clone(),
+                                                    ae.id.clone(),
+                                                    be.params.clone(),
+                                                    ae.params.clone(),
+                                                );
+                                                diff_pushed = true;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !diff_pushed {
+                            // Bounded fallback: correct for any gesture, but
+                            // O(project). `History` caps it in bytes so it
+                            // cannot quietly become the dominant cost.
+                            self.history.push(&before);
+                        }
                     }
                     self.revision += 1;
                     // A gesture spans arbitrary commands; report the whole
@@ -408,6 +514,7 @@ impl Store {
             return;
         }
         self.batch_depth = 0;
+        self.batch_edits = None;
         if restore {
             if let Some(before) = self.batch_before.take() {
                 self.project = before;
@@ -487,8 +594,134 @@ impl Store {
         self.effect_clipboard.clear();
         self.batch_depth = 0;
         self.batch_before = None;
+        self.batch_edits = None;
         self.revision += 1;
         self.last_changed = vec![SLICE_PROJECT.to_string()];
+    }
+}
+
+/// Collapse a gesture's per-command bounded edits into one reversible entry.
+///
+/// Returns `None` when the members cannot be expressed as one entry — mixed
+/// structural and value edits, opposite insert/delete directions, or the same
+/// clip moved twice (whose net membership change is not the first `from` plus
+/// the last `to`). The caller then falls back to the snapshot it already holds,
+/// so a gesture is never silently mis-replayed.
+fn merge_clip_edits(edits: Vec<ClipEdit>) -> Option<ClipEdit> {
+    use std::collections::HashMap;
+
+    let mut iter = edits.into_iter();
+    let first = iter.next()?;
+
+    match first {
+        ClipEdit::Structural(first_delta) => {
+            let inserted = first_delta.inserted;
+            let mut restore = first_delta.restore;
+            let selection_before = first_delta.selection_before;
+            let duration_before = first_delta.duration_before;
+            let mut selection_after = first_delta.selection_after;
+            let mut duration_after = first_delta.duration_after;
+
+            for edit in iter {
+                let ClipEdit::Structural(delta) = edit else {
+                    return None;
+                };
+                if delta.inserted != inserted {
+                    return None;
+                }
+                restore.extend(delta.restore);
+                selection_after = delta.selection_after;
+                duration_after = delta.duration_after;
+            }
+            if restore.is_empty() {
+                return None;
+            }
+            Some(ClipEdit::Structural(octavius_core::history::ClipDelta {
+                inserted,
+                restore,
+                selection_before,
+                selection_after,
+                duration_before,
+                duration_after,
+            }))
+        }
+        ClipEdit::Patch(first_patch) => {
+            let mut clips = first_patch.clips;
+            let mut transitions = first_patch.transitions;
+            let mut membership = first_patch.membership;
+            let selection_before = first_patch.selection_before;
+            let duration_before = first_patch.duration_before;
+            let mut selection_after = first_patch.selection_after;
+            let mut duration_after = first_patch.duration_after;
+
+            let mut clip_index: HashMap<String, usize> = clips
+                .iter()
+                .enumerate()
+                .map(|(i, (id, _, _))| (id.clone(), i))
+                .collect();
+            let mut tr_index: HashMap<String, usize> = transitions
+                .iter()
+                .enumerate()
+                .map(|(i, (id, _, _))| (id.clone(), i))
+                .collect();
+            let mut moved: std::collections::HashSet<String> =
+                membership.iter().map(|m| m.clip_id.clone()).collect();
+
+            for edit in iter {
+                let ClipEdit::Patch(patch) = edit else {
+                    return None;
+                };
+                for (id, before, after) in patch.clips {
+                    match clip_index.get(&id) {
+                        Some(&i) => clips[i].2 = after,
+                        None => {
+                            clip_index.insert(id.clone(), clips.len());
+                            clips.push((id, before, after));
+                        }
+                    }
+                }
+                for (id, before, after) in patch.transitions {
+                    match tr_index.get(&id) {
+                        Some(&i) => transitions[i].2 = after,
+                        None => {
+                            tr_index.insert(id.clone(), transitions.len());
+                            transitions.push((id, before, after));
+                        }
+                    }
+                }
+                for op in patch.membership {
+                    // Moving the same clip twice in one gesture has no simple
+                    // net representation; decline rather than guess.
+                    if !moved.insert(op.clip_id.clone()) {
+                        return None;
+                    }
+                    membership.push(op);
+                }
+                selection_after = patch.selection_after;
+                duration_after = patch.duration_after;
+            }
+
+            Some(ClipEdit::Patch(octavius_core::history::ClipPatch {
+                clips,
+                transitions,
+                membership,
+                selection_before,
+                selection_after,
+                duration_before,
+                duration_after,
+            }))
+        }
+        ClipEdit::Split(split) => {
+            // A gesture containing a split is only representable compactly when
+            // the split is its sole member. A later member may reference the
+            // generated piece ids, which would need an id-remapping contract
+            // this merge does not have; fall back to the batch snapshot instead
+            // of guessing.
+            if iter.next().is_some() {
+                return None;
+            }
+            Some(ClipEdit::Split(split))
+        }
     }
 }
 
@@ -951,5 +1184,879 @@ mod tests {
             clipIds: vec!["a".to_string()],
         });
         assert_eq!(s.history.depth(), 0);
+    }
+
+    // -- clip-delta history (S1/S2) ---------------------------------------
+
+    /// Structural clip edits must use the delta path, not a project snapshot.
+    /// This is the whole point of S1/S2: if a snapshot sneaks back in, the
+    /// `O(n^2)` build and the 120x memory amplification return with it.
+    #[test]
+    fn structural_clip_edits_never_push_snapshots() {
+        let mut s = Store::new_without_default_lanes("t");
+        s.dispatch(EditorCommand::AddTrack {
+            track: mk_track("v1", 0),
+        });
+        s.history = octavius_core::history::History::new();
+
+        for k in 0..50 {
+            let id = format!("c{k}");
+            assert!(s.dispatch(add_clip(
+                mk_clip(&id, "v1", k as f64 * 1_000.0, k as f64 * 1_000.0 + 900.0),
+                Some("v1".to_string()),
+            )));
+        }
+
+        assert_eq!(s.history.depth(), 50);
+        assert_eq!(
+            s.history.snapshot_entries(),
+            0,
+            "ADD_CLIP fell back to a whole-project snapshot"
+        );
+        // 50 clip deltas are kilobytes, not 50 project copies.
+        assert!(
+            s.history.bytes() < 64 * 1024,
+            "history retained {} bytes for 50 inserts",
+            s.history.bytes()
+        );
+    }
+
+    /// Undo of an insert must restore the track's clip ordering, not append.
+    #[test]
+    fn add_clip_undo_restores_track_order_and_duration() {
+        let mut s = seeded();
+        let track_ids_before = s.project.tracks["v1"].clip_ids.clone();
+        let duration_before = s.project.sequences[&s.project.root_sequence_id].duration;
+
+        assert!(s.dispatch(add_clip(
+            mk_clip("m", "v1", 1200.0, 1800.0),
+            Some("v1".to_string())
+        )));
+        assert_eq!(
+            s.project.tracks["v1"].clip_ids,
+            vec!["a".to_string(), "b".to_string(), "m".to_string()]
+        );
+
+        assert!(s.undo());
+        assert!(!s.project.clips.contains_key("m"));
+        assert_eq!(s.project.tracks["v1"].clip_ids, track_ids_before);
+        assert_eq!(
+            s.project.sequences[&s.project.root_sequence_id].duration,
+            duration_before
+        );
+
+        assert!(s.redo());
+        assert!(s.project.clips.contains_key("m"));
+        assert_eq!(
+            s.project.tracks["v1"].clip_ids,
+            vec!["a".to_string(), "b".to_string(), "m".to_string()]
+        );
+    }
+
+    /// Delete + undo must restore the clip, its track slot, and selection.
+    #[test]
+    fn delete_clip_undo_restores_clip_and_selection() {
+        let mut s = seeded();
+        s.dispatch(set_selection(vec!["b".to_string()]));
+        let json_before = serde_json::to_string(&s.project).unwrap();
+
+        assert!(s.dispatch(EditorCommand::DeleteClip {
+            clipIds: vec!["b".to_string()]
+        }));
+        assert!(!s.project.clips.contains_key("b"));
+        assert!(s.project.ui.selection.is_empty());
+        assert_eq!(s.history.snapshot_entries(), 0);
+
+        assert!(s.undo());
+        assert_eq!(serde_json::to_string(&s.project).unwrap(), json_before);
+
+        assert!(s.redo());
+        assert!(!s.project.clips.contains_key("b"));
+    }
+
+    /// A paste is a batch of inserts; it must collapse to ONE delta entry and
+    /// undo as a unit.
+    #[test]
+    fn paste_is_one_merged_clip_delta() {
+        let mut s = seeded();
+        s.dispatch(set_selection(vec!["a".to_string(), "b".to_string()]));
+        assert!(s.dispatch(EditorCommand::CopySelection {
+            clipIds: vec!["a".to_string(), "b".to_string()]
+        }));
+        let h0 = s.history.depth();
+        let clips_before = s.project.clips.len();
+
+        assert!(s.dispatch(EditorCommand::PasteAtPlayhead { playheadMs: Some(9_000.0) }));
+
+        assert_eq!(s.history.depth(), h0 + 1, "paste must be one entry");
+        assert_eq!(
+            s.history.snapshot_entries(),
+            0,
+            "paste fell back to a snapshot"
+        );
+        assert_eq!(s.project.clips.len(), clips_before + 2);
+
+        assert!(s.undo());
+        assert_eq!(s.project.clips.len(), clips_before);
+        assert!(s.can_redo());
+        assert!(s.redo());
+        assert_eq!(s.project.clips.len(), clips_before + 2);
+    }
+
+    /// History memory must not scale with project size for structural edits.
+    #[test]
+    fn clip_delta_history_does_not_scale_with_project_size() {
+        let build = |filler: usize| {
+            let mut s = Store::new_without_default_lanes("t");
+            s.dispatch(EditorCommand::AddTrack {
+                track: mk_track("v1", 0),
+            });
+            s.history = octavius_core::history::History::new();
+            for k in 0..filler {
+                s.dispatch(add_clip(
+                    mk_clip(&format!("f{k}"), "v1", k as f64, k as f64 + 1.0),
+                    Some("v1".to_string()),
+                ));
+            }
+            s.history = octavius_core::history::History::new();
+            s.dispatch(add_clip(
+                mk_clip("target", "v1", 5_000.0, 6_000.0),
+                Some("v1".to_string()),
+            ));
+            s.history.bytes()
+        };
+
+        let small = build(10);
+        let big = build(2_000);
+        assert_eq!(
+            small, big,
+            "one clip insert must cost the same whether the project has 10 or 2,000 clips"
+        );
+        assert!(small < 4_096, "single clip delta was {small} bytes");
+    }
+
+    // -- value-patch history: move / update / trim -------------------------
+
+    fn seeded_two_lanes() -> Store {
+        let mut s = Store::new_without_default_lanes("t");
+        s.dispatch(EditorCommand::AddTrack { track: mk_track("v1", 0) });
+        s.dispatch(EditorCommand::AddTrack { track: mk_track("v2", 1) });
+        s.dispatch(add_clip(mk_clip("a", "v1", 0.0, 1_000.0), Some("v1".into())));
+        s.dispatch(add_clip(mk_clip("b", "v1", 2_000.0, 3_000.0), Some("v1".into())));
+        s.history = octavius_core::history::History::new();
+        s
+    }
+
+    #[test]
+    fn move_clip_undo_restores_track_membership() {
+        let mut s = seeded_two_lanes();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(octavius_core::commands::move_clip(
+            "a",
+            500.0,
+            Some("v2".to_string())
+        )));
+        assert_eq!(s.project.clips["a"].track_id, "v2");
+        assert!(s.project.tracks["v1"].clip_ids.iter().all(|id| id != "a"));
+        assert!(s.project.tracks["v2"].clip_ids.contains(&"a".to_string()));
+        assert_eq!(s.history.snapshot_entries(), 0, "MOVE_CLIP must not snapshot");
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+        assert_eq!(s.project.clips["a"].track_id, "v1");
+
+        assert!(s.redo());
+        assert_eq!(s.project.clips["a"].track_id, "v2");
+        assert!(s.project.tracks["v2"].clip_ids.contains(&"a".to_string()));
+    }
+
+    #[test]
+    fn update_clip_undo_redo_is_byte_exact() {
+        let mut s = seeded_two_lanes();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(EditorCommand::UpdateClip {
+            clipId: "a".into(),
+            details: Some(serde_json::json!({ "volume": 42 })),
+            transform: None,
+            display: None,
+            trim: None,
+            name: Some("renamed".into()),
+            appliedEffects: None,
+        }));
+        assert_eq!(s.history.snapshot_entries(), 0, "UPDATE_CLIP must not snapshot");
+        assert_ne!(s.project.clone(), before);
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+
+        assert!(s.redo());
+        assert_eq!(s.project.clips["a"].name, "renamed");
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+    }
+
+    #[test]
+    fn trim_clip_undo_is_byte_exact() {
+        let mut s = seeded_two_lanes();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(octavius_core::commands::trim_clip(
+            "b",
+            TimeRange { from: 2_200.0, to: 3_000.0 },
+            None
+        )));
+        assert_eq!(s.history.snapshot_entries(), 0, "TRIM_CLIP must not snapshot");
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+        assert!(s.redo());
+        assert_eq!(s.project.clips["b"].display.from, 2_200.0);
+    }
+
+    #[test]
+    fn trim_clip_edge_undo_is_byte_exact() {
+        let mut s = seeded_two_lanes();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(octavius_core::commands::trim_clip_edge(
+            "a",
+            octavius_core::commands::TrimEdge::Right,
+            TimeRange { from: 0.0, to: 700.0 },
+            None,
+            None
+        )));
+        assert_eq!(
+            s.history.snapshot_entries(),
+            0,
+            "TRIM_CLIP_EDGE must not snapshot"
+        );
+        assert_ne!(s.project.clone(), before);
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+    }
+
+    #[test]
+    fn repeated_undo_redo_is_stable() {
+        let mut s = seeded_two_lanes();
+        s.dispatch(octavius_core::commands::move_clip("a", 100.0, None));
+        let after_move = s.project.clone();
+        let base = {
+            assert!(s.undo());
+            let j = s.project.clone();
+            assert!(s.redo());
+            j
+        };
+        assert_eq!(s.project.clone(), after_move);
+
+        for _ in 0..10 {
+            assert!(s.undo());
+            assert_eq!(s.project.clone(), base);
+            assert!(s.redo());
+            assert_eq!(s.project.clone(), after_move);
+        }
+    }
+
+    #[test]
+    fn failed_commands_create_no_history() {
+        let mut s = seeded_two_lanes();
+        let h0 = s.history.depth();
+
+        // Missing clip.
+        assert!(!s.dispatch(octavius_core::commands::move_clip(
+            "nope",
+            0.0,
+            None
+        )));
+        assert_eq!(s.history.depth(), h0);
+
+        // Delete of an id that is not present.
+        assert!(s.dispatch(EditorCommand::DeleteClip {
+            clipIds: vec!["nope".into()]
+        }));
+        assert_eq!(s.history.depth(), h0, "no-op delete must not push");
+    }
+
+    #[test]
+    fn mixed_batch_falls_back_to_snapshot_and_still_undoes() {
+        let mut s = seeded_two_lanes();
+        let before = s.project.clone();
+        let h0 = s.history.depth();
+
+        // A gesture that inserts AND moves: not representable as one clip
+        // delta or one patch, so it must take the snapshot fallback.
+        s.begin_batch();
+        s.dispatch(add_clip(mk_clip("c", "v1", 5_000.0, 6_000.0), Some("v1".into())));
+        s.dispatch(octavius_core::commands::move_clip("a", 300.0, None));
+        s.end_batch();
+
+        assert_eq!(s.history.depth(), h0 + 1, "gesture is one entry");
+        assert_eq!(s.history.snapshot_entries(), 1, "mixed batch must snapshot");
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+    }
+
+    #[test]
+    fn clip_with_effects_and_keyframes_round_trips() {
+        let mut s = seeded_two_lanes();
+        s.dispatch(octavius_core::commands::apply_effect(
+            "a",
+            "gain",
+            serde_json::json!({ "gain": 3.0 }),
+            Some("e1".into()),
+        ));
+        s.dispatch(EditorCommand::SetKeyframeTrack {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            track: serde_json::json!({ "keyframes": [{ "time": 0.0, "value": 1.0 }] }),
+        });
+        s.history = octavius_core::history::History::new();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(EditorCommand::DeleteClip {
+            clipIds: vec!["a".into()]
+        }));
+        assert!(!s.project.keyframes_by_clip.contains_key("a"));
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+        assert_eq!(s.project.clips["a"].applied_effects.len(), 1);
+        assert!(s.project.keyframes_by_clip.contains_key("a"));
+    }
+
+    #[test]
+    fn linked_group_delete_undo_restores_all_siblings() {
+        let mut s = seeded_two_lanes();
+        s.dispatch(EditorCommand::LinkClips {
+            clipIds: vec!["a".into(), "b".into()],
+        });
+        s.history = octavius_core::history::History::new();
+        let before = s.project.clone();
+
+        // Deleting one member deletes the whole linked group.
+        assert!(s.dispatch(EditorCommand::DeleteClip {
+            clipIds: vec!["a".into()]
+        }));
+        assert!(!s.project.clips.contains_key("a"));
+        assert!(!s.project.clips.contains_key("b"));
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+        assert!(s.project.clips.contains_key("a"));
+        assert!(s.project.clips.contains_key("b"));
+    }
+
+    #[test]
+    fn clips_on_different_tracks_round_trip() {
+        let mut s = seeded_two_lanes();
+        s.dispatch(add_clip(mk_clip("x", "v2", 0.0, 500.0), Some("v2".into())));
+        s.history = octavius_core::history::History::new();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(EditorCommand::DeleteClip {
+            clipIds: vec!["a".into(), "x".into()]
+        }));
+        assert_eq!(s.project.clips.len(), 1);
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+        assert_eq!(s.project.tracks["v1"].clip_ids, vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(s.project.tracks["v2"].clip_ids, vec!["x".to_string()]);
+    }
+
+    #[test]
+    fn snapshot_fallback_is_reported_for_unconverted_commands() {
+        let mut s = seeded_two_lanes();
+        s.history = octavius_core::history::History::new();
+        // CLONE_CLIP has no reviewed inverse yet: it must still work, via the
+        // bounded fallback, and that must be visible.
+        assert!(s.dispatch(EditorCommand::CloneClip {
+            clipId: "a".into()
+        }));
+        assert_eq!(s.history.depth(), 1);
+        assert_eq!(s.history.snapshot_entries(), 1);
+        assert_eq!(s.history.delta_entries(), 0);
+        assert_eq!(s.history.snapshot_pushes(), 1);
+        assert_eq!(s.history.delta_pushes(), 0);
+    }
+
+    // -- effect updates in a gesture ---------------------------------------
+
+    fn seeded_with_effect() -> Store {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(octavius_core::commands::apply_effect(
+            "a",
+            "gain",
+            serde_json::json!({ "gain": 1.0 }),
+            Some("fx".into()),
+        )));
+        s.history = octavius_core::history::History::new();
+        s
+    }
+
+    fn assert_effect_gain(s: &Store, expected: f64) {
+        let e = s.project.clips["a"]
+            .applied_effects
+            .iter()
+            .find(|e| e.id == "fx")
+            .expect("effect must exist");
+        assert_eq!(e.params["gain"], expected);
+    }
+
+    /// A gesture that moves a clip and then updates an effect must undo both.
+    /// UPDATE_EFFECT has no batch-compatible inverse yet, so it invalidates the
+    /// bounded accumulator and forces the existing batch snapshot.
+    #[test]
+    fn move_then_update_effect_in_batch_undoes_both() {
+        let mut s = seeded_with_effect();
+        let before = s.project.clone();
+
+        s.begin_batch();
+        assert!(s.dispatch(octavius_core::commands::move_clip("a", 500.0, None)));
+        assert!(s.dispatch(octavius_core::commands::update_effect_params(
+            "a",
+            "fx",
+            serde_json::json!({ "gain": 9.0 })
+        )));
+        s.end_batch();
+
+        assert_eq!(s.history.depth(), 1, "gesture must be one history entry");
+        assert_eq!(
+            s.history.snapshot_entries(),
+            1,
+            "effect update must force the batch snapshot fallback"
+        );
+        assert_effect_gain(&s, 9.0);
+        assert_eq!(s.project.clips["a"].display.from, 500.0);
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+        assert_effect_gain(&s, 1.0);
+        assert_eq!(s.project.clips["a"].display.from, 0.0);
+    }
+
+    /// Reverse ordering must behave identically: the effect change cannot be
+    /// dropped just because it came first and a patch came second.
+    #[test]
+    fn update_effect_then_move_in_batch_undoes_both() {
+        let mut s = seeded_with_effect();
+        let before = s.project.clone();
+
+        s.begin_batch();
+        assert!(s.dispatch(octavius_core::commands::update_effect_params(
+            "a",
+            "fx",
+            serde_json::json!({ "gain": 9.0 })
+        )));
+        assert!(s.dispatch(octavius_core::commands::move_clip("a", 500.0, None)));
+        s.end_batch();
+
+        assert_eq!(s.history.depth(), 1, "gesture must be one history entry");
+        assert_eq!(
+            s.history.snapshot_entries(),
+            1,
+            "effect update must force the batch snapshot fallback"
+        );
+        assert_effect_gain(&s, 9.0);
+        assert_eq!(s.project.clips["a"].display.from, 500.0);
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+        assert_effect_gain(&s, 1.0);
+        assert_eq!(s.project.clips["a"].display.from, 0.0);
+    }
+
+    /// A failed UPDATE_EFFECT is not applied, so it must NOT invalidate the
+    /// accumulator: an unrelated move in the same gesture stays bounded.
+    #[test]
+    fn failed_update_effect_does_not_invalidate_batch() {
+        let mut s = seeded_with_effect();
+
+        s.begin_batch();
+        assert!(s.dispatch(octavius_core::commands::move_clip("a", 500.0, None)));
+        assert!(!s.dispatch(octavius_core::commands::update_effect_params(
+            "a",
+            "missing-effect",
+            serde_json::json!({ "gain": 9.0 })
+        )));
+        s.end_batch();
+
+        assert_eq!(s.history.depth(), 1);
+        assert_eq!(
+            s.history.snapshot_entries(),
+            0,
+            "a failed effect update must not force a snapshot"
+        );
+        assert_eq!(s.history.delta_entries(), 1);
+    }
+
+    /// An effect-only gesture is still representable as a bounded ParamDiff.
+    #[test]
+    fn effect_only_batch_uses_param_diff_and_round_trips() {
+        let mut s = seeded_with_effect();
+        let before = s.project.clone();
+
+        s.begin_batch();
+        assert!(s.dispatch(octavius_core::commands::update_effect_params(
+            "a",
+            "fx",
+            serde_json::json!({ "gain": 9.0 })
+        )));
+        s.end_batch();
+
+        assert_eq!(s.history.depth(), 1);
+        assert_eq!(s.history.snapshot_entries(), 0);
+        assert_eq!(s.history.delta_entries(), 1, "pure effect change stays bounded");
+        assert_effect_gain(&s, 9.0);
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+        assert_effect_gain(&s, 1.0);
+
+        assert!(s.redo());
+        assert_effect_gain(&s, 9.0);
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+    }
+
+    /// Repeated undo/redo must not degrade a mixed snapshot entry.
+    #[test]
+    fn mixed_effect_and_move_batch_survives_repeated_undo_redo() {
+        let mut s = seeded_with_effect();
+        let before = s.project.clone();
+
+        s.begin_batch();
+        assert!(s.dispatch(octavius_core::commands::move_clip("a", 500.0, None)));
+        assert!(s.dispatch(octavius_core::commands::update_effect_params(
+            "a",
+            "fx",
+            serde_json::json!({ "gain": 9.0 })
+        )));
+        s.end_batch();
+
+        assert_eq!(s.history.depth(), 1);
+        assert_eq!(s.history.snapshot_entries(), 1);
+        let changed = s.project.clone();
+
+        for _ in 0..6 {
+            assert!(s.undo());
+            assert_eq!(s.project.clone(), before);
+            assert!(s.redo());
+            assert_eq!(s.project.clone(), changed);
+        }
+    }
+
+    /// Delete is the richest delta path: membership, keyframes, transitions,
+    /// selection and root duration must all come back together.
+    #[test]
+    fn delete_undo_restores_every_attached_piece_of_project_state() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(add_clip(
+            mk_clip("x", "v2", 0.0, 9_000.0),
+            Some("v2".into())
+        )));
+        assert!(s.dispatch(octavius_core::commands::apply_effect(
+            "a",
+            "gain",
+            serde_json::json!({ "gain": 2.0 }),
+            Some("fx".into())
+        )));
+        assert!(s.dispatch(EditorCommand::SetKeyframeTrack {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            track: serde_json::json!({ "keyframes": [{ "time": 0.0, "value": 1.0 }] }),
+        }));
+        assert!(s.dispatch(octavius_core::commands::apply_transition_with_id(
+            "a",
+            Some("b".into()),
+            "cross-dissolve",
+            500.0,
+            Default::default(),
+            None,
+            None,
+            None,
+            Some(octavius_core::model::TransitionPlacement::Between),
+            Some("tr".into())
+        )));
+        assert!(s.project.transitions.contains_key("tr"));
+        assert!(s.dispatch(set_selection(vec!["a".into(), "x".into()])));
+        assert!(s
+            .project
+            .sequences
+            .get(&s.project.root_sequence_id.clone())
+            .unwrap()
+            .duration
+            > 0.0);
+
+        s.history = octavius_core::history::History::new();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(EditorCommand::DeleteClip {
+            clipIds: vec!["a".into(), "x".into()]
+        }));
+        assert!(!s.project.clips.contains_key("a"));
+        assert!(!s.project.clips.contains_key("x"));
+        assert!(!s.project.keyframes_by_clip.contains_key("a"));
+        assert!(s.project.transitions.is_empty());
+        assert!(s.project.ui.selection.is_empty());
+        assert_eq!(s.history.snapshot_entries(), 0);
+
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+        assert!(s.project.keyframes_by_clip.contains_key("a"));
+        assert!(s.project.transitions.contains_key("tr"));
+        assert_eq!(s.project.tracks["v1"].clip_ids, vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(s.project.tracks["v2"].clip_ids, vec!["x".to_string()]);
+
+        assert!(s.redo());
+        assert!(!s.project.clips.contains_key("a"));
+        assert!(!s.project.clips.contains_key("x"));
+        assert!(s.project.clips.contains_key("b"), "untouched clip must stay");
+        assert!(s.undo());
+        assert_eq!(s.project.clone(), before);
+    }
+
+    // -- split history: compact inverse over the reducer's real mutations ----
+
+    #[test]
+    fn split_clip_uses_compact_delta_and_round_trips() {
+        let mut s = seeded_two_lanes();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(octavius_core::commands::split_clip("a", 500.0)));
+        assert_eq!(s.history.depth(), 1);
+        assert_eq!(
+            s.history.snapshot_entries(),
+            0,
+            "SPLIT_CLIP must not push a project snapshot"
+        );
+        assert_eq!(s.history.delta_entries(), 1);
+        assert_eq!(s.history.snapshot_pushes(), 0);
+        assert_eq!(s.history.delta_pushes(), 1);
+
+        assert!(!s.project.clips.contains_key("a"));
+        assert_eq!(s.project.clips.len(), 3, "one clip became two pieces");
+        assert_eq!(s.project.ui.selection.len(), 2);
+        let after = s.project.clone();
+
+        assert!(s.undo());
+        assert_eq!(s.project, before);
+        assert!(s.redo());
+        assert_eq!(s.project, after);
+        assert!(s.undo());
+        assert_eq!(s.project, before);
+        assert!(s.redo());
+        assert_eq!(s.project, after);
+    }
+
+    #[test]
+    fn split_clip_undo_restores_keyframes_transitions_and_duration() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(EditorCommand::SetKeyframeTrack {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            track: serde_json::json!({ "keyframes": [
+                { "time": 100.0, "value": 1.0 },
+                { "time": 800.0, "value": 0.25 }
+            ] }),
+        }));
+        assert!(s.dispatch(octavius_core::commands::apply_transition_with_id(
+            "a",
+            Some("b".into()),
+            "cross-dissolve",
+            500.0,
+            Default::default(),
+            None,
+            None,
+            None,
+            Some(octavius_core::model::TransitionPlacement::Between),
+            Some("tr".into()),
+        )));
+        s.history = octavius_core::history::History::new();
+        let before = s.project.clone();
+        let duration_before = s.project.sequences[&s.project.root_sequence_id].duration;
+
+        assert!(s.dispatch(octavius_core::commands::split_clip("a", 500.0)));
+        assert_eq!(s.history.snapshot_entries(), 0);
+        // The transition follows the surviving right half.
+        assert_ne!(s.project.transitions["tr"].outgoing_clip_id, "a");
+        let after = s.project.clone();
+
+        assert!(s.undo());
+        assert_eq!(s.project, before);
+        assert_eq!(s.project.transitions["tr"].outgoing_clip_id, "a");
+        assert_eq!(
+            s.project.sequences[&s.project.root_sequence_id].duration,
+            duration_before
+        );
+        assert!(s.project.keyframes_by_clip.contains_key("a"));
+
+        assert!(s.redo());
+        assert_eq!(s.project, after);
+        assert!(s.undo());
+        assert_eq!(s.project, before);
+    }
+
+    #[test]
+    fn split_linked_group_across_tracks_round_trips() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(add_clip(
+            mk_clip("c", "v2", 0.0, 1_000.0),
+            Some("v2".into())
+        )));
+        assert!(s.dispatch(EditorCommand::LinkClips {
+            clipIds: vec!["a".into(), "c".into()]
+        }));
+        s.history = octavius_core::history::History::new();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(octavius_core::commands::split_clip("a", 500.0)));
+        assert_eq!(s.history.snapshot_entries(), 0);
+        assert!(!s.project.clips.contains_key("a"));
+        assert!(!s.project.clips.contains_key("c"));
+        assert_eq!(s.project.clips.len(), 5, "b plus four pieces");
+        assert_eq!(s.project.ui.selection.len(), 4);
+        // A multi-clip split assigns fresh left/right link groups.
+        let groups: std::collections::HashSet<String> = s
+            .project
+            .ui
+            .selection
+            .iter()
+            .filter_map(|id| s.project.clips[id].link_group_id.clone())
+            .collect();
+        assert_eq!(groups.len(), 2);
+        let after = s.project.clone();
+
+        assert!(s.undo());
+        assert_eq!(s.project, before);
+        assert!(s.project.clips["a"].link_group_id == s.project.clips["c"].link_group_id);
+
+        assert!(s.redo());
+        assert_eq!(s.project, after);
+        assert!(s.undo());
+        assert_eq!(s.project, before);
+    }
+
+    #[test]
+    fn sequential_splits_on_multiple_tracks_undo_in_order() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(add_clip(
+            mk_clip("c", "v2", 0.0, 1_000.0),
+            Some("v2".into())
+        )));
+        s.history = octavius_core::history::History::new();
+        let before = s.project.clone();
+
+        assert!(s.dispatch(octavius_core::commands::split_clip("a", 500.0)));
+        let after_first = s.project.clone();
+        assert!(s.dispatch(octavius_core::commands::split_clip("c", 400.0)));
+        let after_second = s.project.clone();
+
+        assert_eq!(s.history.depth(), 2);
+        assert_eq!(s.history.snapshot_entries(), 0);
+        assert_eq!(s.history.delta_entries(), 2);
+
+        assert!(s.undo());
+        assert_eq!(s.project, after_first);
+        assert!(s.undo());
+        assert_eq!(s.project, before);
+        assert!(s.redo());
+        assert_eq!(s.project, after_first);
+        assert!(s.redo());
+        assert_eq!(s.project, after_second);
+    }
+
+    #[test]
+    fn split_history_does_not_scale_with_project_size() {
+        let run = |filler: usize| {
+            let mut s = seeded_two_lanes();
+            for k in 0..filler {
+                let id = format!("f{k}");
+                assert!(s.dispatch(add_clip(
+                    mk_clip(&id, "v2", k as f64 * 10.0, k as f64 * 10.0 + 5.0),
+                    Some("v2".into())
+                )));
+            }
+            s.history = octavius_core::history::History::new();
+            assert!(s.dispatch(octavius_core::commands::split_clip("a", 500.0)));
+            assert_eq!(s.history.snapshot_entries(), 0);
+            s.history.bytes()
+        };
+
+        let small = run(0);
+        let big = run(1_000);
+        assert_eq!(
+            small, big,
+            "one split must cost the same whether the project has 2 or 1,002 clips"
+        );
+        assert!(small < 16 * 1024, "split delta was {small} bytes");
+    }
+
+    #[test]
+    fn failed_split_is_a_noop_and_creates_no_history() {
+        let mut s = seeded_two_lanes();
+        let before = s.project.clone();
+        assert!(!s.dispatch(octavius_core::commands::split_clip("a", 5_000.0)));
+        assert!(!s.dispatch(octavius_core::commands::split_clip(
+            "missing", 500.0
+        )));
+        assert_eq!(s.history.depth(), 0);
+        assert_eq!(s.project, before);
+    }
+
+    #[test]
+    fn failed_split_undo_leaves_stacks_and_project_untouched() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(octavius_core::commands::split_clip("a", 500.0)));
+
+        // Desynchronise the project: one expected piece is gone, so the delta
+        // must refuse before writing anything.
+        let piece = s.project.ui.selection[0].clone();
+        s.project.clips.remove(&piece);
+        let before = s.project.clone();
+        let (depth, redo, bytes) = (s.history.depth(), s.history.redo_depth(), s.history.bytes());
+
+        assert!(!s.undo());
+        assert_eq!(s.project, before);
+        assert_eq!(s.history.depth(), depth);
+        assert_eq!(s.history.redo_depth(), redo);
+        assert_eq!(s.history.bytes(), bytes);
+    }
+
+    #[test]
+    fn failed_split_redo_leaves_stacks_and_project_untouched() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(octavius_core::commands::split_clip("a", 500.0)));
+        assert!(s.undo());
+
+        // The source clip redo expects is gone.
+        s.project.clips.remove("a");
+        let before = s.project.clone();
+        let (depth, redo, bytes) = (s.history.depth(), s.history.redo_depth(), s.history.bytes());
+
+        assert!(!s.redo());
+        assert_eq!(s.project, before);
+        assert_eq!(s.history.depth(), depth);
+        assert_eq!(s.history.redo_depth(), redo);
+        assert_eq!(s.history.bytes(), bytes);
+    }
+
+    #[test]
+    fn split_entry_is_reported_and_retained_under_a_tiny_budget() {
+        let mut s = seeded_two_lanes();
+        let before = s.project.clone();
+        s.history = octavius_core::history::History::with_byte_budget(1);
+
+        assert!(s.dispatch(octavius_core::commands::split_clip("a", 500.0)));
+        assert_eq!(s.history.depth(), 1);
+        assert!(s.history.bytes() > 1);
+        assert_eq!(s.history.oversized_entries(), 1);
+        assert_eq!(s.history.snapshot_pushes(), 0);
+
+        assert!(s.undo());
+        assert_eq!(s.project, before);
     }
 }
