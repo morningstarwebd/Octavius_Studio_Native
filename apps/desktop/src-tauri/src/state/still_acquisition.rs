@@ -138,8 +138,14 @@ impl StillExecutor {
             let publish = s.newest.generation == req.generation
                 && s.newest.revision == req.revision
                 && s.newest.request_id == req.request_id;
+            // REUSABLE: the completed frame still satisfies the CURRENT
+            // request when only the epoch moved but the cursor+source time did
+            // not. Discarding it as Stale throws away exactly the pixels the
+            // current request wants. (Register F5.)
+            let reusable = s.newest.provider_key == req.provider_key
+                && s.newest.source_ref == req.source_ref;
             let result = match decode_result {
-                Ok(frame) if publish => {
+                Ok(frame) if publish || reusable => {
                     inner.counters.add(StillCounter::Delivered);
                     super::still_acquisition_types::STILL_GLOBAL_DELIVERED.fetch_add(1, Ordering::Relaxed);
                     Ok(frame)
@@ -206,7 +212,11 @@ impl StillExecutor {
             } else { true }
         });
         if let Some(inf) = s.inflight.as_ref() {
-            if is_older(&inf.req.identity(), &identity) {
+            // Cancel the in-flight decode only when it is genuinely OBSOLETE.
+            // A newer request for the SAME cursor+source time is REUSABLE: it
+            // will be served by exactly this decode, so cancelling it kills the
+            // work the current request needs. (Register F5.)
+            if is_older(&inf.req.identity(), &identity) && !same_decode_target(&inf.req, &req) {
                 inf.req.cancel.store(true, Ordering::Release);
                 s.cancel_requested_us = now_us();
                 s.timeline.cancel_requested_us = s.cancel_requested_us;
@@ -214,8 +224,12 @@ impl StillExecutor {
         }
         if s.pending.len() >= STILL_QUEUE_CAPACITY {
             if s.pending.iter().all(|q| !is_older(&q.req.identity(), &identity)) {
+                // Admission refused because nothing here is superseded by this
+                // request: that is UNAVAILABLE, not CANCELLED. Classifying it
+                // as Cancelled hid a capacity refusal inside the cancellation
+                // bucket. (Register F5: distinguishable outcomes.)
                 self.inner.counters.add(StillCounter::Unavailable);
-                completion.set(Err(StillError::Cancelled));
+                completion.set(Err(StillError::Unavailable));
                 return StillTicket { request_id, cancel, completion };
             }
             let dropped = s.pending.pop_front().expect("full queue");
