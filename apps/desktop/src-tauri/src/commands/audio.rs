@@ -680,6 +680,14 @@ pub struct WaveformPeaksView {
     pub level: ner_audio::analysis::WaveformLevel,
     /// `hit` (cached fine envelope) or `generated` (decoded this call).
     pub cache: String,
+    /// Cache-owned bytes after this call (PRA-04 accounting; excludes
+    /// caller-held `Arc` readers). Observable so memory bound enforcement is
+    /// verifiable at runtime, not just in unit tests.
+    #[serde(default)]
+    pub cache_owned_bytes: u64,
+    /// Entries retained by the cache after this call.
+    #[serde(default)]
+    pub cache_entries: usize,
 }
 
 /// One fine envelope cached per asset. Keyed by canonical path + size + mtime
@@ -687,7 +695,11 @@ pub struct WaveformPeaksView {
 #[derive(Debug, Clone)]
 pub(crate) struct CachedWaveformPeaks {
     pub sample_rate: u32,
+    /// Source time the first bucket of `fine` starts at (the decoded window).
+    pub start_sec: f64,
+    /// Total asset duration in seconds, from the container header when known.
     pub duration_secs: f64,
+    /// Fine envelope covering ONLY the decoded window, starting at `start_sec`.
     pub fine: ner_audio::analysis::WaveformLevel,
 }
 
@@ -695,6 +707,176 @@ pub(crate) struct CachedWaveformPeaks {
 /// MB) — small enough to cache, fine enough that a deep zoom still has signal
 /// detail after re-bucketing.
 pub(crate) const WAVEFORM_FINE_BUCKETS_PER_SEC: usize = 256;
+
+// ── PRA-04: bounded waveform cache ─────────────────────────────────────
+//
+// Before: a plain insert-only HashMap. Every distinct (asset, window) ever
+// requested stayed resident forever — ~29.5 MB per full-length 2-hour
+// envelope (256 buckets/s × 7200 s × 16 B/bucket), unbounded over a session.
+//
+// Now: a byte-accounted LRU. Accounting charges each entry its actual Vec
+// capacity (`buckets.capacity() × size_of::<PeakBucket>()`, 16 B) plus its
+// key bytes and struct overhead. Insertion happens under the cache lock, so
+// concurrent inserts cannot race past the budget; decoding stays outside
+// the lock. Entries are `Arc`-shared: eviction drops only the cache's
+// reference, so a waveform already handed to a reader stays valid.
+// Oversized single entries (> budget) are returned to their caller but
+// never retained.
+
+/// Waveform-cache byte budget for the host RAM tier, mirroring the frame
+/// cache tiers in `state::core` (256 MB frame budget on 8 GB hosts).
+/// Waveform envelopes are secondary to preview frames, so the waveform
+/// budget is a quarter of the frame budget at each tier: 64 MiB on the
+/// 8 GB target — enough for two full-length 2-hour envelopes (29.5 MB
+/// each) or ~500 typical 32 s windows, at <1% of RAM.
+pub(crate) fn waveform_cache_budget_bytes(ram_bytes: u64) -> u64 {
+    if ram_bytes >= 14 * 1024 * 1024 * 1024 {
+        128 * 1024 * 1024
+    } else if ram_bytes >= 7 * 1024 * 1024 * 1024 {
+        64 * 1024 * 1024
+    } else {
+        32 * 1024 * 1024
+    }
+}
+
+/// Actual cache-owned bytes for one entry: allocated bucket storage
+/// (capacity, not length), the key string, and the entry struct itself.
+fn cached_entry_bytes(key: &str, entry: &CachedWaveformPeaks) -> u64 {
+    (entry.fine.buckets.capacity() as u64)
+        .saturating_mul(std::mem::size_of::<ner_audio::analysis::waveform::PeakBucket>() as u64)
+        .saturating_add(key.len() as u64)
+        .saturating_add(std::mem::size_of::<CachedWaveformPeaks>() as u64)
+}
+
+#[derive(Debug)]
+struct WaveformCacheEntry {
+    data: std::sync::Arc<CachedWaveformPeaks>,
+    bytes: u64,
+    last_access: u64,
+}
+
+/// Byte-budgeted LRU cache for fine waveform envelopes. All methods take
+/// `&mut self` under the caller's single cache mutex, which makes budget
+/// accounting race-free by construction.
+#[derive(Debug)]
+pub(crate) struct WaveformCache {
+    budget_bytes: u64,
+    owned_bytes: u64,
+    seq: u64,
+    entries: std::collections::HashMap<String, WaveformCacheEntry>,
+}
+
+impl WaveformCache {
+    pub(crate) fn new(budget_bytes: u64) -> Self {
+        Self {
+            budget_bytes,
+            owned_bytes: 0,
+            seq: 0,
+            entries: std::collections::HashMap::new(),
+        }
+    }
+
+    pub(crate) fn budget_bytes(&self) -> u64 {
+        self.budget_bytes
+    }
+
+    pub(crate) fn owned_bytes(&self) -> u64 {
+        self.owned_bytes
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Look up an entry and stamp it most-recently-used. The returned `Arc`
+    /// keeps the envelope alive for the reader even if a later insertion
+    /// evicts it from the cache.
+    pub(crate) fn get(
+        &mut self,
+        key: &str,
+    ) -> Option<std::sync::Arc<CachedWaveformPeaks>> {
+        let seq = next_seq(&mut self.seq);
+        let entry = self.entries.get_mut(key)?;
+        entry.last_access = seq;
+        Some(std::sync::Arc::clone(&entry.data))
+    }
+
+    /// Insert (or replace) an entry, evicting least-recently-used entries
+    /// until the budget holds. Replacement of the same key first releases
+    /// the old entry's bytes, so an identical key never double-counts.
+    /// An entry larger than the whole budget is returned to the caller
+    /// unretained — the caller still gets its waveform, the cache bound
+    /// still holds.
+    pub(crate) fn insert(
+        &mut self,
+        key: String,
+        data: std::sync::Arc<CachedWaveformPeaks>,
+    ) -> std::sync::Arc<CachedWaveformPeaks> {
+        let bytes = cached_entry_bytes(&key, &data);
+        if bytes > self.budget_bytes {
+            return data;
+        }
+        if let Some(old) = self.entries.remove(&key) {
+            self.owned_bytes = self.owned_bytes.saturating_sub(old.bytes);
+        }
+        while self.owned_bytes.saturating_add(bytes) > self.budget_bytes {
+            // Deterministic LRU: smallest (last_access, key) first.
+            let victim = self
+                .entries
+                .iter()
+                .min_by(|(ka, a), (kb, b)| {
+                    a.last_access.cmp(&b.last_access).then_with(|| ka.cmp(kb))
+                })
+                .map(|(k, _)| k.clone());
+            let Some(victim) = victim else { break };
+            if let Some(evicted) = self.entries.remove(&victim) {
+                self.owned_bytes = self.owned_bytes.saturating_sub(evicted.bytes);
+            }
+        }
+        let seq = next_seq(&mut self.seq);
+        self.owned_bytes = self.owned_bytes.saturating_add(bytes);
+        self.entries.insert(
+            key,
+            WaveformCacheEntry {
+                data: std::sync::Arc::clone(&data),
+                bytes,
+                last_access: seq,
+            },
+        );
+        data
+    }
+
+    /// Remove every entry whose key belongs to `canonical` (the cache key
+    /// format is `{canonical}|{len}|{mtime}|…`). Returns how many were
+    /// removed. Used for asset-scoped invalidation; changed assets normally
+    /// invalidate themselves via the size/mtime key components.
+    pub(crate) fn remove_asset(&mut self, canonical: &str) -> usize {
+        let prefix = format!("{canonical}|");
+        let keys: Vec<String> = self
+            .entries
+            .keys()
+            .filter(|k| k.starts_with(&prefix))
+            .cloned()
+            .collect();
+        let mut removed = 0;
+        for key in keys {
+            if let Some(entry) = self.entries.remove(&key) {
+                self.owned_bytes = self.owned_bytes.saturating_sub(entry.bytes);
+                removed += 1;
+            }
+        }
+        removed
+    }
+}
+
+fn next_seq(seq: &mut u64) -> u64 {
+    *seq = seq.wrapping_add(1);
+    *seq
+}
 
 /// Base64 audio bytes for the timeline waveform of a native-stored clip.
 ///
@@ -739,6 +921,26 @@ fn wav_target_rate(path: &std::path::Path, size_bytes: u64) -> Option<u32> {
     // guaranteed to fit the cap.
     let factor = (rate / ideal).max(1.0) as u32;
     Some((rate as u32 / factor).max(4_000))
+}
+
+/// Whole-file duration from the canonical 44-byte WAV header (no decode pass).
+/// `None` for non-WAV sidecars, where the caller falls back to the window end.
+fn wav_duration_secs(path: &std::path::Path, size_bytes: u64) -> Option<f64> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 44];
+    file.read_exact(&mut head).ok()?;
+    if &head[..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+        return None;
+    }
+    let channels = u16::from_le_bytes(head[22..24].try_into().ok()?) as f64;
+    let rate = u32::from_le_bytes(head[24..28].try_into().ok()?) as f64;
+    let bits = u16::from_le_bytes(head[34..36].try_into().ok()?) as f64;
+    let bytes_per_sec = rate * channels * bits / 8.0;
+    if bytes_per_sec <= 0.0 || rate <= 0.0 {
+        return None;
+    }
+    Some(size_bytes.saturating_sub(44) as f64 / bytes_per_sec)
 }
 
 /// Encode interleaved mono/stereo f32 as PCM16 LE WAV. Fallible allocation so
@@ -860,8 +1062,13 @@ pub(crate) async fn octavius_audio_waveform_peaks(
         let store = state.store.lock();
         store.project.clone()
     };
-    let path = media_providers::resolve_waveform_asset_path(&project, &native_path, &dir)
-        .map_err(|error| error.to_string())?;
+    let path = media_providers::resolve_waveform_asset_path_for(
+        &project,
+        &native_path,
+        &dir,
+        asset_id.as_deref(),
+    )
+    .map_err(|error| error.to_string())?;
     let metadata = std::fs::metadata(&path)
         .map_err(|e| format!("cannot stat the stored waveform: {e}"))?;
     let mtime_ns = metadata
@@ -873,66 +1080,107 @@ pub(crate) async fn octavius_audio_waveform_peaks(
     let canonical = std::fs::canonicalize(&path)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| path.to_string_lossy().into_owned());
-    let key = waveform_cache_key(&canonical, metadata.len(), mtime_ns);
+    let asset_key = waveform_cache_key(&canonical, metadata.len(), mtime_ns);
+    // Canonicalise the requested window to whole milliseconds so a repeated
+    // render asks for the exact same key: stable results and cache hits.
+    let window_start_ms = (start_sec.max(0.0) * 1000.0).round() as i64;
+    let window_end_ms =
+        ((start_sec.max(0.0) + duration_sec.max(0.0)) * 1000.0).round() as i64;
+    let key = format!("{asset_key}|{window_start_ms}|{window_end_ms}");
 
-    let cached = state.waveform_peaks.lock().get(&key).cloned();
+    let cached = state.waveform_peaks.lock().get(&key);
     let was_hit = cached.is_some();
     let entry = match cached {
         Some(entry) => entry,
         None => {
+            // Cancel a superseded decode for this same window. Only the same
+            // window key is cancelled, so independent clips never interfere.
+            let generation_slot = {
+                let mut map = state.waveform_generation.lock();
+                map.entry(key.clone())
+                    .or_insert_with(|| {
+                        std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0))
+                    })
+                    .clone()
+            };
+            let generation =
+                generation_slot.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             let decode_path = path.clone();
+            let window_start_sec = window_start_ms as f64 / 1000.0;
+            let window_end_sec = window_end_ms as f64 / 1000.0;
+            let asset_duration =
+                wav_duration_secs(&path, metadata.len()).unwrap_or(window_end_sec);
             crate::resource_telemetry::log_memory_boundary("waveform_peaks_decode:before");
             let generated = tauri::async_runtime::spawn_blocking(move || {
                 crate::resource_telemetry::log_memory_boundary("waveform_peaks_decode:worker_enter");
-                // Bounded-window decode: the old whole-file PCM path grew a
-                // 254 MB Vec on the 663 s fixture and aborted the process with
-                // STATUS_STACK_BUFFER_OVERRUN as soon as it crossed 128 MiB.
-                let (fine, sample_rate) = ner_audio::analysis::decode_file_to_waveform(
-                    &decode_path,
-                    WAVEFORM_FINE_BUCKETS_PER_SEC,
-                )
-                .map_err(|e| format!("waveform decode failed: {e:#}"))?;
+                let cancel = move || {
+                    generation_slot.load(std::sync::atomic::Ordering::Relaxed) != generation
+                };
+                // Windowed decode: only the requested span is read, so the first
+                // waveform for a range no longer requires decoding the whole
+                // file. Bounded 32 s windows keep peak memory constant.
+                let (fine, sample_rate, actual_start) =
+                    ner_audio::analysis::decode_range_to_waveform(
+                        &decode_path,
+                        window_start_sec,
+                        window_end_sec,
+                        WAVEFORM_FINE_BUCKETS_PER_SEC,
+                        &cancel,
+                    )
+                    .map_err(|e| format!("waveform decode failed: {e:#}"))?;
                 crate::resource_telemetry::log_memory_boundary("waveform_peaks_decode:worker_decoded");
-                let duration_secs = fine.buckets.len() as f64
-                    * fine.frames_per_bucket as f64
-                    / sample_rate.max(1) as f64;
                 Ok::<_, String>(CachedWaveformPeaks {
                     sample_rate,
-                    duration_secs,
+                    start_sec: actual_start,
+                    duration_secs: asset_duration,
                     fine,
                 })
             })
             .await
             .map_err(|e| format!("waveform worker failed: {e}"))??;
-            state
+            // PRA-04: insert under the cache lock (budget accounting +
+            // eviction are atomic); the returned Arc serves this caller
+            // even when the entry is oversized and deliberately unretained.
+            // A cancelled decode never reaches here (it errors above), so a
+            // superseded request cannot populate stale cache data. The
+            // generation slot is dropped now that this decode is complete:
+            // anyone who already fetched the Arc shares the same object,
+            // and later requests start a fresh slot (see WaveformCache).
+            let entry = state
                 .waveform_peaks
                 .lock()
-                .insert(key.clone(), generated.clone());
-            generated
+                .insert(key.clone(), std::sync::Arc::new(generated));
+            state.waveform_generation.lock().remove(&key);
+            entry
         }
     };
 
     let cache_state = if was_hit { "hit" } else { "generated" };
     let sample_rate = entry.sample_rate.max(1) as f64;
-    let start_frame = (start_sec.max(0.0) * sample_rate).round() as usize;
-    let end_frame = ((start_sec.max(0.0) + duration_sec.max(0.0)) * sample_rate)
-        .round()
-        .max(start_frame as f64) as usize;
+    // The cached level covers only this window and starts at frame 0, so slice
+    // the whole of it down to the caller's bucket count.
     let level = ner_audio::analysis::waveform::slice_and_merge(
         &entry.fine,
-        start_frame,
-        end_frame,
+        0,
+        entry.fine.frames,
         buckets,
     );
+    let window_end = entry.start_sec + entry.fine.frames as f64 / sample_rate;
+    let (cache_owned_bytes, cache_entries) = {
+        let cache = state.waveform_peaks.lock();
+        (cache.owned_bytes(), cache.len())
+    };
     Ok(WaveformPeaksView {
         asset_id: asset_id.unwrap_or_else(|| canonical),
         analysis_version: ner_audio::analysis::ANALYSIS_VERSION,
         sample_rate: entry.sample_rate,
         duration_secs: entry.duration_secs,
-        start_sec: start_frame as f64 / sample_rate,
-        end_sec: end_frame.min(entry.fine.frames) as f64 / sample_rate,
+        start_sec: entry.start_sec,
+        end_sec: window_end,
         level,
         cache: cache_state.to_string(),
+        cache_owned_bytes,
+        cache_entries,
     })
 }
 
