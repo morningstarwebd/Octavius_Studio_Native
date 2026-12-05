@@ -79,6 +79,9 @@ fn build_valid_project(proj_id: &str) -> Project {
         native_path: Some("/media/footage/source.mp4".to_string()),
         source_url: None,
         provenance: None,
+        storage_mode: None,
+        content_hash: None,
+        size_bytes: None,
     });
     p
 }
