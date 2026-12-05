@@ -47,6 +47,7 @@ import {
 	createWebGL2Renderer,
 	createWebGPURenderer,
 	probeWebGPU,
+	setPaddingTimingSink,
 	type BlitRenderer,
 	type ViewportRefs,
 } from "./preview-blit-renderers";
@@ -290,8 +291,19 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					const sample = beginPresentationSample(frame.identity, frame.pixels.byteLength, receiveUs);
 					if (sample) sample.parse_us = parseUs;
 					try {
+						// PRA-12: restore the padding/upload timing sink around
+						// the actual upload execution (null when not sampling,
+						// so the hot path stays one null check).
+						setPaddingTimingSink(
+							sample
+								? (us) => {
+										sample.padding_us = us;
+									}
+								: null,
+						);
 						const uploadT0 = sample ? performance.now() : 0;
 						r.upload(frame.w, frame.h, frame.pixels, computeBlitUniforms(canvas, refs.current));
+						setPaddingTimingSink(null);
 						if (sample) sample.enqueue_us = (performance.now() - uploadT0) * 1000;
 						noteUploaded();
 						// Liveness advances only after a successful presentation.
@@ -325,6 +337,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 							});
 						}
 					} catch (error) {
+						setPaddingTimingSink(null);
 						if (sample) notePresentationTraceIncomplete();
 						setWebGPUPreviewStatus("failed", `upload: ${String(error)}`);
 						noteMonitorFailed(`upload: ${String(error)}`);
