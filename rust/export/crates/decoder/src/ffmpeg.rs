@@ -224,6 +224,116 @@ pub fn find_ffprobe() -> Result<String> {
 /// Cached validated runtime identity — resolved once per process.
 static VALIDATED_RUNTIME: OnceLock<crate::ffmpeg::version::ValidatedBuild> = OnceLock::new();
 
+/// Optional cross-process cache for the pinned-tool validation result. The
+/// shell points this at its app-data directory. Without it (tests, plain CLI
+/// use) behavior is exactly the old full validation path.
+const FFMPEG_VALIDATION_CACHE_ENV: &str = "OCTAVIUS_FFMPEG_VALIDATION_CACHE";
+
+fn binary_identity(path: &Path) -> Option<(u64, u128)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    Some((
+        meta.len(),
+        modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    ))
+}
+
+/// True only when one serialized cache line still describes the exact pinned
+/// pair: expected content hashes, pinned version, both absolute paths, both
+/// byte lengths and both modification timestamps.
+///
+/// Field order is the order written by [`remember_validation`]:
+///   0 ffmpeg hash, 1 ffprobe hash, 2 version,
+///   3 ffmpeg path, 4 ffmpeg len, 5 ffprobe path, 6 ffprobe len,
+///   7 ffmpeg mtime, 8 ffprobe mtime.
+fn cache_entry_matches(
+    line: &str,
+    build: &resolver::PinnedBuild,
+    ffmpeg_identity: (u64, u128),
+    ffprobe_identity: (u64, u128),
+) -> bool {
+    let parts: Vec<&str> = line.split('\t').collect();
+    if parts.len() != 9 {
+        return false;
+    }
+    if parts[0] != build.expected_ffmpeg_hash
+        || parts[1] != build.expected_ffprobe_hash
+        || parts[2] != build.expected_version
+        || Path::new(parts[3]) != build.ffmpeg
+        || Path::new(parts[5]) != build.ffprobe
+    {
+        return false;
+    }
+    // A previous version compared the wrong fields here (ffprobe length
+    // against the ffmpeg mtime, etc.), so every lookup missed and both
+    // ~101 MB binaries were re-hashed on every launch.
+    parts[4].parse::<u64>().ok() == Some(ffmpeg_identity.0)
+        && parts[6].parse::<u64>().ok() == Some(ffprobe_identity.0)
+        && parts[7].parse::<u128>().ok() == Some(ffmpeg_identity.1)
+        && parts[8].parse::<u128>().ok() == Some(ffprobe_identity.1)
+}
+
+/// Reuse a previous validation only when the pinned identity, both absolute
+/// paths, both byte lengths and both modification timestamps still match.
+fn cached_validation(build: &resolver::PinnedBuild) -> Option<crate::ffmpeg::version::ValidatedBuild>
+{
+    let cache_path = std::env::var_os(FFMPEG_VALIDATION_CACHE_ENV)?;
+    let text = std::fs::read_to_string(PathBuf::from(cache_path)).ok()?;
+    let ffmpeg_identity = binary_identity(&build.ffmpeg)?;
+    let ffprobe_identity = binary_identity(&build.ffprobe)?;
+
+    if text
+        .lines()
+        .any(|line| cache_entry_matches(line, build, ffmpeg_identity, ffprobe_identity))
+    {
+        return Some(crate::ffmpeg::version::ValidatedBuild {
+            ffmpeg: build.ffmpeg.clone(),
+            ffprobe: build.ffprobe.clone(),
+            version: build.expected_version.to_string(),
+            ffmpeg_hash: build.expected_ffmpeg_hash.to_string(),
+            ffprobe_hash: build.expected_ffprobe_hash.to_string(),
+        });
+    }
+    None
+}
+
+fn remember_validation(
+    build: &resolver::PinnedBuild,
+    validated: &crate::ffmpeg::version::ValidatedBuild,
+) {
+    let Some(cache_path) = std::env::var_os(FFMPEG_VALIDATION_CACHE_ENV) else {
+        return;
+    };
+    let cache_path = PathBuf::from(cache_path);
+    if let Some(parent) = cache_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let (Some(ffmpeg_identity), Some(ffprobe_identity)) = (
+        binary_identity(&build.ffmpeg),
+        binary_identity(&build.ffprobe),
+    ) else {
+        return;
+    };
+    let line = format!(
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        build.expected_ffmpeg_hash,
+        build.expected_ffprobe_hash,
+        validated.version,
+        build.ffmpeg.display(),
+        ffmpeg_identity.0,
+        build.ffprobe.display(),
+        ffprobe_identity.0,
+        ffmpeg_identity.1,
+        ffprobe_identity.1
+    );
+    // Deliberately not a hash of the binaries: the cache stores only the
+    // metadata identity of a build that was fully validated once.
+    let _ = std::fs::write(cache_path, line);
+}
+
 /// Resolve and validate the FFmpeg/FFprobe pair, caching the result.
 ///
 /// Resolution order: env override → packaged Tauri resource → bundled next to
@@ -235,10 +345,18 @@ fn validated_runtime() -> Result<&'static crate::ffmpeg::version::ValidatedBuild
         return Ok(build);
     }
     let build = resolver::default_pinned_build();
-    match resolver::validate_pinned_build(&build) {
-        Ok(validated) => Ok(VALIDATED_RUNTIME.get_or_init(|| validated)),
-        Err(e) => Err(e),
-    }
+    let validated = if let Some(cached) = cached_validation(&build) {
+        cached
+    } else {
+        match resolver::validate_pinned_build(&build) {
+            Ok(validated) => {
+                remember_validation(&build, &validated);
+                validated
+            }
+            Err(error) => return Err(error),
+        }
+    };
+    Ok(VALIDATED_RUNTIME.get_or_init(|| validated))
 }
 
 /// Probe the validated build's encoder/muxer/filter/hwaccel sets.
@@ -677,4 +795,119 @@ pub(crate) fn diag_capture_rgba(data: &[u8], width: u32, height: u32, label: &st
         r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
         r_sum as f64 / nf, g_sum as f64 / nf, b_sum as f64 / nf, a_sum as f64 / nf,
     );
+}
+
+#[cfg(test)]
+mod validation_cache_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn build() -> resolver::PinnedBuild {
+        resolver::PinnedBuild {
+            ffmpeg: PathBuf::from(r"C:\pinned\ffmpeg.exe"),
+            ffprobe: PathBuf::from(r"C:\pinned\ffprobe.exe"),
+            expected_ffmpeg_hash: "aaa",
+            expected_ffprobe_hash: "bbb",
+            expected_version: "9.0.2",
+        }
+    }
+
+    fn cache_line() -> String {
+        [
+            "aaa",
+            "bbb",
+            "9.0.2",
+            r"C:\pinned\ffmpeg.exe",
+            "100",
+            r"C:\pinned\ffprobe.exe",
+            "90",
+            "1000",
+            "2000",
+        ]
+        .join("\t")
+    }
+
+    #[test]
+    fn matches_only_when_paths_sizes_and_mtimes_are_identical() {
+        let pinned = build();
+        assert!(cache_entry_matches(
+            &cache_line(),
+            &pinned,
+            (100, 1000),
+            (90, 2000)
+        ));
+
+        // A changed byte length invalidates (replaced binary).
+        assert!(!cache_entry_matches(
+            &cache_line(),
+            &pinned,
+            (101, 1000),
+            (90, 2000)
+        ));
+        assert!(!cache_entry_matches(
+            &cache_line(),
+            &pinned,
+            (100, 1000),
+            (91, 2000)
+        ));
+
+        // A changed mtime invalidates (touched/replaced binary).
+        assert!(!cache_entry_matches(
+            &cache_line(),
+            &pinned,
+            (100, 1001),
+            (90, 2000)
+        ));
+        assert!(!cache_entry_matches(
+            &cache_line(),
+            &pinned,
+            (100, 1000),
+            (90, 2001)
+        ));
+
+        // A different resolved path invalidates.
+        let mut other = build();
+        other.ffmpeg = PathBuf::from(r"C:\other\ffmpeg.exe");
+        assert!(!cache_entry_matches(
+            &cache_line(),
+            &other,
+            (100, 1000),
+            (90, 2000)
+        ));
+
+        // Corrupt/malformed cache content can never produce a hit.
+        assert!(!cache_entry_matches(
+            "corrupted-cache-entry-not-parseable",
+            &pinned,
+            (100, 1000),
+            (90, 2000)
+        ));
+        assert!(!cache_entry_matches(
+            "aaa\tbbb\t9.0.2",
+            &pinned,
+            (100, 1000),
+            (90, 2000)
+        ));
+    }
+
+    #[test]
+    fn wrong_pinned_identity_never_matches() {
+        let mut other = build();
+        other.expected_ffmpeg_hash = "different";
+        assert!(!cache_entry_matches(
+            &cache_line(),
+            &other,
+            (100, 1000),
+            (90, 2000)
+        ));
+
+        let mut other = build();
+        other.expected_version = "9.0.3";
+        assert!(!cache_entry_matches(
+            &cache_line(),
+            &other,
+            (100, 1000),
+            (90, 2000)
+        ));
+    }
 }
