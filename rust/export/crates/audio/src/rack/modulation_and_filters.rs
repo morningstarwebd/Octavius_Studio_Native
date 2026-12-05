@@ -576,6 +576,110 @@ pub fn measure_lufs_stereo(l: &[f32], r: &[f32], sr: f64) -> f64 {
                 .log10()
 }
 
+/// Streaming equivalent of [`measure_lufs_stereo`] (PRA-02): identical tick
+/// order and gating math, but samples arrive one at a time and only the
+/// current 400 ms block window is retained. The reference implementation
+/// ticks the K-weighting biquads block-by-block (state deliberately carries
+/// across blocks, overlapping segments re-ticked); this accumulator
+/// reproduces that exact sequence by buffering samples until each block's
+/// end, then ticking the buffered segment from the carried state.
+#[derive(Debug)]
+pub struct StreamingLufs {
+    block: usize,
+    hop: usize,
+    f1l: Biquad,
+    f2l: Biquad,
+    f1r: Biquad,
+    f2r: Biquad,
+    buf_l: std::collections::VecDeque<f32>,
+    buf_r: std::collections::VecDeque<f32>,
+    next_frame: u64,
+    next_block_start: u64,
+    blocks: Vec<f64>,
+}
+
+impl StreamingLufs {
+    pub fn new(sr: f64) -> Self {
+        let (s1, s2) = k_weight_48k();
+        Self {
+            block: (0.4 * sr) as usize,
+            hop: (0.1 * sr) as usize,
+            f1l: Biquad::from_coeffs(s1),
+            f2l: Biquad::from_coeffs(s2),
+            f1r: Biquad::from_coeffs(s1),
+            f2r: Biquad::from_coeffs(s2),
+            buf_l: std::collections::VecDeque::new(),
+            buf_r: std::collections::VecDeque::new(),
+            next_frame: 0,
+            next_block_start: 0,
+            blocks: Vec::new(),
+        }
+    }
+
+    pub fn push(&mut self, l: f32, r: f32) {
+        if self.block == 0 || self.hop == 0 {
+            return;
+        }
+        self.buf_l.push_back(l);
+        self.buf_r.push_back(r);
+        self.next_frame += 1;
+        while self.next_block_start + self.block as u64 <= self.next_frame {
+            let buffered_base = self.next_frame - self.buf_l.len() as u64;
+            let skip = (self.next_block_start - buffered_base) as usize;
+            let mut e = 0.0f64;
+            for i in 0..self.block {
+                let idx = skip + i;
+                let zl = self.f2l.tick(self.f1l.tick(self.buf_l[idx])) as f64;
+                let zr = self.f2r.tick(self.f1r.tick(self.buf_r[idx])) as f64;
+                e += zl * zl + zr * zr;
+            }
+            let mean_sq = e / self.block as f64;
+            self.blocks
+                .push(-0.691 + 10.0 * mean_sq.max(1e-12).log10());
+            self.next_block_start += self.hop as u64;
+        }
+        let have = self.buf_l.len() as u64;
+        let base = self.next_frame - have;
+        let drop_n = self.next_block_start.saturating_sub(base) as usize;
+        for _ in 0..drop_n.min(self.buf_l.len()) {
+            self.buf_l.pop_front();
+            self.buf_r.pop_front();
+        }
+    }
+
+    pub fn finish(self) -> f64 {
+        let above_abs: Vec<f64> = self.blocks.iter().copied().filter(|b| *b > -70.0).collect();
+        if above_abs.is_empty() {
+            return f64::NEG_INFINITY;
+        }
+        let ungated: f64 = -0.691
+            + 10.0
+                * (above_abs
+                    .iter()
+                    .map(|b| 10f64.powf((b + 0.691) / 10.0))
+                    .sum::<f64>()
+                    / above_abs.len() as f64)
+                    .log10();
+        let rel_threshold = ungated - 10.0;
+        let gated: Vec<f64> = above_abs
+            .iter()
+            .copied()
+            .filter(|b| *b > rel_threshold)
+            .collect();
+        if gated.is_empty() {
+            return ungated;
+        }
+        -0.691
+            + 10.0
+                * (gated
+                    .iter()
+                    .map(|b| 10f64.powf((b + 0.691) / 10.0))
+                    .sum::<f64>()
+                    / gated.len() as f64)
+                    .log10()
+    }
+}
+
 impl Stage for LoudnessNormalize {
     fn tail_seconds(&self, _auto: &EffectAutomation) -> f64 {
         0.15

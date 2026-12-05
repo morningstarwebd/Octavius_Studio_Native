@@ -148,12 +148,33 @@ impl GstRuntimePaths {
 
 /// Configure discovery, verify all required plugin elements, and initialise.
 /// Any failure is typed, diagnosed, and returned; nothing falls back.
-pub fn configure_and_init(exe_dir: &Path) -> Result<(), GstInitError> {
+pub fn configure_and_init(
+    exe_dir: &Path,
+    registry_path: Option<&Path>,
+) -> Result<(), GstInitError> {
     let paths = GstRuntimePaths::discover(exe_dir).map_err(|error| fail("discovery", error.to_string()))?;
     paths.apply_env();
+
+    // Without an explicit registry file GStreamer has to rescan every plugin
+    // DLL in the SDK on this machine, which measured 7.7-11.2 s cold. A file
+    // under the app-data directory survives restarts and makes later launches
+    // reuse the cache. An operator-provided GST_REGISTRY always wins.
+    if let Some(path) = registry_path {
+        if std::env::var_os("GST_REGISTRY").is_none() {
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent).map_err(|error| {
+                        fail("registry-dir", format!("{}: {error}", parent.display()))
+                    })?;
+                }
+            }
+            std::env::set_var("GST_REGISTRY", path);
+        }
+    }
     tracing::info!(
         target: "octavius_shell",
         root = %paths.root.display(),
+        registry = ?std::env::var_os("GST_REGISTRY"),
         "GStreamer preview runtime selected"
     );
     ner_decoder::gstreamer_plugins_ready().map_err(|error| fail("plugin-discovery", format!("{error:#}")))?;

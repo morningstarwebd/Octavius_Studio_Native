@@ -21,6 +21,9 @@ fn make_asset(id: &str, name: &str, duration: f64) -> MediaAsset {
         native_path: None,
         source_url: None,
         provenance: None,
+        storage_mode: None,
+        content_hash: None,
+        size_bytes: None,
     }
 }
 

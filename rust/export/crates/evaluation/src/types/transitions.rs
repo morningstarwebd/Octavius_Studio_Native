@@ -42,11 +42,10 @@ pub fn resolve_transition_kind(kind: &str) -> Option<&'static str> {
 ///
 /// **This is a last-resort internal shader-dispatch helper, not a policy.**
 /// New code must use [`resolve_transition_kind`] and log loudly on `None`.
-/// The export job emits a `[TRANSITION-DEGRADE]` warning at submission
-/// (`runtime::job`), and the render-graph builder / GPU executor emit
-/// `tracing::error!` when they fall back, so the substitution is never silent.
-/// The NEVER-FAIL contract holds: an unsupported kind still exports (as
-/// cross-dissolve) rather than aborting the job.
+/// The EXPORT path never reaches this helper with an unverified kind:
+/// preflight rejects the job first via [`export_transition_blockers`]
+/// (fail-closed, PRA-03). This fallback remains for preview/internal
+/// dispatch sites only, where it is always paired with an error diagnostic.
 pub fn normalize_transition_kind(kind: &str) -> &'static str {
     resolve_transition_kind(kind).unwrap_or(FALLBACK_TRANSITION_KIND)
 }
@@ -110,6 +109,35 @@ pub fn validate_transition_supported(kind: &str) -> Result<(), String> {
             kind, family
         ))
     }
+}
+
+/// The single fail-closed export gate for transitions (PRA-03).
+///
+/// Given `(id, kind, timeline_location_ms)` for every transition in a
+/// project/snapshot, returns one blocker string per transition that
+/// [`validate_transition_supported`] rejects. Export preflight in BOTH
+/// runtime paths (shell pipeline + WS job) must abort on any blocker before
+/// rendering: an unverified kind must never reach dispatch, where
+/// [`normalize_transition_kind`] would silently substitute cross-dissolve.
+/// Preview does not use this gate (preview approximation is a display
+/// choice; export substitution would corrupt the delivered file).
+pub fn export_transition_blockers<'a>(
+    transitions: impl IntoIterator<Item = (&'a str, &'a str, Option<f64>)>,
+) -> Vec<String> {
+    transitions
+        .into_iter()
+        .filter_map(|(id, kind, location_ms)| match validate_transition_supported(kind) {
+            Ok(()) => None,
+            Err(msg) => {
+                let whereabouts = location_ms
+                    .map(|ms| format!("at {ms:.0}ms"))
+                    .unwrap_or_else(|| "at unknown timeline position".to_string());
+                Some(format!(
+                    "transition '{id}' (kind='{kind}') {whereabouts}: {msg}"
+                ))
+            }
+        })
+        .collect()
 }
 
 /// Transition kinds implemented by the CPU renderer's

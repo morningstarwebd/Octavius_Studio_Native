@@ -32,9 +32,15 @@ export interface PresentationSample {
 	receive_us: number;
 	/** CPU-side header parse, microseconds. */
 	parse_us: number;
-	/** Row-padding copy inside the upload, microseconds. */
+	/**
+	 * Upload-enqueue segment inside the renderer (microseconds), measured
+	 * at the `uploadRgba` writeTexture boundary via the restored padding
+	 * timing sink (PRA-12). Originally the CPU row-padding copy; bf770f32e
+	 * eliminated that copy (tightly packed upload), so this now measures
+	 * the enqueue that replaced it. Field name retained for schema compat.
+	 */
 	padding_us: number;
-	/** writeTexture enqueue only (padding excluded), microseconds. */
+	/** Whole upload call (uniforms + writeTexture enqueue), microseconds. */
 	enqueue_us: number;
 	/** 0 when no GPU completion signal is measurable. */
 	gpu_complete_us: number;

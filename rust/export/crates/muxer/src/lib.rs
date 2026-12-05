@@ -75,6 +75,49 @@ pub fn prores_profile() -> MuxProfile {
     .expect("the ProRes 4444 profile is legal by construction")
 }
 
+/// Where a mux path's audio comes from. `Wav` is muxer-owned temp audio
+/// (cleaned up by the muxer); `Raw` is a caller-owned interleaved f32le
+/// file written by the streaming audio renderer (PRA-02) — never deleted
+/// here, and never loaded into memory.
+enum AudioSource {
+    Wav(std::path::PathBuf),
+    Raw {
+        path: std::path::PathBuf,
+        sample_rate: u32,
+        channels: u16,
+    },
+}
+
+impl AudioSource {
+    fn push_input_args(&self, cmd: &mut Command) {
+        match self {
+            AudioSource::Wav(path) => {
+                cmd.arg("-i").arg(path);
+            }
+            AudioSource::Raw {
+                path,
+                sample_rate,
+                channels,
+            } => {
+                cmd.arg("-f")
+                    .arg("f32le")
+                    .arg("-ar")
+                    .arg(sample_rate.to_string())
+                    .arg("-ac")
+                    .arg(channels.to_string())
+                    .arg("-i")
+                    .arg(path);
+            }
+        }
+    }
+
+    fn cleanup(&self) {
+        if let AudioSource::Wav(path) = self {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 impl Mp4Muxer {
     pub fn new(width: u32, height: u32, fps: u32) -> Self {
         Self {
@@ -213,6 +256,87 @@ impl Mp4Muxer {
         }
     }
 
+    /// Mux with audio from a caller-owned raw-f32le file (PRA-02 streaming
+    /// export): identical container/encoder behavior to [`Self::mux`], but
+    /// the audio file is never loaded into memory or deleted by the muxer.
+    pub fn mux_with_audio_file(
+        &self,
+        frames: &[EncodedChunk],
+        audio_path: &Path,
+        audio_sample_rate: u32,
+        audio_channels: u16,
+        output_path: &str,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<()> {
+        self.mux_with_source(
+            frames,
+            Some(AudioSource::Raw {
+                path: audio_path.to_path_buf(),
+                sample_rate: audio_sample_rate,
+                channels: audio_channels,
+            }),
+            output_path,
+            cancellation,
+        )
+    }
+
+    fn mux_with_source(
+        &self,
+        frames: &[EncodedChunk],
+        source: Option<AudioSource>,
+        output_path: &str,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<()> {
+        if frames.is_empty() {
+            anyhow::bail!("No frames to mux");
+        }
+        let output = Path::new(output_path);
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent).context("Failed to create output directory")?;
+        }
+        if self.profile.is_sequence() {
+            return self.mux_sequence(frames, output, cancellation);
+        }
+        let tmp_path = output.with_extension(format!("{}.tmp", self.profile.extension()));
+        if let Some(cancel) = cancellation {
+            if cancel.is_cancelled() {
+                anyhow::bail!("Export cancelled");
+            }
+        }
+        if let Some(cancel) = cancellation {
+            if cancel.is_cancelled() {
+                if let Some(s) = &source {
+                    s.cleanup();
+                }
+                anyhow::bail!("Export cancelled");
+            }
+        }
+        let ffmpeg_path = find_ffmpeg().context("Failed to create output directory")?;
+        let result = match self.mux_streaming(frames, source.as_ref(), &tmp_path, &ffmpeg_path) {
+            Ok(()) => {
+                fs::rename(&tmp_path, output).context("Failed to rename temp file to output")?;
+                info!("MP4 created (streaming): {}", output_path);
+                Ok(())
+            }
+            Err(e) => {
+                debug!("Streaming mux failed ({}), falling back to PNG sequence", e);
+                match self.mux_png_fallback(frames, source.as_ref(), &tmp_path, &ffmpeg_path) {
+                    Ok(()) => {
+                        fs::rename(&tmp_path, output)
+                            .context("Failed to rename temp file to output")?;
+                        info!("MP4 created (PNG fallback): {}", output_path);
+                        Ok(())
+                    }
+                    Err(e2) => Err(e2),
+                }
+            }
+        };
+        if let Some(s) = &source {
+            s.cleanup();
+        }
+        result
+    }
+
     /// Mux rendered frames and optional audio into the profile's output format.
     ///
     /// For a container this writes to a temp file and atomically renames on
@@ -232,38 +356,11 @@ impl Mp4Muxer {
         output_path: &str,
         cancellation: Option<&CancellationToken>,
     ) -> Result<()> {
-        if frames.is_empty() {
-            anyhow::bail!("No frames to mux");
-        }
-
+        // Materialize samples to the muxer-owned temp WAV (existing
+        // behavior, nonce naming preserved), then share the streaming body.
         let output = Path::new(output_path);
-        if let Some(parent) = output.parent() {
-            fs::create_dir_all(parent).context("Failed to create output directory")?;
-        }
-
-        if self.profile.is_sequence() {
-            return self.mux_sequence(frames, output, cancellation);
-        }
-
-        // Atomic write: write to temp file, rename on success.
-        //
-        // The temp name carries the real extension, because ffmpeg picks its
-        // muxer from the OUTPUT filename's extension when `-f` is absent, and a
-        // `foo.mov.tmp` would otherwise be muxed as something arbitrary. The
-        // format is also passed explicitly, so this is belt and braces.
-        let tmp_path = output.with_extension(format!("{}.tmp", self.profile.extension()));
-
-        if let Some(cancel) = cancellation {
-            if cancel.is_cancelled() {
-                anyhow::bail!("Export cancelled");
-            }
-        }
-
-        // Write audio to temp file if provided
-        let audio_file = if let Some(samples) = audio_samples {
-            if !samples.is_empty() {
-                // Include a unique per-process nonce so two exports writing
-                // to the same output folder cannot clobber each other's audio.
+        let source = match audio_samples {
+            Some(samples) if !samples.is_empty() => {
                 use std::sync::atomic::{AtomicU64, Ordering};
                 static AUDIO_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
                 let nonce = format!(
@@ -279,40 +376,36 @@ impl Mp4Muxer {
                     .unwrap_or(Path::new("."))
                     .join(format!("audio_temp_{}_{}.wav", std::process::id(), nonce));
                 write_wav(&wav_path, samples, audio_sample_rate, audio_channels)?;
-                Some(wav_path)
-            } else {
-                None
+                Some(AudioSource::Wav(wav_path))
             }
-        } else {
-            None
+            _ => None,
         };
+        self.mux_with_source(frames, source, output_path, cancellation)
+    }
 
-        if let Some(cancel) = cancellation {
-            if cancel.is_cancelled() {
-                cleanup_temp(&audio_file);
-                anyhow::bail!("Export cancelled");
-            }
-        }
-
-        let ffmpeg_path = find_ffmpeg().context("ffmpeg not found for muxing")?;
-
-        // Try streaming pipe first (faster, no PNG intermediates)
-        match self.mux_streaming(frames, audio_file.as_deref(), &tmp_path, &ffmpeg_path) {
-            Ok(()) => {
-                // Atomic rename: temp → final
-                fs::rename(&tmp_path, output).context("Failed to rename temp file to output")?;
-                info!("MP4 created (streaming): {}", output_path);
-                Ok(())
-            }
-            Err(e) => {
-                debug!("Streaming mux failed ({}), falling back to PNG sequence", e);
-                // Fallback: PNG sequence method
-                self.mux_png_fallback(frames, audio_file.as_deref(), &tmp_path, &ffmpeg_path)?;
-                fs::rename(&tmp_path, output).context("Failed to rename temp file to output")?;
-                info!("MP4 created (PNG fallback): {}", output_path);
-                Ok(())
-            }
-        }
+    /// Mux pre-encoded packets with audio from a caller-owned raw-f32le
+    /// file (PRA-02 streaming export); the file is never deleted here.
+    pub fn mux_preencoded_with_audio_file(
+        &self,
+        packets: &[ner_encoder::backend::EncodedPacket],
+        audio_path: &Path,
+        audio_sample_rate: u32,
+        audio_channels: u16,
+        output_path: &str,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<()> {
+        self.mux_preencoded_inner(
+            packets,
+            Some(AudioSource::Raw {
+                path: audio_path.to_path_buf(),
+                sample_rate: audio_sample_rate,
+                channels: audio_channels,
+            }),
+            audio_sample_rate,
+            audio_channels,
+            output_path,
+            cancellation,
+        )
     }
 
     /// Mux packets produced by a native encoder without re-encoding video.
@@ -325,6 +418,33 @@ impl Mp4Muxer {
         &self,
         packets: &[ner_encoder::backend::EncodedPacket],
         audio_samples: Option<&[f32]>,
+        audio_sample_rate: u32,
+        audio_channels: u16,
+        output_path: &str,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<()> {
+        let source = match audio_samples {
+            Some(samples) if !samples.is_empty() => {
+                let wav_path = Path::new(output_path).with_extension("native.wav");
+                write_wav(&wav_path, samples, audio_sample_rate, audio_channels)?;
+                Some(AudioSource::Wav(wav_path))
+            }
+            _ => None,
+        };
+        self.mux_preencoded_inner(
+            packets,
+            source,
+            audio_sample_rate,
+            audio_channels,
+            output_path,
+            cancellation,
+        )
+    }
+
+    fn mux_preencoded_inner(
+        &self,
+        packets: &[ner_encoder::backend::EncodedPacket],
+        source: Option<AudioSource>,
         audio_sample_rate: u32,
         audio_channels: u16,
         output_path: &str,
@@ -373,17 +493,7 @@ impl Mp4Muxer {
         }
         drop(file);
 
-        let audio_file = if let Some(samples) = audio_samples {
-            if samples.is_empty() {
-                None
-            } else {
-                let wav_path = output.with_extension("native.wav");
-                write_wav(&wav_path, samples, audio_sample_rate, audio_channels)?;
-                Some(wav_path)
-            }
-        } else {
-            None
-        };
+        let audio_file = source;
 
         let ffmpeg_path = find_ffmpeg().context("ffmpeg not found for native muxing")?;
         let mut cmd = Command::new(&ffmpeg_path);
@@ -394,8 +504,8 @@ impl Mp4Muxer {
             .arg(self.fps.to_string())
             .arg("-i")
             .arg(&elementary);
-        if let Some(wav) = &audio_file {
-            cmd.arg("-i").arg(wav);
+        if let Some(audio) = &audio_file {
+            audio.push_input_args(&mut cmd);
         }
         cmd.arg("-c:v").arg("copy");
         if let Some(encoder) = self.profile.audio_encoder() {
@@ -420,7 +530,9 @@ impl Mp4Muxer {
             .stderr(Stdio::piped());
         let result = cmd.output().context("spawn ffmpeg native mux")?;
         let _ = fs::remove_file(&elementary);
-        cleanup_temp(&audio_file);
+        if let Some(audio) = &audio_file {
+            audio.cleanup();
+        }
         anyhow::ensure!(
             result.status.success(),
             "ffmpeg native mux failed: {}",
@@ -617,7 +729,7 @@ impl Mp4Muxer {
     fn mux_streaming(
         &self,
         frames: &[EncodedChunk],
-        audio_path: Option<&Path>,
+        audio: Option<&AudioSource>,
         output_path: &Path,
         ffmpeg_path: &str,
     ) -> Result<()> {
@@ -634,12 +746,12 @@ impl Mp4Muxer {
             .arg("-i")
             .arg("pipe:0");
 
-        if let Some(audio) = audio_path {
-            cmd.arg("-i").arg(audio);
+        if let Some(audio) = audio {
+            audio.push_input_args(&mut cmd);
         }
 
         self.push_video_args(&mut cmd);
-        self.push_audio_args(&mut cmd, audio_path.is_some());
+        self.push_audio_args(&mut cmd, audio.is_some());
 
         if let Some(format) = self.profile.ffmpeg_format() {
             cmd.arg("-f").arg(format);
@@ -681,7 +793,7 @@ impl Mp4Muxer {
     fn mux_png_fallback(
         &self,
         frames: &[EncodedChunk],
-        audio_path: Option<&Path>,
+        audio: Option<&AudioSource>,
         output_path: &Path,
         ffmpeg_path: &str,
     ) -> Result<()> {
@@ -705,12 +817,12 @@ impl Mp4Muxer {
             .arg("-i")
             .arg(frames_dir.join("frame_%06d.png"));
 
-        if let Some(audio) = audio_path {
-            cmd.arg("-i").arg(audio);
+        if let Some(audio) = audio {
+            audio.push_input_args(&mut cmd);
         }
 
         self.push_video_args(&mut cmd);
-        self.push_audio_args(&mut cmd, audio_path.is_some());
+        self.push_audio_args(&mut cmd, audio.is_some());
 
         if let Some(format) = self.profile.ffmpeg_format() {
             cmd.arg("-f").arg(format);
@@ -746,25 +858,60 @@ impl Mp4Muxer {
         deterministic: bool,
     ) -> Result<StreamHandle> {
         let output = Path::new(output_path);
+        let source = match audio {
+            Some((samples, sr, ch)) if !samples.is_empty() => {
+                let wav_path = output
+                    .parent()
+                    .unwrap_or(Path::new("."))
+                    .join(format!("audio_stream_{}.wav", std::process::id()));
+                write_wav(&wav_path, samples, sr, ch)?;
+                Some(AudioSource::Wav(wav_path))
+            }
+            _ => None,
+        };
+        self.begin_stream_with_source(source, output_path, deterministic)
+    }
+
+    /// Begin a streaming encode with audio read from a caller-owned raw
+    /// f32le file (PRA-02): the file is passed to ffmpeg as an input and
+    /// is NOT deleted by the handle (the caller owns its lifecycle).
+    pub fn begin_stream_with_audio_file(
+        &self,
+        audio_path: &Path,
+        sample_rate: u32,
+        channels: u16,
+        output_path: &str,
+        deterministic: bool,
+    ) -> Result<StreamHandle> {
+        self.begin_stream_with_source(
+            Some(AudioSource::Raw {
+                path: audio_path.to_path_buf(),
+                sample_rate,
+                channels,
+            }),
+            output_path,
+            deterministic,
+        )
+    }
+
+    fn begin_stream_with_source(
+        &self,
+        source: Option<AudioSource>,
+        output_path: &str,
+        deterministic: bool,
+    ) -> Result<StreamHandle> {
+        let output = Path::new(output_path);
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent).context("Failed to create output directory")?;
         }
         let tmp_path = output.with_extension(format!("{}.stream.tmp", self.profile.extension()));
         let _ = fs::remove_file(&tmp_path);
 
-        let audio_file = if let Some((samples, sr, ch)) = audio {
-            if !samples.is_empty() {
-                let wav_path = output
-                    .parent()
-                    .unwrap_or(Path::new("."))
-                    .join(format!("audio_stream_{}.wav", std::process::id()));
-                write_wav(&wav_path, samples, sr, ch)?;
-                Some(wav_path)
-            } else {
-                None
-            }
-        } else {
-            None
+        // Only muxer-owned WAV temps are tracked for cleanup by the handle;
+        // caller-owned raw files stay the caller's responsibility.
+        let audio_file = match &source {
+            Some(AudioSource::Wav(p)) => Some(p.clone()),
+            _ => None,
         };
 
         let ffmpeg_path = find_ffmpeg().context("ffmpeg not found for streaming encode")?;
@@ -780,8 +927,8 @@ impl Mp4Muxer {
             .arg(self.fps.to_string())
             .arg("-i")
             .arg("pipe:0");
-        if let Some(audio) = &audio_file {
-            cmd.arg("-i").arg(audio);
+        if let Some(audio) = &source {
+            audio.push_input_args(&mut cmd);
         }
         // `-threads 1` goes before the codec block so the determinism flag
         // cannot be reordered after the encoder by a later append.
@@ -789,7 +936,7 @@ impl Mp4Muxer {
             cmd.arg("-threads").arg("1");
         }
         self.push_video_args(&mut cmd);
-        self.push_audio_args(&mut cmd, audio_file.is_some());
+        self.push_audio_args(&mut cmd, source.is_some());
         if let Some(format) = self.profile.ffmpeg_format() {
             cmd.arg("-f").arg(format);
         }

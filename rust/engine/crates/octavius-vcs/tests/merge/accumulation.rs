@@ -40,6 +40,9 @@ fn test_multi_conflict_simultaneous_accumulation_no_early_return() {
         native_path: None,
         source_url: None,
         provenance: None,
+        storage_mode: None,
+        content_hash: None,
+        size_bytes: None,
     });
 
     // Set up Timeline Marker 1

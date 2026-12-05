@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use octavius_core::commands::add_media_asset;
-use octavius_core::model::{AssetProvenance, MediaAsset};
+use octavius_core::model::{AssetProvenance, MediaAsset, StorageMode};
 
 use crate::dispatch::Store;
 
@@ -41,6 +41,11 @@ pub struct ImportedAsset {
     pub path: String,
     /// Content hash for managed imports. Linked files have a path identity.
     pub hash: Option<String>,
+    /// Persistent storage identity decided at prepare time (F3 step 2):
+    /// `Managed` for copied content-addressed imports, `Linked` for external
+    /// large-video imports. Threaded to the IPC boundary so the TS side can
+    /// persist the same identity it registers.
+    pub storage_mode: StorageMode,
     /// Real frame rate from the probe, so the UI never falls back to a
     /// fabricated 30fps and mis-times the clip it is about to create.
     pub fps: Option<f64>,
@@ -199,6 +204,10 @@ pub struct PreparedMediaImport {
     pub size_bytes: u64,
     pub path: PathBuf,
     pub provenance: Option<AssetProvenance>,
+    /// Storage identity from [`ImportSource`]: copied imports are `Managed`,
+    /// external large-video imports are `Linked`. Decided here, persisted by
+    /// [`commit_import`], never re-derived from file size afterwards.
+    pub storage_mode: StorageMode,
 }
 
 /// Heavy, store-free half of the import: validate, hash (or accept a
@@ -279,6 +288,10 @@ fn prepare_media_import(
     }
 
     let hash_t0 = Instant::now();
+    let storage_mode = match &source {
+        ImportSource::LinkedVideo => StorageMode::Linked,
+        ImportSource::Managed(_) => StorageMode::Managed,
+    };
     let hash = match source {
         ImportSource::LinkedVideo => None,
         ImportSource::Managed(Some(hash)) if !hash.trim().is_empty() => Some(hash),
@@ -323,6 +336,7 @@ fn prepare_media_import(
             size_bytes: file_size_bytes(path),
             path: path.to_path_buf(),
             provenance,
+            storage_mode,
         },
         timing,
     ))
@@ -346,13 +360,35 @@ pub fn commit_import(store: &mut Store, prepared: PreparedMediaImport) -> Result
         size_bytes,
         path,
         provenance,
+        storage_mode,
     } = prepared;
+
+    // F3 step 2 invariant, enforced at NEW managed commit boundaries only:
+    // a managed import must carry the ingestion hash. Linked imports carry
+    // none by design. Legacy assets without a hash are unaffected (this is
+    // the import path, never load).
+    if storage_mode.is_managed()
+        && hash
+            .as_deref()
+            .map(|h| h.trim().is_empty())
+            .unwrap_or(true)
+    {
+        anyhow::bail!("managed import requires a content hash (ingestion must hash first)");
+    }
 
     let asset = MediaAsset {
         id: id.clone(),
         name: name.clone(),
         kind: kind.to_string(),
-        duration: duration_ms,
+        // SECONDS, not milliseconds. `MediaAsset.duration` is seconds
+        // everywhere else in the product: the TypeScript model writes seconds
+        // (upload-store's mirror divides `duration_ms` by 1000), the timeline
+        // and source monitor multiply by 1000 to get milliseconds, and every
+        // persisted project carries seconds. The probe reports milliseconds
+        // (`ImportResult.duration_ms`), so the conversion belongs exactly here,
+        // at the model boundary — storing the raw probe value made the native
+        // media-row label read `0.0s` for a normal clip.
+        duration: duration_ms.map(|ms| ms / 1000.0),
         width,
         height,
         fps,
@@ -365,6 +401,12 @@ pub fn commit_import(store: &mut Store, prepared: PreparedMediaImport) -> Result
             .as_ref()
             .and_then(|value| value.source_url.clone()),
         provenance,
+        // F3 step 2: persist storage identity at registration. Previously the
+        // ingestion hash/size were computed then discarded, forcing later
+        // code to re-derive "linked vs managed" from current file size.
+        storage_mode: Some(storage_mode.clone()),
+        content_hash: hash.clone().filter(|h| !h.trim().is_empty()),
+        size_bytes: Some(size_bytes),
     };
 
     if !store.dispatch(add_media_asset(asset.clone())) {
@@ -386,6 +428,7 @@ pub fn commit_import(store: &mut Store, prepared: PreparedMediaImport) -> Result
         size_bytes,
         path: path.to_string_lossy().into_owned(),
         hash,
+        storage_mode,
     })
 }
 
@@ -480,7 +523,10 @@ pub fn media_rows(store: &Store) -> Vec<MediaRow> {
                 id: a.id.clone(),
                 name: a.name.clone(),
                 kind: a.kind.clone(),
-                duration: format_duration(a.duration),
+                // The model stores SECONDS (see `commit_import`); this
+                // formatter keeps its millisecond contract, so convert at the
+                // call site rather than redefining the formatter.
+                duration: format_duration(a.duration.map(|s| s * 1000.0)),
                 dimensions: match (a.width, a.height) {
                     (Some(w), Some(h)) if w > 0 && h > 0 => format!("{w}×{h}"),
                     _ => String::new(),
@@ -835,6 +881,48 @@ mod tests {
         assert_eq!(format_duration(Some(f64::NAN)), "");
     }
 
+    /// `MediaAsset.duration` is SECONDS; the probe reports milliseconds.
+    ///
+    /// A 1,500 ms asset must land in the model as `1.5`, and the panel label
+    /// must still read `"1.5s"` — the formatter keeps its millisecond
+    /// contract, so the conversion happens at the model boundary and at the
+    /// call site, not inside the formatter.
+    #[test]
+    fn imported_asset_duration_is_stored_in_seconds() {
+        let mut store = Store::new("duration-units");
+        let prepared = PreparedMediaImport {
+            id: "asset-duration-1".into(),
+            name: "clip.mp4".into(),
+            kind: "video".into(),
+            duration_ms: Some(1500.0),
+            width: Some(640),
+            height: Some(360),
+            fps: Some(30.0),
+            rotation_deg: None,
+            vfr: false,
+            hash: None,
+            size_bytes: 1024,
+            path: std::path::PathBuf::from("/media/clip.mp4"),
+            provenance: None,
+            // Linked: this test's purpose is the duration unit conversion;
+            // a managed commit would (correctly) require a hash.
+            storage_mode: StorageMode::Linked,
+        };
+
+        commit_import(&mut store, prepared).expect("commit the prepared import");
+
+        assert_eq!(
+            store.project.media_assets[0].duration,
+            Some(1.5),
+            "the model boundary must store seconds, not the probe's milliseconds"
+        );
+        assert_eq!(
+            media_rows(&store)[0].duration,
+            "1.5s",
+            "the native media row must still render the human label"
+        );
+    }
+
     #[test]
     fn mime_classification_covers_the_drop_taxonomy() {
         assert_eq!(mime_for_extension("mp4"), "video/mp4");
@@ -897,5 +985,103 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].size_bytes, 0);
         assert_eq!(rows[0].size, "");
+    }
+
+    // ── F3 step 2: persisted storage identity at commit ────────────────
+
+    fn prepared_for_commit(
+        id: &str,
+        mode: StorageMode,
+        hash: Option<String>,
+    ) -> PreparedMediaImport {
+        PreparedMediaImport {
+            id: id.into(),
+            name: "clip.mp4".into(),
+            kind: "video".into(),
+            duration_ms: Some(1500.0),
+            width: Some(640),
+            height: Some(360),
+            fps: Some(30.0),
+            rotation_deg: None,
+            vfr: false,
+            hash,
+            size_bytes: 1024,
+            path: std::path::PathBuf::from("/media/clip.mp4"),
+            provenance: None,
+            storage_mode: mode,
+        }
+    }
+
+    #[test]
+    fn managed_commit_without_hash_is_rejected_and_inserts_nothing() {
+        let mut store = Store::new("f3-managed-hash");
+        let err = commit_import(
+            &mut store,
+            prepared_for_commit("m1", StorageMode::Managed, None),
+        )
+        .expect_err("managed commit without a hash must fail closed");
+        assert!(
+            format!("{err:#}").contains("requires a content hash"),
+            "got: {err:#}"
+        );
+        assert!(
+            store.project.media_assets.is_empty(),
+            "a rejected commit must not register an asset"
+        );
+    }
+
+    #[test]
+    fn managed_commit_persists_storage_identity() {
+        let mut store = Store::new("f3-managed-persist");
+        let hash = "a".repeat(64);
+        let imported = commit_import(
+            &mut store,
+            prepared_for_commit("m2", StorageMode::Managed, Some(hash.clone())),
+        )
+        .expect("managed commit with hash");
+        assert!(imported.storage_mode.is_managed());
+        let asset = &store.project.media_assets[0];
+        assert_eq!(asset.storage_mode, Some(StorageMode::Managed));
+        assert_eq!(asset.content_hash.as_deref(), Some(hash.as_str()));
+        assert_eq!(asset.size_bytes, Some(1024));
+        let v = serde_json::to_value(asset).unwrap();
+        assert_eq!(v["storageMode"], serde_json::json!("managed"));
+        assert_eq!(v["contentHash"], serde_json::json!(hash));
+        assert_eq!(v["sizeBytes"], serde_json::json!(1024));
+    }
+
+    #[test]
+    fn linked_commit_persists_linked_without_hash() {
+        let mut store = Store::new("f3-linked-persist");
+        let imported = commit_import(
+            &mut store,
+            prepared_for_commit("l1", StorageMode::Linked, None),
+        )
+        .expect("linked commit needs no hash");
+        assert!(imported.storage_mode.is_linked());
+        let asset = &store.project.media_assets[0];
+        assert_eq!(asset.storage_mode, Some(StorageMode::Linked));
+        assert_eq!(asset.content_hash, None);
+        assert_eq!(asset.size_bytes, Some(1024));
+    }
+
+    #[test]
+    fn real_managed_import_persists_hash_and_size() {
+        let dir = std::env::temp_dir().join("octavius-f3-persist");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("persisted.png");
+        write_png(&file, 8, 8);
+        let expected_size = std::fs::metadata(&file).unwrap().len();
+
+        let mut s = Store::new("media");
+        let imported = import_media_file(&mut s, &file).expect("import");
+        assert!(imported.storage_mode.is_managed());
+        let hash = imported.hash.expect("managed import computes a hash");
+        assert_eq!(hash.len(), 64, "SHA-256 hex");
+
+        let asset = &s.project.media_assets[0];
+        assert_eq!(asset.storage_mode, Some(StorageMode::Managed));
+        assert_eq!(asset.content_hash.as_deref(), Some(hash.as_str()));
+        assert_eq!(asset.size_bytes, Some(expected_size));
     }
 }

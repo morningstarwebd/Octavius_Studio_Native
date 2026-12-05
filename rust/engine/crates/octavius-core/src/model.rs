@@ -19,8 +19,9 @@
 //!   lives in `UiState`; `activeTool` is the exact 8-union from editing-toolbar.
 //! - Transitions are top-level records with placement/align/easing/handles.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
+use std::fmt;
 
 // ---------------------------------------------------------------------------
 // Clip / Track / Sequence
@@ -858,6 +859,94 @@ pub struct ProjectFolder {
     pub created_at: i64,
 }
 
+/// Persistent storage identity of a media asset (F3 step 2).
+///
+/// `Managed` — bytes live in project-owned content-addressed storage.
+/// `Linked` — bytes stay at the user's external path; never copied/hashed.
+/// `Unknown(String)` — a future value written by a newer build, preserved
+/// verbatim (lossless round-trip) but never granted external-file access.
+///
+/// Serialization is a plain string (`"managed"` / `"linked"` / the original
+/// future string). Hand-written (not derived) because `#[serde(other)]` only
+/// applies to unit variants of internally/adjacently tagged enums and would
+/// discard the original value. Recognition is exact-lowercase only: any
+/// other string (including `"Managed"`) becomes `Unknown`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StorageMode {
+    Managed,
+    Linked,
+    Unknown(String),
+}
+
+impl StorageMode {
+    pub fn is_managed(&self) -> bool {
+        matches!(self, StorageMode::Managed)
+    }
+
+    pub fn is_linked(&self) -> bool {
+        matches!(self, StorageMode::Linked)
+    }
+
+    /// The persisted string form. `Unknown` returns its original value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            StorageMode::Managed => "managed",
+            StorageMode::Linked => "linked",
+            StorageMode::Unknown(s) => s.as_str(),
+        }
+    }
+}
+
+impl Serialize for StorageMode {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for StorageMode {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct StorageModeVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for StorageModeVisitor {
+            type Value = StorageMode;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a storage mode string (\"managed\", \"linked\", or a future value)")
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<StorageMode, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(match value {
+                    "managed" => StorageMode::Managed,
+                    "linked" => StorageMode::Linked,
+                    other => StorageMode::Unknown(other.to_string()),
+                })
+            }
+
+            fn visit_string<E>(self, value: String) -> Result<StorageMode, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(match value.as_str() {
+                    "managed" => StorageMode::Managed,
+                    "linked" => StorageMode::Linked,
+                    _ => StorageMode::Unknown(value),
+                })
+            }
+        }
+
+        deserializer.deserialize_string(StorageModeVisitor)
+    }
+}
+
 /// TS `MediaAsset` (engine-core.ts:111).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -902,6 +991,24 @@ pub struct MediaAsset {
     pub source_url: Option<String>,
     #[serde(default)]
     pub provenance: Option<AssetProvenance>,
+    /// Persistent storage identity (F3 step 2). `None` = legacy asset whose
+    /// mode has not been materialized yet (see shell-side load materialization,
+    /// rules B1-B6); distinguishable from an explicit mode, and never grants
+    /// external-file access on its own. `Some(Unknown(_))` = future value
+    /// preserved verbatim, also never granting external access.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_mode: Option<StorageMode>,
+    /// SHA-256 (64 lowercase hex) of the stored bytes at import time.
+    /// Mandatory for NEW managed imports (enforced at commit, not serde);
+    /// `None` for linked imports and legacy managed assets. Never computed
+    /// on project open. Distinct from `provenance.sha256` (source attribution).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
+    /// Byte size recorded at import/materialization. Display code stats the
+    /// live file; this is the recorded size for change detection. Never used
+    /// to reclassify storage mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
 }
 
 /// TS `FontData` (engine-core.ts:131). Canonical family in `name`; snapshot
@@ -1462,5 +1569,120 @@ mod tests {
             None,
         );
         assert_eq!((s, e), (1750.0, 2250.0));
+    }
+
+    // ── F3 step 2 storage-mode serde contract ──────────────────────────
+
+    fn bare_asset(extra: serde_json::Map<String, serde_json::Value>) -> serde_json::Value {
+        let mut obj = serde_json::json!({
+            "id": "a1", "name": "clip.mp4", "kind": "video",
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        obj.extend(extra);
+        serde_json::Value::Object(obj)
+    }
+
+    #[test]
+    fn storage_mode_missing_and_null_are_legacy_none() {
+        let missing: MediaAsset = serde_json::from_value(bare_asset(Default::default())).unwrap();
+        assert_eq!(missing.storage_mode, None);
+        let nulled: MediaAsset =
+            serde_json::from_value(bare_asset(serde_json::json!({ "storageMode": null }).as_object().unwrap().clone()))
+                .unwrap();
+        assert_eq!(nulled.storage_mode, None);
+    }
+
+    #[test]
+    fn storage_mode_known_values_round_trip_exactly() {
+        for (json, expected) in [
+            ("managed", StorageMode::Managed),
+            ("linked", StorageMode::Linked),
+        ] {
+            let asset: MediaAsset = serde_json::from_value(bare_asset(
+                serde_json::json!({ "storageMode": json }).as_object().unwrap().clone(),
+            ))
+            .unwrap();
+            assert_eq!(asset.storage_mode, Some(expected));
+            let out = serde_json::to_value(&asset).unwrap();
+            assert_eq!(out["storageMode"], serde_json::json!(json));
+        }
+    }
+
+    #[test]
+    fn storage_mode_unknown_future_value_is_preserved_verbatim() {
+        // T13: a future build's "remote" must survive open->save->reopen
+        // byte-identical, never silently rewritten to a local placeholder.
+        let asset: MediaAsset = serde_json::from_value(bare_asset(
+            serde_json::json!({ "storageMode": "remote" }).as_object().unwrap().clone(),
+        ))
+        .unwrap();
+        assert_eq!(
+            asset.storage_mode,
+            Some(StorageMode::Unknown("remote".to_string()))
+        );
+        assert!(!asset.storage_mode.as_ref().unwrap().is_linked());
+        assert!(!asset.storage_mode.as_ref().unwrap().is_managed());
+        let out = serde_json::to_value(&asset).unwrap();
+        assert_eq!(out["storageMode"], serde_json::json!("remote"));
+        let back: MediaAsset = serde_json::from_value(out).unwrap();
+        assert_eq!(back, asset);
+    }
+
+    #[test]
+    fn storage_mode_recognition_is_exact_lowercase_only() {
+        let asset: MediaAsset = serde_json::from_value(bare_asset(
+            serde_json::json!({ "storageMode": "Managed" }).as_object().unwrap().clone(),
+        ))
+        .unwrap();
+        assert_eq!(
+            asset.storage_mode,
+            Some(StorageMode::Unknown("Managed".to_string()))
+        );
+    }
+
+    #[test]
+    fn storage_mode_non_string_is_a_hard_deserialize_error() {
+        for bad in [
+            serde_json::json!({ "storageMode": 42 }),
+            serde_json::json!({ "storageMode": {} }),
+            serde_json::json!({ "storageMode": [] }),
+            serde_json::json!({ "storageMode": true }),
+        ] {
+            let result: Result<MediaAsset, _> =
+                serde_json::from_value(bare_asset(bad.as_object().unwrap().clone()));
+            assert!(result.is_err(), "non-string storageMode must fail: {bad}");
+        }
+    }
+
+    #[test]
+    fn absent_storage_fields_are_omitted_like_ts_undefined() {
+        let asset: MediaAsset =
+            serde_json::from_value(bare_asset(Default::default())).unwrap();
+        let out = serde_json::to_value(&asset).unwrap();
+        let obj = out.as_object().unwrap();
+        for key in ["storageMode", "contentHash", "sizeBytes"] {
+            assert!(!obj.contains_key(key), "absent {key} must be omitted");
+        }
+    }
+
+    #[test]
+    fn present_storage_fields_are_emitted() {
+        let asset: MediaAsset = serde_json::from_value(bare_asset(
+            serde_json::json!({
+                "storageMode": "managed",
+                "contentHash": "9f2cab".to_string() + &"0".repeat(58),
+                "sizeBytes": 104857600u64,
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ))
+        .unwrap();
+        let out = serde_json::to_value(&asset).unwrap();
+        assert_eq!(out["storageMode"], serde_json::json!("managed"));
+        assert_eq!(out["sizeBytes"], serde_json::json!(104857600u64));
+        assert!(out["contentHash"].as_str().unwrap().len() == 64);
     }
 }

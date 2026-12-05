@@ -466,7 +466,14 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                 );
             }
         }
-        let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
+        // Carry BOTH axes: an edge-only config cannot distinguish a 16:9 box
+        // from a 4:3 one, and edge fitting stretches non-16:9 sources. The
+        // decoder fits the source into this box without changing its aspect.
+        let decode_config = ner_decoder::PreviewDecodeConfig::with_output_box_limited(
+            raster_w,
+            raster_h,
+            LIVE_MAX_DECODE_EDGE,
+        );
         state.media.set_decode_config(decode_config);
         let budget = preview_pipeline::frame_deadline_rate(rate);
         let cancel = state.live_cancel_flag();

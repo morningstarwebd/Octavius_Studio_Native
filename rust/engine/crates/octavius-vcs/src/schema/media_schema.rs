@@ -175,6 +175,46 @@ pub static MEDIA_SCHEMA: &[PropertySchema] = &[
         transient: false,
         since_schema: 2,
     },
+    // F3 step 2: persistent storage identity. Additive optional fields —
+    // since_schema stays at the current repo version (2): snapshots decode
+    // via serde defaults, so no repo migration is required (verified:
+    // `since_schema` is descriptive; nothing gates on it).
+    PropertySchema {
+        path: "media_asset.storage_mode",
+        value_type: ValueType::Enum,
+        unit: Unit::Unitless,
+        temporal: None,
+        collection_kind: None,
+        merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported,
+        identity: IdentityRule::None,
+        transient: false,
+        since_schema: 2,
+    },
+    PropertySchema {
+        path: "media_asset.content_hash",
+        value_type: ValueType::String,
+        unit: Unit::Unitless,
+        temporal: None,
+        collection_kind: None,
+        merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported,
+        identity: IdentityRule::None,
+        transient: false,
+        since_schema: 2,
+    },
+    PropertySchema {
+        path: "media_asset.size_bytes",
+        value_type: ValueType::Integer,
+        unit: Unit::Unitless,
+        temporal: None,
+        collection_kind: None,
+        merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported,
+        identity: IdentityRule::None,
+        transient: false,
+        since_schema: 2,
+    },
     PropertySchema {
         path: "media_asset.probe",
         value_type: ValueType::Opaque,

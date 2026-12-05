@@ -425,6 +425,9 @@ pub fn create_test_project(name: &str) -> Project {
             retrieved_at_ms: 1730500000000,
             sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string(),
         }),
+        storage_mode: Some(crate::model::StorageMode::Linked),
+        content_hash: None,
+        size_bytes: None,
     });
 
     // Second asset — clips below reference it. (The fixture previously
@@ -457,6 +460,9 @@ pub fn create_test_project(name: &str) -> Project {
             retrieved_at_ms: 1730500001000,
             sha256: "1b4f0e985197241c8a1f513e8e72d1b63f69f95d45534dcae3b47ca4b92be890".to_string(),
         }),
+        storage_mode: Some(crate::model::StorageMode::Linked),
+        content_hash: None,
+        size_bytes: None,
     });
 
     // Timeline Markers

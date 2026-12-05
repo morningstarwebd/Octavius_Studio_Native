@@ -34,9 +34,10 @@ fn test_canonical_registry_registers_media_adapter() {
         "project.media_assets", "media_asset.name", "media_asset.kind", "media_asset.duration",
         "media_asset.width", "media_asset.height", "media_asset.fps", "media_asset.persist_status",
         "media_asset.asset_ref", "media_asset.decode_strategy", "media_asset.native_path",
-        "media_asset.source_url", "media_asset.probe", "media_asset.provenance",
+        "media_asset.source_url", "media_asset.storage_mode", "media_asset.content_hash",
+        "media_asset.size_bytes", "media_asset.probe", "media_asset.provenance",
     ]);
-    assert_eq!(MEDIA_SCHEMA.len(), 14);
+    assert_eq!(MEDIA_SCHEMA.len(), 17);
 }
 
 #[test]
@@ -277,4 +278,65 @@ fn test_plan_restore_reports_added_removed_changed() {
     assert!(plan.mutations.iter().any(|m| matches!(m, octavius_vcs::RestoreMutation::EntityRemoved { entity_id, .. } if entity_id == "asset-broll-city")));
     let plan2 = adapter.plan_restore(&target, &adapter.read(&target).unwrap()).unwrap();
     assert!(plan2.mutations.is_empty());
+}
+
+// ── F3 step 2: persisted storage identity in VCS ──────────────────────
+
+#[test]
+fn test_storage_hash_format_gate_and_legacy_managed_without_hash_passes() {
+    use octavius_core::model::StorageMode;
+    let adapter = MediaAdapter::new();
+    // Malformed content_hash fails the gate.
+    let p = with_assets(|p| {
+        asset_mut(p, "asset-interview-raw").content_hash = Some("not-hex".into());
+    });
+    assert!(adapter.validate(&p).unwrap().iter().any(|v| v.code == "MEDIA_CONTENT_HASH_INVALID"));
+    assert!(VcsOperations::validate_publication_gate(&p).is_err());
+    // Legacy managed asset with NO historical hash must still publish:
+    // the invariant binds new imports, never existing projects.
+    let p = with_assets(|p| {
+        let a = asset_mut(p, "asset-interview-raw");
+        a.storage_mode = Some(StorageMode::Managed);
+        a.content_hash = None;
+    });
+    assert!(adapter.validate(&p).unwrap().is_empty());
+    assert!(VcsOperations::validate_publication_gate(&p).is_ok());
+}
+
+#[test]
+fn test_storage_mode_divergent_edits_conflict_and_fail_closed() {
+    use octavius_core::model::StorageMode;
+    let base = fixture();
+    let mut ours = base.clone();
+    asset_mut(&mut ours, "asset-interview-raw").storage_mode = Some(StorageMode::Managed);
+    let mut theirs = base.clone();
+    asset_mut(&mut theirs, "asset-interview-raw").storage_mode =
+        Some(StorageMode::Unknown("remote".to_string()));
+    match octavius_vcs::merge::three_way_merge(&base, &ours, &theirs) {
+        MergeResult::Conflicted { conflicts, .. } => {
+            assert!(conflicts.iter().any(|c| c.path == "media_asset.storage_mode"),
+                "divergent storage modes must conflict explicitly: {:?}", conflicts.iter().map(|c| &c.path).collect::<Vec<_>>());
+        }
+        MergeResult::Clean { .. } => panic!("divergent storage modes must not merge cleanly"),
+    }
+}
+
+#[test]
+fn test_storage_fields_independent_edits_merge_cleanly() {
+    use octavius_core::model::StorageMode;
+    let base = fixture();
+    let mut ours = base.clone();
+    asset_mut(&mut ours, "asset-interview-raw").storage_mode = Some(StorageMode::Managed);
+    let mut theirs = base.clone();
+    asset_mut(&mut theirs, "asset-interview-raw").size_bytes = Some(12345);
+    match octavius_vcs::merge::three_way_merge(&base, &ours, &theirs) {
+        MergeResult::Clean { merged_project } => {
+            let a = asset(&merged_project, "asset-interview-raw");
+            assert_eq!(a.storage_mode, Some(StorageMode::Managed));
+            assert_eq!(a.size_bytes, Some(12345));
+        }
+        MergeResult::Conflicted { conflicts, .. } => {
+            panic!("independent storage edits must merge cleanly: {:?}", conflicts)
+        }
+    }
 }

@@ -273,3 +273,143 @@ use super::fixtures::*;
             "the refusal must name the active project: {reason}"
         );
     }
+
+    // ── F3 step 2 §C: linked waveform acceptance ──────────────────────
+
+    fn f3_asset_with_mode(
+        id: &str,
+        path: &Path,
+        kind: &str,
+        mode: Option<octavius_core::model::StorageMode>,
+    ) -> MediaAsset {
+        let mut asset = media_asset(id, path);
+        asset.kind = kind.to_string();
+        asset.storage_mode = mode;
+        asset
+    }
+
+    #[test]
+    fn linked_video_waveform_resolves_by_canonical_match_only() {
+        use octavius_core::model::StorageMode;
+
+        let root = scope_test_root("f3-linked-waveform");
+        let dir = project_assets_dir_for(&root, "project-b");
+        let external = root.join("footage").join("linked.mp4");
+        std::fs::create_dir_all(external.parent().unwrap()).unwrap();
+        std::fs::write(&external, b"tiny-linked-video").unwrap();
+
+        let asset = f3_asset_with_mode(
+            "asset-linked",
+            &external,
+            "video",
+            Some(StorageMode::Linked),
+        );
+        let project = project_with_assets("project-b", vec![asset], vec![]);
+
+        // No asset id supplied (waveform bytes path): canonical match wins.
+        let resolved = resolve_waveform_asset_path(
+            &project,
+            &external.to_string_lossy(),
+            &dir,
+        )
+        .expect("registered Linked video must resolve for waveform");
+        assert_eq!(resolved, external.canonicalize().unwrap());
+
+        // With the correct asset id: still resolves.
+        let resolved_for = resolve_waveform_asset_path_for(
+            &project,
+            &external.to_string_lossy(),
+            &dir,
+            Some("asset-linked"),
+        )
+        .expect("matching asset id must resolve");
+        assert_eq!(resolved_for, external.canonicalize().unwrap());
+
+        // With a DIFFERENT asset id: fail closed to containment -> refused.
+        let error = resolve_waveform_asset_path_for(
+            &project,
+            &external.to_string_lossy(),
+            &dir,
+            Some("asset-other"),
+        )
+        .expect_err("mismatched asset id must not gain linked acceptance");
+        assert!(matches!(error, AssetResolutionError::AssetPathMismatch { .. }));
+    }
+
+    #[test]
+    fn unknown_and_non_video_modes_never_gain_external_waveform_access() {
+        use octavius_core::model::StorageMode;
+
+        let root = scope_test_root("f3-unknown-waveform");
+        let dir = project_assets_dir_for(&root, "project-b");
+        let external = root.join("footage").join("linked.mp4");
+        std::fs::create_dir_all(external.parent().unwrap()).unwrap();
+        std::fs::write(&external, b"tiny").unwrap();
+
+        // Future mode preserved verbatim, but no external access.
+        let future = f3_asset_with_mode(
+            "asset-future",
+            &external,
+            "video",
+            Some(StorageMode::Unknown("remote".to_string())),
+        );
+        let project = project_with_assets("project-b", vec![future], vec![]);
+        let error = resolve_waveform_asset_path(&project, &external.to_string_lossy(), &dir)
+            .expect_err("Unknown mode must refuse external paths");
+        assert!(matches!(error, AssetResolutionError::AssetPathMismatch { .. }));
+
+        // Linked storage exists only for video: a Linked audio asset whose
+        // file sits outside must not be waved through.
+        let audio = f3_asset_with_mode(
+            "asset-audio",
+            &external,
+            "audio",
+            Some(StorageMode::Linked),
+        );
+        let project = project_with_assets("project-b", vec![audio], vec![]);
+        let error = resolve_waveform_asset_path(&project, &external.to_string_lossy(), &dir)
+            .expect_err("Linked acceptance is video-only");
+        assert!(matches!(error, AssetResolutionError::AssetPathMismatch { .. }));
+
+        // Unresolved legacy (None) external: containment still refuses.
+        let legacy = f3_asset_with_mode("asset-legacy", &external, "video", None);
+        let project = project_with_assets("project-b", vec![legacy], vec![]);
+        let error = resolve_waveform_asset_path(&project, &external.to_string_lossy(), &dir)
+            .expect_err("unresolved external must refuse");
+        assert!(matches!(error, AssetResolutionError::AssetPathMismatch { .. }));
+    }
+
+    #[test]
+    fn linked_allow_list_keys_on_persisted_mode_not_size() {
+        use octavius_core::model::StorageMode;
+
+        let root = scope_test_root("f3-allow-list");
+        let dir = project_assets_dir_for(&root, "project-b");
+        // A SMALL external file: under the old size rule this lost access.
+        let small_external = root.join("footage").join("small.mp4");
+        std::fs::create_dir_all(small_external.parent().unwrap()).unwrap();
+        std::fs::write(&small_external, b"tiny").unwrap();
+        let managed_inside = dir.join("stored.mp4");
+        std::fs::write(&managed_inside, b"managed").unwrap();
+
+        let project = project_with_assets(
+            "project-b",
+            vec![
+                f3_asset_with_mode("a-linked", &small_external, "video", Some(StorageMode::Linked)),
+                f3_asset_with_mode("a-managed", &managed_inside, "video", Some(StorageMode::Managed)),
+                f3_asset_with_mode(
+                    "a-future",
+                    &small_external,
+                    "video",
+                    Some(StorageMode::Unknown("remote".to_string())),
+                ),
+            ],
+            vec![],
+        );
+        let allowed = crate::commands::media::linked_authorized_paths(&project);
+        assert_eq!(
+            allowed,
+            vec![small_external.clone()],
+            "only the persisted-Linked video path is authorized, regardless of size"
+        );
+    }

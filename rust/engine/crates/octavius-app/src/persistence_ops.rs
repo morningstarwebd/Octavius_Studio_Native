@@ -25,7 +25,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use octavius_core::model::Project;
+use octavius_core::model::{Project, StorageMode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -110,6 +110,131 @@ pub fn load_project_from_value(value: &Value) -> Result<(Project, ProjectFile)> 
 /// care about the deserialized `Project`.
 pub fn load_project_only(path: &Path) -> Result<Project> {
     load_project_from_file(path).map(|(p, _)| p)
+}
+
+/// Lexically normalize a stored path for containment comparisons that must
+/// also work when the file is MISSING (canonicalize fails then): unify
+/// separators, resolve `.`/`..` lexically, case-fold on Windows. This is a
+/// comparison form only — never returned as a path to open.
+fn normalize_lexical(raw: &str) -> String {
+    let unified = raw.replace('\\', "/");
+    let prefix = if unified.starts_with("//") {
+        "//"
+    } else if unified.starts_with('/') {
+        "/"
+    } else {
+        ""
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in unified.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                // Never pop a drive-letter component (`C:`).
+                let bare_drive = parts.last().is_some_and(|p| p.len() == 2 && p.ends_with(':'));
+                if !parts.is_empty() && !bare_drive {
+                    parts.pop();
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    let joined = format!("{prefix}{}", parts.join("/"));
+    if cfg!(windows) {
+        joined.to_lowercase()
+    } else {
+        joined
+    }
+}
+
+fn lexical_inside(child_norm: &str, parent_norm: &str) -> bool {
+    let parent = parent_norm.trim_end_matches('/');
+    child_norm == parent || child_norm.starts_with(&format!("{parent}/"))
+}
+
+/// True when `raw_path` names a file inside `own_assets_dir`. Existing files
+/// are compared canonicalized (symlink/junction-safe); missing files fall
+/// back to lexical containment — a deleted managed file must still classify
+/// as managed, which `canonicalize()` alone cannot express.
+fn inside_own_assets(raw_path: &str, own_assets_dir: &Path) -> bool {
+    let candidate = Path::new(raw_path);
+    if candidate.exists() {
+        if let (Ok(canon_target), Ok(canon_own)) =
+            (candidate.canonicalize(), own_assets_dir.canonicalize())
+        {
+            return lexical_inside(
+                &normalize_lexical(&canon_target.to_string_lossy()),
+                &normalize_lexical(&canon_own.to_string_lossy()),
+            );
+        }
+    }
+    lexical_inside(
+        &normalize_lexical(raw_path),
+        &normalize_lexical(&own_assets_dir.to_string_lossy()),
+    )
+}
+
+/// F3 step 2 legacy materialization (rules B1-B6): assign a persisted
+/// `storage_mode` to assets that predate the field (`storage_mode == None`),
+/// from path location AND historical import semantics. Runs at project
+/// load/hydrate, before asset-protocol authorization. Never uses current
+/// file size as a requirement, never hashes, and leaves ambiguous assets
+/// unresolved (`None`) — uncertainty never becomes permission. Idempotent:
+/// explicit modes are untouched and unresolved assets re-derive identically
+/// on every load. Returns how many assets were materialized.
+pub fn materialize_legacy_storage_modes(
+    project: &mut Project,
+    own_assets_dir: &Path,
+    assets_base: &Path,
+) -> usize {
+    let base_norm = normalize_lexical(&assets_base.to_string_lossy());
+    let mut materialized = 0usize;
+    for asset in &mut project.media_assets {
+        if asset.storage_mode.is_some() {
+            continue;
+        }
+        // B1: no usable absolute path -> unresolved.
+        let Some(raw) = asset
+            .native_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty() && Path::new(p).is_absolute())
+        else {
+            continue;
+        };
+        let mode = if inside_own_assets(raw, own_assets_dir) {
+            // B2: this project's storage (existing or deleted managed file).
+            StorageMode::Managed
+        } else if lexical_inside(&normalize_lexical(raw), &base_norm) {
+            // B5: another project's assets dir -> drift, unresolved.
+            continue;
+        } else if asset.kind == "video"
+            && Path::new(raw)
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| {
+                    octavius_media::class_for_extension(ext) == octavius_media::MediaClass::Video
+                })
+        {
+            // B3: external registered video. The only historical producer of
+            // such paths is the linked-video import; managed/blob imports are
+            // always copied inside. Size at import is irrelevant now.
+            StorageMode::Linked
+        } else {
+            // B4/B6: external non-video or anything ambiguous -> unresolved.
+            continue;
+        };
+        if asset.size_bytes.is_none() {
+            if let Ok(meta) = fs::metadata(raw) {
+                if meta.is_file() {
+                    asset.size_bytes = Some(meta.len());
+                }
+            }
+        }
+        asset.storage_mode = Some(mode);
+        materialized += 1;
+    }
+    materialized
 }
 
 /// Inspect the file's wrapper without deserializing the project. Used by the
@@ -566,5 +691,165 @@ mod tests {
 
         // 4. Verify effect_ids matches applied_effects order
         assert_eq!(clip.effect_ids, clip.applied_effects.iter().map(|e| e.id.clone()).collect::<Vec<_>>());
+    }
+
+    // ── F3 step 2 legacy materialization (B1-B6) ───────────────────────
+
+    fn f3_asset(
+        project: &mut octavius_core::model::Project,
+        id: &str,
+        kind: &str,
+        native_path: Option<String>,
+        mode: Option<octavius_core::model::StorageMode>,
+    ) {
+        project.media_assets.push(octavius_core::model::MediaAsset {
+            id: id.into(),
+            name: format!("{id}.bin"),
+            kind: kind.into(),
+            duration: None,
+            width: None,
+            height: None,
+            fps: None,
+            probe: None,
+            persist_status: None,
+            asset_ref: None,
+            decode_strategy: None,
+            native_path,
+            source_url: None,
+            provenance: None,
+            storage_mode: mode,
+            content_hash: None,
+            size_bytes: None,
+        });
+    }
+
+    /// T5b (unit half): a legacy project (no storageMode) whose external
+    /// video is SMALL must materialize as Linked by historical semantics —
+    /// current size is never consulted. Missing managed files classify
+    /// Managed; external non-video and other-project paths stay unresolved.
+    #[test]
+    fn legacy_materialization_classifies_b1_to_b6() {
+        use octavius_core::model::StorageMode;
+
+        let root = std::env::temp_dir().join(format!("octavius-f3-mat-{}", std::process::id()));
+        let base = root.join("projects");
+        let own_dir = base.join("project-proj1").join("assets");
+        let other_dir = base.join("project-other").join("assets");
+        let external_dir = root.join("footage");
+        for d in [&own_dir, &other_dir, &external_dir] {
+            fs::create_dir_all(d).unwrap();
+        }
+        // Existing managed file, missing managed file, existing small
+        // external video (300 bytes — far below any threshold), missing
+        // external video, external audio, other-project file.
+        fs::write(own_dir.join("managed.mp4"), b"managed-bytes").unwrap();
+        fs::write(external_dir.join("small.mp4"), b"tiny").unwrap();
+        fs::write(external_dir.join("song.wav"), b"wav").unwrap();
+        fs::write(other_dir.join("foreign.mp4"), b"foreign").unwrap();
+
+        let mut project = octavius_core::model::create_empty_project("mat");
+        project.id = "proj1".into();
+        let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        f3_asset(&mut project, "managed-present", "video", Some(s(&own_dir.join("managed.mp4"))), None);
+        f3_asset(&mut project, "managed-missing", "video", Some(s(&own_dir.join("gone.mp4"))), None);
+        f3_asset(&mut project, "linked-small", "video", Some(s(&external_dir.join("small.mp4"))), None);
+        f3_asset(&mut project, "linked-missing", "video", Some(s(&external_dir.join("gone.mp4"))), None);
+        f3_asset(&mut project, "external-audio", "audio", Some(s(&external_dir.join("song.wav"))), None);
+        f3_asset(&mut project, "foreign", "video", Some(s(&other_dir.join("foreign.mp4"))), None);
+        f3_asset(&mut project, "no-path", "video", None, None);
+        f3_asset(&mut project, "relative", "video", Some("assets/rel.mp4".into()), None);
+        f3_asset(
+            &mut project,
+            "explicit",
+            "video",
+            Some(s(&external_dir.join("small.mp4"))),
+            Some(StorageMode::Managed),
+        );
+
+        let n = super::materialize_legacy_storage_modes(&mut project, &own_dir, &base);
+        let mode = |id: &str| {
+            project
+                .media_assets
+                .iter()
+                .find(|a| a.id == id)
+                .unwrap()
+                .storage_mode
+                .clone()
+        };
+        assert_eq!(mode("managed-present"), Some(StorageMode::Managed));
+        assert_eq!(mode("managed-missing"), Some(StorageMode::Managed), "B2: deleted managed file");
+        assert_eq!(mode("linked-small"), Some(StorageMode::Linked), "B3/T5b: size must not matter");
+        assert_eq!(mode("linked-missing"), Some(StorageMode::Linked));
+        assert_eq!(mode("external-audio"), None, "B4: no historical linked audio path");
+        assert_eq!(mode("foreign"), None, "B5: other project");
+        assert_eq!(mode("no-path"), None, "B1");
+        assert_eq!(mode("relative"), None, "B1");
+        assert_eq!(mode("explicit"), Some(StorageMode::Managed), "explicit modes untouched");
+        assert_eq!(n, 4, "managed-present, managed-missing, linked-small, linked-missing");
+
+        // Recorded size filled only where the file exists; hash never invented.
+        let by_id = |id: &str| project.media_assets.iter().find(|a| a.id == id).unwrap();
+        assert_eq!(by_id("managed-present").size_bytes, Some(13));
+        assert_eq!(by_id("managed-missing").size_bytes, None);
+        assert_eq!(by_id("linked-small").content_hash, None);
+
+        // Idempotent: a second pass materializes nothing new.
+        assert_eq!(super::materialize_legacy_storage_modes(&mut project, &own_dir, &base), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// F3 closure Q2: the FILE load route (`load_project_from_file`, the exact
+    /// call `octavius_project_load` makes) + materialization, independent of
+    /// hydrate. A legacy bare-JSON file on disk (external video, no
+    /// storageMode) loads, materializes Linked, saves explicit, and reloads
+    /// stable. The dialog/token wrapper itself cannot be driven headlessly
+    /// (documented harness limit); everything below it is exercised for real.
+    #[test]
+    fn legacy_file_load_materializes_and_persists_linked() {
+        use octavius_core::model::StorageMode;
+
+        let root = std::env::temp_dir().join(format!("octavius-f3-load-{}", std::process::id()));
+        let base = root.join("projects");
+        let external = root.join("footage").join("legacy-small.mp4");
+        fs::create_dir_all(external.parent().unwrap()).unwrap();
+        fs::write(&external, b"legacy-bytes").unwrap();
+
+        let mut project = octavius_core::model::create_empty_project("loadtest");
+        project.id = "proj-load".into();
+        f3_asset(
+            &mut project,
+            "legacy-on-disk",
+            "video",
+            Some(external.to_string_lossy().into_owned()),
+            None,
+        );
+        // Write the legacy form: no storage keys at all, as pre-F3 builds did.
+        let mut raw = serde_json::to_value(&project).unwrap();
+        for key in ["storageMode", "contentHash", "sizeBytes"] {
+            raw["mediaAssets"][0].as_object_mut().unwrap().remove(key);
+        }
+        let file = root.join("legacy.octavius");
+        fs::write(&file, serde_json::to_string_pretty(&raw).unwrap()).unwrap();
+
+        let (mut loaded, _meta) = super::load_project_from_file(&file).expect("legacy file loads");
+        assert_eq!(loaded.media_assets[0].storage_mode, None);
+        let own_dir =
+            crate::asset_store::project_assets_dir(&base, &loaded.id, &loaded.name).unwrap();
+        let n = super::materialize_legacy_storage_modes(&mut loaded, &own_dir, &base);
+        assert_eq!(n, 1);
+        assert_eq!(loaded.media_assets[0].storage_mode, Some(StorageMode::Linked));
+        assert_eq!(loaded.media_assets[0].size_bytes, Some(12));
+
+        super::save_project_to_file(&loaded, &file).expect("save materialized");
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"storageMode\": \"linked\""), "saved file must persist the mode:\n{text}");
+
+        let (reloaded, _) = super::load_project_from_file(&file).expect("reload");
+        assert_eq!(
+            reloaded.media_assets[0].storage_mode,
+            Some(StorageMode::Linked),
+            "explicit mode survives save/reopen"
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }

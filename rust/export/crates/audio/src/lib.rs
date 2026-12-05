@@ -132,6 +132,1055 @@ pub struct MixedAudio {
     pub duration_secs: f64,
 }
 
+/// Maximum target-rate frames rendered per streaming window (PRA-02):
+/// 5 s at 48 kHz. A stereo window buffer is 240_000 × 2 × 4 B ≈ 1.9 MB;
+/// per-voice decode/resample chunks are far smaller. Peak audio memory is
+/// therefore O(window), independent of timeline duration.
+pub const AUDIO_EXPORT_WINDOW_FRAMES: usize = 240_000;
+
+/// Source frames buffered per decode/resample chunk inside a clip voice.
+const AUDIO_STREAM_SOURCE_CHUNK_FRAMES: usize = 16_384;
+
+/// Outcome accounting for [`AudioMixer::render_audio_streaming`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StreamingAudioStats {
+    /// Virtual samples emitted to the sink (post window-slice).
+    pub frames_written: u64,
+    /// Number of sink calls made.
+    pub windows: u64,
+    /// Total virtual stream length (before window slicing).
+    pub total_virtual_samples: u64,
+    /// Reference-semantics duration: max clip end in seconds (no tail).
+    pub duration_secs: f64,
+}
+
+/// Sequential source reader for one clip: Symphonia packets decoded in
+/// order (bounded by the caller's chunk size), falling back to the
+/// whole-file decoder for containers Symphonia cannot carry. The fallback
+/// is the only path that materializes a whole clip, and only for exotic
+/// containers — WAV/MP3/FLAC/MP4 audio stream packet-by-packet.
+enum SourceKind {
+    Symphonia {
+        reader: Box<dyn symphonia::core::formats::FormatReader>,
+        decoder: Box<dyn Decoder>,
+        track_id: u32,
+        buffer: std::collections::VecDeque<f32>,
+        eof: bool,
+    },
+    Whole {
+        data: DecodedAudioData,
+        pos_frames: usize,
+    },
+}
+
+struct SourceReader {
+    kind: SourceKind,
+    sample_rate: u32,
+    channels: u16,
+}
+
+impl SourceReader {
+    fn open(mixer: &AudioMixer, path: &Path) -> Result<Self> {
+        match Self::open_symphonia(path) {
+            Ok(reader) => Ok(reader),
+            Err(symphonia_err) => {
+                let _ = mixer;
+                debug!(
+                    "streaming source {} not symphonia-readable ({symphonia_err:#}); whole-file fallback",
+                    path.display()
+                );
+                let data = mixer.decode_audio_file(path)?;
+                let sample_rate = data.sample_rate;
+                let channels = data.channels.max(1);
+                Ok(Self {
+                    kind: SourceKind::Whole {
+                        data,
+                        pos_frames: 0,
+                    },
+                    sample_rate,
+                    channels,
+                })
+            }
+        }
+    }
+
+    fn open_symphonia(path: &Path) -> Result<Self> {
+        let file = File::open(path).with_context(|| format!("Failed to open audio file: {path:?}"))?;
+        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let mut hint = Hint::new();
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            hint.with_extension(ext);
+        }
+        let probed = symphonia::default::get_probe()
+            .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+            .context("Failed to probe audio format")?;
+        let mut format_reader = probed.format;
+        let track = select_audio_track(
+            format_reader.tracks(),
+            format_reader.default_track().map(|track| track.id),
+        )
+        .context("No audio tracks found")?;
+        let track_id = track.id;
+        let codec_params = track.codec_params.clone();
+        let decoder: Box<dyn Decoder> = symphonia::default::get_codecs()
+            .make(&codec_params, &DecoderOptions::default())
+            .context("Failed to create decoder")?;
+        let sample_rate = codec_params.sample_rate.unwrap_or(44100);
+        let channels = codec_params.channels.map(|c| c.count() as u16).unwrap_or(2);
+        Ok(Self {
+            kind: SourceKind::Symphonia {
+                reader: format_reader,
+                decoder,
+                track_id,
+                buffer: std::collections::VecDeque::new(),
+                eof: false,
+            },
+            sample_rate,
+            channels,
+        })
+    }
+
+    /// Next interleaved source-rate frames (fewer only at EOF).
+    fn next_frames(&mut self, mixer: &AudioMixer, max_frames: usize) -> Result<Vec<f32>> {
+        let ch = self.channels.max(1) as usize;
+        match &mut self.kind {
+            SourceKind::Whole { data, pos_frames } => {
+                let total = data.samples.len() / ch;
+                let start = (*pos_frames).min(total);
+                let end = (start + max_frames).min(total);
+                *pos_frames = end;
+                Ok(data.samples[start * ch..end * ch].to_vec())
+            }
+            SourceKind::Symphonia {
+                reader,
+                decoder,
+                track_id,
+                buffer,
+                eof,
+            } => {
+                while buffer.len() < max_frames * ch && !*eof {
+                    let packet = match reader.next_packet() {
+                        Ok(p) => p,
+                        Err(symphonia::core::errors::Error::IoError(ref e))
+                            if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+                        {
+                            *eof = true;
+                            break;
+                        }
+                        Err(e) => {
+                            warn!("Error reading audio packet while streaming: {e}");
+                            *eof = true;
+                            break;
+                        }
+                    };
+                    if packet.track_id() != *track_id {
+                        continue;
+                    }
+                    match decoder.decode(&packet) {
+                        Ok(audio_buf) => {
+                            let mut decoded = Vec::new();
+                            mixer.extract_samples(&audio_buf, &mut decoded)?;
+                            buffer.extend(decoded);
+                        }
+                        Err(symphonia::core::errors::Error::DecodeError(ref msg)) => {
+                            warn!("Decode error while streaming: {msg}");
+                        }
+                        Err(e) => {
+                            warn!("Error decoding while streaming: {e}");
+                            *eof = true;
+                            break;
+                        }
+                    }
+                }
+                let take = (max_frames * ch).min(buffer.len());
+                Ok(buffer.drain(..take).collect())
+            }
+        }
+    }
+}
+
+/// Chunked dry-audio generator for one clip (PRA-02): source decode →
+/// target-rate resample (rubato streaming, persistent state) → trim skip,
+/// yielding interleaved target-rate frames in bounded chunks. This mirrors
+/// steps 1–2 of `render_audio`'s per-clip leg without materializing the
+/// whole clip (or timeline) in RAM.
+struct DryGen {
+    reader: SourceReader,
+    resampler: Option<rubato::SincFixedIn<f32>>,
+    out: std::collections::VecDeque<f32>,
+    trim_skip_samples: usize,
+    src_eof: bool,
+    drained: bool,
+    rs_flushed: u64,
+    target_channels: usize,
+}
+
+impl DryGen {
+    fn new(mixer: &AudioMixer, path: &Path, trim_offset_secs: f64) -> Result<Self> {
+        let reader = SourceReader::open(mixer, path)?;
+        let src_rate = reader.sample_rate;
+        let src_channels = reader.channels.max(1) as usize;
+        let resampler = if src_rate != mixer.target_sample_rate {
+            use rubato::{
+                Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType,
+                WindowFunction,
+            };
+            let params = SincInterpolationParameters {
+                sinc_len: 256,
+                f_cutoff: 0.95,
+                interpolation: SincInterpolationType::Linear,
+                oversampling_factor: 256,
+                window: WindowFunction::BlackmanHarris2,
+            };
+            let ratio = mixer.target_sample_rate as f64 / src_rate as f64;
+            Some(
+                SincFixedIn::<f32>::new(
+                    ratio,
+                    2.0,
+                    params,
+                    AUDIO_STREAM_SOURCE_CHUNK_FRAMES,
+                    src_channels,
+                )
+                .context("Failed to create streaming resampler")?,
+            )
+        } else {
+            None
+        };
+        let trim_skip_samples =
+            ((trim_offset_secs.max(0.0) * mixer.target_sample_rate as f64) as usize) * src_channels;
+        Ok(Self {
+            reader,
+            resampler,
+            out: std::collections::VecDeque::new(),
+            trim_skip_samples,
+            src_eof: false,
+            drained: false,
+            rs_flushed: 0,
+            target_channels: src_channels,
+        })
+    }
+
+    fn append_target(&mut self, interleaved: &[f32]) {
+        let skip = self.trim_skip_samples.min(interleaved.len());
+        self.trim_skip_samples -= skip;
+        self.out.extend(&interleaved[skip..]);
+    }
+
+    fn append_resampled(&mut self, channels: &[Vec<f32>]) {
+        let frames = channels.iter().map(|c| c.len()).min().unwrap_or(0);
+        let mut interleaved: Vec<f32> = Vec::with_capacity(frames * self.target_channels);
+        for i in 0..frames {
+            for ch in channels.iter() {
+                interleaved.push(ch[i]);
+            }
+        }
+        self.append_target(&interleaved);
+    }
+
+    /// One fetch/resample step. Returns true when the step consumed input
+    /// or produced output (caller loops until its target is met or the
+    /// stream is drained); false only when drained.
+    fn step(&mut self, mixer: &AudioMixer) -> Result<bool> {
+        use rubato::Resampler;
+        if self.drained {
+            return Ok(false);
+        }
+        if self.src_eof {
+            match &mut self.resampler {
+                Some(rs) => {
+                    // Bounded flush: the sinc delay is finite, so draining
+                    // more than delay + one chunk can only be zero-padding
+                    // silence. Cap it hard — an unbounded None-feed loop
+                    // here previously hung the renderer.
+                    let flush_cap =
+                        rs.output_delay() as u64 + AUDIO_STREAM_SOURCE_CHUNK_FRAMES as u64;
+                    if self.rs_flushed > flush_cap {
+                        self.drained = true;
+                        return Ok(true);
+                    }
+                    let drained_out = rs
+                        .process_partial(None::<&[Vec<f32>]>, None)
+                        .context("Streaming resample drain failed")?;
+                    let frames = drained_out.iter().map(|c| c.len()).min().unwrap_or(0);
+                    self.rs_flushed += frames as u64;
+                    if frames == 0 {
+                        self.drained = true;
+                    } else {
+                        self.append_resampled(&drained_out);
+                    }
+                    Ok(true)
+                }
+                None => {
+                    self.drained = true;
+                    Ok(true)
+                }
+            }
+        } else {
+            let chunk = self
+                .reader
+                .next_frames(mixer, AUDIO_STREAM_SOURCE_CHUNK_FRAMES)?;
+            if chunk.is_empty() {
+                self.src_eof = true;
+                return Ok(true);
+            }
+            match &mut self.resampler {
+                Some(rs) => {
+                    let ch = self.target_channels;
+                    let frames = chunk.len() / ch;
+                    let mut deinterleaved: Vec<Vec<f32>> =
+                        vec![Vec::with_capacity(frames); ch];
+                    for frame in chunk.chunks(ch) {
+                        for (c, &s) in frame.iter().enumerate() {
+                            if c < ch {
+                                deinterleaved[c].push(s);
+                            }
+                        }
+                    }
+                    let out = rs
+                        .process_partial(Some(&deinterleaved), None)
+                        .context("Streaming resample failed")?;
+                    self.append_resampled(&out);
+                }
+                None => self.append_target(&chunk),
+            }
+            Ok(true)
+        }
+    }
+
+    /// Next interleaved target-rate frames (fewer only at EOF). Tops the
+    /// output buffer up to `max_frames` by stepping decode/resample until
+    /// enough frames exist or the stream drains (PRA-02 hang fix: the
+    /// previous fill-only-when-empty loop spun forever on partial buffers).
+    fn next_interleaved(&mut self, mixer: &AudioMixer, max_frames: usize) -> Result<Vec<f32>> {
+        let ch = self.target_channels;
+        while self.out.len() < max_frames * ch && !self.drained {
+            if !self.step(mixer)? {
+                break;
+            }
+        }
+        let take = (max_frames * ch).min(self.out.len());
+        Ok(self.out.drain(..take).collect())
+    }
+}
+
+/// Stateful effective-rate stage over interleaved target-rate frames,
+/// mirroring `apply_effective_rate` / `apply_playback_rate` sample-for-
+/// sample (128-frame block evaluation for variable rates, `f * rate`
+/// positioning for static rates) with a bounded lookahead buffer.
+struct RateStage {
+    dry: DryGen,
+    channels: usize,
+    needs_rate: bool,
+    static_rate: f64,
+    static_pr: f64,
+    static_tr_pct: f64,
+    rate_auto: Option<crate::automation::ParamAutomation>,
+    tr_auto: Option<crate::automation::ParamAutomation>,
+    sr: f64,
+    in_buf: std::collections::VecDeque<f32>,
+    in_fed: u64,
+    in_eof: bool,
+    src_pos: f64,
+    out_index: u64,
+}
+
+impl RateStage {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        mixer: &AudioMixer,
+        path: &Path,
+        trim_offset_secs: f64,
+        static_pr: f64,
+        static_tr_pct: f64,
+        rate_auto: Option<crate::automation::ParamAutomation>,
+        tr_auto: Option<crate::automation::ParamAutomation>,
+    ) -> Result<Self> {
+        let dry = DryGen::new(mixer, path, trim_offset_secs)?;
+        let channels = dry.target_channels;
+        let needs_rate = (((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625) - 1.0).abs()
+            > 1e-9
+            || rate_auto.is_some()
+            || tr_auto.is_some();
+        let static_rate = ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
+        Ok(Self {
+            dry,
+            channels,
+            needs_rate,
+            static_rate,
+            static_pr,
+            static_tr_pct,
+            rate_auto,
+            tr_auto,
+            sr: mixer.target_sample_rate as f64,
+            in_buf: std::collections::VecDeque::new(),
+            in_fed: 0,
+            in_eof: false,
+            src_pos: 0.0,
+            out_index: 0,
+        })
+    }
+
+    /// Absolute frame `idx` from the input buffer, filling to `idx + 1`.
+    fn ensure_frame(&mut self, mixer: &AudioMixer, idx: u64) -> Result<bool> {
+        let ch = self.channels;
+        while self.in_fed <= idx && !self.in_eof {
+            let chunk = self.dry.next_interleaved(mixer, 8192)?;
+            if chunk.is_empty() {
+                self.in_eof = true;
+                break;
+            }
+            self.in_fed += (chunk.len() / ch) as u64;
+            self.in_buf.extend(chunk);
+        }
+        Ok(self.in_fed > idx)
+    }
+
+    fn frame_at(&self, idx: u64) -> Option<Vec<f32>> {
+        let ch = self.channels;
+        let buffered_start = self.in_fed - (self.in_buf.len() / ch) as u64;
+        if idx < buffered_start {
+            return None;
+        }
+        let off = ((idx - buffered_start) as usize) * ch;
+        if off + ch > self.in_buf.len() {
+            return None;
+        }
+        Some(self.in_buf.iter().skip(off).take(ch).copied().collect())
+    }
+
+    fn drop_before(&mut self, frame: u64) {
+        let ch = self.channels;
+        let buffered_start = self.in_fed - (self.in_buf.len() / ch) as u64;
+        if frame <= buffered_start {
+            return;
+        }
+        let drop = (((frame - buffered_start) as usize) * ch).min(self.in_buf.len());
+        self.in_buf.drain(..drop);
+    }
+
+    /// Next post-rate interleaved frame, exactly as the whole-buffer rate
+    /// stages would emit it.
+    fn next_frame(&mut self, mixer: &AudioMixer) -> Result<Option<Vec<f32>>> {
+        let ch = self.channels;
+        if !self.needs_rate {
+            if !self.ensure_frame(mixer, self.out_index)? {
+                return Ok(None);
+            }
+            let frame = self.frame_at(self.out_index);
+            self.out_index += 1;
+            self.drop_before(self.out_index);
+            return Ok(frame);
+        }
+        let variable = self.rate_auto.is_some() || self.tr_auto.is_some();
+        if variable {
+            // Rate is sampled once per 128 output-frame block (reference).
+            let block_start = (self.out_index / 128) * 128;
+            let t_ms = block_start as f64 / self.sr * 1000.0;
+            let pr = self
+                .rate_auto
+                .as_ref()
+                .map(|a| a.value_at(t_ms))
+                .unwrap_or(self.static_pr)
+                .max(0.01);
+            let tr_pct = self
+                .tr_auto
+                .as_ref()
+                .map(|a| a.value_at(t_ms))
+                .unwrap_or(self.static_tr_pct);
+            let rate = ((tr_pct / 100.0) * pr).max(0.0625);
+            let i0 = self.src_pos.floor() as u64;
+            if !self.ensure_frame(mixer, i0 + 1)? {
+                return Ok(None);
+            }
+            if self.in_eof && (self.src_pos as u64) >= self.in_fed.saturating_sub(1) {
+                return Ok(None);
+            }
+            let a = self
+                .frame_at(i0)
+                .ok_or_else(|| anyhow::anyhow!("rate stage lookahead missing"))?;
+            let b = self
+                .frame_at(i0 + 1)
+                .unwrap_or_else(|| a.clone());
+            let u = (self.src_pos - i0 as f64) as f32;
+            let out: Vec<f32> = a
+                .iter()
+                .zip(b.iter())
+                .map(|(&x, &y)| x + (y - x) * u)
+                .collect();
+            self.src_pos += rate;
+            self.out_index += 1;
+            self.drop_before(i0);
+            let _ = ch;
+            Ok(Some(out))
+        } else {
+            // Static rate: position is f * rate (multiplication, not
+            // accumulation — identical to apply_playback_rate).
+            let src = self.out_index as f64 * self.static_rate;
+            let i0 = src.floor() as u64;
+            if !self.ensure_frame(mixer, i0 + 1)? && !self.in_eof {
+                return Ok(None);
+            }
+            if !self.in_eof && !self.ensure_frame(mixer, i0 + 1)? {
+                return Ok(None);
+            }
+            if self.in_eof {
+                let total = self.in_fed;
+                if total == 0 {
+                    return Ok(None);
+                }
+                let out_total = ((total as f64) / self.static_rate).floor() as u64;
+                if self.out_index >= out_total {
+                    return Ok(None);
+                }
+                let a = self
+                    .frame_at(i0)
+                    .or_else(|| self.frame_at(total - 1))
+                    .ok_or_else(|| anyhow::anyhow!("rate stage frame missing at EOF"))?;
+                let b = self.frame_at(i0 + 1).unwrap_or_else(|| a.clone());
+                let u = (src - i0 as f64) as f32;
+                self.out_index += 1;
+                let out: Vec<f32> = a
+                    .iter()
+                    .zip(b.iter())
+                    .map(|(&x, &y)| x + (y - x) * u)
+                    .collect();
+                return Ok(Some(out));
+            }
+            let a = self
+                .frame_at(i0)
+                .ok_or_else(|| anyhow::anyhow!("rate stage lookahead missing"))?;
+            let b = self
+                .frame_at(i0 + 1)
+                .ok_or_else(|| anyhow::anyhow!("rate stage lookahead missing"))?;
+            let u = (src - i0 as f64) as f32;
+            let out: Vec<f32> = a
+                .iter()
+                .zip(b.iter())
+                .map(|(&x, &y)| x + (y - x) * u)
+                .collect();
+            self.out_index += 1;
+            self.drop_before(i0);
+            Ok(Some(out))
+        }
+    }
+}
+
+/// One clip's dry stereo pair stream (rate stage → sequential pairing,
+/// replicating `to_stereo`: mono replicated, otherwise consecutive
+/// interleaved samples paired in order).
+struct DryVoice {
+    rate: RateStage,
+    channels: usize,
+    pending: Option<f32>,
+    pairs: std::collections::VecDeque<(f32, f32)>,
+}
+
+impl DryVoice {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        mixer: &AudioMixer,
+        path: &Path,
+        trim_offset_secs: f64,
+        static_pr: f64,
+        static_tr_pct: f64,
+        rate_auto: Option<crate::automation::ParamAutomation>,
+        tr_auto: Option<crate::automation::ParamAutomation>,
+    ) -> Result<Self> {
+        let rate = RateStage::new(
+            mixer,
+            path,
+            trim_offset_secs,
+            static_pr,
+            static_tr_pct,
+            rate_auto,
+            tr_auto,
+        )?;
+        let channels = rate.channels;
+        Ok(Self {
+            rate,
+            channels,
+            pending: None,
+            pairs: std::collections::VecDeque::new(),
+        })
+    }
+
+    fn next_pair(&mut self, mixer: &AudioMixer) -> Result<Option<(f32, f32)>> {
+        if let Some(p) = self.pairs.pop_front() {
+            return Ok(Some(p));
+        }
+        loop {
+            let Some(frame) = self.rate.next_frame(mixer)? else {
+                return Ok(match self.pending.take() {
+                    Some(v) if self.channels == 1 => Some((v, v)),
+                    _ => None,
+                });
+            };
+            if self.channels == 1 {
+                return Ok(frame.first().map(|&s| (s, s)));
+            }
+            for s in frame {
+                match self.pending.take() {
+                    None => self.pending = Some(s),
+                    Some(l) => self.pairs.push_back((l, s)),
+                }
+            }
+            if let Some(p) = self.pairs.pop_front() {
+                return Ok(Some(p));
+            }
+        }
+    }
+}
+
+/// One range-effect attachment with its persistent rack (built lazily at
+/// the range start, exactly as the reference builds one rack per range).
+struct RangeVoice {
+    effect: ner_protocol::snapshot::Effect,
+    start_frame: u64,
+    end_frame: u64,
+    ramp: usize,
+    rack: Option<rack::Rack>,
+}
+
+/// One audible clip as a sequential pull voice: dry generation (decode →
+/// resample → trim → rate → stereo) → rack → range effects → volume →
+/// fades, with all state carried across windows. Stage order and math
+/// mirror `render_audio`'s per-clip leg exactly.
+struct ClipVoice {
+    dry: DryVoice,
+    produced: u64,
+    mix_len: u64,
+    effective_duration: f64,
+    start_secs: f64,
+    start_sample: usize,
+    track_id: String,
+    tail_seconds: f64,
+    rack: Option<rack::Rack>,
+    ranges: Vec<RangeVoice>,
+    volume_auto: Option<crate::automation::ParamAutomation>,
+    static_volume: f64,
+    fade_in_ms: f64,
+    fade_out_ms: f64,
+    clip_id: String,
+}
+
+impl ClipVoice {
+    fn new(
+        mixer: &AudioMixer,
+        snapshot: &ExportSnapshot,
+        clip: &ner_protocol::snapshot::ExportClip,
+        assets_dir: &Path,
+    ) -> Result<Option<Self>> {
+        let is_video = clip.clip_type == "video";
+        if clip.clip_type != "audio" && !is_video {
+            return Ok(None);
+        }
+        let any_solo = snapshot.tracks.iter().any(|t| t.solo);
+        let track_state = snapshot
+            .tracks
+            .iter()
+            .find(|t| t.id == clip.track_id)
+            .map(|t| (t.muted, t.solo));
+        if track_state.map(|(m, _)| m).unwrap_or(false) {
+            return Ok(None);
+        }
+        if any_solo && !track_state.map(|(_, s)| s).unwrap_or(false) {
+            return Ok(None);
+        }
+        let Some(src_str) = clip.details.get("src").and_then(|v| v.as_str()) else {
+            return Ok(None);
+        };
+        let native = clip
+            .details
+            .get("nativePath")
+            .or_else(|| clip.details.get("native_path"))
+            .and_then(|v| v.as_str());
+        let Some(asset_path) = ner_decoder::resolve_media_path(src_str, native, assets_dir)
+        else {
+            if is_video {
+                debug!("Video has no resolvable audio source: {src_str}");
+            } else {
+                warn!("Audio asset not found: {src_str}");
+            }
+            return Ok(None);
+        };
+
+        let trim_offset_secs = clip.trim.from.max(0.0) / 1000.0;
+        let static_pr: f64 = clip
+            .details
+            .get("playbackRate")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0);
+        let static_tr_pct: f64 = clip
+            .details
+            .get("timeRemap")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(100.0);
+        let static_effective = ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
+
+        // Pre-pass: count post-rate frames and accumulate measurements.
+        // A decode failure here skips the clip, exactly as the reference
+        // skips unreadable clips (never a partial voice).
+        let mut dry = match DryVoice::new(
+            mixer,
+            &asset_path,
+            trim_offset_secs,
+            static_pr,
+            static_tr_pct,
+            rack::automation_helpers::playback_rate_automation(snapshot, clip),
+            rack::automation_helpers::time_remap_automation(snapshot, clip),
+        ) {
+            Ok(d) => d,
+            Err(e) => {
+                if is_video {
+                    debug!("Video has no decodable audio {src_str}: {e:#}");
+                } else {
+                    warn!("Failed to decode audio {src_str}: {e}");
+                }
+                return Ok(None);
+            }
+        };
+        let sr = mixer.target_sample_rate as f64;
+        let mut post_rate_len: u64 = 0;
+        let mut peak_l = 0.0f32;
+        let mut peak_r = 0.0f32;
+        let mut lufs = rack::StreamingLufs::new(sr);
+        loop {
+            match dry.next_pair(mixer) {
+                Ok(Some((l, r))) => {
+                    peak_l = peak_l.max(l.abs());
+                    peak_r = peak_r.max(r.abs());
+                    lufs.push(l, r);
+                    post_rate_len += 1;
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    if is_video {
+                        debug!("Video has no decodable audio {src_str}: {e:#}");
+                    } else {
+                        warn!("Failed to decode audio {src_str}: {e}");
+                    }
+                    return Ok(None);
+                }
+            }
+        }
+
+        let source_duration_secs =
+            (clip.trim.to - clip.trim.from) / 1000.0 / static_effective;
+        let trimmed_duration_secs = post_rate_len as f64 / sr;
+        let effective_duration = source_duration_secs.min(trimmed_duration_secs);
+        let max_mix = (effective_duration * sr).floor() as u64;
+        let mix_len = post_rate_len.min(max_mix);
+
+        // Effect list + measurement injection (stats from the pre-pass,
+        // identical quantities to the whole-buffer measurement).
+        let mut owned: Vec<ner_protocol::snapshot::Effect> = clip
+            .applied_effects
+            .iter()
+            .filter(|e| e.enabled)
+            .filter(|e| !is_video || rack::is_supported_kind(&e.kind))
+            .cloned()
+            .collect();
+        let peak = peak_l.max(peak_r);
+        let peak_db = 20.0 * (peak.max(1e-6) as f64).log10();
+        let peak_l_db = 20.0 * (peak_l.max(1e-6) as f64).log10();
+        let peak_r_db = 20.0 * (peak_r.max(1e-6) as f64).log10();
+        let measured_lufs = lufs.finish();
+        for e in owned.iter_mut() {
+            if e.kind == "normalize" && !e.params.contains_key("__measuredPeakDb") {
+                e.params
+                    .insert("__measuredPeakDb".into(), serde_json::json!(peak_db));
+            }
+            if e.kind == "normalize" && !e.params.contains_key("__measuredPeakL") {
+                e.params
+                    .insert("__measuredPeakL".into(), serde_json::json!(peak_l_db));
+            }
+            if e.kind == "normalize" && !e.params.contains_key("__measuredPeakR") {
+                e.params
+                    .insert("__measuredPeakR".into(), serde_json::json!(peak_r_db));
+            }
+            if e.kind == "loudness-normalize" && !e.params.contains_key("__measuredLufs") {
+                if measured_lufs.is_finite() {
+                    e.params
+                        .insert("__measuredLufs".into(), serde_json::json!(measured_lufs));
+                }
+            }
+        }
+        let (mut rack, tail_seconds) = if owned.is_empty() {
+            (None, 0.0)
+        } else {
+            let built = rack::build_rack(
+                &owned,
+                &clip.id,
+                &|e: &ner_protocol::snapshot::Effect| {
+                    rack::EffectAutomation::collect(
+                        Some(&snapshot.keyframes_by_clip),
+                        &clip.id,
+                        &e.id,
+                        &e.params,
+                    )
+                },
+            )
+            .map_err(|e| anyhow::anyhow!(e))?;
+            let tail = built.tail_seconds(sr);
+            (Some(built), tail)
+        };
+
+        // Range-effect voices (persistent racks, built lazily at range start).
+        let mut ranges = Vec::new();
+        for re in crate::range_effects::parse_range_effects(clip)
+            .into_iter()
+            .filter(|r| r.enabled)
+        {
+            if is_video && !rack::is_supported_kind(&re.kind) {
+                continue;
+            }
+            let start_frame = (((re.start_ms / 1000.0) * sr).floor() as u64).min(post_rate_len);
+            let end_frame = (((re.end_ms / 1000.0) * sr).round() as u64).min(post_rate_len);
+            if end_frame <= start_frame {
+                continue;
+            }
+            let ramp = (((end_frame - start_frame) / 4) as usize).min(256);
+            ranges.push(RangeVoice {
+                effect: ner_protocol::snapshot::Effect {
+                    id: re.id,
+                    kind: re.kind,
+                    params: re.params,
+                    enabled: true,
+                },
+                start_frame,
+                end_frame,
+                ramp,
+                rack: None,
+            });
+        }
+
+        let volume_auto = rack::automation_helpers::volume_automation(snapshot, clip);
+        let static_volume: f64 = clip
+            .details
+            .get("volume")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0);
+        let fade_in_ms = clip
+            .details
+            .get("fadeInMs")
+            .or_else(|| clip.details.get("fade_in_ms"))
+            .and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64)))
+            .unwrap_or(0.0)
+            .max(0.0);
+        let fade_out_ms = clip
+            .details
+            .get("fadeOutMs")
+            .or_else(|| clip.details.get("fade_out_ms"))
+            .and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64)))
+            .unwrap_or(0.0)
+            .max(0.0);
+
+        // Main-pass dry generator (fresh decode; deterministic).
+        let dry = DryVoice::new(
+            mixer,
+            &asset_path,
+            trim_offset_secs,
+            static_pr,
+            static_tr_pct,
+            rack::automation_helpers::playback_rate_automation(snapshot, clip),
+            rack::automation_helpers::time_remap_automation(snapshot, clip),
+        )?;
+        let start_secs = clip.display.from / 1000.0;
+        let start_sample = (start_secs * sr) as usize;
+        Ok(Some(Self {
+            dry,
+            produced: 0,
+            mix_len,
+            effective_duration,
+            start_secs,
+            start_sample,
+            track_id: clip.track_id.clone(),
+            tail_seconds,
+            rack,
+            ranges,
+            volume_auto,
+            static_volume,
+            fade_in_ms,
+            fade_out_ms,
+            clip_id: clip.id.clone(),
+        }))
+    }
+
+    /// Generate up to `max_frames` post-stage stereo frames (bounded by
+    /// `mix_len`), applying rack → range → volume → fades in reference
+    /// order with absolute clip-local origins.
+    fn gen_chunk(
+        &mut self,
+        mixer: &AudioMixer,
+        snapshot: &ExportSnapshot,
+        max_frames: usize,
+    ) -> Result<(Vec<f32>, Vec<f32>)> {
+        let sr = mixer.target_sample_rate as f64;
+        let want = (max_frames as u64).min(self.mix_len.saturating_sub(self.produced));
+        if want == 0 {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut l: Vec<f32> = Vec::with_capacity(want as usize);
+        let mut r: Vec<f32> = Vec::with_capacity(want as usize);
+        while (l.len() as u64) < want {
+            match self.dry.next_pair(mixer)? {
+                Some((a, b)) => {
+                    l.push(a);
+                    r.push(b);
+                }
+                None => break,
+            }
+        }
+        if l.is_empty() {
+            return Ok((l, r));
+        }
+        let origin = self.produced;
+        if let Some(built_rack) = &mut self.rack {
+            let mut buf = rack::StereoBuf { l, r };
+            built_rack
+                .process_block(&mut buf, sr, origin)
+                .map_err(|e| anyhow::anyhow!(e))?;
+            l = buf.l;
+            r = buf.r;
+        }
+        // Range effects (persistent per-range racks, equal-power edges).
+        for rv in &mut self.ranges {
+            let chunk_lo = origin;
+            let chunk_hi = origin + l.len() as u64;
+            let ov_lo = chunk_lo.max(rv.start_frame);
+            let ov_hi = chunk_hi.min(rv.end_frame);
+            if ov_lo >= ov_hi {
+                continue;
+            }
+            if rv.rack.is_none() {
+                let clip_id = self.clip_id.clone();
+                let effect = rv.effect.clone();
+                let built = rack::build_rack(
+                    std::slice::from_ref(&effect),
+                    &clip_id,
+                    &|e: &ner_protocol::snapshot::Effect| {
+                        rack::EffectAutomation::collect(
+                            Some(&snapshot.keyframes_by_clip),
+                            &clip_id,
+                            &e.id,
+                            &e.params,
+                        )
+                    },
+                )
+                .map_err(|e| anyhow::anyhow!(e))?;
+                rv.rack = Some(built);
+            }
+            let sub_lo = (ov_lo - chunk_lo) as usize;
+            let sub_hi = (ov_hi - chunk_lo) as usize;
+            let mut sub = rack::StereoBuf {
+                l: l[sub_lo..sub_hi].to_vec(),
+                r: r[sub_lo..sub_hi].to_vec(),
+            };
+            rv.rack
+                .as_mut()
+                .expect("rack just built")
+                .process_block(&mut sub, sr, ov_lo)
+                .map_err(|e| anyhow::anyhow!(e))?;
+            let total = rv.end_frame - rv.start_frame;
+            for (i, idx) in (ov_lo..ov_hi).enumerate() {
+                let rel = idx - rv.start_frame;
+                let from_end = total - 1 - rel;
+                let mut scale = 1.0f32;
+                let mut cosf = 1.0f32;
+                if rv.ramp > 0 && rel < rv.ramp as u64 {
+                    let t = (rel + 1) as f32 / (rv.ramp + 1) as f32;
+                    scale *= (t * std::f32::consts::FRAC_PI_2).sin();
+                    cosf = (t * std::f32::consts::FRAC_PI_2).cos();
+                }
+                if rv.ramp > 0 && from_end < rv.ramp as u64 {
+                    let t = (from_end + 1) as f32 / (rv.ramp + 1) as f32;
+                    scale *= (t * std::f32::consts::FRAC_PI_2).sin();
+                    cosf = (t * std::f32::consts::FRAC_PI_2).cos();
+                }
+                let wet_l = sub.l[i] * scale;
+                let wet_r = sub.r[i] * scale;
+                if (rv.ramp > 0 && rel < rv.ramp as u64) || (rv.ramp > 0 && from_end < rv.ramp as u64) {
+                    l[sub_lo + i] = l[sub_lo + i] * cosf + wet_l;
+                    r[sub_lo + i] = r[sub_lo + i] * cosf + wet_r;
+                } else {
+                    l[sub_lo + i] = wet_l;
+                    r[sub_lo + i] = wet_r;
+                }
+            }
+        }
+        rack::automation_helpers::apply_volume_block(
+            &mut l,
+            &mut r,
+            origin,
+            self.static_volume,
+            self.volume_auto.as_ref(),
+            sr,
+        );
+        if self.fade_in_ms > 0.0 || self.fade_out_ms > 0.0 {
+            rack::automation_helpers::apply_fades_block(
+                &mut l,
+                &mut r,
+                origin,
+                self.mix_len,
+                self.fade_in_ms,
+                self.fade_out_ms,
+                sr,
+            );
+        }
+        self.produced += l.len() as u64;
+        Ok((l, r))
+    }
+
+    /// Fill the portion of `[win_start, win_end)` (absolute timeline
+    /// frames) this voice overlaps in the track window buffers, generating
+    /// and discarding any skipped head so stateful stages stay aligned.
+    fn fill_window(
+        &mut self,
+        mixer: &AudioMixer,
+        snapshot: &ExportSnapshot,
+        tl: &mut [f32],
+        tr: &mut [f32],
+        win_start: u64,
+        win_end: u64,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<()> {
+        let start = self.start_sample as u64;
+        let need_lo = start.max(win_start);
+        let need_hi = (start + self.mix_len).min(win_end);
+        if need_lo >= need_hi {
+            return Ok(());
+        }
+        let local_lo = need_lo - start;
+        while self.produced < local_lo {
+            if cancel() {
+                anyhow::bail!("export cancelled while streaming audio");
+            }
+            let n = ((local_lo - self.produced) as usize).min(8192);
+            let (l, _) = self.gen_chunk(mixer, snapshot, n)?;
+            if l.is_empty() {
+                return Ok(());
+            }
+        }
+        while self.produced < need_hi - start {
+            if cancel() {
+                anyhow::bail!("export cancelled while streaming audio");
+            }
+            let n = ((need_hi - start - self.produced) as usize).min(8192);
+            let before = self.produced;
+            let (l, r) = self.gen_chunk(mixer, snapshot, n)?;
+            if l.is_empty() {
+                break;
+            }
+            let base = (start + before - win_start) as usize;
+            for (i, (&lv, &rv)) in l.iter().zip(r.iter()).enumerate() {
+                tl[base + i] += lv;
+                tr[base + i] += rv;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Audio mixer that decodes, resamples, and mixes audio tracks.
 pub struct AudioMixer {
     target_sample_rate: u32,
@@ -568,6 +1617,246 @@ impl AudioMixer {
             samples,
             duration_secs: max_duration_secs,
         })
+    }
+
+    /// PRA-02 streaming render: mathematically the same mix as
+    /// [`Self::render_audio`] (same stage order, same per-sample math,
+    /// persistent rack state across windows), but PCM is produced and
+    /// emitted one bounded window at a time — peak audio memory is
+    /// O(window), independent of timeline duration. `on_window` receives
+    /// interleaved f32 samples in the reference `MixedAudio.samples`
+    /// layout for the requested export frame range (including the
+    /// reference's channel-count slicing semantics). Rendering always
+    /// processes from timeline 0 so stateful effects are identical;
+    /// windows outside the range are processed and discarded.
+    pub fn render_audio_streaming(
+        &self,
+        snapshot: &ExportSnapshot,
+        assets_dir: &Path,
+        export_range: Option<(u64, u64, u32)>,
+        window_frames: usize,
+        cancel: &dyn Fn() -> bool,
+        on_window: &mut dyn FnMut(&[f32]) -> Result<()>,
+    ) -> Result<StreamingAudioStats> {
+        let sr = self.target_sample_rate as f64;
+        let channels = self.target_channels.max(1) as usize;
+        let window_frames = window_frames.max(1);
+
+        // ── Build voices (pre-pass per clip: frame count + measurements) ──
+        struct TrackGroup {
+            track_id: String,
+            meta: Option<ner_protocol::snapshot::ExportTrack>,
+            voices: Vec<ClipVoice>,
+            rack: Option<rack::Rack>,
+            rack_active_until: u64,
+        }
+        let mut group_order: Vec<String> = Vec::new();
+        let mut groups: std::collections::HashMap<String, TrackGroup> =
+            std::collections::HashMap::new();
+        let mut clip_tail = 0.0f64;
+        let mut max_duration_secs = 0.0f64;
+        let mut all_l_len: u64 = 0;
+        for clip in &snapshot.clips {
+            let Some(voice) = ClipVoice::new(self, snapshot, clip, assets_dir)? else {
+                continue;
+            };
+            let clip_end = voice.start_secs + voice.effective_duration;
+            if clip_end > max_duration_secs {
+                max_duration_secs = clip_end;
+            }
+            if voice.tail_seconds > clip_tail {
+                clip_tail = voice.tail_seconds;
+            }
+            let end_sample = voice.start_sample as u64 + voice.mix_len;
+            if end_sample > all_l_len {
+                all_l_len = end_sample;
+            }
+            if !groups.contains_key(&voice.track_id) {
+                let meta = snapshot
+                    .tracks
+                    .iter()
+                    .find(|t| t.id == voice.track_id)
+                    .cloned();
+                group_order.push(voice.track_id.clone());
+                groups.insert(
+                    voice.track_id.clone(),
+                    TrackGroup {
+                        track_id: voice.track_id.clone(),
+                        meta,
+                        voices: Vec::new(),
+                        rack: None,
+                        rack_active_until: 0,
+                    },
+                );
+            }
+            let group = groups.get_mut(&voice.track_id).expect("group just inserted");
+            if end_sample > group.rack_active_until {
+                group.rack_active_until = end_sample;
+            }
+            group.voices.push(voice);
+        }
+
+        // Track insert chains (built upfront so tails are known), exactly as
+        // the whole-timeline reference builds them after accumulation.
+        let mut track_tail = 0.0f64;
+        for group in groups.values_mut() {
+            let Some(meta) = group.meta.clone() else { continue };
+            let enabled: Vec<ner_protocol::snapshot::Effect> = meta
+                .effects
+                .iter()
+                .filter(|e| e.is_enabled())
+                .cloned()
+                .collect();
+            if enabled.is_empty() {
+                continue;
+            }
+            let owner = format!("track:{}", group.track_id);
+            let built = rack::build_rack(
+                &enabled,
+                &owner,
+                &|e: &ner_protocol::snapshot::Effect| {
+                    rack::EffectAutomation::collect(
+                        Some(&snapshot.keyframes_by_clip),
+                        &owner,
+                        &e.id,
+                        &e.params,
+                    )
+                },
+            )
+            .map_err(|e| anyhow::anyhow!(e))?;
+            let tail = built.tail_seconds(sr);
+            if tail > track_tail {
+                track_tail = tail;
+            }
+            group.rack = Some(built);
+        }
+
+        // Master order: tracks by (order, id), then orphans by track id —
+        // the reference summation order, preserved per sample.
+        let mut master_order: Vec<String> = Vec::new();
+        let mut sorted_tracks: Vec<&ner_protocol::snapshot::ExportTrack> =
+            snapshot.tracks.iter().collect();
+        sorted_tracks.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+        for t in &sorted_tracks {
+            if groups.contains_key(&t.id) {
+                master_order.push(t.id.clone());
+            }
+        }
+        let mut orphan_ids: Vec<String> = group_order
+            .iter()
+            .filter(|id| !snapshot.tracks.iter().any(|t| &t.id == *id))
+            .cloned()
+            .collect();
+        orphan_ids.sort();
+        master_order.extend(orphan_ids);
+
+        let tail_seconds = clip_tail + track_tail;
+        let total_frames = ((max_duration_secs + tail_seconds) * sr) as u64;
+        let total_virtual = total_frames
+            .saturating_mul(channels as u64)
+            .max(all_l_len.saturating_mul(2));
+        let (range_start, range_end) = match export_range {
+            Some((start_frame, end_frame, fps)) => {
+                let fps = f64::from(fps.max(1));
+                let rate = sr.max(1.0);
+                let s = if start_frame > 0 {
+                    ((start_frame as f64 / fps) * rate) as usize * channels
+                } else {
+                    0
+                };
+                let end_ms = (end_frame.max(start_frame.max(1)) as f64 / fps) * 1000.0;
+                let e = (((end_ms / 1000.0) * rate) as usize * channels).min(total_virtual as usize);
+                let s = s.min(e);
+                (s as u64, e as u64)
+            }
+            None => (0, total_virtual),
+        };
+        let master_volume = snapshot.master_volume.clamp(0.0, 4.0) as f32;
+
+        let mut stats = StreamingAudioStats {
+            frames_written: 0,
+            windows: 0,
+            total_virtual_samples: total_virtual,
+            duration_secs: max_duration_secs,
+        };
+        if total_frames == 0 || range_start >= range_end {
+            return Ok(stats);
+        }
+
+        let mut win_start = 0u64;
+        while win_start < total_frames {
+            if cancel() {
+                anyhow::bail!("export cancelled while streaming audio");
+            }
+            let win_end = (win_start + window_frames as u64).min(total_frames);
+            let win_len = (win_end - win_start) as usize;
+            let mut master_l = vec![0.0f32; win_len];
+            let mut master_r = vec![0.0f32; win_len];
+
+            for track_id in &master_order {
+                let Some(group) = groups.get_mut(track_id) else { continue };
+                let mut tl = vec![0.0f32; win_len];
+                let mut tr = vec![0.0f32; win_len];
+                for voice in &mut group.voices {
+                    voice.fill_window(self, snapshot, &mut tl, &mut tr, win_start, win_end, cancel)?;
+                }
+                if let Some(built_rack) = &mut group.rack {
+                    if win_start < group.rack_active_until {
+                        let mut buf = rack::StereoBuf { l: tl, r: tr };
+                        built_rack
+                            .process_block(&mut buf, sr, win_start)
+                            .map_err(|e| anyhow::anyhow!(e))?;
+                        tl = buf.l;
+                        tr = buf.r;
+                    }
+                }
+                if group
+                    .meta
+                    .as_ref()
+                    .and_then(|m| m.format.as_deref())
+                    == Some("mono")
+                {
+                    for i in 0..win_len {
+                        let m = 0.5 * (tl[i] + tr[i]);
+                        tl[i] = m;
+                        tr[i] = m;
+                    }
+                }
+                for i in 0..win_len {
+                    master_l[i] += tl[i];
+                    master_r[i] += tr[i];
+                }
+            }
+
+            // Emit the virtual-sample slice for this window (reference
+            // MixedAudio layout: stereo pairs, zero beyond all_l_len).
+            let virt_start = win_start.saturating_mul(2);
+            let virt_end = win_end.saturating_mul(2);
+            let emit_lo = virt_start.max(range_start);
+            let emit_hi = virt_end.min(range_end);
+            if emit_lo < emit_hi {
+                let mut chunk: Vec<f32> = Vec::with_capacity((emit_hi - emit_lo) as usize);
+                for v in emit_lo..emit_hi {
+                    let frame = v / 2;
+                    let c = (v % 2) as usize;
+                    let val = if frame < all_l_len {
+                        let li = (frame - win_start) as usize;
+                        (if c == 0 { master_l[li] } else { master_r[li] }) * master_volume
+                    } else {
+                        0.0
+                    };
+                    chunk.push(val);
+                }
+                stats.frames_written += chunk.len() as u64;
+                stats.windows += 1;
+                on_window(&chunk)?;
+            } else if range_start < range_end && emit_lo < virt_end && virt_start < range_end {
+                // Window overlaps the range only outside pair bounds (can
+                // happen for odd channel slicing): emit nothing this window.
+            }
+            win_start = win_end;
+        }
+        Ok(stats)
     }
 
     /// Decode one stored audio file to interleaved PCM (symphonia first, the
@@ -1601,5 +2890,299 @@ mod tests {
     fn audio_track_selection_reports_video_only_containers() {
         let tracks = [symphonia_track(1, false)];
         assert!(select_audio_track(&tracks, Some(1)).is_none());
+    }
+
+    // ── PRA-02 streaming-vs-reference equivalence ─────────────────────
+
+    fn write_wav_stereo(path: &Path, rate: u32, frames: usize, freq: f64, amp: i16) {
+        let mut data = Vec::with_capacity(44 + frames * 4);
+        data.extend_from_slice(b"RIFF");
+        data.extend_from_slice(&((36 + frames * 4) as u32).to_le_bytes());
+        data.extend_from_slice(b"WAVEfmt ");
+        data.extend_from_slice(&16u32.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&2u16.to_le_bytes());
+        data.extend_from_slice(&rate.to_le_bytes());
+        data.extend_from_slice(&(rate * 4).to_le_bytes());
+        data.extend_from_slice(&4u16.to_le_bytes());
+        data.extend_from_slice(&16u16.to_le_bytes());
+        data.extend_from_slice(b"data");
+        data.extend_from_slice(&(frames as u32 * 4).to_le_bytes());
+        for i in 0..frames {
+            let s = ((i as f64 / rate as f64) * freq * 2.0 * std::f64::consts::PI).sin();
+            let v = (s * amp as f64) as i16;
+            data.extend_from_slice(&v.to_le_bytes());
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        std::fs::write(path, data).unwrap();
+    }
+
+    fn collect_streaming(
+        mixer: &AudioMixer,
+        snapshot: &ExportSnapshot,
+        dir: &Path,
+        window_frames: usize,
+    ) -> (Vec<f32>, StreamingAudioStats, usize) {
+        let mut collected: Vec<f32> = Vec::new();
+        let mut max_chunk = 0usize;
+        let stats = mixer
+            .render_audio_streaming(
+                snapshot,
+                dir,
+                None,
+                window_frames,
+                &|| false,
+                &mut |chunk: &[f32]| {
+                    max_chunk = max_chunk.max(chunk.len());
+                    collected.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .expect("streaming render must succeed");
+        (collected, stats, max_chunk)
+    }
+
+    fn assert_streaming_close(label: &str, streamed: &[f32], reference: &[f32]) {
+        let common = streamed.len().min(reference.len());
+        assert!(common > 0, "{label}: empty output");
+        let len_diff = streamed.len().abs_diff(reference.len());
+        assert!(
+            len_diff <= 4096,
+            "{label}: length drift {len_diff} samples (streamed {} vs reference {}) exceeds sinc-edge tolerance",
+            streamed.len(),
+            reference.len()
+        );
+        let mut max_diff = 0.0f32;
+        let mut sum_sq = 0.0f64;
+        for i in 0..common {
+            let d = (streamed[i] - reference[i]).abs();
+            max_diff = max_diff.max(d);
+            sum_sq += (d as f64) * d as f64;
+        }
+        let rms = (sum_sq / common as f64).sqrt();
+        assert!(
+            max_diff < 2e-3,
+            "{label}: max sample diff {max_diff} exceeds tolerance (len {} vs {})",
+            streamed.len(),
+            reference.len()
+        );
+        assert!(rms < 1e-4, "{label}: RMS diff {rms} exceeds tolerance");
+    }
+
+    #[test]
+    fn streaming_matches_reference_on_resampled_tone() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-stream-ref");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone44.wav");
+        write_sine_wav(&wav);
+        let snapshot = mix_snapshot_with_src(&wav.to_string_lossy());
+        let mixer = AudioMixer::new(48000, 2);
+        let reference = mixer.render_audio(&snapshot, &dir).expect("reference mix");
+        let (streamed, stats, max_chunk) = collect_streaming(&mixer, &snapshot, &dir, 4800);
+        assert_streaming_close("resampled tone", &streamed, &reference.samples);
+        assert!(stats.windows > 1, "must actually window: {}", stats.windows);
+        assert!(max_chunk <= 4800 * 2, "chunk bound violated: {max_chunk}");
+        assert_eq!(stats.frames_written, streamed.len() as u64);
+    }
+
+    fn custom_clip(
+        id: &str,
+        track: &str,
+        src: &Path,
+        from: f64,
+        to: f64,
+        trim_from: f64,
+        extra_details: &[(&str, serde_json::Value)],
+    ) -> ner_protocol::snapshot::ExportClip {
+        use ner_protocol::snapshot::{ExportClip, TimeRange};
+        let mut details = std::collections::HashMap::new();
+        details.insert(
+            "src".to_string(),
+            serde_json::Value::String(src.to_string_lossy().into_owned()),
+        );
+        for (k, v) in extra_details {
+            details.insert(k.to_string(), v.clone());
+        }
+        ExportClip {
+            id: id.into(),
+            clip_type: "audio".into(),
+            track_id: track.into(),
+            name: id.into(),
+            display: TimeRange { from, to },
+            trim: TimeRange {
+                from: trim_from,
+                to: trim_from + (to - from),
+            },
+            transform: Default::default(),
+            details,
+            applied_effects: vec![],
+            keyframe_ids: vec![],
+            source_fps: None,
+            source_duration: None,
+            is_merged: Some(false),
+            merged_clip_data: None,
+        }
+    }
+
+    fn track(id: &str, order: u32) -> ner_protocol::snapshot::ExportTrack {
+        use ner_protocol::snapshot::ExportTrack;
+        ExportTrack {
+            id: id.into(),
+            track_type: "audio".into(),
+            group: String::new(),
+            name: id.into(),
+            order,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+            format: None,
+            solo: false,
+            effects: vec![],
+        }
+    }
+
+    #[test]
+    fn streaming_matches_reference_multitrack_fades_trim_and_rate() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-stream-multi");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav_a = dir.join("a48.wav");
+        let wav_b = dir.join("b48.wav");
+        // Native-rate (48k) fixtures: no resample leg, so equality must be
+        // essentially exact — this isolates trim/rate/fade/volume mixing.
+        write_wav_stereo(&wav_a, 48000, 24000, 440.0, 9000);
+        write_wav_stereo(&wav_b, 48000, 24000, 660.0, 7000);
+        let mut snapshot = mix_snapshot_with_src(&wav_a.to_string_lossy());
+        snapshot.tracks = vec![track("a1t", 0), track("a2t", 1)];
+        snapshot.clips = vec![
+            custom_clip(
+                "a1",
+                "a1t",
+                &wav_a,
+                0.0,
+                500.0,
+                100.0,
+                &[
+                    ("fadeInMs", serde_json::json!(80.0)),
+                    ("fadeOutMs", serde_json::json!(80.0)),
+                    ("volume", serde_json::json!(0.5)),
+                ],
+            ),
+            custom_clip(
+                "a2",
+                "a2t",
+                &wav_b,
+                250.0,
+                750.0,
+                0.0,
+                &[("playbackRate", serde_json::json!(0.5))],
+            ),
+        ];
+        snapshot.duration_ms = 750.0;
+        let mixer = AudioMixer::new(48000, 2);
+        let reference = mixer.render_audio(&snapshot, &dir).expect("reference mix");
+        let (streamed, stats, max_chunk) = collect_streaming(&mixer, &snapshot, &dir, 4096);
+        assert_streaming_close("multitrack fades/trim/rate", &streamed, &reference.samples);
+        assert!(stats.windows > 1);
+        assert!(max_chunk <= 4096 * 2, "chunk bound violated: {max_chunk}");
+        let _ = stats;
+    }
+
+    #[test]
+    fn streaming_long_timeline_stays_bounded() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-stream-long");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("long.wav");
+        // 30 s stereo 48k in the file; clip displays the middle 20 s after
+        // a 5 s trim — streamed peak must stay window-bound, not timeline.
+        write_wav_stereo(&wav, 48000, 48000 * 30, 220.0, 8000);
+        let mut snapshot = mix_snapshot_with_src(&wav.to_string_lossy());
+        snapshot.clips = vec![custom_clip("a1", "a1t", &wav, 0.0, 20000.0, 5000.0, &[])];
+        snapshot.duration_ms = 20000.0;
+        let mixer = AudioMixer::new(48000, 2);
+        let (streamed, stats, max_chunk) = collect_streaming(&mixer, &snapshot, &dir, 48000);
+        assert!(stats.windows >= 19, "20 s at 1 s windows: got {}", stats.windows);
+        assert!(
+            max_chunk <= 48000 * 2,
+            "retained chunk {max_chunk} exceeds window bound"
+        );
+        let expected = (20000.0f64 / 1000.0 * 48000.0 * 2.0) as usize;
+        assert!(
+            streamed.len().abs_diff(expected) <= 4096,
+            "streamed {} vs expected ~{expected}",
+            streamed.len()
+        );
+        let reference = mixer.render_audio(&snapshot, &dir).expect("reference mix");
+        assert_streaming_close("long timeline", &streamed, &reference.samples);
+    }
+
+    #[test]
+    fn streaming_cancellation_between_windows() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-stream-cancel");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone.wav");
+        write_sine_wav(&wav);
+        let snapshot = mix_snapshot_with_src(&wav.to_string_lossy());
+        let mixer = AudioMixer::new(48000, 2);
+        let emitted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = std::sync::Arc::clone(&emitted);
+        let err = mixer
+            .render_audio_streaming(
+                &snapshot,
+                &dir,
+                None,
+                4800,
+                &move || counter.load(std::sync::atomic::Ordering::Relaxed) >= 2,
+                &mut |_chunk: &[f32]| {
+                    emitted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Ok(())
+                },
+            )
+            .expect_err("cancellation must abort");
+        assert!(format!("{err:#}").contains("cancelled"), "got: {err:#}");
+        assert_eq!(emitted.load(std::sync::atomic::Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn streaming_export_range_matches_reference_slice() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-stream-range");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone.wav");
+        write_sine_wav(&wav);
+        let snapshot = mix_snapshot_with_src(&wav.to_string_lossy());
+        let mixer = AudioMixer::new(48000, 2);
+        let reference = mixer.render_audio(&snapshot, &dir).expect("reference mix");
+        // Reference slicing math (mirrors runtime slice_audio_to_window).
+        let (sf, ef, fps) = (5u64, 10u64, 30u32);
+        let rate = 48000.0f64;
+        let start_idx = ((sf as f64 / fps as f64) * rate) as usize * 2;
+        let end_ms = (ef.max(sf.max(1)) as f64 / fps as f64) * 1000.0;
+        let end_idx = (((end_ms / 1000.0) * rate) as usize * 2).min(reference.samples.len());
+        let mut streamed: Vec<f32> = Vec::new();
+        mixer
+            .render_audio_streaming(
+                &snapshot,
+                &dir,
+                Some((sf, ef, fps)),
+                4096,
+                &|| false,
+                &mut |chunk: &[f32]| {
+                    streamed.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .expect("streaming range render");
+        let expect_len = end_idx.saturating_sub(start_idx.min(end_idx));
+        assert_eq!(streamed.len(), expect_len, "range length must match slice math");
+        assert_streaming_close(
+            "export range",
+            &streamed,
+            &reference.samples[start_idx.min(end_idx)..end_idx],
+        );
     }
 }

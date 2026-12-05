@@ -187,3 +187,15 @@ opt-level = 2
 
 [profile.dev.package.ner-evaluation]
 opt-level = 2
+
+# Media import hashes the whole source to derive its content-addressed name.
+# At `opt-level = 0` the pure-Rust SHA-256 compress loop ran at ~13 MB/s
+# (measured: 10.6 s for a 128 MB file, vs 0.8 s at opt-level 3), so every
+# import larger than a few MB was dominated by hashing. Optimising the hash
+# crate and its thin wrapper keeps that integrity-critical pass intact while
+# removing the debug-profile-only cost.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.octavius-media]
+opt-level = 3

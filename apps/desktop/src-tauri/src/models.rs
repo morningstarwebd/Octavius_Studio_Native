@@ -102,6 +102,21 @@ pub struct ImportResult {
     pub size_bytes: u64,
     /// MIME type derived from the extension.
     pub mime: String,
+    /// Persistent storage identity decided at import (F3 step 2):
+    /// `"managed"` (copied into project storage) or `"linked"` (external
+    /// large video kept in place). The TS side persists this on the asset
+    /// record it registers.
+    #[serde(default = "default_storage_mode")]
+    pub storage_mode: String,
+    /// SHA-256 of the stored bytes for managed imports; `None` for linked
+    /// imports (never hashed) and older payloads. Threaded so the TS side
+    /// can persist `contentHash` on the registered asset (F3 step 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
+}
+
+fn default_storage_mode() -> String {
+    "managed".to_string()
 }
 
 /// One in-flight blob/OPFS migration upload: bytes staged in a temp file
@@ -114,9 +129,25 @@ pub struct BlobUpload {
     pub bytes_written: u64,
 }
 
-/// Hard cap for a single migration upload. A video larger than this is
-/// rejected loudly at the chunk boundary instead of filling the temp disk.
+/// Hard cap for a SINGLE BLOB/MIGRATION UPLOAD — a transport and security
+/// limit only. A stream larger than this is rejected loudly at the chunk
+/// boundary instead of filling the temp disk.
+///
+/// F3 step 1: this constant no longer decides how a video is stored. That is
+/// [`LINKED_VIDEO_MIN_BYTES`], a separate policy knob. Both are 2 GiB today so
+/// behaviour is unchanged, but they are independent symbols: moving the
+/// transport cap must not silently move the copy/link boundary.
 pub const MAX_BLOB_UPLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Minimum size at which an imported VIDEO is LINKED instead of copied into
+/// project-owned content-addressed storage. Storage policy only — it has no
+/// say in blob upload size.
+///
+/// F3 step 2: this threshold ONLY decides copy-vs-link at import time.
+/// Which external paths receive WebView asset-protocol access on load and
+/// hydrate is decided by the persisted per-asset `storage_mode`, never by
+/// re-measuring file size.
+pub const LINKED_VIDEO_MIN_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Result of `octavius_drop_media`: the committed clip/lane plus the project
 /// snapshot, so the UI hydrates in the same round trip. A rejected drop still

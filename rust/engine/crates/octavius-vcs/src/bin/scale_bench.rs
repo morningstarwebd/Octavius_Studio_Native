@@ -56,6 +56,7 @@ fn build_project(size: usize) -> Project {
                 attribution_required: None, commercial_use: None,
                 retrieved_at_ms: 0, sha256: format!("{:064}", i),
             }),
+            storage_mode: None, content_hash: None, size_bytes: None,
         });
         let clip_id = format!("clip-bench-{i}");
         p.tracks.get_mut("track-video-v2").unwrap().clip_ids.push(clip_id.clone());

@@ -32,7 +32,7 @@ use crate::schema::property::PropertySchema;
 use octavius_core::model::{MediaAsset, Project};
 use serde_json::{json, Value};
 
-const SCALAR_FIELDS: [&str; 11] = ["name", "kind", "duration", "width", "height", "fps", "persist_status", "asset_ref", "decode_strategy", "native_path", "source_url"];
+const SCALAR_FIELDS: [&str; 14] = ["name", "kind", "duration", "width", "height", "fps", "persist_status", "asset_ref", "decode_strategy", "native_path", "source_url", "storage_mode", "content_hash", "size_bytes"];
 
 #[derive(Debug, Default, Clone)]
 pub struct MediaAdapter;
@@ -192,6 +192,16 @@ impl SubsystemAdapter for MediaAdapter {
                     violations.push(vcode("MEDIA_DECODE_STRATEGY_INVALID", &path, format!("media asset '{}' decode_strategy must be browser|native|transcode|unsupported, got '{}'", asset.id, s), ViolationSeverity::Error));
                 }
             }
+            if let Some(hash) = &asset.content_hash {
+                // Format gate only. Managed-without-hash is NOT an error here:
+                // legacy managed assets legitimately have no historical hash,
+                // and the invariant is enforced at new import commit
+                // boundaries (media_ops::commit_import), never by re-hashing
+                // or blocking publication of existing projects.
+                if hash.len() != 64 || !hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                    violations.push(vcode("MEDIA_CONTENT_HASH_INVALID", &path, format!("media asset '{}' content_hash must be 64 lowercase hex characters, got '{}'", asset.id, hash), ViolationSeverity::Error));
+                }
+            }
             if let Some(prov) = &asset.provenance {
                 let sha = prov.sha256.as_str();
                 if sha.len() != 64 || !sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
@@ -231,6 +241,11 @@ fn scalar_field(a: &MediaAsset, f: &str) -> Value {
         "decode_strategy" => json!(a.decode_strategy),
         "native_path" => json!(a.native_path),
         "source_url" => json!(a.source_url),
+        // F3 step 2: StorageMode serializes as its persisted string
+        // ("managed"/"linked"/future-verbatim) via the model's impls.
+        "storage_mode" => serde_json::to_value(&a.storage_mode).unwrap_or(Value::Null),
+        "content_hash" => json!(a.content_hash),
+        "size_bytes" => json!(a.size_bytes),
         "fps" => json!(a.fps),
         "duration" => json!(a.duration),
         "width" => json!(a.width),

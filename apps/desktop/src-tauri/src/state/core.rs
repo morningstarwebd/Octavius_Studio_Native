@@ -93,11 +93,16 @@ pub struct AppState {
     /// anywhere ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â "no sound" that named nothing. This is the record that makes
     /// the cause reportable, per clip, on the native side.
     pub audio_sources: Mutex<Vec<AudioSourceReport>>,
-    /// Fine waveform envelopes, keyed by asset identity + size + mtime.
-    /// The 121 MiB sidecar is decoded at most once per asset version; every
-    /// zoom/scroll window is served by re-bucketing this cached envelope.
+    /// Fine waveform envelopes, keyed by asset identity + size + mtime + the
+    /// requested time window. Each entry covers only the decoded window, so the
+    /// first waveform for a range never requires decoding the whole file.
     pub(crate) waveform_peaks:
-        Mutex<std::collections::HashMap<String, crate::commands::audio::CachedWaveformPeaks>>,
+        Mutex<crate::commands::audio::WaveformCache>,
+    /// Per-window decode generation, keyed by the same waveform cache key.
+    /// Bumping a slot supersedes an in-flight decode for that window, which is
+    /// how a superseded request is cancelled between 32 s decode windows.
+    pub(crate) waveform_generation:
+        Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicU64>>>,
     /// Phase 11: rasterized preview-frame cache. The render loop serves from
     /// here on a hit and stores on a miss, so scrub/loop replay skips the
     /// expensive `render_monitor` pass.
@@ -135,14 +140,33 @@ pub struct AppState {
     /// byte count). Drained by `octavius_ingest_blob_finish/abort`.
     pub blob_uploads: Mutex<HashMap<String, BlobUpload>>,
     /// Bounds concurrent HEAVY media jobs (file import, blob ingest finish,
-    /// audio extraction) to one at a time. Background import work must never
-    /// flood the CPU against an interactive preview render; the frontend
+    /// thumbnail extraction) to one at a time. Background import work must
+    /// never flood the CPU against an interactive preview render; the frontend
     /// already serializes picks, so a cap of one costs nothing interactive
     /// and makes the bound explicit instead of incidental. Taken as the
     /// OUTERMOST lock in those commands (never held while waiting on the
     /// store mutex at a different nesting order — the slot is always
     /// acquired first).
+    ///
+    /// Item 2 removed audio extraction from this slot: a full-clip PCM encode
+    /// held it for 1.15–1.60 s and made unrelated imports wait 1.08–1.40 s
+    /// (Item 1). Audio extraction now uses [`AppState::audio_extract_lane`].
     pub import_slot: Mutex<()>,
+    /// Dedicated, independently bounded lane for full audio extraction.
+    ///
+    /// Item 2: the measured bottleneck was that audio extraction (a light
+    /// ffmpeg decode + content-addressed copy) shared the heavy copy/probe
+    /// slot, so it serialized with unrelated imports. This lane removes that
+    /// serialization WITHOUT unbounded concurrency: it is a `Mutex<()>`, so at
+    /// most ONE audio extraction runs at a time. A second extraction queues
+    /// behind the first (or fails with the same 45 s deadline), exactly as
+    /// before — only the coupling to imports is gone.
+    ///
+    /// Same discipline as `import_slot`: it is the OUTERMOST lock in the audio
+    /// command, acquired before the store/asset locks. Because the two lanes
+    /// are independent mutexes that are never both acquired by one operation,
+    /// there is no lock-order cycle between them.
+    pub audio_extract_lane: Mutex<()>,
     /// Newest-frame-wins preview scheduler (Phase 3 of the preview pipeline
     /// refactor). The playback clock publishes the desired `PreviewFrameKey`
     /// here atomically; the render worker compares its in-flight render against
@@ -242,6 +266,16 @@ pub struct AppState {
     /// it would race a concurrent import of the same content-addressed
     /// bytes), and nothing is ever registered into the project.
     pub import_cancel: AtomicBool,
+    /// Audio-extraction cancellation, independent of [`AppState::import_cancel`].
+    ///
+    /// Before Item 2 these operations could never overlap (they shared one
+    /// slot), so one global flag was enough. Now an import and an extraction
+    /// can run concurrently: a shared flag would let either operation's
+    /// start-of-run reset clear the other's cancel request, and a cancel would
+    /// stop both. `octavius_cancel_import` sets BOTH flags (it still cancels
+    /// whatever media work is in flight); each operation resets and observes
+    /// only its own token, so neither can clobber the other.
+    pub audio_cancel: AtomicBool,
     /// Active mask-tracking runs by request id. `octavius_track_mask_cancel`
     /// (Stop, or a superseding request for the same mask) flips the flag; the
     /// tracker stops at the next frame boundary and keeps partial keyframes.
@@ -410,7 +444,10 @@ impl AppState {
             audio_session_epoch: AtomicU64::new(0),
             audio_transition_seq: AtomicU64::new(0),
             audio_sources: Mutex::new(Vec::new()),
-            waveform_peaks: Mutex::new(std::collections::HashMap::new()),
+            waveform_peaks: Mutex::new(crate::commands::audio::WaveformCache::new(
+                crate::commands::audio::waveform_cache_budget_bytes(ram_bytes),
+            )),
+            waveform_generation: Mutex::new(std::collections::HashMap::new()),
             frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),
             clipping: Mutex::new(crate::commands::clipping::ClippingQueue::default()),
@@ -427,6 +464,7 @@ impl AppState {
             ),
             blob_uploads: Mutex::new(HashMap::new()),
             import_slot: Mutex::new(()),
+            audio_extract_lane: Mutex::new(()),
             preview_scheduler: FrameScheduler::new(),
             preview_desired_stamp: Mutex::new(None),
             preview_delivery: PreviewRing::new(),
@@ -454,6 +492,7 @@ impl AppState {
             live_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             publish_gate: Mutex::new(()),
             import_cancel: AtomicBool::new(false),
+            audio_cancel: AtomicBool::new(false),
             mask_track_cancels: Mutex::new(std::collections::HashMap::new()),
             preview_matte: Mutex::new(crate::state::preview_matte::PreviewMatteSlot::default()),
             // Paused stills reuse the process-wide warm device when one exists

@@ -110,6 +110,9 @@ mod tests {
             native_path: Some("/media/footage/critical.mp4".to_string()),
             source_url: None,
             provenance: None,
+            storage_mode: None,
+            content_hash: None,
+            size_bytes: None,
         });
 
         let res = VcsOperations::save_version(&repo, &p, Some("v1".into()), None, None).unwrap();

@@ -274,6 +274,9 @@ mod acquisition_registrar_tests {
                 retrieved_at_ms: 0,
                 sha256: s.to_string(),
             }),
+            storage_mode: None,
+            content_hash: None,
+            size_bytes: None,
         };
         let rows = vec![
             row("asset-old", Some("aaa")),

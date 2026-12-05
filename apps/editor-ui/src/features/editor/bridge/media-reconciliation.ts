@@ -33,6 +33,15 @@
  * reported as a skip, so the boot log attributes a black clip instead of
  * silently keeping one.
  *
+ * ADOPTION HAPPENS ONCE PER LOGICAL ASSET
+ * ---------------------------------------
+ * Step 1 is skipped when the project already registers this row's id. That
+ * check cannot be `isInsideProjectAssets`: a linked source (>= 2 GiB) is never
+ * copied, so its row names an outside path forever. Without the id check every
+ * boot re-imported the linked file and registered a new `MediaAsset` UUID that
+ * no row referenced (runtime evidence, 2026-12-04). `decideAdoption` owns that
+ * rule, including the two disagreement cases it must NOT resolve silently.
+ *
  * WHY THE FACADE, NOT `engineStore.dispatch`
  * ------------------------------------------
  * The clip `src` rewrite is the load-bearing write: it is what tells the
@@ -65,6 +74,106 @@ export interface MediaReconciliationOutcome {
 	relinkedClips: number;
 	/** Everything left behind, named. */
 	skipped: MediaReconciliationSkip[];
+}
+
+/**
+ * What to do with ONE row that lives outside the project's assets dir.
+ *
+ * WHY A SEPARATE DECISION
+ * -----------------------
+ * Adoption is only meaningful ONCE per logical asset. A linked source (a file
+ * at or above `MAX_BLOB_UPLOAD_BYTES`) is never copied into project storage,
+ * so its row keeps pointing outside the assets dir FOREVER — which means
+ * `isInsideProjectAssets` can never be the thing that stops a second adoption.
+ * The previous implementation therefore re-imported the same linked file on
+ * every boot and registered a fresh `MediaAsset` UUID each time: the upload
+ * row stayed singular while the native project accumulated one unreferenced
+ * asset per open (proven at runtime, 2026-12-04, F3 linked-media audit).
+ *
+ * The identity that must be idempotent is the LOGICAL asset: the row's stable
+ * id. Matching by path alone would merge two distinct rows that happen to name
+ * the same file; matching by filename would be worse still.
+ *
+ * The three outcomes are deliberately conservative:
+ *
+ * - `adopt`      — no registration exists for this id and no OTHER id owns the
+ *                  path; the caller imports and registers.
+ * - `skip`       — the id is already registered at the same path. Nothing to
+ *                  do, and no report: this is the steady state of a linked row.
+ * - `skip`+reason— a registration exists but the facts disagree. We neither
+ *                  import (that would mint another orphan) nor merge (identity
+ *                  semantics are not established here). The caller records the
+ *                  conflict so a boot log attributes it instead of hiding it.
+ */
+export type AdoptionDecision =
+	| { action: "adopt" }
+	| {
+			action: "skip";
+			reason?: "id-path-conflict" | "path-registered-under-other-id";
+	  };
+
+/**
+ * Index the project's registered assets for `decideAdoption`.
+ *
+ * A registered asset with no stored path still OCCUPIES its id: the id is
+ * taken, so a row reusing it is a disagreement, not an invitation to import.
+ * That is why `registeredById` carries `null` rather than dropping the entry.
+ */
+export function indexRegisteredAssets(
+	assets: Array<{ id?: unknown; nativePath?: unknown }>,
+): {
+	registeredById: Map<string, string | null>;
+	registeredByPath: Map<string, string[]>;
+} {
+	const registeredById = new Map<string, string | null>();
+	const registeredByPath = new Map<string, string[]>();
+	for (const asset of assets) {
+		if (!asset || typeof asset.id !== "string" || !asset.id) continue;
+		const stored =
+			typeof asset.nativePath === "string" && asset.nativePath.trim()
+				? asset.nativePath.trim()
+				: null;
+		registeredById.set(asset.id, stored);
+		if (stored) {
+			const key = normalizeForCompare(stored);
+			const ids = registeredByPath.get(key);
+			if (ids) ids.push(asset.id);
+			else registeredByPath.set(key, [asset.id]);
+		}
+	}
+	return { registeredById, registeredByPath };
+}
+
+export function decideAdoption(args: {
+	/** The row's stable id — the logical asset identity. */ rowId: string;
+	/** The file the row names, as stored. */
+	sourcePath: string;
+	/** Registered asset id → its stored path (`null` when it has none). */
+	registeredById: Map<string, string | null>;
+	/** Normalised stored path → every registered id that names it. */
+	registeredByPath: Map<string, string[]>;
+}): AdoptionDecision {
+	const normalised = normalizeForCompare(args.sourcePath);
+	if (args.registeredById.has(args.rowId)) {
+		const registeredPath = args.registeredById.get(args.rowId) ?? null;
+		if (
+			registeredPath === null ||
+			normalizeForCompare(registeredPath) !== normalised
+		) {
+			// The id is taken by a DIFFERENT file. Importing would register a
+			// second asset for one id; adopting silently would hide that the
+			// row and the project disagree about what this asset is.
+			return { action: "skip", reason: "id-path-conflict" };
+		}
+		return { action: "skip" };
+	}
+	if ((args.registeredByPath.get(normalised) ?? []).length > 0) {
+		// The bytes are already registered under another id. Whether those two
+		// ids are one asset or two is a product decision (F3 storage policy),
+		// not something reconciliation may decide by importing again.
+		return { action: "skip", reason: "path-registered-under-other-id" };
+	}
+	return { action: "adopt" };
 }
 
 /**
@@ -163,6 +272,7 @@ export async function reconcileProjectMedia(
 			objectUrl?: string | null;
 			nativePath?: string | null;
 		}>;
+		mediaAssets?: Array<{ id: string; nativePath?: string | null }>;
 		clips?: Record<
 			string,
 			{
@@ -175,6 +285,13 @@ export async function reconcileProjectMedia(
 	const uploads = state.uploads ?? [];
 	const clips = state.clips ?? {};
 
+	// What the project ALREADY holds, indexed both ways the decision needs:
+	// by logical id (the row's identity) and by stored path (to refuse a
+	// second id for bytes the project already registered).
+	const { registeredById, registeredByPath } = indexRegisteredAssets(
+		state.mediaAssets ?? [],
+	);
+
 	// The old reference → the project's stored copy. Keyed by BOTH the row's
 	// old `objectUrl` and its old path, because a clip may carry either.
 	const relink = new Map<string, { src: string; nativePath: string }>();
@@ -184,6 +301,21 @@ export async function reconcileProjectMedia(
 		if (!sourcePath) continue;
 		// Already project-owned: nothing to do.
 		if (isInsideProjectAssets(assetsDir, sourcePath)) continue;
+
+		// Already registered for THIS logical asset: the steady state of a
+		// linked row. Importing again is what minted one orphan per boot.
+		const decision = decideAdoption({
+			rowId: upload.id,
+			sourcePath,
+			registeredById,
+			registeredByPath,
+		});
+		if (decision.action === "skip") {
+			if (decision.reason) {
+				outcome.skipped.push({ id: upload.id, reason: decision.reason });
+			}
+			continue;
+		}
 
 		let imported: Awaited<ReturnType<NativeMediaClient["importMedia"]>>;
 		try {
@@ -248,8 +380,30 @@ export async function reconcileProjectMedia(
 				height: imported.height ?? undefined,
 				fps: imported.fps ?? undefined,
 				nativePath: storedPath,
+				// F3 step 2: persist the storage identity the shell decided at
+				// import. Only well-known values are written from this build's
+				// import results; unknown/absent stays absent (legacy path).
+				...(imported.storage_mode === "linked"
+					? { storageMode: "linked" as const }
+					: imported.storage_mode === "managed"
+						? { storageMode: "managed" as const }
+						: {}),
+				...(imported.content_hash
+					? { contentHash: imported.content_hash }
+					: {}),
+				...(typeof imported.size_bytes === "number"
+					? { sizeBytes: imported.size_bytes }
+					: {}),
 			}),
 		);
+
+		// Keep this pass's indexes honest: a second row naming the same bytes
+		// must see them as registered, not adopt them again.
+		registeredById.set(upload.id, storedPath);
+		const storedKey = normalizeForCompare(storedPath);
+		const storedIds = registeredByPath.get(storedKey);
+		if (storedIds) storedIds.push(upload.id);
+		else registeredByPath.set(storedKey, [upload.id]);
 
 		if (upload.objectUrl) {
 			relink.set(upload.objectUrl.trim(), {

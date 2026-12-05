@@ -151,4 +151,49 @@ mod transition_support_tests {
         );
         assert_eq!(normalize_transition_kind("morph_cut"), "cross-dissolve");
     }
+
+    /// PRA-03: the shared fail-closed export gate. Verified kinds (including
+    /// donor aliases that resolve to verified kinds) produce no blockers;
+    /// unknown/future/empty kinds are blocked with id, kind and location.
+    #[test]
+    fn export_blockers_reject_unknown_and_empty_kinds() {
+        let blockers = export_transition_blockers([
+            ("t-ok", "cross-dissolve", Some(1000.0)),
+            ("t-wipe", "wipe", Some(2000.0)),
+            ("t-donor", "morph_cut", Some(3000.0)),
+            ("t-legacy", "cross_dissolve_legacy", Some(4000.0)),
+        ]);
+        assert!(blockers.is_empty(), "verified kinds must not block: {blockers:?}");
+
+        let blockers = export_transition_blockers([
+            ("t-bad", "future-kind-xyz", Some(5000.0)),
+            ("t-empty", "", None),
+        ]);
+        assert_eq!(blockers.len(), 2);
+        assert!(blockers[0].contains("t-bad"), "must name the transition: {}", blockers[0]);
+        assert!(blockers[0].contains("future-kind-xyz"), "must name the kind: {}", blockers[0]);
+        assert!(blockers[0].contains("5000ms"), "must carry timeline location: {}", blockers[0]);
+        assert!(blockers[0].contains("UNSUPPORTED_TRANSITION"), "must carry the gate reason: {}", blockers[0]);
+        assert!(blockers[1].contains("t-empty"), "empty kind blocked by id: {}", blockers[1]);
+    }
+
+    /// PRA-03 invariant: every kind with an actual native implementation
+    /// (GPU-supported or CPU-implemented) is export-verified today. If a
+    /// future kind is implemented without verification, this fails loudly
+    /// instead of letting export silently degrade.
+    #[test]
+    fn every_implemented_kind_is_export_verified() {
+        for &k in SUPPORTED_TRANSITION_KINDS {
+            assert!(
+                is_exportable_transition_kind(k),
+                "GPU-supported {k} must be export-verified or preflight will reject real projects"
+            );
+        }
+        for &k in CPU_IMPLEMENTED_TRANSITION_KINDS {
+            assert!(
+                is_exportable_transition_kind(k),
+                "CPU-implemented {k} must be export-verified or preflight will reject real projects"
+            );
+        }
+    }
 }

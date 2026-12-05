@@ -352,6 +352,26 @@ pub struct RenderGraphExecutor {
     /// is an UNDERRUN (a timing outcome), not a decode failure, and this
     /// counter is the evidence of that.
     pub live_underruns: u64,
+    /// Cold-start first-frame wait budget (F6). A live media node that misses
+    /// AND has no held frame AND whose provider reports it has never pushed a
+    /// frame will peek for at most this long before blanking. `0` disables it.
+    /// Tunable via `NER_COLD_FIRST_FRAME_WAIT_MS`; mid-stream underruns never
+    /// use it (they hold the last good frame).
+    pub(crate) cold_first_frame_wait: std::time::Duration,
+    /// Per-clip instant of the FIRST cold-start peek miss. A clip gets exactly
+    /// one bounded warm window: after the budget is spent, normal underrun
+    /// handling resumes instead of waiting again on every tick.
+    pub(crate) cold_wait_started: HashMap<String, std::time::Instant>,
+    /// Clips that have successfully published at least one decoded frame in
+    /// this executor session, keyed by the same stable `hold_key` as the held
+    /// frame cache. This is the PER-CLIP cold signal. `StreamDiagnostics::
+    /// frames_pushed` cannot serve: both providers sum it over every live
+    /// window, so a cold clip sharing an already-warm provider looks warm.
+    pub(crate) cold_ever_published: HashSet<String>,
+    /// Clips whose cold-start warm window has already logged its one-time
+    /// expiry, so the timeout line is emitted once per clip rather than every
+    /// tick after the budget elapses.
+    pub(crate) cold_warm_expired: HashSet<String>,
     /// Correlated live-tick identifier (see `FrameProvider::note_live_tick`):
     /// the render worker's per-tick counter, carried into Media-node logs so
     /// a slow fetch names the worker tick it belongs to.

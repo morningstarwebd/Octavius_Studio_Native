@@ -94,11 +94,21 @@ pub fn is_valid_frame(frame: &VideoFrame) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PreviewDecodeConfig {
     pub max_edge: u32,
+    /// The requested preview OUTPUT box, when the caller knows both axes.
+    ///
+    /// This is a BOUNDING BOX, not a target to stretch into: callers that
+    /// supply it still get aspect-preserving fitted frames. `None` keeps the
+    /// historical longest-edge behaviour for callers that only know one
+    /// number. See [`preview_stream_dimensions_with`] for the exact contract.
+    pub output_box: Option<(u32, u32)>,
 }
 
 impl Default for PreviewDecodeConfig {
     fn default() -> Self {
-        Self { max_edge: 1920 }
+        Self {
+            max_edge: 1920,
+            output_box: None,
+        }
     }
 }
 
@@ -108,11 +118,47 @@ impl PreviewDecodeConfig {
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(1920);
-        Self { max_edge }
+        Self {
+            max_edge,
+            output_box: None,
+        }
     }
 
     pub fn with_edge(max_edge: u32) -> Self {
-        Self { max_edge }
+        Self {
+            max_edge,
+            output_box: None,
+        }
+    }
+
+    /// Request an explicit preview output box.
+    ///
+    /// The box is fitted, never stretched: a source whose aspect differs from
+    /// the box is scaled by `min(box_w/src_w, box_h/src_h)`, so the result lies
+    /// INSIDE the box with the source proportions intact. Compositing into the
+    /// transport canvas (letterbox/pillarbox) is the renderer's job.
+    pub fn with_output_box(width: u32, height: u32) -> Self {
+        Self {
+            max_edge: width.max(height),
+            output_box: Some((width, height)),
+        }
+    }
+
+    /// Explicit output box scaled down to a capability edge, preserving aspect.
+    ///
+    /// This keeps an existing, measured capability ceiling in force while
+    /// still carrying both axes. It must NOT be read as permission to raise the
+    /// ceiling: callers pass their current cap until a larger target has been
+    /// qualified by measurement.
+    pub fn with_output_box_limited(width: u32, height: u32, max_edge: u32) -> Self {
+        let long = width.max(height).max(1);
+        if long <= max_edge {
+            return Self::with_output_box(width, height);
+        }
+        let k = f64::from(max_edge) / f64::from(long);
+        let w = ((f64::from(width) * k).round() as u32).max(2);
+        let h = ((f64::from(height) * k).round() as u32).max(2);
+        Self::with_output_box(w & !1, h & !1)
     }
 }
 
@@ -123,21 +169,41 @@ pub fn preview_decode_config() -> PreviewDecodeConfig {
     *PREVIEW_DECODE_CONFIG.get_or_init(PreviewDecodeConfig::from_env)
 }
 
-/// Target preview decoding dimensions under an explicit typed configuration.
+/// Target preview OUTPUT dimensions under an explicit typed configuration.
+///
+/// Contract, in priority order:
+///
+/// 1. A source smaller than the requested box in BOTH axes is returned
+///    untouched. Upscaling a small source would spend memory bandwidth to
+///    invent pixels the compositor has to scale down again.
+/// 2. Otherwise, when an exact output box was supplied, the source is fitted
+///    INTO that box with `min(box_w/src_w, box_h/src_h)`. Aspect is preserved
+///    by construction — this function never stretches or crops. The renderer
+///    owns letterboxing when the fitted frame is smaller than the box.
+/// 3. When only a longest edge was supplied, the historical edge-limited fit
+///    is used.
+///
+/// Dimensions are rounded to even numbers because chroma subsampling and the
+/// D3D11 convert path both expect them.
 pub fn preview_stream_dimensions_with(
     orig_w: u32,
     orig_h: u32,
     config: PreviewDecodeConfig,
 ) -> (u32, u32) {
-    let max_edge = config.max_edge;
-
     if orig_w == 0 || orig_h == 0 {
         return (orig_w, orig_h);
     }
-    if orig_w <= max_edge && orig_h <= max_edge {
+
+    let (limit_w, limit_h) = match config.output_box {
+        Some((bw, bh)) if bw > 0 && bh > 0 => (bw, bh),
+        _ => (config.max_edge, config.max_edge),
+    };
+
+    if orig_w <= limit_w && orig_h <= limit_h {
         return (orig_w, orig_h);
     }
-    let scale = (max_edge as f64) / ((orig_w.max(orig_h)) as f64);
+    let scale = ((limit_w as f64) / f64::from(orig_w))
+        .min((limit_h as f64) / f64::from(orig_h));
     let w = ((orig_w as f64 * scale).round() as u32).max(2);
     let h = ((orig_h as f64 * scale).round() as u32).max(2);
     (w & !1, h & !1)
@@ -151,6 +217,48 @@ pub fn preview_stream_dimensions(orig_w: u32, orig_h: u32) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Explicit preview output geometry: the box is fitted, never stretched.
+    #[test]
+    fn an_exact_box_preserves_source_aspect_instead_of_stretching() {
+        // 16:9 source into a 16:9 box: exact fit.
+        assert_eq!(
+            preview_stream_dimensions_with(3840, 2160, PreviewDecodeConfig::with_output_box(1920, 1080)),
+            (1920, 1080)
+        );
+        // 4:3 source LARGER than the box: fit by height => 1440x1080, NOT
+        // 1920x1080. This is the "no silent stretch" guarantee.
+        assert_eq!(
+            preview_stream_dimensions_with(3840, 2880, PreviewDecodeConfig::with_output_box(1920, 1080)),
+            (1440, 1080)
+        );
+        // The measured 486x272 box is not 16:9: fitting gives ~1920x1074,
+        // never a stretched 1920x1080.
+        let (w, h) = preview_stream_dimensions_with(
+            3840, 2160, PreviewDecodeConfig::with_output_box(486, 272)
+        );
+        assert!(w <= 486 && h <= 272, "must fit inside the box: {w}x{h}");
+        assert!(
+            (w as f64 / h as f64 - 16.0 / 9.0).abs() < 0.02,
+            "source aspect must survive: {w}x{h}"
+        );
+    }
+
+    #[test]
+    fn a_smaller_source_is_not_upscaled_into_the_box() {
+        // A source already inside the box in both axes is returned untouched.
+        assert_eq!(
+            preview_stream_dimensions_with(640, 360, PreviewDecodeConfig::with_output_box(1920, 1080)),
+            (640, 360)
+        );
+    }
+
+    #[test]
+    fn edge_only_configuration_keeps_the_historical_contract() {
+        let cfg = PreviewDecodeConfig::with_edge(1920);
+        assert_eq!(cfg.output_box, None);
+        assert_eq!(preview_stream_dimensions_with(3840, 2160, cfg), (1920, 1080));
+    }
 
     #[test]
     fn typed_decode_config_is_immutable_and_scoped() {

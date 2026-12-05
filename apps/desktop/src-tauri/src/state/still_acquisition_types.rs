@@ -153,6 +153,14 @@ impl StillDecode for ProviderStillDecode {
     }
 }
 
+/// True when two requests ask the decoder for the SAME cursor and source
+/// time. Such a request is REUSABLE, not OBSOLETE: the in-flight/completed
+/// decode produces exactly the pixels the newer request wants, so it must not
+/// be cancelled or rejected as stale.
+pub fn same_decode_target(a: &StillRequest, b: &StillRequest) -> bool {
+    a.provider_key == b.provider_key && a.source_ref == b.source_ref
+}
+
 pub fn is_older(a: &StillIdentity, b: &StillIdentity) -> bool {
     (a.generation, a.revision, a.request_id) < (b.generation, b.revision, b.request_id)
 }

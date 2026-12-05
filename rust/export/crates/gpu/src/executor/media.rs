@@ -154,16 +154,8 @@ impl RenderGraphExecutor {
                     // is one, and NO hard decode failure is recorded — the
                     // worker's underrun gate holds the last complete frame
                     // while the playback clock keeps moving.
-                    self.live_underruns += 1;
-                    // WHY the frame was missing — not just THAT it was.
                     //
-                    // The provider knows: how many source windows it holds,
-                    // whether the pool deferred a request, whether a window
-                    // was recycled, and the exact reason the last peek
-                    // missed. Without it the terminal could only say
-                    // "media-not-ready", and the reader had to guess whether
-                    // the decoder was dead, starved, mis-positioned, or
-                    // simply had no window for this source position.
+                    // WHY the frame was missing — not just THAT it was.
                     let diagnostics = provider.stream_diagnostics();
                     let diag_summary = match &diagnostics {
                         Some(d) => format!(
@@ -193,6 +185,53 @@ impl RenderGraphExecutor {
                         ),
                         None => "provider=diagnostics-unavailable".to_string(),
                     };
+
+                    // F6 — COLD-START BOUNDED FIRST-FRAME WAIT.
+                    // A mid-stream miss holds the last good frame (the hold
+                    // path above is correct and is NOT changed). A COLD decoder
+                    // has nothing to hold: it blanks immediately and loses the
+                    // race against a multi-hundred-ms first decode. Eligibility
+                    // is PER-CLIP publication history, not the provider-global
+                    // `frames_pushed` sum (which includes other clips' windows).
+                    // The peeks stay NON-BLOCKING
+                    // (`try_get_frame_for`) and each one returns immediately;
+                    // no blocking `get_frame` is ever issued on the live path.
+                    // The warm window NEVER blocks the render worker: one
+                    // bounded classification window per clip. While it is open
+                    // a cold miss returns the transparent placeholder at once
+                    // and the next tick peeks again; the off-loop warmer is
+                    // what actually primes the decoder. After the budget, the
+                    // miss is a normal underrun. Peeking stays NON-BLOCKING
+                    // (`try_get_frame_for`); no blocking `get_frame` is issued
+                    // on the live path. (Runtime evidence: a blocking warm
+                    // overshot its 500 ms budget to 2.06 s when the provider
+                    // briefly held its window lock, stalling the worker.)
+                    let never_produced = !self.cold_ever_published.contains(&hold_key);
+                    let mut warming_open = false;
+                    let mut warming_opened_now = false;
+                    let mut warming_timed_out = false;
+                    let mut warming_wait_us = 0u64;
+                    if never_produced && !self.cold_first_frame_wait.is_zero() {
+                        let (started, is_new) =
+                            match self.cold_wait_started.entry(hold_key.clone()) {
+                                std::collections::hash_map::Entry::Occupied(e) => {
+                                    (*e.get(), false)
+                                }
+                                std::collections::hash_map::Entry::Vacant(e) => {
+                                    (*e.insert(std::time::Instant::now()), true)
+                                }
+                            };
+                        warming_wait_us = started.elapsed().as_micros() as u64;
+                        warming_opened_now = is_new;
+                        if started.elapsed() < self.cold_first_frame_wait {
+                            warming_open = true;
+                        } else {
+                            warming_timed_out = true;
+                        }
+                    }
+
+                    // Always a timing outcome, never a hard decode failure.
+                    self.live_underruns += 1;
                     tracing::debug!(
                         target: "native_preview",
                         live_tick = live_tick,
@@ -208,20 +247,51 @@ impl RenderGraphExecutor {
                         return Ok(cached);
                     }
                     // Nothing to hold and nothing to show. The placeholder is
-                    // TRANSPARENT (not opaque black) so a composite that does
-                    // escape the worker's underrun gate degrades to "missing
-                    // layer", never to a wrong black picture.
-                    tracing::warn!(
-                        target: "native_preview",
-                        live_tick = live_tick,
-                        node = node_id,
-                        src = src,
-                        provider_key = provider_key,
-                        frame = frame_idx,
-                        local_ms = local_time_ms,
-                        diag = diag_summary.as_str(),
-                        "gpu.media-not-ready with no held frame; layer left empty (worker holds the last complete frame)",
-                    );
+                    // TRANSPARENT (not opaque black) so a composite that
+                    // escapes the underrun gate degrades to "missing layer",
+                    // never to a wrong black picture.
+                    if warming_open {
+                        if warming_opened_now {
+                            tracing::info!(
+                                target: "native_preview",
+                                live_tick = live_tick,
+                                node = node_id,
+                                src = src,
+                                provider_key = provider_key,
+                                frame = frame_idx,
+                                local_ms = local_time_ms,
+                                "gpu.media-warming (cold start; worker stays free)",
+                            );
+                        }
+                    } else if warming_timed_out {
+                        // One line per clip, not one per tick after expiry.
+                        if self.cold_warm_expired.insert(hold_key.clone()) {
+                            tracing::info!(
+                                target: "native_preview",
+                                live_tick = live_tick,
+                                node = node_id,
+                                src = src,
+                                provider_key = provider_key,
+                                frame = frame_idx,
+                                local_ms = local_time_ms,
+                                waited_us = warming_wait_us,
+                                diag = diag_summary.as_str(),
+                                "gpu.media-warming-timeout (cold decoder produced no first frame in budget; layer left empty)",
+                            );
+                        }
+                    } else {
+                        tracing::warn!(
+                            target: "native_preview",
+                            live_tick = live_tick,
+                            node = node_id,
+                            src = src,
+                            provider_key = provider_key,
+                            frame = frame_idx,
+                            local_ms = local_time_ms,
+                            diag = diag_summary.as_str(),
+                            "gpu.media-not-ready with no held frame; layer left empty (worker holds the last complete frame)",
+                        );
+                    }
                     return self.create_blank_texture(w, h);
                 }
             }
@@ -570,6 +640,10 @@ impl RenderGraphExecutor {
                 return;
             }
         }
+        // This clip has now produced a real decoded frame. From here on a
+        // miss is a mid-stream underrun (hold the last good frame), not a cold
+        // start — regardless of what OTHER clips did on the same provider.
+        self.cold_ever_published.insert(hold_key.clone());
         if let Some(old) = self.last_good_media.insert(hold_key.clone(), texture) {
             // A re-hold replaces the old texture: the old bytes leave the
             // running total. Recycle it into the EXISTING render-target pool
@@ -652,9 +726,20 @@ impl RenderGraphExecutor {
         self.last_good_media_order.clear();
         self.last_good_media_bytes = 0;
         self.held_media_accounting.set(0);
+        // A session boundary is a NEW cold start: forget old warm windows AND
+        // the old per-clip publication history (a new session has new cursors).
+        self.cold_wait_started.clear();
+        self.cold_ever_published.clear();
         // The readback ring holds buffers of the SAME device; drop them too
         // so a recreated device is not served the old device's buffers.
         self.readback_ring.clear();
+    }
+
+    /// How many cold-start warm windows have been opened this session.
+    /// One per clip; used by the limitation-1 regression (a cold clip on an
+    /// already-warm shared provider must still be classified cold).
+    pub fn cold_warm_window_count(&self) -> usize {
+        self.cold_wait_started.len()
     }
 
     /// How many "last good" media textures are currently held.

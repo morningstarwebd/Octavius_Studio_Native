@@ -6,3 +6,7 @@ modularization reports. `tools/source_path_deps.py` hardcodes
 informational directory; its literal was updated in this migration.
 
 These are reports about completed hygiene work, not active task queues.
+
+`engineering/EVIDENCE_FIRST_AUDIT_PROTOCOL.md` is the exception: an **active
+standard** defining how implementation completion is evidenced and audited
+(eight evidence states, runtime evidence tiers, required artifacts).

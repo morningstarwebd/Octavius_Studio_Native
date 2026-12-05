@@ -5,6 +5,7 @@
 
 import { useCallback } from "react";
 import { extractAudioOnly } from "@/features/editor/utils/media-extraction";
+import { resolveExtractedAudioWindow } from "./extracted-audio-window";
 import {
   engineStore,
   createTrack,
@@ -40,11 +41,46 @@ import {
 } from "@/features/editor/bridge/dispatch-facade";
 import { useUploads, useFolders, useMediaAssets, useShowUploadModal } from "@/features/editor/engine";
 import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
+import { invokeNative } from "@/features/editor/bridge/native-invoke";
 import { nativeFileUrl, preferredMediaSrc } from "@/features/editor/bridge/native-asset-url";
 import { driveNativeTransport } from "@/features/editor/player/native-transport-driver";
 import { driveNativeAudio } from "@/features/editor/player/native-audio-driver";
 import { refreshNativePreviewNow } from "@/features/editor/player/native-preview-scrub";
 import { getNativeTransport } from "@/features/editor/player/native-transport";
+
+/**
+ * Ordered native readiness for clips whose mirror was intentionally moved off
+ * the insertion await. A companion audio clip must not reach the Rust reducer
+ * before its video clip; this promise preserves that ordering while keeping
+ * the UI insertion prompt.
+ */
+const clipNativeReady = new Map<string, Promise<void>>();
+
+/**
+ * Record one timeline-readiness milestone.
+ *
+ * Previously these were `console.debug` only, which the app's BASIC logging
+ * level suppresses — so insertion latency was unmeasurable. This emits at
+ * `console.log` (always visible) AND forwards the value to the native
+ * instrumentation ring (`octavius_record_timeline_metric`), so the number is
+ * readable via `octavius_timeline_metrics` without a DevTools connection.
+ *
+ * Instrumentation only: it never blocks or alters the insertion path (the
+ * native call is fire-and-forget and its result is discarded).
+ */
+function recordTimelineMetric(stage: string, elapsedMs: number, id?: string): void {
+  const rounded = Math.round(elapsedMs * 1000) / 1000;
+  console.log(`[timeline-readiness] ${stage}`, { id: id ?? null, elapsedMs: rounded });
+  if (isNativeShell()) {
+    invokeNative("octavius_record_timeline_metric", {
+      stage,
+      elapsedMs: rounded,
+      clipId: id ?? null,
+    })?.catch(() => {
+      /* diagnostics must never disturb the edit */
+    });
+  }
+}
 
 export function useUploadStore() {
   const uploads = useUploads();
@@ -247,6 +283,7 @@ async function adoptExtractedAudioUrl(extracted: {
   assetId: string;
   durationSec?: number;
   sizeBytes?: number;
+  contentHash?: string;
   displayName: string;
 }> {
   if (!isNativeShell())
@@ -274,6 +311,7 @@ async function adoptExtractedAudioUrl(extracted: {
         ? imported.duration_ms / 1000
         : undefined,
     sizeBytes: imported.size_bytes ?? undefined,
+    contentHash: imported.content_hash ?? undefined,
     displayName: imported.source_name || imported.name || fileName,
   };
 }
@@ -298,6 +336,7 @@ export async function addFileToTimeline(
   // research-download, and direct imports. Fabricating duration/fps/dimensions
   // here is what mis-timed clips and mis-set project settings; the explicit
   // checks below decide what an unknown value means for each upload kind.
+  const insertionT0 = performance.now();
   console.log("[addFileToTimeline] upload:", upload.fileName, "type:", upload.type, "targetTrackId:", targetTrackId?.slice(0,6), "dropTimeMs:", dropTimeMs);
 
   // Resolve the clip's temporal extent. Stills use the documented hold
@@ -643,7 +682,44 @@ export async function addFileToTimeline(
   const nativeBatch: EditorCommand[] = [];
   if (createdNewTrack) nativeBatch.push(addTrack(track));
   nativeBatch.push(addClip(clip, track.id));
-  await dispatchEditorCommands(nativeBatch);
+
+  // The local leg of dispatchEditorCommands runs synchronously before it
+  // returns its native-mirror promise, so the clip is already visible and
+  // editable here. Waiting on the native mirror before returning made a
+  // 15-20s project/IPC round trip look like a slow clip insertion. Keep the
+  // ordered native batch (track before clip) but make preview readiness a
+  // separate, later milestone.
+  recordTimelineMetric("local-mutation-and-editability", performance.now() - insertionT0, clipId);
+  const nativeMirrorT0 = performance.now();
+  const nativeReady = dispatchEditorCommands(nativeBatch)
+    .then(() => {
+      recordTimelineMetric("native-mirror-ready", performance.now() - nativeMirrorT0, clipId);
+      void dispatchEditorCommand(selectClip(clipId));
+
+      // Reveal the new clip once Rust has it: move playhead + preview to the
+      // clip's start so an append that lands off-screen is immediately visible.
+      const seekTargetMs = finalFrom;
+      void dispatchEditorCommand({ type: "SET_PLAYHEAD", payload: { timeMs: seekTargetMs } } as any);
+      if (getNativeTransport()?.playing !== true) {
+        void driveNativeTransport({ type: "seek", timeMs: seekTargetMs });
+        void driveNativeAudio({ type: "seek", timeMs: seekTargetMs });
+        refreshNativePreviewNow();
+      }
+      recordTimelineMetric("preview-reveal", performance.now() - nativeMirrorT0, clipId);
+      window.dispatchEvent(
+        new CustomEvent("timeline-preview-ready", {
+          detail: { clipId, seekTargetMs },
+        })
+      );
+    })
+    .catch((error) => {
+      console.warn("[timeline-readiness] native mirror failed for clip", clipId, error);
+    });
+  recordTimelineMetric("native-dispatch-sync", performance.now() - nativeMirrorT0, clipId);
+  clipNativeReady.set(clipId, nativeReady);
+  void nativeReady.finally(() => {
+    clipNativeReady.delete(clipId);
+  });
 
   // Extend sequence duration when the new clip exceeds the current bounds.
   // Use skipHistory so the undo stack stays clean (LOAD_PROJECT is otherwise undoable).
@@ -685,26 +761,7 @@ export async function addFileToTimeline(
     }
   }
 
-  void dispatchEditorCommand(selectClip(clipId));
-
-  // Reveal the new clip: move playhead + preview to the clip's start so a
-  // plus-button append that lands off-screen is immediately visible. This
-  // was the core UX gap where "nothing happens" — the clip was at the track
-  // end, the playhead stayed at the old position, and the preview showed
-  // stale content.
-  const seekTargetMs = finalFrom;
-  void dispatchEditorCommand({ type: "SET_PLAYHEAD", payload: { timeMs: seekTargetMs } } as any);
-  // Native parity: the reveal above only moves the web playhead. Drive the
-  // native clock to the same position so the engine, audio, and paused
-  // native preview follow the new clip instead of keeping stale truth.
-  // While playing the live stream self-heals from the invalidated snapshot,
-  // so only paused inserts need an explicit seek + refresh.
-  if (getNativeTransport()?.playing !== true) {
-    void driveNativeTransport({ type: "seek", timeMs: seekTargetMs });
-    void driveNativeAudio({ type: "seek", timeMs: seekTargetMs });
-    refreshNativePreviewNow();
-  }
-
+  recordTimelineMetric("insertion-returned", performance.now() - insertionT0, clipId);
   return { success: true, error: null, clipId };
 }
 
@@ -795,6 +852,8 @@ export async function addVideoWithAudioExtraction(
     let adoptedDisplayName: string | undefined;
     let adoptedDurationSec: number | undefined;
     let adoptedSizeBytes: number | undefined;
+    let adoptedContentHash: string | undefined;
+    const audioPrepT0 = performance.now();
 
     const nativeSourcePath =
       upload.nativePath ||
@@ -824,6 +883,11 @@ export async function addVideoWithAudioExtraction(
               ? nativeImport.duration_ms / 1000
               : sourceDurationSec;
           adoptedSizeBytes = nativeImport.size_bytes ?? 0;
+          adoptedContentHash = nativeImport.content_hash ?? undefined;
+          recordTimelineMetric("audio-ready", performance.now() - audioPrepT0, extractedAudioAssetId);
+          window.dispatchEvent(
+            new CustomEvent("timeline-audio-ready", { detail: { assetId: extractedAudioAssetId } })
+          );
         }
       } catch (nativeErr) {
         console.warn(
@@ -879,6 +943,7 @@ export async function addVideoWithAudioExtraction(
       adoptedDisplayName = adopted.displayName;
       adoptedDurationSec = adopted.durationSec ?? sourceDurationSec;
       adoptedSizeBytes = adopted.sizeBytes ?? 0;
+      adoptedContentHash = adopted.contentHash;
     }
 
     // Re-fetch state: the user may have deleted the video clip (or the whole
@@ -914,6 +979,12 @@ export async function addVideoWithAudioExtraction(
       kind: "audio",
       duration: finalDurationSec,
       nativePath: extractedAudioNativePath,
+      // F3 step 2: the reducer replaces by id, so the mirror must carry the
+      // storage identity or it would wipe the natively registered fields.
+      // Extracted WAVs are always managed ingests.
+      storageMode: "managed",
+      ...(adoptedContentHash ? { contentHash: adoptedContentHash } : {}),
+      ...(adoptedSizeBytes ? { sizeBytes: adoptedSizeBytes } : {}),
     };
     void dispatchEditorCommand(addMediaAssetCmd(wavAsset));
     void dispatchEditorCommand(
@@ -933,6 +1004,16 @@ export async function addVideoWithAudioExtraction(
       } as UploadedFile),
     );
 
+    // Item 4A: the extracted WAV covers only [sourceIn, sourceOut), so its own
+    // sample zero is the source in-point. `trim` is media-relative in every
+    // consumer (mixer, AudioSession, waveform) — writing the source in-point
+    // here would seek `in_ms` into a file that already starts there. Keep
+    // display aligned to the video; use the WAV's probed length as its source.
+    const audioWindow = resolveExtractedAudioWindow({
+      displayFromMs: videoStartMs,
+      displayToMs: videoEndMs,
+      assetDurationMs: adoptedDurationSec != null ? adoptedDurationSec * 1000 : null,
+    });
     const audioClipId = nanoid();
     const audioClip: Clip = {
       id: audioClipId,
@@ -943,11 +1024,11 @@ export async function addVideoWithAudioExtraction(
       // reopen/probe accounting for both clips.
       assetId: extractedAudioAssetId,
       name: upload.fileName,
-      display: { from: videoStartMs, to: videoEndMs },
-      trim: { from: sourceRange.sourceInMs, to: sourceRange.sourceOutMs },
-      sourceDuration: sourceDurationSec,
-      insertionIn: sourceRange.sourceInMs,
-      insertionOut: sourceRange.sourceOutMs,
+      display: audioWindow.display,
+      trim: audioWindow.trim,
+      sourceDuration: audioWindow.sourceDurationSec,
+      insertionIn: audioWindow.insertionIn,
+      insertionOut: audioWindow.insertionOut,
       transform: {
         x: 0, y: 0, scaleX: 1, scaleY: 1,
         rotate: 0, opacity: 1, flipX: false, flipY: false,
@@ -970,9 +1051,14 @@ export async function addVideoWithAudioExtraction(
       effectIds: [],
       keyframeIds: [],
       metadata: {
-        duration: sourceDurationSec,
+        duration: audioWindow.sourceDurationSec,
       },
     };
+
+    // Audio preparation was deliberately backgrounded, but the companion
+    // clip must not reach the native reducer before its video clip mirror.
+    const videoNativeReady = videoClipId ? clipNativeReady.get(videoClipId) : undefined;
+    if (videoNativeReady) await videoNativeReady;
 
     void dispatchEditorCommand(addClip(audioClip, audioTrack.id));
     // Link the video clip to its audio companion via linkGroupId
@@ -1246,6 +1332,17 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
           height,
           fps,
           nativePath: storedPath,
+          // F3 step 2: carry the shell-decided storage identity (the reducer
+          // replaces by id — omitting these would wipe the native fields).
+          ...(imported.storage_mode === "linked"
+            ? { storageMode: "linked" as const }
+            : imported.storage_mode === "managed"
+              ? { storageMode: "managed" as const }
+              : {}),
+          ...(imported.content_hash
+            ? { contentHash: imported.content_hash }
+            : {}),
+          ...(sizeBytes !== undefined ? { sizeBytes } : {}),
         };
         void dispatchEditorCommand(addMediaAssetCmd(mediaAsset));
 

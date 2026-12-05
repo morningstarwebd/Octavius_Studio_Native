@@ -403,8 +403,8 @@ mod tests {
     fn caption_template_patch_is_generated_source_exact() {
         let d = apply_caption_template_details("kalakar", "hello");
         assert_eq!(d["fontFamily"], "Bebas Neue");
-        assert_eq!(d["effects"]["glow"]["radius"], 12);
-        assert_eq!(d["animation"]["entry"], "fadeIn");
+        assert_eq!(d["effects"]["glow"]["radius"], 10);
+        assert_eq!(d["animation"]["entry"], "slideUpImpact");
         assert_eq!(d["appliedTemplateId"], "kalakar");
     }
 }

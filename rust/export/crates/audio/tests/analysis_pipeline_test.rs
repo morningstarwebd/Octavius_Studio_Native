@@ -150,6 +150,85 @@ fn bounded_waveform_decode_matches_whole_file_across_a_window_boundary() {
 }
 
 #[test]
+fn range_waveform_decode_matches_whole_file_over_the_same_window() {
+    let dir = temp_dir("waveform-range");
+    let path = dir.join("long.wav");
+    let seconds = 34usize;
+    write_wav16(&path, &tone(seconds * SR as usize, 440.0, 0.5, 0), SR);
+
+    let (range, rate, start_sec) =
+        ner_audio::analysis::decode_range_to_waveform(&path, 10.0, 30.0, 16, &|| false)
+            .expect("range waveform");
+    assert_eq!(rate, SR);
+    assert!((start_sec - 10.0).abs() < 1e-6);
+
+    let whole = ner_audio::analysis::decode_file_to_pcm(&path).expect("whole pcm");
+    let whole_level =
+        ner_audio::analysis::waveform::waveform_level(&whole.channels, whole.frames, 16 * seconds);
+    let oracle = ner_audio::analysis::waveform::slice_and_merge(
+        &whole_level,
+        (10.0 * SR as f64) as usize,
+        (30.0 * SR as f64) as usize,
+        16 * 20,
+    );
+
+    assert!(
+        (range.frames as f64 - 20.0 * SR as f64).abs() < SR as f64 * 0.1,
+        "range covered {} frames",
+        range.frames
+    );
+    assert!(!range.buckets.is_empty());
+
+    // The range grid is range-relative and the oracle grid is source-relative,
+    // so compare both folded to the same coarse count.
+    let fold = |lvl: &ner_audio::analysis::waveform::WaveformLevel, n: usize| {
+        ner_audio::analysis::waveform::slice_and_merge(lvl, 0, lvl.frames, n)
+    };
+    let got = fold(&range, 64);
+    let want = fold(&oracle, 64);
+    assert_eq!(got.buckets.len(), want.buckets.len());
+    for (i, (g, w)) in got.buckets.iter().zip(want.buckets.iter()).enumerate() {
+        assert!((g.peak - w.peak).abs() < 0.02, "bucket {i}: {} vs {}", g.peak, w.peak);
+    }
+}
+
+#[test]
+fn range_waveform_decode_reads_only_the_requested_span() {
+    let dir = temp_dir("waveform-range-bounded");
+    let path = dir.join("long.wav");
+    let seconds = 40usize;
+    write_wav16(&path, &tone(seconds * SR as usize, 440.0, 0.5, 0), SR);
+
+    let (range, _rate, _start) =
+        ner_audio::analysis::decode_range_to_waveform(&path, 0.0, 5.0, 16, &|| false)
+            .expect("range waveform");
+    let covered = range.frames as f64 / SR as f64;
+    assert!((covered - 5.0).abs() < 0.5, "covered {covered}s, expected ~5s");
+    assert!(
+        covered < seconds as f64 / 2.0,
+        "a 5 s window must not decode the {seconds} s file"
+    );
+}
+
+#[test]
+fn range_waveform_decode_is_cancellable_between_windows() {
+    let dir = temp_dir("waveform-range-cancel");
+    let path = dir.join("long.wav");
+    let seconds = 40usize;
+    write_wav16(&path, &tone(seconds * SR as usize, 440.0, 0.5, 0), SR);
+
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let cancel = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 1;
+    let err = ner_audio::analysis::decode_range_to_waveform(&path, 0.0, 40.0, 16, &cancel)
+        .expect_err("cancelled range decode");
+    assert!(format!("{err:#}").contains("cancelled"), "{err:#}");
+    assert!(
+        calls.load(std::sync::atomic::Ordering::Relaxed) >= 2,
+        "cancel must be observed after the first window"
+    );
+}
+
+#[test]
 fn decimated_pcm_bounds_a_long_file_without_decoding_it_whole() {
     let dir = temp_dir("decimate");
     let path = dir.join("tone.wav");

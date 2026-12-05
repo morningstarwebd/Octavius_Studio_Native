@@ -80,6 +80,9 @@ fn test_valid_clean_merge_publishes_successfully() {
         native_path: Some("/media/footage/extra.mp4".to_string()),
         source_url: None,
         provenance: None,
+        storage_mode: None,
+        content_hash: None,
+        size_bytes: None,
     });
     let s_main = engine.save_version(&p_main, Some("Add Extra Clip".into()), None, None).unwrap();
 
