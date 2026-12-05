@@ -14,13 +14,29 @@ static IMPORT_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 #[test]
 fn ingest_and_import_timing_hooks_exist_in_source_order() {
-    // Source scan: the timing hooks must exist at the real sites, and the
-    // stage order (hash → copy) must be unchanged by instrumentation.
+    // PRA-12: validate the CURRENT single-pass invariant (Item 4B), not the
+    // retired two-pass hash-then-copy structure. The invariant: source bytes
+    // are read exactly once by `copy_and_hash_staged` (hash folded into the
+    // staged copy), so `timing.hash_us` stays 0 and there is no separate
+    // source-hash pass in asset_store. A regression to two passes trips
+    // these assertions; the behavioral half (hash correctness, dedupe,
+    // timing fields) is covered in asset_store's own tests.
     let asset_store =
         include_str!("../../../../../rust/engine/crates/octavius-app/src/asset_store.rs");
-    let hash = asset_store.find("let hash_t0 = Instant::now()").unwrap();
-    let copy = asset_store.find("let copy_t0 = Instant::now()").unwrap();
-    assert!(hash < copy, "hash must be measured before copy");
+    assert!(asset_store.contains("fn copy_and_hash_staged"), "single-pass staged copy+hash must exist");
+    assert_eq!(
+        asset_store.matches("copy_and_hash_staged(source").count(),
+        2,
+        "exactly one definition + one call site may exist (found a second staged pass?)"
+    );
+    assert!(
+        !asset_store.contains("sha256_of_file("),
+        "asset_store must not re-hash the source in a separate pass"
+    );
+    assert!(
+        asset_store.contains("timing.hash_us = 0"),
+        "single-pass timing contract: hash time folds into copy_us"
+    );
     assert!(asset_store.contains("pub struct IngestTiming"));
     assert!(asset_store.contains("ingest_media_file_as_timed"));
 
