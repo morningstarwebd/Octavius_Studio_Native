@@ -783,6 +783,8 @@ pub(crate) fn commit_staged_import(
         path: imported.path,
         size_bytes: imported.size_bytes,
         mime: mime_for_extension(&ext).into(),
+        storage_mode: imported.storage_mode.as_str().to_string(),
+        content_hash: imported.hash.clone(),
     })
 }
 
