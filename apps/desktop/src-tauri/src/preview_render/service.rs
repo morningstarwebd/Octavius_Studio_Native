@@ -219,10 +219,26 @@ impl PreviewRenderService {
         cache_root: std::path::PathBuf,
         free_space: Option<FreeSpaceProbe>,
     ) -> Result<Self, String> {
+        let t0 = std::time::Instant::now();
         let ffmpeg = ner_decoder::find_ffmpeg().map_err(|e| format!("ffmpeg: {e}"))?;
+        eprintln!(
+            "[preview-service-timing] find_ffmpeg_ms={}",
+            t0.elapsed().as_millis()
+        );
+        let t = std::time::Instant::now();
         let ffprobe = ner_decoder::find_ffprobe().map_err(|e| format!("ffprobe: {e}"))?;
+        eprintln!(
+            "[preview-service-timing] find_ffprobe_ms={}",
+            t.elapsed().as_millis()
+        );
+        let t = std::time::Instant::now();
         let mut store = PreviewArtifactStore::open(cache_root, CachePolicy::default())
             .map_err(|e| format!("preview store: {e}"))?;
+        eprintln!(
+            "[preview-service-timing] store_open_ms={}",
+            t.elapsed().as_millis()
+        );
+        let t = std::time::Instant::now();
         if let Some(probe) = free_space {
             store = store.with_free_space_probe(probe);
         }
@@ -247,8 +263,17 @@ impl PreviewRenderService {
                 return Err(format!("preview store reconcile failed: {error}"));
             }
         }
+        eprintln!(
+            "[preview-service-timing] reconcile_ms={}",
+            t.elapsed().as_millis()
+        );
+        let t = std::time::Instant::now();
         let store = Arc::new(store);
         let status = StatusBroadcaster::start(app.clone());
+        eprintln!(
+            "[preview-service-timing] status_broadcast_ms={}",
+            t.elapsed().as_millis()
+        );
         let shared = Arc::new(PreviewRenderShared {
             app: app.clone(),
             ffmpeg,
@@ -266,6 +291,7 @@ impl PreviewRenderService {
             gate: Gate::default(),
         });
 
+        let t = std::time::Instant::now();
         // ONE bake worker (chunks are sequential resources; a second worker
         // would just double GPU queue pressure).
         let worker_shared = shared.clone();
@@ -280,6 +306,11 @@ impl PreviewRenderService {
             .name("preview-render-reader".into())
             .spawn(move || super::reader::run(reader_shared))
             .map_err(|e| format!("spawn reader worker: {e}"))?;
+        eprintln!(
+            "[preview-service-timing] worker_spawns_ms={} total_ms={}",
+            t.elapsed().as_millis(),
+            t0.elapsed().as_millis()
+        );
 
         Ok(Self { shared })
     }
