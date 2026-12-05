@@ -226,6 +226,10 @@ macro_rules! octavius_registered_commands {
         octavius_cache_invalidate,
         octavius_cache_tier,
         octavius_perf_snapshot,
+        octavius_media_slot_metrics,
+        octavius_timeline_metrics,
+        octavius_record_timeline_metric,
+        octavius_media_slot_metrics_reset,
             octavius_preview_diag,
         octavius_preview_decode_diagnosis,
         octavius_matte_stage_begin,
@@ -447,7 +451,18 @@ pub fn run() {
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()))
             .unwrap_or_default();
-        crate::gstreamer_runtime::configure_and_init(&exe_dir)?;
+        // A stable registry file keeps the expensive first plugin scan from
+        // repeating on every launch. An explicit operator override still wins.
+        let gst_registry_path = app
+            .path()
+            .app_data_dir()
+            .ok()
+            .map(|dir| dir.join("gstreamer").join("registry.bin"));
+        crate::gstreamer_runtime::configure_and_init(
+            &exe_dir,
+            gst_registry_path.as_deref(),
+        )?;
+        probe_setup.stage(Stage::GstConfigured);
         tracing::info!(
             target: "octavius_shell",
             "GStreamer initialized as the exclusive preview video decoder"
@@ -466,6 +481,18 @@ pub fn run() {
                 tracing::info!(target: "octavius_shell", "[STORAGE] Canonical assets_base initialized to AppData: {}", base.display());
             }
         }
+        // The pinned FFmpeg pair is fully validated once and its metadata
+        // identity cached here. Without this, every debug startup re-hashes
+        // two 101 MB binaries in software (measured 17.5 s).
+        if let Some(cache) = app
+            .path()
+            .app_data_dir()
+            .ok()
+            .map(|dir| dir.join("ffmpeg-validation.cache"))
+        {
+            std::env::set_var("OCTAVIUS_FFMPEG_VALIDATION_CACHE", cache);
+        }
+        probe_setup.stage(Stage::AppDataReady);
         tracing::info!(
             target: "octavius_shell",
             "[PROCESS] Octavius Studio startup PID={} (watcher safe)",
@@ -478,6 +505,7 @@ pub fn run() {
         // free reports `Normal` and every subsystem behaves as if nothing is
         // wrong. One 500 ms thread, one syscall per tick.
         resource_governor::start();
+        probe_setup.stage(Stage::GovernorStarted);
 
         // Phase 0 resource telemetry is opt-in and instrumentation-only.
         if std::env::var_os(resource_telemetry::RESOURCE_ENV).is_some() {
@@ -513,6 +541,7 @@ pub fn run() {
                 "LOCALAPPDATA unresolved: Preview Render unavailable"
             );
         }
+        probe_setup.stage(Stage::PreviewServiceBound);
         spawn_playback_clock(app.handle().clone());
         spawn_render_loop(app.handle().clone());
         // The Chromium browser is owned by BrowserHost::ensure; nothing here
