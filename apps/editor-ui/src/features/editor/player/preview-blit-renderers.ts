@@ -111,8 +111,25 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
 }
 `;
 
+/**
+ * Stage D diagnostic hook (restored under PRA-12): reports the duration of
+ * the texture-upload enqueue inside `uploadRgba`, microseconds. Null by
+ * default — the hot path then costs one null check and no clock reads.
+ * The presentation canvas sets it only while a trace sample is active.
+ *
+ * Contract note: `bf770f32e` eliminated the CPU row-padding copy this hook
+ * originally measured (the upload is now tightly packed), so the measured
+ * segment is the `writeTexture` enqueue that replaced it. The field name
+ * `padding_us` in presentation-trace is retained for schema compatibility;
+ * see presentation-trace.ts.
+ */
+let paddingTimingSink: ((us: number) => void) | null = null;
+export function setPaddingTimingSink(sink: ((us: number) => void) | null): void {
+	paddingTimingSink = sink;
+}
+
 /** Row-aligned upload: WebGPU requires bytesPerRow % 256 == 0. */
-function uploadRgba(
+export function uploadRgba(
 	device: GPUDevice,
 	texture: GPUTexture,
 	w: number,
@@ -120,6 +137,7 @@ function uploadRgba(
 	pixels: Uint8Array,
 ): void {
 	const bytesPerRow = w * 4;
+	const paddingT0 = paddingTimingSink ? performance.now() : 0;
 	// GPUQueue.writeTexture accepts tightly packed rows.
 	device.queue.writeTexture(
 		{ texture },
@@ -127,6 +145,7 @@ function uploadRgba(
 		{ offset: 0, bytesPerRow, rowsPerImage: h },
 		{ width: w, height: h },
 	);
+	if (paddingTimingSink) paddingTimingSink((performance.now() - paddingT0) * 1000);
 }
 
 /**
