@@ -97,6 +97,9 @@ fn genuinely_foreign_identity_is_reported() {
             native_path: Some(r"C:\projects\project-aaa111bbb\assets\c.mp4".to_string()),
             source_url: None,
             provenance: None,
+            storage_mode: None,
+            content_hash: None,
+            size_bytes: None,
         }],
     );
     project.id = "active-id".to_string();
@@ -128,6 +131,9 @@ fn media_assets_foreign_identity_is_reported() {
             native_path: Some(r"C:\projects\project-ce4971b203de4f99ae85c\assets\c.mp4".to_string()),
             source_url: None,
             provenance: None,
+            storage_mode: None,
+            content_hash: None,
+            size_bytes: None,
         }],
     );
     let mut project = project;
