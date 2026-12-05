@@ -259,20 +259,39 @@ pub async fn run_export_job(
         log(sink, &job_id, None, "preflight", Level::Warning, w.clone());
     }
 
-    // ── Phase 0b: transition policy — DEGRADE + loud warn, never silent ──
-    for t in &project.transitions {
-        if let Err(msg) = ner_evaluation::validate_transition_supported(&t.kind) {
-            log(
-                sink,
-                &job_id,
-                None,
-                "capability",
-                Level::Warning,
-                format!(
-                    "[TRANSITION-DEGRADE] id={} kind={} unsupported: {}. Continuing with fallback.",
-                    t.id, t.kind, msg
-                ),
-            );
+    // ── Phase 0b: transition policy — FAIL CLOSED (PRA-03) ─────────────
+    // A transition that is not parity-verified for export rejects the job
+    // here, before any frame renders or any output is promoted. Substituting
+    // cross-dissolve (the old DEGRADE policy) silently delivered a different
+    // edit than the user made. The shared gate lives in
+    // `export_transition_blockers` so preflight and dispatch cannot disagree;
+    // preview behavior is untouched.
+    {
+        let blockers = ner_evaluation::export_transition_blockers(
+            project.transitions.iter().map(|t| {
+                let location_ms = project
+                    .clips
+                    .iter()
+                    .find(|c| c.id == t.outgoing_clip_id)
+                    .map(|c| c.display.from);
+                (t.id.as_str(), t.kind.as_str(), location_ms)
+            }),
+        );
+        if !blockers.is_empty() {
+            for b in &blockers {
+                log(
+                    sink,
+                    &job_id,
+                    None,
+                    "capability",
+                    Level::Error,
+                    format!("[TRANSITION-REJECT] {b}"),
+                );
+            }
+            return Err(ExportError::PreflightBlocked(format!(
+                "unsupported transition(s) cannot be exported faithfully: {}",
+                blockers.join("; ")
+            )));
         }
     }
 
@@ -319,42 +338,83 @@ pub async fn run_export_job(
             )
         })
         .unwrap_or((48_000, 2));
-    let mixed_audio = {
+    // PRA-02: audio is rendered in bounded windows straight to a temp raw
+    // file (disk-backed, constant RAM), then handed to the muxer as an
+    // input file — exactly the bytes the whole-timeline mix + slice used to
+    // produce, without ever materializing whole-timeline PCM. The renderer
+    // applies the export-window slice internally (G-A semantics preserved:
+    // absolute-timeline placement, both-ends trimmed to the marked range).
+    struct TempAudioFile(std::path::PathBuf);
+    impl Drop for TempAudioFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let audio_temp: Option<TempAudioFile>;
+    let mut audio_stats = ner_audio::StreamingAudioStats {
+        frames_written: 0,
+        windows: 0,
+        total_virtual_samples: 0,
+        duration_secs: 0.0,
+    };
+    if config.as_ref().is_some_and(|c| !c.audio.enabled) {
+        audio_temp = None;
+    } else {
         let _timer = crate::profile::StageGuard::new("audio_mix");
-        if config.as_ref().is_some_and(|c| !c.audio.enabled) {
-            ner_audio::MixedAudio {
-                sample_rate: audio_rate,
-                channels: audio_channels,
-                samples: Vec::new(),
-                duration_secs: 0.0,
-            }
-        } else {
-            match AudioMixer::new(audio_rate, audio_channels).render_audio(&snapshot, &assets_dir) {
-                Ok(m) => m,
-                Err(e) => {
-                    log(
-                        sink,
-                        &job_id,
-                        None,
-                        "audio",
-                        Level::Error,
-                        format!("mix failed: {e}"),
-                    );
-                    return Err(ExportError::AudioMix(e.to_string()));
+        use std::io::Write as _;
+        let raw_path = std::env::temp_dir()
+            .join("native-export")
+            .join(format!("audio-stream-{job_id}.f32le"));
+        if let Some(parent) = raw_path.parent() {
+            std::fs::create_dir_all(parent).map_err(ExportError::Io)?;
+        }
+        let file = std::fs::File::create(&raw_path).map_err(ExportError::Io)?;
+        let mut writer = std::io::BufWriter::new(file);
+        let mixer = AudioMixer::new(audio_rate, audio_channels);
+        let stats = mixer.render_audio_streaming(
+            &snapshot,
+            &assets_dir,
+            Some((start_frame, u64::from(snapshot.end_frame), fps)),
+            ner_audio::AUDIO_EXPORT_WINDOW_FRAMES,
+            &|| cancel.is_cancelled(),
+            &mut |chunk: &[f32]| {
+                let mut bytes = Vec::with_capacity(chunk.len() * 4);
+                for s in chunk {
+                    bytes.extend_from_slice(&s.to_le_bytes());
+                }
+                writer
+                    .write_all(&bytes)
+                    .map_err(|e| anyhow::anyhow!(e))
+            },
+        );
+        drop(writer);
+        match stats {
+            Ok(st) => {
+                audio_stats = st;
+                if st.frames_written > 0 {
+                    audio_temp = Some(TempAudioFile(raw_path));
+                } else {
+                    let _ = std::fs::remove_file(&raw_path);
+                    audio_temp = None;
                 }
             }
+            Err(e) => {
+                let _ = std::fs::remove_file(&raw_path);
+                if cancel.is_cancelled() {
+                    return Err(ExportError::Cancelled);
+                }
+                log(
+                    sink,
+                    &job_id,
+                    None,
+                    "audio",
+                    Level::Error,
+                    format!("mix failed: {e}"),
+                );
+                return Err(ExportError::AudioMix(e.to_string()));
+            }
         }
-    };
-    // G-A: the mixer places clips at ABSOLUTE timeline times
-    // (`clip.display.from / 1000`), so a marked window starting at
-    // `start_frame` would otherwise mux audio that begins at timeline 0 —
-    // pre-mark content leaking in and a duration longer than the video.
-    // Slice the interleaved mix to exactly the rendered window on BOTH ends.
-    // A window starting at 0 still needs its tail trimmed: the mixer renders
-    // the whole timeline, so a bounded work area would otherwise produce a
-    // longer audio stream and a container duration beyond the requested range.
-    let mixed_audio =
-        slice_audio_to_window(mixed_audio, start_frame, u64::from(snapshot.end_frame), fps);
+    }
     if cancel.is_cancelled() {
         return Err(ExportError::Cancelled);
     }
@@ -599,17 +659,17 @@ pub async fn run_export_job(
     let stream_encode = !muxer.is_sequence();
     let mut stream: Option<ner_muxer::StreamHandle> = if stream_encode {
         Some(
-            muxer
-                .begin_stream(
-                    Some((
-                        &mixed_audio.samples,
-                        mixed_audio.sample_rate,
-                        mixed_audio.channels,
-                    )),
+            match &audio_temp {
+                Some(f) => muxer.begin_stream_with_audio_file(
+                    &f.0,
+                    audio_rate,
+                    audio_channels,
                     &work_str,
                     false,
-                )
-                .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?,
+                ),
+                None => muxer.begin_stream(None, &work_str, false),
+            }
+            .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?,
         )
     } else {
         None
@@ -831,16 +891,25 @@ pub async fn run_export_job(
     let mux_result = {
         let _timer = crate::profile::StageGuard::new("mux_and_encode");
         if native_backend.is_some() {
-            muxer
-                .mux_preencoded(
+            match &audio_temp {
+                Some(f) => muxer.mux_preencoded_with_audio_file(
                     &native_packets,
-                    Some(&mixed_audio.samples),
-                    mixed_audio.sample_rate,
-                    mixed_audio.channels,
+                    &f.0,
+                    audio_rate,
+                    audio_channels,
                     &work_str,
                     Some(cancel),
-                )
-                .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
+                ),
+                None => muxer.mux_preencoded(
+                    &native_packets,
+                    None,
+                    audio_rate,
+                    audio_channels,
+                    &work_str,
+                    Some(cancel),
+                ),
+            }
+            .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
         } else {
         match stream.take() {
             Some(handle) => handle
@@ -849,16 +918,25 @@ pub async fn run_export_job(
                 .map_err(|e| ExportError::Mux(MuxError::Backend(format!("{e:#}")))),
             None => {
                 let frames = encoder.take_frames();
-                muxer
-                    .mux(
+                match &audio_temp {
+                    Some(f) => muxer.mux_with_audio_file(
                         &frames,
-                        Some(&mixed_audio.samples),
-                        mixed_audio.sample_rate,
-                        mixed_audio.channels,
+                        &f.0,
+                        audio_rate,
+                        audio_channels,
                         &work_str,
                         Some(cancel),
-                    )
-                    .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
+                    ),
+                    None => muxer.mux(
+                        &frames,
+                        None,
+                        audio_rate,
+                        audio_channels,
+                        &work_str,
+                        Some(cancel),
+                    ),
+                }
+                .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
             }
         }
         }
@@ -894,7 +972,7 @@ pub async fn run_export_job(
                 fps,
                 total_ms,
                 expected_frames: total_frames as u64,
-                expect_audio: !mixed_audio.samples.is_empty(),
+                expect_audio: audio_stats.frames_written > 0,
             },
         )
         .await?;
@@ -1189,6 +1267,126 @@ mod tests {
             !out.exists(),
             "a blocked export must not leave any output behind"
         );
+    }
+
+    /// PRA-03: an unverified/unknown transition kind must REJECT the export
+    /// in preflight — before any output exists — never degrade to
+    /// cross-dissolve and report success. The error must name the transition.
+    #[tokio::test]
+    async fn unverified_transition_rejected_in_preflight_without_output() {
+        let dir = std::env::temp_dir().join("ner-pra03-reject");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut snapshot = snapshot_with_clips(
+            vec![
+                clip_with_src("c1", "video", "v1", "a.mp4", &[], 0.0, 1000.0),
+                clip_with_src("c2", "video", "v1", "b.mp4", &[], 500.0, 1500.0),
+            ],
+            vec![video_track()],
+            45,
+            1500.0,
+            64,
+            36,
+        );
+        snapshot.transitions.push(ner_protocol::snapshot::ExportTransition {
+            id: "t-bad".into(),
+            kind: "future-kind-xyz".into(),
+            family: String::new(),
+            shader: String::new(),
+            outgoing_clip_id: "c1".into(),
+            incoming_clip_id: Some("c2".into()),
+            duration_ms: 500.0,
+            alignment: "center".into(),
+            easing: "linear".into(),
+            params: Default::default(),
+            resolved_controls: Default::default(),
+            reverse: false,
+            placement: Some("BETWEEN".into()),
+        });
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+        let out = dir.join("pra03-reject-out.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "pra03-reject".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(64, 36, 30),
+            config: None,
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+            matte_provider: None,
+        };
+        let err = run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect_err("unverified transition must reject the export");
+        let msg = format!("{err:#}");
+        // Either preflight layer may be the one to reject (capability checker
+        // for kinds with no backend implementation; Phase 0b gate for
+        // implemented-but-unverified kinds) — both fail closed and name it.
+        assert!(
+            msg.contains("UNSUPPORTED_TRANSITION") || msg.contains("[UNSUPPORTED]"),
+            "must carry the gate reason: {msg}"
+        );
+        assert!(msg.contains("t-bad"), "must name the transition id: {msg}");
+        assert!(msg.contains("future-kind-xyz"), "must name the kind: {msg}");
+        assert!(
+            !out.exists(),
+            "a rejected export must not publish a misleading final output"
+        );
+    }
+
+    /// PRA-03: a parity-verified transition (cross-dissolve) still exports.
+    #[tokio::test]
+    async fn verified_cross_dissolve_transition_exports() {
+        require_ffmpeg();
+        let dir = std::env::temp_dir().join("ner-pra03-ok");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (video_src, _audio_src) = generate_av_fixtures(&dir);
+        let src = video_src.to_string_lossy().into_owned();
+        let mut snapshot = snapshot_with_clips(
+            vec![
+                clip_with_src("c1", "video", "v1", &src, &[], 0.0, 1000.0),
+                clip_with_src("c2", "video", "v1", &src, &[], 500.0, 1500.0),
+            ],
+            vec![video_track()],
+            45,
+            1500.0,
+            64,
+            36,
+        );
+        snapshot.transitions.push(ner_protocol::snapshot::ExportTransition {
+            id: "t-ok".into(),
+            kind: "cross-dissolve".into(),
+            family: "blend".into(),
+            shader: "cross-dissolve".into(),
+            outgoing_clip_id: "c1".into(),
+            incoming_clip_id: Some("c2".into()),
+            duration_ms: 500.0,
+            alignment: "center".into(),
+            easing: "linear".into(),
+            params: Default::default(),
+            resolved_controls: Default::default(),
+            reverse: false,
+            placement: Some("BETWEEN".into()),
+        });
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+        let out = dir.join("pra03-ok-out.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "pra03-ok".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(64, 36, 30),
+            config: None,
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+            matte_provider: None,
+        };
+        run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect("verified cross-dissolve must export");
+        assert!(out.is_file(), "verified-transition export must publish output");
     }
 
     /// STAGE 4A (negative control): an UNRESOLVABLE source entirely outside
