@@ -547,3 +547,283 @@ async fn held_media_is_invalidated_on_a_session_or_device_change() {
         "the held byte total must return to zero"
     );
 }
+
+// -- F6: bounded cold-start first-frame wait ------------------------------
+
+/// A stream provider whose first frame only becomes peekable after a delay.
+/// It reports the real decoder's cold-start signature (`frames_pushed == 0`)
+/// until that frame exists. Like every live provider it serves peeks only via
+/// the NON-BLOCKING `try_get_frame`; the blocking `get_frame` is counted so a
+/// regression that waits on decode is caught deterministically.
+struct ColdStartProvider {
+    created: std::time::Instant,
+    ready_after: std::time::Duration,
+    /// Frames another clip of the SAME provider already pushed. Provider
+    /// diagnostics sum every window, so this is >0 while THIS clip is cold.
+    pushed_at_start: u64,
+    peeks: std::sync::Mutex<u64>,
+    blocking_calls: std::sync::Mutex<u64>,
+}
+
+impl ColdStartProvider {
+    fn new(ready_after: std::time::Duration) -> Self {
+        Self::with_pushed(ready_after, 0)
+    }
+    fn with_pushed(ready_after: std::time::Duration, pushed_at_start: u64) -> Self {
+        Self {
+            created: std::time::Instant::now(),
+            ready_after,
+            pushed_at_start,
+            peeks: std::sync::Mutex::new(0),
+            blocking_calls: std::sync::Mutex::new(0),
+        }
+    }
+    fn ready(&self) -> bool {
+        self.created.elapsed() >= self.ready_after
+    }
+    fn frame(&self, time_ms: f64) -> ner_decoder::VideoFrame {
+        let mut data = vec![0u8; 4 * 4 * 4];
+        for px in data.chunks_exact_mut(4) {
+            px.copy_from_slice(&[255, 0, 0, 255]);
+        }
+        ner_decoder::VideoFrame {
+            width: 4,
+            height: 4,
+            data,
+            pts_ms: time_ms,
+            synthetic: false,
+        }
+    }
+}
+
+impl ner_decoder::FrameProvider for ColdStartProvider {
+    fn dimensions(&self) -> (u32, u32) {
+        (4, 4)
+    }
+    fn get_frame(&self, time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+        *self.blocking_calls.lock().unwrap() += 1;
+        Ok(self.frame(time_ms))
+    }
+    fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+        *self.peeks.lock().unwrap() += 1;
+        if self.ready() {
+            Some(self.frame(time_ms))
+        } else {
+            None
+        }
+    }
+    fn stream_diagnostics(&self) -> Option<ner_decoder::StreamDiagnostics> {
+        let ready = self.ready();
+        Some(ner_decoder::StreamDiagnostics {
+            frames_pushed: self.pushed_at_start + u64::from(ready),
+            buffer_high_watermark: usize::from(ready) + self.pushed_at_start as usize,
+            last_miss_reason: if ready {
+                String::new()
+            } else {
+                "buffer-empty".to_string()
+            },
+            ..Default::default()
+        })
+    }
+}
+
+fn cold_media_graph(w: u32, h: u32) -> RenderGraph {
+    RenderGraph {
+        nodes: vec![
+            RenderNode::Media {
+                node_id: "media".into(),
+                src: "cold.mp4".into(),
+                provider_key: "cold.mp4".into(),
+                local_time_ms: 1000.0,
+                width: w as f32,
+                height: h as f32,
+            },
+            RenderNode::Output {
+                node_id: "output".into(),
+                input: Port::new("media"),
+            },
+        ],
+        output_node: "output".into(),
+        frame_width: w,
+        frame_height: h,
+        background_color: [0.0, 0.0, 0.0, 1.0],
+        alpha_mode: AlphaMode::Premultiplied,
+        color_space: ColorSpace::Srgb,
+    }
+}
+
+/// F6 acceptance: a cold miss must NOT block the render worker. The first
+/// execute returns at once with the transparent placeholder; once the decoder
+/// has produced the frame, the NEXT tick publishes it through the normal
+/// (validated) media path. The blocking fetch is never used.
+#[tokio::test]
+async fn cold_start_does_not_block_and_publishes_on_a_later_tick() {
+    let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
+        return;
+    };
+    executor.live_nonblocking = true;
+    executor.set_cold_first_frame_wait(std::time::Duration::from_millis(400));
+    let provider = std::sync::Arc::new(ColdStartProvider::new(
+        std::time::Duration::from_millis(60),
+    ));
+    let mut providers: HashMap<String, std::sync::Arc<dyn ner_decoder::FrameProvider>> =
+        HashMap::new();
+    providers.insert("cold.mp4".to_string(), provider.clone() as _);
+    let graph = cold_media_graph(4, 4);
+
+    let t0 = std::time::Instant::now();
+    let first = executor.execute(&graph, &providers, 3, 0).unwrap();
+    let first_elapsed = t0.elapsed();
+    assert!(
+        first_elapsed < std::time::Duration::from_millis(100),
+        "the cold miss must return immediately, not occupy the worker: {first_elapsed:?}",
+    );
+    assert_eq!(
+        sample_rgba(&first)[0],
+        0,
+        "the cold tick is still a transparent placeholder",
+    );
+    assert_eq!(
+        executor.take_live_underruns(),
+        1,
+        "the cold miss is a live underrun",
+    );
+    assert_eq!(
+        executor.cold_warm_window_count(),
+        1,
+        "the per-clip warm window opened",
+    );
+
+    // The decoder produces its first frame off-loop; the next tick serves it.
+    std::thread::sleep(std::time::Duration::from_millis(90));
+    let t1 = std::time::Instant::now();
+    let second = executor.execute(&graph, &providers, 4, 0).unwrap();
+    let second_elapsed = t1.elapsed();
+    assert!(
+        second_elapsed < std::time::Duration::from_millis(100),
+        "the later tick must not block either: {second_elapsed:?}",
+    );
+    assert_eq!(
+        sample_rgba(&second)[0],
+        255,
+        "the first frame must be published on a later tick",
+    );
+    assert_eq!(
+        executor.take_live_underruns(),
+        0,
+        "a served frame is not an underrun",
+    );
+    assert_eq!(
+        *provider.blocking_calls.lock().unwrap(),
+        0,
+        "the live path never uses the blocking fetch",
+    );
+}
+
+/// F6 acceptance: a decoder that never produces a frame must leave the worker
+/// free on EVERY tick. The classification window is one per clip; after it
+/// expires the miss is a normal underrun, still non-blocking.
+#[tokio::test]
+async fn cold_start_window_expires_without_blocking_the_worker() {
+    let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
+        return;
+    };
+    executor.live_nonblocking = true;
+    executor.set_cold_first_frame_wait(std::time::Duration::from_millis(150));
+    // Effectively never ready: an hour.
+    let provider = std::sync::Arc::new(ColdStartProvider::new(
+        std::time::Duration::from_secs(3600),
+    ));
+    let mut providers: HashMap<String, std::sync::Arc<dyn ner_decoder::FrameProvider>> =
+        HashMap::new();
+    providers.insert("cold.mp4".to_string(), provider.clone() as _);
+    let graph = cold_media_graph(4, 4);
+
+    let t0 = std::time::Instant::now();
+    let first = executor.execute(&graph, &providers, 3, 0).unwrap();
+    let first_elapsed = t0.elapsed();
+    assert!(
+        first_elapsed < std::time::Duration::from_millis(100),
+        "the cold miss must not occupy the worker for the budget: {first_elapsed:?}",
+    );
+    assert_eq!(
+        sample_rgba(&first)[0],
+        0,
+        "a cold miss degrades to the transparent placeholder",
+    );
+    assert_eq!(
+        executor.take_live_underruns(),
+        1,
+        "the cold miss is a live underrun, not a decode failure",
+    );
+    assert_eq!(executor.cold_warm_window_count(), 1, "one window opened");
+
+    // Past the budget: still immediate, still an underrun, still one window.
+    std::thread::sleep(std::time::Duration::from_millis(220));
+    let t1 = std::time::Instant::now();
+    let _ = executor.execute(&graph, &providers, 4, 0).unwrap();
+    let second_elapsed = t1.elapsed();
+    assert!(
+        second_elapsed < std::time::Duration::from_millis(100),
+        "an expired warm window must not hang the tick: {second_elapsed:?}",
+    );
+    assert_eq!(
+        executor.take_live_underruns(),
+        1,
+        "the expired window resumes normal underrun handling",
+    );
+    assert_eq!(
+        executor.cold_warm_window_count(),
+        1,
+        "the warm window is once per clip, not per tick",
+    );
+}
+
+/// Limitation 1: `StreamDiagnostics::frames_pushed` is a SUM over every live
+/// window of a provider, not a per-clip signal. A clip whose provider has
+/// already served ANOTHER clip is still cold on its own cursor. The warm
+/// decision must therefore use per-clip executor state, not that sum.
+/// The first assertion FAILS on the provider-global gate (no window opens).
+#[tokio::test]
+async fn cold_clip_on_an_already_warm_shared_provider_is_still_classified_cold() {
+    let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
+        return;
+    };
+    executor.live_nonblocking = true;
+    executor.set_cold_first_frame_wait(std::time::Duration::from_millis(400));
+    // The shared provider has already pushed 30 frames for another clip, but
+    // THIS clip's first frame is still 60 ms away.
+    let provider = std::sync::Arc::new(ColdStartProvider::with_pushed(
+        std::time::Duration::from_millis(60),
+        30,
+    ));
+    let mut providers: HashMap<String, std::sync::Arc<dyn ner_decoder::FrameProvider>> =
+        HashMap::new();
+    providers.insert("cold.mp4".to_string(), provider.clone() as _);
+    let graph = cold_media_graph(4, 4);
+
+    let first = executor.execute(&graph, &providers, 3, 0).unwrap();
+    assert_eq!(
+        executor.cold_warm_window_count(),
+        1,
+        "a cold clip on an already-warm shared provider must still be classified cold",
+    );
+    assert_eq!(
+        sample_rgba(&first)[0],
+        0,
+        "the cold tick is a transparent placeholder",
+    );
+
+    std::thread::sleep(std::time::Duration::from_millis(90));
+    let second = executor.execute(&graph, &providers, 4, 0).unwrap();
+    assert_eq!(
+        sample_rgba(&second)[0],
+        255,
+        "the cold clip's first frame must be published on a later tick",
+    );
+    assert_eq!(
+        *provider.blocking_calls.lock().unwrap(),
+        0,
+        "the live path never uses the blocking fetch",
+    );
+}
