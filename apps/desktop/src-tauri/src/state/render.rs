@@ -405,8 +405,15 @@ impl AppState {
         } else {
             (width, height)
         };
-        let decode_edge = decode_width.max(decode_height).clamp(16, 1920);
-        let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
+        // Same contract as the live path: an explicit two-axis output box,
+        // still bounded by the CURRENT measured capability edge (1920). This
+        // P0 change makes the geometry exact; it does not raise the cap.
+        const STILL_MAX_DECODE_EDGE: u32 = 1920;
+        let decode_config = ner_decoder::PreviewDecodeConfig::with_output_box_limited(
+            decode_width,
+            decode_height,
+            STILL_MAX_DECODE_EDGE,
+        );
         self.media.set_decode_config(decode_config);
         AppState::apply_decode_config(&snapshot.providers, decode_config);
         check_cancel(CancelCheckpoint::PreRaster)?;
