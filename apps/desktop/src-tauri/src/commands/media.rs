@@ -25,26 +25,54 @@ const MEDIA_SLOT_WAIT: Duration = Duration::from_secs(45);
 /// stalled ffmpeg held the global media slot forever.
 const AUDIO_EXTRACT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Acquire the global media slot with a deadline instead of waiting forever.
+/// Acquire `slot` with a deadline instead of waiting forever.
+///
 /// `parking_lot::Mutex::try_lock` gives a non-blocking probe; the guard is
 /// returned to the caller so the existing lock-scope behaviour is unchanged.
-fn lock_media_slot(
-    state: &AppState,
+/// One helper serves both the heavy `import_slot` and (Item 2) the dedicated
+/// `audio_extract_lane`; the bound and the fail-closed error are identical.
+fn lock_bounded<'a>(
+    slot: &'a parking_lot::Mutex<()>,
     budget: Duration,
-) -> Result<parking_lot::MutexGuard<'_, ()>, String> {
+    what: &str,
+) -> Result<parking_lot::MutexGuard<'a, ()>, String> {
     let started = Instant::now();
     loop {
-        if let Some(guard) = state.import_slot.try_lock() {
+        if let Some(guard) = slot.try_lock() {
             return Ok(guard);
         }
         if started.elapsed() >= budget {
             return Err(format!(
-                "media busy: a media import or extraction has held the slot for over {}s",
+                "media busy: {what} has held the slot for over {}s",
                 budget.as_secs()
             ));
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Acquire the heavy copy/probe lane (all imports, blob finish, thumbnails).
+fn lock_media_slot(
+    state: &AppState,
+    budget: Duration,
+) -> Result<parking_lot::MutexGuard<'_, ()>, String> {
+    lock_bounded(
+        &state.import_slot,
+        budget,
+        "a media import or heavy operation",
+    )
+}
+
+/// Acquire the dedicated bounded audio-extraction lane.
+///
+/// Item 2: this is a separate mutex from [`lock_media_slot`], so an audio
+/// extraction no longer blocks an import (and vice versa). It is still a
+/// mutex, so concurrent extractions remain bounded to one at a time.
+fn lock_audio_lane(
+    state: &AppState,
+    budget: Duration,
+) -> Result<parking_lot::MutexGuard<'_, ()>, String> {
+    lock_bounded(&state.audio_extract_lane, budget, "an audio extraction")
 }
 
 /// Wait for a spawned ffmpeg child with a wall-clock deadline, draining stderr
@@ -58,6 +86,10 @@ fn wait_child_bounded(
     cancel: Option<&dyn Fn() -> bool>,
     what: &str,
 ) -> Result<(std::process::ExitStatus, Vec<u8>), String> {
+    // Item 4B hardening: tie the child to this process's lifetime. If the shell
+    // is force-killed, Windows closes the job handle and terminates the child,
+    // so an orphaned ffmpeg cannot keep writing an abandoned staging file.
+    let _ = crate::process_lifecycle::assign_kill_on_close(child.id());
     let drain = std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut handle) = stderr {
@@ -214,6 +246,12 @@ pub(crate) fn octavius_assets_init(app: tauri::AppHandle, state: State<'_, AppSt
     // `assetProtocol.scope` in tauri.conf.json when media 403s.
     eprintln!("[media-debug] assets base: {}", base.display());
     let dir = state.sync_project_assets()?;
+    // Item 4B hardening: reclaim `.ingest-*` staging files abandoned by a
+    // previous process that died mid-extraction. Handled cancel/failure already
+    // clean up; this covers the hard-crash case. Swept across every project
+    // under the root (a fresh launch may not reopen the crashed project), with
+    // a pid-liveness guard so concurrent live extractions are never disturbed.
+    crate::process_lifecycle::sweep_all_project_staging(&base);
     eprintln!("[media-debug] project assets dir: {}", dir.display());
     // If hydration never landed this directory names the placeholder seed,
     // which means media is about to be stored under a project identity that
@@ -294,7 +332,8 @@ pub(crate) fn project_ingest_source(
     state: &AppState,
     source: &Path,
 ) -> Result<octavius_app::asset_store::StoredAsset, String> {
-    project_ingest_source_timed(state, source).map(|(asset, _timing)| asset)
+    let cancel = || state.import_cancel.load(Ordering::Acquire);
+    project_ingest_source_with_cancel(state, source, &cancel).map(|(asset, _timing)| asset)
 }
 
 /// [`project_ingest_source`] with an observational ingest timing record for
@@ -303,7 +342,22 @@ pub(crate) fn project_ingest_source_timed(
     state: &AppState,
     source: &Path,
 ) -> Result<(octavius_app::asset_store::StoredAsset, octavius_app::asset_store::IngestTiming), String> {
-    if state.import_cancel.load(Ordering::Acquire) {
+    let cancel = || state.import_cancel.load(Ordering::Acquire);
+    project_ingest_source_with_cancel(state, source, &cancel)
+}
+
+/// [`project_ingest_source_timed`] against an explicit cancellation token.
+///
+/// Item 2 runs audio extraction on its own lane, concurrently with a heavy
+/// import, so the two must not share one global cancel flag. The import path
+/// keeps `import_cancel`; audio extraction passes `audio_cancel`. Copy/hash/
+/// dedupe behaviour is identical.
+fn project_ingest_source_with_cancel(
+    state: &AppState,
+    source: &Path,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(octavius_app::asset_store::StoredAsset, octavius_app::asset_store::IngestTiming), String> {
+    if cancel() {
         return Err("import cancelled before ingest".to_string());
     }
     let (id, name, base) = {
@@ -317,7 +371,7 @@ pub(crate) fn project_ingest_source_timed(
     let (stored, timing) =
         octavius_app::asset_store::ingest_media_file_as_timed(&base, &id, &name, source, "")
             .map_err(|error| error.to_string())?;
-    if state.import_cancel.load(Ordering::Acquire) {
+    if cancel() {
         return Err("import cancelled during ingest".to_string());
     }
     Ok((stored, timing))
@@ -353,7 +407,23 @@ pub(crate) fn import_stored_media_as(
     stored: &octavius_app::asset_store::StoredAsset,
     original_name: Option<&str>,
 ) -> Result<ImportResult, String> {
-    import_stored_media_as_timed(state, stored, original_name, None)
+    let cancel = || state.import_cancel.load(Ordering::Acquire);
+    import_stored_media_as_with_cancel(state, stored, original_name, &cancel)
+}
+
+/// [`import_stored_media_as`] against an explicit cancellation token.
+///
+/// Item 2: audio extraction registers on its own lane and observes
+/// `audio_cancel`, not `import_cancel`. Sharing one token let a newly started
+/// import reset the flag mid-registration, which could both swallow a cancel
+/// and cross-cancel the wrong operation.
+pub(crate) fn import_stored_media_as_with_cancel(
+    state: &AppState,
+    stored: &octavius_app::asset_store::StoredAsset,
+    original_name: Option<&str>,
+    cancel: &dyn Fn() -> bool,
+) -> Result<ImportResult, String> {
+    import_stored_media_as_with_cancel_timed(state, stored, original_name, None, cancel)
 }
 
 /// Observational context threaded only by the full file-import command.
@@ -371,11 +441,21 @@ fn import_stored_media_as_timed(
     perf_ctx: Option<ImportPerfCtx>,
 ) -> Result<ImportResult, String> {
     let cancel = || state.import_cancel.load(Ordering::Acquire);
+    import_stored_media_as_with_cancel_timed(state, stored, original_name, perf_ctx, &cancel)
+}
+
+fn import_stored_media_as_with_cancel_timed(
+    state: &AppState,
+    stored: &octavius_app::asset_store::StoredAsset,
+    original_name: Option<&str>,
+    perf_ctx: Option<ImportPerfCtx>,
+    cancel: &dyn Fn() -> bool,
+) -> Result<ImportResult, String> {
     let (prepared, timing) = octavius_app::media_ops::prepare_import_with_provenance_timed(
         &stored.path,
         None,
         Some(stored.hash.clone()),
-        Some(&cancel),
+        Some(cancel),
     )
     .map_err(|e| format!("{e:#}"))?;
     register_prepared_media(state, prepared, original_name, perf_ctx, timing.probe_us, None)
@@ -412,6 +492,7 @@ fn register_prepared_media(
             2 => DedupeResult::Restaged,
             _ => DedupeResult::Miss,
         };
+        let total_us = ctx.total_t0.elapsed().as_micros() as u64;
         crate::preview_perf::record_import(ImportSample {
             dedupe_result: dedupe,
             under_contention: ctx.under_contention,
@@ -421,20 +502,38 @@ fn register_prepared_media(
             copy_us: ctx.ingest.copy_us,
             probe_us,
             commit_us,
-            total_us: ctx.total_t0.elapsed().as_micros() as u64,
+            total_us,
             ..Default::default()
         });
+        tracing::info!(
+            target: "media_import",
+            bytes = ctx.ingest.bytes,
+            slot_wait_us = ctx.slot_wait_us,
+            under_contention = ctx.under_contention,
+            copy_and_hash_us = ctx.ingest.copy_us,
+            standalone_hash_us = ctx.ingest.hash_us,
+            probe_us,
+            commit_us,
+            total_us,
+            "import stage timings"
+        );
     }
     state.invalidate_render_caches();
     // The asset IS registered at this point; a sync failure must not fail
     // the import (the native store and the UI would diverge — the UI would
     // drop the row that natively exists). Sync is retried on the next
     // project mutation; log and succeed.
+    let sync_t0 = std::time::Instant::now();
     if let Err(error) = state.sync_project_assets() {
         tracing::warn!(target: "native_preview",
             error = %error,
             "project asset sync failed AFTER import registration — asset is registered, sync will retry on the next mutation");
     }
+    tracing::info!(
+        target: "media_import",
+        sync_us = sync_t0.elapsed().as_micros() as u64,
+        "project asset sync after registration"
+    );
     Ok(ImportResult {
         id: imported.id,
         name: imported.name,
@@ -449,28 +548,71 @@ fn register_prepared_media(
         path: imported.path,
         size_bytes: imported.size_bytes,
         mime: mime_for_extension(&ext).to_string(),
+        storage_mode: imported.storage_mode.as_str().to_string(),
+        content_hash: imported.hash.clone(),
     })
 }
 
-fn is_large_video(path: &Path) -> bool {
+/// True when a picked file is a video that must be LINKED rather than copied.
+///
+/// The threshold is storage policy ([`LINKED_VIDEO_MIN_BYTES`]), NOT the blob
+/// upload transport cap. Both are 2 GiB today; keeping the symbols separate is
+/// the whole point of F3 step 1. F3 step 2 addition: this predicate now ONLY
+/// decides copy-vs-link at import time. Authorization for already-registered
+/// assets keys on the persisted `storage_mode` (`linked_authorized_paths`),
+/// never on current size.
+fn is_linked_video_extension(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| octavius_media::class_for_extension(ext) == octavius_media::MediaClass::Video)
-        && path.metadata().is_ok_and(|meta| meta.is_file() && meta.len() >= MAX_BLOB_UPLOAD_BYTES)
 }
 
-/// Grant the Source Monitor access to the exact file previously registered in
-/// the project. The editor can decode linked media natively without this scope.
+/// Pure size predicate for the storage-policy threshold. Split out so the
+/// boundary can be tested without allocating 2 GiB sparse files on a nearly
+/// full disk; `is_large_video` is exactly this AND the extension test.
+fn is_linked_video_size(len: u64) -> bool {
+    len >= LINKED_VIDEO_MIN_BYTES
+}
+
+fn is_large_video(path: &Path) -> bool {
+    is_linked_video_extension(path)
+        && path.metadata().is_ok_and(|meta| meta.is_file() && is_linked_video_size(meta.len()))
+}
+
+/// Pure allow-list for linked sources (F3 step 2): the exact external files
+/// this project registered as `Linked` video. Authorization keys on the
+/// PERSISTED storage mode — never on current file size — so a linked file
+/// that shrinks below the import threshold keeps its access (the defect
+/// this closes). Legacy assets reach here only after load/hydrate
+/// materialization assigned them an explicit mode; unresolved (`None`) and
+/// future (`Unknown(_)`) modes never qualify. Split out pure so T5b can
+/// assert the allow-list without a Tauri `AppHandle`.
+pub(crate) fn linked_authorized_paths(
+    project: &octavius_core::model::Project,
+) -> Vec<std::path::PathBuf> {
+    project
+        .media_assets
+        .iter()
+        .filter(|asset| {
+            asset.kind == "video"
+                && asset
+                    .storage_mode
+                    .as_ref()
+                    .is_some_and(|mode| mode.is_linked())
+        })
+        .filter_map(|asset| asset.native_path.as_deref().map(str::trim))
+        .filter(|path| !path.is_empty() && Path::new(path).is_absolute())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Grant the Source Monitor access to the exact files previously registered
+/// as linked in the project. The editor can decode linked media natively
+/// without this scope.
 pub(crate) fn allow_linked_video_sources(app: &tauri::AppHandle, project: &octavius_core::model::Project) {
     let scope = app.asset_protocol_scope();
-    for path in project.media_assets.iter().filter_map(|asset| {
-        (asset.kind == "video")
-            .then_some(asset.native_path.as_deref())
-            .flatten()
-            .map(Path::new)
-            .filter(|path| path.is_absolute() && is_large_video(path))
-    }) {
-        if let Err(error) = scope.allow_file(path) {
+    for path in linked_authorized_paths(project) {
+        if let Err(error) = scope.allow_file(&path) {
             tracing::warn!(%error, "could not allow a linked video for source preview");
         }
     }
@@ -505,7 +647,12 @@ pub(crate) async fn octavius_import_media(
         // (or another import) already holds the global media slot.
         let under_contention = state.import_slot.try_lock().is_none();
         let slot_t0 = std::time::Instant::now();
+        // Instrumentation only: times WAIT vs HOLD on the shared slot. The
+        // mutex, its budget and the lock scope are unchanged.
+        let mut slot_timer =
+            crate::media_slot_metrics::SlotTimer::begin(crate::media_slot_metrics::SlotOp::Import);
         let _slot = lock_media_slot(&state, MEDIA_SLOT_WAIT)?;
+        slot_timer.acquired();
         let slot_wait_us = slot_t0.elapsed().as_micros() as u64;
         state.import_cancel.store(false, Ordering::Release);
         if is_large_video(source) {
@@ -523,7 +670,9 @@ pub(crate) async fn octavius_import_media(
                 under_contention,
                 total_t0,
             };
-            return register_prepared_media(&state, prepared, original_name.as_deref(), Some(ctx), timing.probe_us, Some(&project_id));
+            let result = register_prepared_media(&state, prepared, original_name.as_deref(), Some(ctx), timing.probe_us, Some(&project_id))?;
+            slot_timer.complete_ok();
+            return Ok(result);
         }
         let (stored, ingest) = project_ingest_source_timed(&state, source)?;
         let ctx = ImportPerfCtx {
@@ -532,7 +681,9 @@ pub(crate) async fn octavius_import_media(
             under_contention,
             total_t0,
         };
-        import_stored_media_as_timed(&state, &stored, original_name.as_deref(), Some(ctx))
+        let result = import_stored_media_as_timed(&state, &stored, original_name.as_deref(), Some(ctx))?;
+        slot_timer.complete_ok();
+        Ok(result)
     })
     .await
     .map_err(|e| format!("import worker failed: {e}"))?
@@ -545,7 +696,12 @@ pub(crate) async fn octavius_import_media(
 /// "import cancelled". Nothing is registered into the project.
 #[tauri::command]
 pub(crate) fn octavius_cancel_import(state: State<'_, AppState>) {
+    // Item 2: imports and audio extraction run on separate lanes and can now
+    // overlap, so the user-facing "cancel the in-flight media work" gesture
+    // must signal both tokens. Each operation observes only its own token, so
+    // cancelling one never clears the other's request.
     state.import_cancel.store(true, Ordering::Release);
+    state.audio_cancel.store(true, Ordering::Release);
 }
 
 /// Begin a blob/OPFS migration upload: stage `file_name`'s bytes in a temp
@@ -580,6 +736,21 @@ pub(crate) fn octavius_ingest_blob_start(state: State<'_, AppState>, file_name: 
     blob_upload_start(&state, file_name)
 }
 
+/// Pure boundary check for the blob UPLOAD transport cap.
+///
+/// Kept separate from `is_large_video` so the two 2 GiB values can be tested
+/// independently. The message is byte-for-byte the one the chunk command has
+/// always returned; only its placement changed.
+fn checked_blob_total(upload_id: &str, bytes_written: u64, incoming: u64) -> Result<u64, String> {
+    let total = bytes_written + incoming;
+    if total > MAX_BLOB_UPLOAD_BYTES {
+        return Err(format!(
+            "blob upload {upload_id} would exceed the {MAX_BLOB_UPLOAD_BYTES} byte cap"
+        ));
+    }
+    Ok(total)
+}
+
 /// Append decoded bytes to a migration upload (testable half of the chunk
 /// command ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the base64 decode stays at the IPC boundary). Returns the total
 /// bytes staged so far. Rejects past `MAX_BLOB_UPLOAD_BYTES` and unknown ids
@@ -591,12 +762,7 @@ pub(crate) fn blob_upload_chunk(state: &AppState, upload_id: &str, bytes: &[u8])
     let upload = uploads
         .get_mut(upload_id)
         .ok_or_else(|| format!("unknown blob upload: {upload_id}"))?;
-    let total = upload.bytes_written + bytes.len() as u64;
-    if total > MAX_BLOB_UPLOAD_BYTES {
-        return Err(format!(
-            "blob upload {upload_id} would exceed the {MAX_BLOB_UPLOAD_BYTES} byte cap"
-        ));
-    }
+    let total = checked_blob_total(upload_id, upload.bytes_written, bytes.len() as u64)?;
     let mut file = std::fs::OpenOptions::new()
         .append(true)
         .open(&upload.tmp_path)
@@ -709,7 +875,10 @@ pub(crate) async fn octavius_ingest_blob_finish(
 ) -> Result<ImportResult, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<ImportResult, String> {
         let state = app.state::<AppState>();
+        let mut slot_timer =
+            crate::media_slot_metrics::SlotTimer::begin(crate::media_slot_metrics::SlotOp::BlobFinish);
         let _slot = lock_media_slot(&state, MEDIA_SLOT_WAIT)?;
+        slot_timer.acquired();
         state.import_cancel.store(false, Ordering::Release);
         // `import_stored_media` registers the stored copy, so `result.path`
         // already names the project-owned file the caller must write into
@@ -739,6 +908,7 @@ pub(crate) async fn octavius_ingest_blob_finish(
         result.size_bytes,
         result.mime,
     );
+        slot_timer.complete_ok();
         Ok(result)
     })
     .await
@@ -786,13 +956,96 @@ pub(crate) async fn octavius_extract_thumbnail(
     ));
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         let state = app.state::<AppState>();
+        let mut slot_timer =
+            crate::media_slot_metrics::SlotTimer::begin(crate::media_slot_metrics::SlotOp::Thumbnail);
         let _slot = lock_media_slot(&state, MEDIA_SLOT_WAIT)?;
+        slot_timer.acquired();
         octavius_media::media_thumb::extract_thumbnail(Path::new(&src), time_ms, &out_png)
             .map_err(|e| format!("{e:#}"))?;
+        slot_timer.complete_ok();
         Ok(out_png.to_string_lossy().into_owned())
     })
     .await
     .map_err(|e| format!("thumbnail worker failed: {e}"))?
+}
+
+/// Normalize the requested extraction window (Item 4A).
+///
+/// `None` end means "to the end of the source" (legacy, still supported for
+/// open-ended callers). An explicitly empty or reversed window is a typed
+/// error: ffmpeg would otherwise emit a zero-length WAV that still enters the
+/// asset store. Non-finite values are rejected rather than formattable into
+/// ffmpeg arguments. `Some(0)` start normalizes to `None` so identical byte
+/// ranges share one dedupe fingerprint.
+fn resolve_audio_extract_window(
+    in_ms: Option<f64>,
+    out_ms: Option<f64>,
+) -> Result<(Option<f64>, Option<f64>), String> {
+    let start = match in_ms {
+        Some(v) if !v.is_finite() => {
+            return Err(format!("audio extraction in_ms is not finite: {v}"))
+        }
+        Some(v) if v > 0.0 => Some(v),
+        _ => None,
+    };
+    let end = match out_ms {
+        Some(v) if !v.is_finite() => {
+            return Err(format!("audio extraction out_ms is not finite: {v}"))
+        }
+        Some(v) => {
+            let start_ms = start.unwrap_or(0.0);
+            if v <= start_ms {
+                return Err(format!(
+                    "audio extraction range is empty: in_ms={start_ms:.3} out_ms={v:.3}"
+                ));
+            }
+            Some(v)
+        }
+        None => None,
+    };
+    Ok((start, end))
+}
+
+/// Canonical milliseconds for the extraction window and its dedupe
+/// fingerprint. The ffmpeg arguments are formatted with three decimals, so the
+/// produced bytes are already quantised to milliseconds; canonicalising to the
+/// same grid stops `60000` and `60000.0001` from cataloguing two byte-identical
+/// extractions under different fingerprints.
+fn canonical_audio_ms(value: Option<f64>) -> Option<f64> {
+    value.map(|v| {
+        let secs = v / 1000.0;
+        format!("{secs:.3}")
+            .parse::<f64>()
+            .map(|s| s * 1000.0)
+            .unwrap_or(v)
+    })
+}
+
+/// Does a stored `extracted_from` fingerprint describe the same canonical
+/// window as the requested one? Old assets stored fractional milliseconds
+/// (`10033.333`); canonicalising both sides keeps those matching a request of
+/// `10033` without rewriting every existing asset.
+fn audio_fingerprint_matches(
+    extracted_from: &serde_json::Value,
+    in_ms: Option<f64>,
+    out_ms: Option<f64>,
+) -> bool {
+    let eq = |stored: Option<f64>, requested: Option<f64>| {
+        match (canonical_audio_ms(stored), canonical_audio_ms(requested)) {
+            (None, None) => true,
+            (Some(a), Some(b)) => (a - b).abs() < 0.5,
+            _ => false,
+        }
+    };
+    // A start of 0 and an open start mean the same thing: extract from the
+    // beginning. Legacy assets stored `in_ms: 0.0`; the normalised request is
+    // `None`, so both sides collapse to "no in-point".
+    let start = |v: Option<f64>| canonical_audio_ms(v).filter(|x| *x > 0.0);
+    start(extracted_from.get("in_ms").and_then(|v| v.as_f64())) == start(in_ms)
+        && eq(
+            extracted_from.get("out_ms").and_then(|v| v.as_f64()),
+            out_ms,
+        )
 }
 
 /// Extract audio from a media file natively via FFmpeg demuxing/decoding into a WAV file,
@@ -806,9 +1059,44 @@ pub(crate) async fn octavius_extract_audio(
 ) -> Result<ImportResult, String> {
   tauri::async_runtime::spawn_blocking(move || -> Result<ImportResult, String> {
     let state = app.state::<AppState>();
-    let _slot = lock_media_slot(&state, MEDIA_SLOT_WAIT)?;
-    state.import_cancel.store(false, Ordering::Release);
+    // Item 4A: validate + normalize the window before taking any lock, so a
+    // bad range fails fast and never queues behind an extraction.
+    let (in_ms, out_ms) = resolve_audio_extract_window(in_ms, out_ms)?;
+    // Item 4B (subtask): canonicalise to the ms grid ffmpeg actually encodes,
+    // so the fingerprint and the produced bytes agree exactly.
+    let in_ms = canonical_audio_ms(in_ms);
+    let out_ms = canonical_audio_ms(out_ms);
+    // Diagnostic A/B control: `OCTAVIUS_AUDIO_LANE=heavy` reproduces the
+    // pre-Item-2 behaviour (audio extraction on the heavy copy/probe slot) in
+    // the same binary. Production/default is the dedicated audio lane.
+    let legacy_coupled = std::env::var("OCTAVIUS_AUDIO_LANE")
+        .map(|v| v.eq_ignore_ascii_case("heavy"))
+        .unwrap_or(false);
+    let mut slot_timer = if legacy_coupled {
+        crate::media_slot_metrics::SlotTimer::begin_on(
+            crate::media_slot_metrics::SlotOp::AudioExtract,
+            "heavy",
+        )
+    } else {
+        crate::media_slot_metrics::SlotTimer::begin(crate::media_slot_metrics::SlotOp::AudioExtract)
+    };
+    // Item 2: the dedicated bounded audio lane, NOT the heavy copy/probe slot.
+    // An import running on `import_slot` no longer waits for this encode, and
+    // this encode no longer waits for an import.
+    let _slot = if legacy_coupled {
+        lock_media_slot(&state, MEDIA_SLOT_WAIT)?
+    } else {
+        lock_audio_lane(&state, MEDIA_SLOT_WAIT)?
+    };
+    slot_timer.acquired();
+    // Own cancellation token: an overlapping import must not clear (or be
+    // cleared by) this extraction's cancel request.
+    state.audio_cancel.store(false, Ordering::Release);
     let assets_base = state.assets_base.lock().clone();
+    let (project_id, project_name) = {
+        let store = state.store.lock();
+        (store.project.id.clone(), store.project.name.clone())
+    };
     let src_path = if Path::new(&path).is_file() {
         PathBuf::from(&path)
     } else {
@@ -871,9 +1159,8 @@ pub(crate) async fn octavius_extract_audio(
                     let path_match = ef.get("source_path").and_then(|v| v.as_str()) == Some(&canonical_source);
                     let size_match = ef.get("source_size").and_then(|v| v.as_u64()) == Some(source_size);
                     let mtime_match = ef.get("source_mtime_ns").and_then(|v| v.as_u64()) == Some(mtime_ns);
-                    let in_match = ef.get("in_ms").and_then(|v| v.as_f64()) == in_ms;
-                    let out_match = ef.get("out_ms").and_then(|v| v.as_f64()) == out_ms;
-                    return path_match && size_match && mtime_match && in_match && out_match;
+                    let range_match = audio_fingerprint_matches(ef, in_ms, out_ms);
+                    return path_match && size_match && mtime_match && range_match;
                 }
             }
             false
@@ -886,6 +1173,7 @@ pub(crate) async fn octavius_extract_audio(
                 existing.id,
                 path_str
             );
+            slot_timer.complete_ok();
             return Ok(ImportResult {
                 id: existing.id.clone(),
                 name: existing.name.clone(),
@@ -900,16 +1188,28 @@ pub(crate) async fn octavius_extract_audio(
                 path: path_str,
                 size_bytes,
                 mime: "audio/wav".to_string(),
+                storage_mode: existing
+                    .storage_mode
+                    .as_ref()
+                    .map(|m| m.as_str().to_string())
+                    .unwrap_or_else(|| "managed".to_string()),
+                content_hash: existing.content_hash.clone(),
             });
         }
     }
 
     let ffmpeg = ner_decoder::find_ffmpeg().map_err(|e| format!("{e:#}"))?;
-    let tmp_dir = std::env::temp_dir().join("octavius-audio-extract");
-    std::fs::create_dir_all(&tmp_dir)
-        .map_err(|e| format!("failed to create temp dir {}: {e:#}", tmp_dir.display()))?;
-
-    let tmp_wav = tmp_dir.join(format!("{}.wav", uuid::Uuid::new_v4()));
+    // Item 4B: ffmpeg writes straight into a project-asset staging file, so the
+    // bytes are hashed and renamed in place instead of being written a second
+    // time (temp file -> content-addressed copy). The staging name is unique
+    // per operation and never a content-addressed name.
+    let staging = octavius_app::asset_store::allocate_ingest_staging(
+        &assets_base,
+        &project_id,
+        &project_name,
+        "wav",
+    )
+    .map_err(|e| format!("cannot allocate audio staging: {e}"))?;
 
     let mut cmd = std::process::Command::new(&ffmpeg);
     #[cfg(windows)]
@@ -922,8 +1222,8 @@ pub(crate) async fn octavius_extract_audio(
         .arg("error")
         .arg("-y");
 
-    let has_in = in_ms.map(|v| v > 0.0).unwrap_or(false);
-    let has_out = out_ms.map(|v| v > 0.0).unwrap_or(false);
+    let has_in = in_ms.is_some();
+    let has_out = out_ms.is_some();
 
     if has_in {
         let in_sec = in_ms.unwrap_or(0.0) / 1000.0;
@@ -943,7 +1243,7 @@ pub(crate) async fn octavius_extract_audio(
         .arg("48000")
         .arg("-ac")
         .arg("2")
-        .arg(&tmp_wav);
+        .arg(&staging);
 
     // Spawn with a wall-clock deadline instead of a bare `.status()`. A stalled
     // child used to hold the global media slot forever, which made every later
@@ -955,7 +1255,7 @@ pub(crate) async fn octavius_extract_audio(
         .spawn()
         .map_err(|e| format!("failed to spawn ffmpeg ({ffmpeg}): {e:#}"))?;
     let stderr = child.stderr.take();
-    let cancel = || state.import_cancel.load(Ordering::Acquire);
+    let cancel = || state.audio_cancel.load(Ordering::Acquire);
     let (status, stderr_bytes) = match wait_child_bounded(
         &mut child,
         stderr,
@@ -965,13 +1265,13 @@ pub(crate) async fn octavius_extract_audio(
     ) {
         Ok(result) => result,
         Err(error) => {
-            let _ = std::fs::remove_file(&tmp_wav);
+            let _ = std::fs::remove_file(&staging);
             return Err(error);
         }
     };
 
     if !status.success() {
-        let _ = std::fs::remove_file(&tmp_wav);
+        let _ = std::fs::remove_file(&staging);
         return Err(format!(
             "ffmpeg audio extraction failed with exit code {:?}: {}",
             status.code(),
@@ -979,16 +1279,39 @@ pub(crate) async fn octavius_extract_audio(
         ));
     }
 
-    if state.import_cancel.load(Ordering::Acquire) {
-        let _ = std::fs::remove_file(&tmp_wav);
+    if state.audio_cancel.load(Ordering::Acquire) {
+        let _ = std::fs::remove_file(&staging);
         return Err("import cancelled before audio registration".to_string());
     }
 
-    let stored = project_ingest_source(&state, &tmp_wav);
-    let _ = std::fs::remove_file(&tmp_wav);
-    let stored_asset = stored?;
+    // Item 4B: hash the staged bytes and publish them in place. The publish
+    // path is cancelled against this extraction's own token, not the import
+    // token, so an overlapping import cannot abort it; every error path,
+    // cancellation included, removes the staging file.
+    let audio_cancel = || state.audio_cancel.load(Ordering::Acquire);
+    let stored = octavius_app::asset_store::publish_staged_file_timed(
+        &assets_base,
+        &project_id,
+        &project_name,
+        &staging,
+        &display_name,
+        &audio_cancel,
+    );
+    let stored_asset = stored
+        .map(|(asset, _timing)| asset)
+        .map_err(|error| match error {
+            octavius_app::asset_store::AssetStoreError::Cancelled => {
+                "audio extraction cancelled during publication".to_string()
+            }
+            other => other.to_string(),
+        })?;
 
-    let result = import_stored_media_as(&state, &stored_asset, Some(&display_name))?;
+    let result = import_stored_media_as_with_cancel(
+        &state,
+        &stored_asset,
+        Some(&display_name),
+        &audio_cancel,
+    )?;
 
     // Tag the created asset with its exact provenance fingerprint for collision-proof deduplication
     {
@@ -1009,6 +1332,7 @@ pub(crate) async fn octavius_extract_audio(
         }
     }
 
+    slot_timer.complete_ok();
     Ok(result)
   })
     .await
@@ -1083,6 +1407,110 @@ pub(crate) fn octavius_get_media(state: State<'_, AppState>) -> Vec<MediaRowView
         .collect()
 }
 
+/// Observational: shared-media-slot WAIT vs HOLD samples (p50/p95/max per op).
+/// Instrumentation only — the slot's locking behavior is unchanged.
+#[tauri::command]
+pub(crate) fn octavius_media_slot_metrics() -> serde_json::Value {
+    crate::media_slot_metrics::slot_report()
+}
+
+/// Observational: timeline-readiness milestones (local mutation, native mirror,
+/// preview reveal, audio ready), promoted out of suppressed `console.debug`.
+#[tauri::command]
+pub(crate) fn octavius_timeline_metrics() -> serde_json::Value {
+    crate::media_slot_metrics::timeline_report()
+}
+
+/// Record one timeline-readiness milestone from the webview. `stage` is a
+/// stable label; `elapsed_ms` is the measured duration.
+#[tauri::command]
+pub(crate) fn octavius_record_timeline_metric(
+    stage: String,
+    elapsed_ms: f64,
+    clip_id: Option<String>,
+) {
+    let elapsed_us = (elapsed_ms.max(0.0) * 1000.0).round() as u64;
+    crate::media_slot_metrics::record_timeline(&stage, elapsed_us, clip_id.as_deref());
+}
+
+/// Clear both instrumentation rings (start of a measurement run).
+#[tauri::command]
+pub(crate) fn octavius_media_slot_metrics_reset() {
+    crate::media_slot_metrics::reset();
+}
+
+/// F3 step 1: the two 2 GiB symbols must be referenced by the right paths.
+///
+/// `is_large_video` owns the copy/link decision (and, unchanged, linked-media
+/// authorization); `checked_blob_total` owns the upload transport cap. These
+/// tests pin both boundaries independently, including the `>=` vs `>`
+/// asymmetry that existed before the split.
+#[cfg(test)]
+mod f3_step1_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn storage_policy_boundary_is_at_least_2_gib() {
+        assert!(
+            !is_linked_video_size(LINKED_VIDEO_MIN_BYTES - 1),
+            "just below the policy must be copied"
+        );
+        assert!(
+            is_linked_video_size(LINKED_VIDEO_MIN_BYTES),
+            "exactly at the policy must be linked"
+        );
+        assert!(
+            is_linked_video_size(LINKED_VIDEO_MIN_BYTES + 1),
+            "above the policy must be linked"
+        );
+    }
+
+    #[test]
+    fn non_video_above_the_policy_is_not_linked_by_size() {
+        // Size alone never links anything: the extension gate dominates at
+        // any size, so no 2 GiB fixture is needed to prove that half.
+        assert!(is_linked_video_extension(Path::new("raw.mp4")));
+        assert!(!is_linked_video_extension(Path::new("raw.txt")));
+
+        let video_above = is_linked_video_extension(Path::new("raw.mp4"))
+            && is_linked_video_size(LINKED_VIDEO_MIN_BYTES + 1);
+        let non_video_above = is_linked_video_extension(Path::new("raw.txt"))
+            && is_linked_video_size(LINKED_VIDEO_MIN_BYTES + 1);
+        assert!(video_above, "a video above the threshold is linked");
+        assert!(!non_video_above, "a non-video is never linked by size");
+    }
+
+    #[test]
+    fn both_constants_are_2_gib_in_step_one() {
+        // Behaviour preservation: the split must not change today's numbers.
+        assert_eq!(MAX_BLOB_UPLOAD_BYTES, 2 * 1024 * 1024 * 1024);
+        assert_eq!(LINKED_VIDEO_MIN_BYTES, 2 * 1024 * 1024 * 1024);
+        assert_eq!(MAX_BLOB_UPLOAD_BYTES, LINKED_VIDEO_MIN_BYTES);
+    }
+
+    #[test]
+    fn blob_transport_cap_accepts_at_cap_and_rejects_above() {
+        assert_eq!(
+            checked_blob_total("upload-1", MAX_BLOB_UPLOAD_BYTES - 1, 1).unwrap(),
+            MAX_BLOB_UPLOAD_BYTES,
+            "exactly at the cap is accepted"
+        );
+        let error = checked_blob_total("upload-1", MAX_BLOB_UPLOAD_BYTES, 1).unwrap_err();
+        assert!(
+            error.contains("would exceed") && error.contains("upload-1"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn blob_chunk_rejects_an_unknown_upload_id() {
+        let state = AppState::new();
+        let error = blob_upload_chunk(&state, "no-such-upload", b"x").unwrap_err();
+        assert!(error.contains("unknown blob upload"), "{error}");
+    }
+}
+
 #[cfg(test)]
 mod media_budget_tests {
     use super::*;
@@ -1106,6 +1534,67 @@ mod media_budget_tests {
             lock_media_slot(&state, Duration::from_millis(120)).is_ok(),
             "the slot must be acquirable again after the holder releases it"
         );
+    }
+
+    #[test]
+    fn audio_lane_is_bounded_and_independent_of_the_heavy_slot() {
+        let state = AppState::new();
+
+        // A held HEAVY slot must not block the audio lane...
+        let heavy = state.import_slot.lock();
+        assert!(
+            lock_audio_lane(&state, Duration::from_millis(120)).is_ok(),
+            "audio lane must not wait on the heavy import slot"
+        );
+        drop(heavy);
+
+        // ...and a held AUDIO lane must not block the heavy slot.
+        let audio = state.audio_extract_lane.lock();
+        assert!(
+            lock_media_slot(&state, Duration::from_millis(120)).is_ok(),
+            "heavy slot must not wait on the audio lane"
+        );
+
+        // The audio lane is still bounded to one extraction at a time.
+        let started = Instant::now();
+        let blocked = lock_audio_lane(&state, Duration::from_millis(120));
+        assert!(
+            blocked.is_err(),
+            "a held audio lane must fail with a typed error"
+        );
+        assert!(
+            started.elapsed() >= Duration::from_millis(100)
+                && started.elapsed() < Duration::from_secs(2),
+            "audio-lane wait must honour its budget: {:?}",
+            started.elapsed()
+        );
+
+        drop(audio);
+        assert!(
+            lock_audio_lane(&state, Duration::from_millis(120)).is_ok(),
+            "the audio lane must be acquirable again after release"
+        );
+    }
+
+    #[test]
+    fn explicit_cancel_token_is_honoured_before_ingest() {
+        // Item 2 routes audio extraction through its own cancellation token.
+        // The helper must consult the closure it is given, not a global flag.
+        let state = AppState::new();
+        let dir = std::env::temp_dir().join(format!(
+            "octavius-cancel-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let src = dir.join("src.bin");
+        std::fs::write(&src, b"x").expect("write source");
+
+        let cancel = || true;
+        let err = project_ingest_source_with_cancel(&state, &src, &cancel)
+            .expect_err("a cancelled token must abort before ingest");
+        assert!(err.contains("cancelled before ingest"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1140,6 +1629,73 @@ mod media_budget_tests {
             elapsed < Duration::from_secs(2),
             "the stalled child must be killed and reaped promptly: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn audio_extract_window_normalizes_and_rejects_empty_ranges() {
+        // Explicit open range stays open.
+        assert_eq!(resolve_audio_extract_window(None, None).unwrap(), (None, None));
+        // A bounded range is preserved.
+        assert_eq!(
+            resolve_audio_extract_window(Some(5000.0), Some(10_000.0)).unwrap(),
+            (Some(5000.0), Some(10_000.0))
+        );
+        // A zero start is normalized to "from the beginning" so byte-identical
+        // extractions share one dedupe fingerprint.
+        assert_eq!(
+            resolve_audio_extract_window(Some(0.0), Some(10_000.0)).unwrap(),
+            (None, Some(10_000.0))
+        );
+        // Open end with an in-point is the supported open-ended form.
+        assert_eq!(
+            resolve_audio_extract_window(Some(2000.0), None).unwrap(),
+            (Some(2000.0), None)
+        );
+
+        // Empty / reversed windows are refused, not silently turned into a
+        // zero-length WAV that still enters the asset store.
+        assert!(resolve_audio_extract_window(Some(10_000.0), Some(10_000.0)).is_err());
+        assert!(resolve_audio_extract_window(Some(10_000.0), Some(5000.0)).is_err());
+        assert!(resolve_audio_extract_window(None, Some(0.0)).is_err());
+        // Non-finite values never reach an ffmpeg argument.
+        assert!(resolve_audio_extract_window(Some(f64::NAN), None).is_err());
+        assert!(resolve_audio_extract_window(None, Some(f64::INFINITY)).is_err());
+    }
+
+    #[test]
+    fn canonical_audio_ms_collapses_float_noise_but_not_real_differences() {
+        assert_eq!(canonical_audio_ms(Some(60000.0)), Some(60000.0));
+        assert_eq!(canonical_audio_ms(Some(60000.0001)), Some(60000.0));
+        assert_eq!(canonical_audio_ms(Some(0.0)), Some(0.0));
+        assert_eq!(canonical_audio_ms(None), None);
+        assert_eq!(canonical_audio_ms(Some(10033.3333)), Some(10033.0));
+        // A difference ffmpeg's 3-decimal formatting actually preserves must
+        // stay distinct, or dedupe would return the wrong bytes.
+        assert_ne!(
+            canonical_audio_ms(Some(10033.4)),
+            canonical_audio_ms(Some(10033.6))
+        );
+    }
+
+    #[test]
+    fn fingerprint_matching_is_canonical_and_none_aware() {
+        // Old assets stored fractional milliseconds; they must keep matching a
+        // canonical request of the same interval.
+        let ef = serde_json::json!({ "in_ms": 10000.0, "out_ms": 20033.333 });
+        assert!(audio_fingerprint_matches(&ef, Some(10000.0), Some(20033.0)));
+        assert!(audio_fingerprint_matches(&ef, Some(10000.0), Some(20033.3333)));
+        assert!(!audio_fingerprint_matches(&ef, None, Some(20033.0)));
+        assert!(!audio_fingerprint_matches(&ef, Some(9999.0), Some(20033.0)));
+        // Open-ended requests match only other open-ended requests.
+        let open = serde_json::json!({ "in_ms": null, "out_ms": null });
+        assert!(audio_fingerprint_matches(&open, None, None));
+        let bounded_open_start = serde_json::json!({ "in_ms": 0.0, "out_ms": 1000.0 });
+        assert!(!audio_fingerprint_matches(&bounded_open_start, None, None));
+        // A legacy full-source fingerprint stored `in_ms: 0.0`; it must keep
+        // matching an open-start request instead of forcing a re-extraction.
+        let legacy_full = serde_json::json!({ "in_ms": 0.0, "out_ms": 662883.265 });
+        assert!(audio_fingerprint_matches(&legacy_full, None, Some(662883.0)));
+        assert!(!audio_fingerprint_matches(&legacy_full, Some(60000.0), Some(662883.0)));
     }
 }
 
