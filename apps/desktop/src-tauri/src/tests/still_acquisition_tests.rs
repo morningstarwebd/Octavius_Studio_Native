@@ -323,3 +323,96 @@ impl StillDecode for Arc<ControlledDecode> {
 }
 
 fn peak(d: &ControlledDecode) -> u64 { d.peak_active.load(Ordering::SeqCst) }
+
+// ── F5: REUSABLE vs OBSOLETE vs UNAVAILABLE ────────────────────────────────
+
+/// A newer request for the SAME cursor + source time is REUSABLE, not
+/// obsolete: the in-flight decode produces exactly its pixels. It must not be
+/// cancelled (which kills the work the current request needs), and its result
+/// must be delivered, not discarded as stale.
+#[test]
+fn same_target_resupersession_delivers_instead_of_cancelling() {
+    let decode = ControlledDecode::new();
+    decode.set(1, Behavior::Manual);
+    decode.set(2, Behavior::Immediate(5_000.0));
+    let ex = StillExecutor::new(Box::new(decode.clone()));
+    let p: Arc<dyn FrameProvider> = Arc::new(TestProvider);
+    // Same provider key AND same source time; only the request id differs.
+    let (a, ca) = request(1, 1, 0, "clip", 5_000.0, p.clone());
+    let (b, _cb) = request(2, 1, 0, "clip", 5_000.0, p);
+    let ta = ex.submit(a);
+    std::thread::sleep(Duration::from_millis(30)); // A reaches the decoder
+    let tb = ex.submit(b);
+    decode.release(1);
+    let ra = ta.wait(&ex, deadline(2000));
+    assert!(
+        ra.is_ok(),
+        "a same-target in-flight decode must not be cancelled: {ra:?}"
+    );
+    assert_eq!(ra.unwrap().pts_ms, 5_000.0);
+    assert!(
+        !ca.load(Ordering::Acquire),
+        "the reusable in-flight request's cancel flag must stay clear"
+    );
+    assert!(
+        tb.wait(&ex, deadline(2000)).is_ok(),
+        "the newer same-target request is still served"
+    );
+    assert_eq!(
+        ex.counters().cancelled_inflight,
+        0,
+        "no unnecessary cancellation for a reusable request"
+    );
+}
+
+/// A newer request for a DIFFERENT cursor or source time is genuinely
+/// OBSOLETE work: the in-flight decode is still cancelled (unchanged).
+#[test]
+fn different_target_supersession_still_cancels() {
+    let decode = ControlledDecode::new();
+    decode.set(1, Behavior::WaitForCancel);
+    decode.set(2, Behavior::Immediate(15_000.0));
+    let ex = StillExecutor::new(Box::new(decode.clone()));
+    let p: Arc<dyn FrameProvider> = Arc::new(TestProvider);
+    let (a, ca) = request(1, 1, 0, "clip", 5_000.0, p.clone());
+    let (b, _cb) = request(2, 1, 0, "clip", 15_000.0, p);
+    let ta = ex.submit(a);
+    std::thread::sleep(Duration::from_millis(30));
+    let tb = ex.submit(b);
+    assert!(tb.wait(&ex, deadline(2000)).is_ok(), "newest B publishes");
+    assert!(
+        matches!(ta.wait(&ex, deadline(2000)), Err(StillError::Cancelled)),
+        "obsolete A is cancelled"
+    );
+    assert!(ca.load(Ordering::Acquire), "obsolete cancel flag IS set");
+    assert_eq!(ex.counters().cancelled_inflight, 1);
+}
+
+/// A capacity refusal (nothing pending is superseded by the new request) is
+/// UNAVAILABLE, not CANCELLED — the two outcomes must stay distinguishable.
+#[test]
+fn unavailable_admission_is_classified_unavailable() {
+    let decode = ControlledDecode::new();
+    for id in 1..=(STILL_QUEUE_CAPACITY as u64 + 2) {
+        decode.set(id, Behavior::Manual);
+    }
+    let ex = StillExecutor::new(Box::new(decode.clone()));
+    let p: Arc<dyn FrameProvider> = Arc::new(TestProvider);
+    // Block the worker (request_id 2), then fill the pending queue with
+    // EQUAL-request-id entries: `is_older` is false between equal ids, so none
+    // supersedes another and the queue fills to capacity.
+    let _ = ex.submit(request(2, 1, 0, "clip", 5_000.0, p.clone()).0);
+    std::thread::sleep(Duration::from_millis(30));
+    for i in 0..STILL_QUEUE_CAPACITY {
+        let _ = ex.submit(request(2, 1, 0, "clip", 5_000.0 + i as f64, p.clone()).0);
+    }
+    std::thread::sleep(Duration::from_millis(30));
+    // A strictly OLDER request finds nothing pending it can supersede: refused.
+    let ticket = ex.submit(request(1, 1, 0, "clip", 1.0, p).0);
+    let r = ticket.wait(&ex, deadline(1000));
+    assert!(
+        matches!(r, Err(StillError::Unavailable)),
+        "a capacity refusal must be Unavailable, got {r:?}"
+    );
+    assert_eq!(ex.counters().unavailable, 1);
+}
