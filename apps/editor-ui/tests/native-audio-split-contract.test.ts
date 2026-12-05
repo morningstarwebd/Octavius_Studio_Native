@@ -109,6 +109,27 @@ test("the ingested wav is mirrored into the TS store under its own id", () => {
 	);
 });
 
+test("the audio companion's trim is WAV-relative, never source-relative", () => {
+	const src = code(read(UPLOAD_STORE));
+	const start = src.indexOf("const audioClipId = nanoid();");
+	const end = src.indexOf("void dispatchEditorCommand(addClip(audioClip, audioTrack.id))", start);
+	assert.ok(
+		start > -1 && end > start,
+		`${UPLOAD_STORE}: could not locate the audio-companion construction block`,
+	);
+	const block = src.slice(start, end);
+	assert.ok(
+		block.includes("trim: audioWindow.trim"),
+		`${UPLOAD_STORE}: the companion must take its trim from resolveExtractedAudioWindow — ` +
+			`the WAV starts at the source in-point, so media-relative trim must start at 0.`,
+	);
+	assert.ok(
+		!block.includes("trim: { from: sourceRange.sourceInMs"),
+		`${UPLOAD_STORE}: the companion must not write the SOURCE in-point into trim — ` +
+			`the mixer/waveform would seek in_ms into a file that already starts there.`,
+	);
+});
+
 test("ordinary clips carry details.nativePath when the upload has one", () => {
 	const src = code(read(UPLOAD_STORE));
 	assert.ok(
