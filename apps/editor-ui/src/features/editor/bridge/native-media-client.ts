@@ -91,6 +91,10 @@ export interface NativeImportResult {
 	size_bytes?: number;
 	/** MIME type derived from the extension. */
 	mime?: string;
+	/** F3 step 2: `"managed"` | `"linked"`. Absent in older builds. */
+	storage_mode?: string;
+	/** F3 step 2: SHA-256 for managed imports; absent/null for linked. */
+	content_hash?: string | null;
 }
 
 /** Media-library row view (`MediaRowView`). */
