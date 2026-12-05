@@ -232,6 +232,9 @@ use super::common::*;
             native_path: Some(native_path.to_string_lossy().into_owned()),
             source_url: None,
             provenance: None,
+            storage_mode: None,
+            content_hash: None,
+            size_bytes: None,
         }
     }
 
