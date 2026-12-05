@@ -473,7 +473,14 @@ pub(crate) fn resolve_slot_source(
 /// Resolve a stored native path for a waveform read INSIDE the active project.
 ///
 /// The webview asks for one clip's audio by the `nativePath` the clip stores.
-/// That path must name a file in THIS project's assets directory.
+/// That path must name a file in THIS project's assets directory — or, since
+/// F3 step 2, the exact external file registered to a `Linked` video asset
+/// OF THIS PROJECT (canonical-path equality, §C). Raw string equality is
+/// never sufficient: spellings, symlinks and `..` must all agree after
+/// canonicalization, the asset must belong to the active project, its
+/// persisted mode must be exactly `Linked`, and linked storage only exists
+/// for video. `Unknown(_)` and unresolved modes never receive external
+/// acceptance.
 ///
 /// The old behaviour silently substituted "the same file NAME inside the
 /// current assets dir" when the stored path pointed into another project.
@@ -485,21 +492,53 @@ pub fn resolve_waveform_asset_path(
     native_path: &str,
     assets_dir: &Path,
 ) -> Result<PathBuf, AssetResolutionError> {
-    let (clip_id, asset_id) = waveform_owners(project, native_path);
+    resolve_waveform_asset_path_for(project, native_path, assets_dir, None)
+}
+
+/// [`resolve_waveform_asset_path`] with the caller's asset id, when the
+/// command has one (peaks/analyze do). A supplied id must be the Linked
+/// asset that matches; a mismatch fails closed to containment.
+pub fn resolve_waveform_asset_path_for(
+    project: &Project,
+    native_path: &str,
+    assets_dir: &Path,
+    asset_id: Option<&str>,
+) -> Result<PathBuf, AssetResolutionError> {
+    let (clip_id, owners_asset_id) = waveform_owners(project, native_path);
+    let trimmed = native_path.trim();
     // A path that names NO file is a different problem from a path that names
     // a file in ANOTHER project, and the two must not be reported as one.
-    if !Path::new(native_path.trim()).is_file() {
+    if !Path::new(trimmed).is_file() {
         return Err(AssetResolutionError::SourceNotReadable {
             clip_id,
-            reference: redacted_name(Path::new(native_path.trim())),
+            reference: redacted_name(Path::new(trimmed)),
         });
+    }
+    // Canonical form for both sides of the linked comparison. The file
+    // exists (checked above), so canonicalize failure is a refusal, not a
+    // guess.
+    let canonical_requested = Path::new(trimmed).canonicalize().ok();
+    if let Some(canonical) = &canonical_requested {
+        let linked_match = project.media_assets.iter().any(|asset| {
+            asset.kind == "video"
+                && asset.storage_mode.as_ref().is_some_and(|m| m.is_linked())
+                && asset_id.is_none_or(|want| want == asset.id)
+                && asset.native_path.as_deref().is_some_and(|stored| {
+                    Path::new(stored.trim())
+                        .canonicalize()
+                        .is_ok_and(|stored_canonical| &stored_canonical == canonical)
+                })
+        });
+        if linked_match {
+            return Ok(canonical.clone());
+        }
     }
     octavius_media::contain_native_asset(native_path, assets_dir).map_err(|_| {
         AssetResolutionError::AssetPathMismatch {
             clip_id,
-            asset_id,
+            asset_id: owners_asset_id,
             project_id: project.id.clone(),
-            path: redacted_name(Path::new(native_path.trim())),
+            path: redacted_name(Path::new(trimmed)),
             assets_dir: redacted_name(assets_dir),
         }
     })
