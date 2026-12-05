@@ -723,6 +723,9 @@ fn simple_state_commands_have_observable_parity_evidence() {
         native_path: None,
         source_url: None,
         provenance: None,
+        storage_mode: None,
+        content_hash: None,
+        size_bytes: None,
     });
     assert!(reduce(&mut p, EditorCommand::ClearUploads));
     assert!(p.uploads.is_empty() && p.folders.is_empty() && p.media_assets.is_empty());
@@ -749,6 +752,9 @@ fn remaining_n36_gaps_have_direct_parity_evidence() {
                 native_path: None,
                 source_url: None,
                 provenance: None,
+                storage_mode: None,
+                content_hash: None,
+                size_bytes: None,
             },
         }
     ));
