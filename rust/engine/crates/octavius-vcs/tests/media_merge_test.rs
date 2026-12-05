@@ -34,6 +34,9 @@ fn with_new_asset(p: &Project, id: &str, name: &str) -> Project {
         native_path: Some(format!("/media/footage/{}", id)),
         source_url: None,
         provenance: None,
+        storage_mode: None,
+        content_hash: None,
+        size_bytes: None,
     });
     p
 }
