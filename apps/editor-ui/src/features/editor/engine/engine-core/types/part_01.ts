@@ -106,6 +106,15 @@ export interface MediaAsset {
   sourceUrl?: string;
   licenseStatus?: string;
   licenseUrl?: string;
+  // ── F3 step 2: persistent storage identity ──
+  // "managed" = copied into project storage; "linked" = external file kept
+  // in place. Any other string is a future value preserved verbatim by the
+  // native model. Absent on legacy assets until load materialization.
+  storageMode?: "managed" | "linked" | (string & {});
+  /** SHA-256 of stored bytes (managed imports only; never computed on open). */
+  contentHash?: string;
+  /** Byte size recorded at import/materialization (change detection only). */
+  sizeBytes?: number;
 }
 
 export interface FontData {
