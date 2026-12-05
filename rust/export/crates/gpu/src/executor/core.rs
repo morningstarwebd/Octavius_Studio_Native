@@ -69,6 +69,15 @@ impl RenderGraphExecutor {
             fetch_failures: Vec::new(),
             live_nonblocking: false,
             live_underruns: 0,
+            cold_first_frame_wait: std::time::Duration::from_millis(
+                std::env::var("NER_COLD_FIRST_FRAME_WAIT_MS")
+                    .ok()
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(500),
+            ),
+            cold_wait_started: HashMap::new(),
+            cold_ever_published: HashSet::new(),
+            cold_warm_expired: HashSet::new(),
             live_tick: 0,
             pipeline_builds: std::cell::Cell::new(0),
             upload_scratch: std::cell::RefCell::new(Vec::new()),
@@ -84,6 +93,13 @@ impl RenderGraphExecutor {
                     .unwrap_or(1.0)
             },
         }
+    }
+
+    /// Set the bounded cold-start first-frame wait budget. `Duration::ZERO`
+    /// disables the wait entirely (the pre-F6 behaviour). Test seam and tuner:
+    /// production reads `NER_COLD_FIRST_FRAME_WAIT_MS` in `new`.
+    pub fn set_cold_first_frame_wait(&mut self, budget: std::time::Duration) {
+        self.cold_first_frame_wait = budget;
     }
 
     /// Set a cancellation cancel. When cancelled, execute() will bail early.
