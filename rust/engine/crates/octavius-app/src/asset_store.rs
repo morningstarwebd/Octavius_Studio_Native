@@ -26,8 +26,32 @@
 //! `media_ops` / `octavius-media`, which already own those decisions.
 
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use octavius_media::media_hash::Sha256;
+
+/// Unique suffix for an ingest staging file.
+///
+/// The old name was `pid + SystemTime nanos`. Windows' clock resolution is
+/// coarse enough that two threads ingesting at the same instant could be
+/// handed the same nanosecond, so the staging paths collided. That was
+/// unreachable while one global media slot serialized every ingest; Item 2
+/// runs audio extraction and an import concurrently, so uniqueness must be
+/// guaranteed rather than probabilistic. The counter makes it exact within
+/// the process; the pid still separates processes.
+static INGEST_STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_staging_nonce() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let seq = INGEST_STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos}-{seq}")
+}
 
 /// Typed failure for project-asset storage. Every variant names the path it
 /// failed on (Lock 7: never a silent black monitor, never a bare `0B` row).
@@ -47,6 +71,10 @@ pub enum AssetStoreError {
         to: String,
         error: String,
     },
+    /// The caller's cancellation token was observed during hashing or before
+    /// publication. The staging file is removed before this is returned.
+    #[error("asset ingest cancelled")]
+    Cancelled,
 }
 
 /// An asset now owned by the project's native storage.
@@ -150,11 +178,65 @@ fn stored_asset_of(
     })
 }
 
+/// One read pass that stages the bytes and hashes them at the same time.
+///
+/// The old ingest read the source twice (hash, then `fs::copy`). Hashing the
+/// exact bytes written to the staged copy is equivalent to hashing the source
+/// afterwards, provided both complete successfully — which this function
+/// requires before returning. The staged file is renamed only after the
+/// content-addressed destination is known.
+fn copy_and_hash_staged(source: &Path, staging: &Path) -> Result<(String, u64), AssetStoreError> {
+    let started = Instant::now();
+    let mut input = fs::File::open(source).map_err(|e| AssetStoreError::Hash {
+        path: source.to_string_lossy().into_owned(),
+        error: e.to_string(),
+    })?;
+    let mut output = fs::File::create(staging).map_err(|e| AssetStoreError::Copy {
+        from: source.to_string_lossy().into_owned(),
+        to: staging.to_string_lossy().into_owned(),
+        error: e.to_string(),
+    })?;
+    let mut hasher = Sha256::new();
+    // Large chunks amortise the write syscall; 64 KiB measured slower than
+    // the OS-optimised `fs::copy` path this replaces.
+    let mut buffer = vec![0u8; 1024 * 1024];
+    loop {
+        let read = input.read(&mut buffer).map_err(|e| AssetStoreError::Hash {
+            path: source.to_string_lossy().into_owned(),
+            error: e.to_string(),
+        })?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        output
+            .write_all(&buffer[..read])
+            .map_err(|e| AssetStoreError::Copy {
+                from: source.to_string_lossy().into_owned(),
+                to: staging.to_string_lossy().into_owned(),
+                error: e.to_string(),
+            })?;
+    }
+    output
+        .flush()
+        .map_err(|e| AssetStoreError::Copy {
+            from: source.to_string_lossy().into_owned(),
+            to: staging.to_string_lossy().into_owned(),
+            error: e.to_string(),
+        })?;
+    drop(output);
+    Ok((
+        hasher.hex_digest(),
+        started.elapsed().as_micros() as u64,
+    ))
+}
+
 /// Copy an on-disk source into project-owned storage.
 ///
-/// The source is hashed first; when identical bytes are already stored the
-/// copy is skipped and the existing path is returned (dedupe, not a second
-/// file). The returned path is what `MediaAsset.native_path` must carry.
+/// The source is read once: bytes are staged and hashed in the same pass.
+/// When identical bytes are already stored the staged copy is discarded and
+/// the existing path is returned (dedupe, not a second file). The returned
+/// path is what `MediaAsset.native_path` must carry.
 pub fn ingest_media_file(
     base_dir: &Path,
     project_id: &str,
@@ -182,9 +264,13 @@ pub fn ingest_media_file(
 /// measurements through the shared `perf()` registry. No behavior changes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IngestTiming {
-    /// Single SHA-256 source-hash pass, microseconds.
+    /// Source hash time, microseconds. In the streamed copy path the hash is
+    /// computed while bytes are staged, so this field is zero and `copy_us`
+    /// carries the combined wall time (no double counting).
     pub hash_us: u64,
-    /// `fs::copy` into content-addressed storage, microseconds (0 on a hit).
+    /// Staged copy into content-addressed storage, microseconds. On a dedupe
+    /// hit this is still the streaming pass because the hash is not known
+    /// until the source has been read.
     pub copy_us: u64,
     /// Deduplication outcome code (0 miss, 1 hit, 2 re-staged).
     pub dedupe_code: u8,
@@ -204,7 +290,9 @@ pub fn ingest_media_file_as(
 }
 
 /// [`ingest_media_file_as`] with an observational timing record returned.
-/// The copy, hash and dedupe algorithms are byte-for-byte unchanged.
+/// The source is read once: the staged copy and its SHA-256 are produced in
+/// the same pass, then the staged file is published at its content-addressed
+/// destination (or discarded on a dedupe hit).
 pub fn ingest_media_file_as_timed(
     base_dir: &Path,
     project_id: &str,
@@ -218,13 +306,8 @@ pub fn ingest_media_file_as_timed(
             path: source.to_string_lossy().into_owned(),
         });
     }
-    let hash_t0 = Instant::now();
-    let hash =
-        octavius_media::media_hash::sha256_of_file(source).map_err(|e| AssetStoreError::Hash {
-            path: source.to_string_lossy().into_owned(),
-            error: e.to_string(),
-        })?;
-    timing.hash_us = hash_t0.elapsed().as_micros() as u64;
+    let source_len = fs::metadata(source).map(|m| m.len()).unwrap_or(0);
+    timing.bytes = source_len;
     let file_name = if file_name.is_empty() {
         source
             .file_name()
@@ -233,41 +316,63 @@ pub fn ingest_media_file_as_timed(
     } else {
         file_name
     };
-    let dest = stored_destination(base_dir, project_id, project_name, file_name, &hash)?;
-    let source_len = fs::metadata(source).map(|m| m.len()).unwrap_or(0);
-    timing.bytes = source_len;
-    let dest_state = fs::metadata(&dest).ok();
-    let need_copy = match &dest_state {
-        // Identical bytes already stored at the content-addressed name.
-        // Trusting it blindly is what turned an interrupted `fs::copy` into a
-        // permanently-truncated asset, so the fast path requires the size to
-        // match the SOURCE — anything else is re-staged, never registered.
-        Some(meta) if meta.len() == source_len => false,
-        Some(_) => true,
-        None => true,
+    let dir = project_assets_dir(base_dir, project_id, project_name)?;
+    fs::create_dir_all(&dir).map_err(|e| AssetStoreError::CreateDir {
+        dir: dir.to_string_lossy().into_owned(),
+        error: e.to_string(),
+    })?;
+    let nonce = next_staging_nonce();
+    let staging = dir.join(format!(".ingest-{}-{nonce}.part", std::process::id()));
+
+    let (hash, streamed_us) = match copy_and_hash_staged(source, &staging) {
+        Ok(result) => result,
+        Err(error) => {
+            let _ = fs::remove_file(&staging);
+            return Err(error);
+        }
     };
+    // The hash is folded into this single streaming pass; recording it twice
+    // would make Stage A totals larger than the wall-clock import.
+    timing.hash_us = 0;
+    timing.copy_us = streamed_us;
+
+    let dest = match stored_destination(base_dir, project_id, project_name, file_name, &hash) {
+        Ok(path) => path,
+        Err(error) => {
+            let _ = fs::remove_file(&staging);
+            return Err(error);
+        }
+    };
+    // Integrity, not just size: verify the existing destination actually hashes
+    // to the bytes we just staged. A same-length corrupt or truncated earlier
+    // copy must be restaged, never trusted as a completed asset.
+    let dest_exists = fs::metadata(&dest).map(|m| m.is_file()).unwrap_or(false);
+    let dest_intact = dest_exists && staging::destination_matches(&dest, &hash, source_len);
+    let need_copy = !dest_intact;
     timing.dedupe_code = if !need_copy {
         1 // hit
-    } else if dest_state.is_some() {
-        2 // restaged truncated/mismatched copy
+    } else if dest_exists {
+        2 // restaged corrupt/truncated copy
     } else {
         0 // miss
     };
-    if need_copy {
-        if dest_state.is_some() {
+
+    if !need_copy {
+        let _ = fs::remove_file(&staging);
+    } else {
+        if dest_exists {
             let _ = fs::remove_file(&dest);
         }
-        let copy_t0 = Instant::now();
-        fs::copy(source, &dest).map_err(|e| AssetStoreError::Copy {
-            from: source.to_string_lossy().into_owned(),
-            to: dest.to_string_lossy().into_owned(),
-            error: e.to_string(),
-        })?;
-        timing.copy_us = copy_t0.elapsed().as_micros() as u64;
+        if let Err(error) = fs::rename(&staging, &dest) {
+            let _ = fs::remove_file(&staging);
+            return Err(AssetStoreError::Copy {
+                from: source.to_string_lossy().into_owned(),
+                to: dest.to_string_lossy().into_owned(),
+                error: error.to_string(),
+            });
+        }
         let copied_len = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
         if copied_len != source_len {
-            // The staged copy is short: delete it so the next import cannot
-            // dedupe onto a corrupt asset, and say so.
             let _ = fs::remove_file(&dest);
             return Err(AssetStoreError::Copy {
                 from: source.to_string_lossy().into_owned(),
@@ -281,150 +386,11 @@ pub fn ingest_media_file_as_timed(
     Ok((stored_asset_of(&dest, hash, file_name)?, timing))
 }
 
+mod staging;
+pub use staging::{
+    allocate_ingest_staging, publish_staged_file_timed, sweep_abandoned_staging,
+    StagingSweepReport,
+};
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("octavius-asset-store-{name}"));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).unwrap();
-        }
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn project_dir_prefers_the_stable_id() {
-        let dir =
-            project_assets_dir(Path::new("/base"), "abc-123_X", "My Movie!").expect("dir derives");
-        assert_eq!(
-            dir,
-            Path::new("/base").join("project-abc-123_X").join("assets")
-        );
-    }
-
-    #[test]
-    fn project_dir_falls_back_to_name_then_fails_loudly() {
-        let dir =
-            project_assets_dir(Path::new("/base"), "!!!", "My Movie!").expect("name fallback");
-        assert_eq!(
-            dir,
-            Path::new("/base").join("project-MyMovie").join("assets")
-        );
-        let err = project_assets_dir(Path::new("/base"), "!!!", "???").unwrap_err();
-        assert!(matches!(err, AssetStoreError::EmptyProjectIdentity));
-    }
-
-    #[test]
-    fn ingest_copies_source_and_dedupes_identical_bytes() {
-        let base = scratch("dedupe");
-        let a = base.join("a.mp4");
-        let b = base.join("b.mp4");
-        std::fs::write(&a, b"same-bytes").unwrap();
-        std::fs::write(&b, b"same-bytes").unwrap();
-
-        let first = ingest_media_file(&base, "proj-1", "P", &a).expect("ingest a");
-        let second = ingest_media_file(&base, "proj-1", "P", &b).expect("ingest b");
-        assert_eq!(first.path, second.path, "identical bytes share one file");
-        assert_eq!(first.size_bytes, 10);
-        assert_eq!(first.hash.len(), 64);
-        assert!(first
-            .path
-            .starts_with(base.join("project-proj-1").join("assets")));
-        assert_eq!(first.path.extension().and_then(|s| s.to_str()), Some("mp4"));
-        assert_eq!(std::fs::read(&first.path).unwrap(), b"same-bytes");
-    }
-
-    #[test]
-    fn ingest_restages_a_truncated_staged_copy() {
-        // Regression: an interrupted `fs::copy` from an earlier ingest left a
-        // short file at the content-addressed destination. The old
-        // existence-only check then "deduped" onto the corrupt copy forever
-        // and the truncated bytes would be registered as the asset. The
-        // ingest must detect the size mismatch, delete the short file and
-        // re-stage from the source instead of trusting it.
-        let base = scratch("truncated");
-        let src = base.join("source.bin");
-        let data = vec![0x5eu8; 100_000];
-        std::fs::write(&src, &data).unwrap();
-        let hash = octavius_media::media_hash::sha256_of_file(&src).unwrap();
-        let dir = base.join("project-proj-1").join("assets");
-        std::fs::create_dir_all(&dir).unwrap();
-        let dest = dir.join(format!("{}.bin", &hash[..16]));
-        std::fs::write(&dest, &data[..50_000]).unwrap(); // truncated staged copy
-
-        let stored = ingest_media_file(&base, "proj-1", "P", &src).expect("ingest must restage");
-        assert_eq!(
-            std::fs::read(&stored.path).unwrap().len(),
-            data.len(),
-            "the truncated staged copy must have been re-staged from the source"
-        );
-        assert_eq!(std::fs::read(&stored.path).unwrap(), data);
-    }
-
-    #[test]
-    fn ingest_rejects_a_missing_source() {
-        let base = scratch("missing");
-        let err = ingest_media_file(&base, "p", "P", &base.join("nope.mp4")).unwrap_err();
-        assert!(matches!(err, AssetStoreError::NotAFile { .. }));
-    }
-
-    #[test]
-    fn unknown_extensions_fall_back_to_bin() {
-        let base = scratch("ext");
-        let source = base.join("weird");
-        std::fs::write(&source, b"x").unwrap();
-        let stored = ingest_media_file(&base, "p", "P", &source).expect("store");
-        assert_eq!(
-            stored.path.extension().and_then(|s| s.to_str()),
-            Some("bin")
-        );
-    }
-
-    #[test]
-    fn staged_part_files_keep_the_original_extension() {
-        // Blob ingest stages bytes as `<upload_id>.part`, which carries no
-        // usable extension. The stored copy must take the extension from the
-        // ORIGINAL filename, never the staging name — `<hash>.part` shipped
-        // `mime=application/octet-stream` to the webview.
-        let base = scratch("part-ext");
-        let staging = base.join("fa63b397-434e-40b7-bb88-d70e06b416de.part");
-        std::fs::write(&staging, b"payload").unwrap();
-        let stored = ingest_media_file_as(&base, "p", "P", &staging, "Holiday Clip.mp4")
-            .expect("store staged bytes under the original name");
-        assert_eq!(
-            stored.path.extension().and_then(|s| s.to_str()),
-            Some("mp4"),
-            "stored copy keeps the real extension, not .part"
-        );
-        assert_eq!(stored.source_name, "Holiday Clip.mp4");
-    }
-
-    #[test]
-    fn the_original_filename_is_preserved_across_the_hash_rename() {
-        // Project storage names files by content hash, so the only record of
-        // what the user actually dropped in has to ride alongside the copy.
-        let base = scratch("preserve-name");
-        let source = base.join("Holiday Clip.MOV");
-        std::fs::write(&source, b"payload").unwrap();
-        let stored = ingest_media_file(&base, "p", "P", &source).expect("store");
-
-        assert_eq!(
-            stored.path.file_name().and_then(|s| s.to_str()),
-            Some(
-                stored
-                    .hash
-                    .get(..16)
-                    .map(|h| format!("{h}.mov"))
-                    .unwrap_or_default()
-                    .as_str()
-            ),
-            "the on-disk name is content-addressed"
-        );
-        assert_eq!(
-            stored.source_name, "Holiday Clip.MOV",
-            "the user's filename must survive the content-addressed copy"
-        );
-    }
-}
+mod tests;
