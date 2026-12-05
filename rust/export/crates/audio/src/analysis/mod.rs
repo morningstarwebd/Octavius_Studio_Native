@@ -437,6 +437,111 @@ pub fn decode_file_to_waveform(
     ))
 }
 
+/// Decode only `[start_sec, end_sec)` into a fine waveform envelope.
+///
+/// The whole-file path above is correct but makes a full decode a prerequisite
+/// for *any* window, so a 30 s window of a long track pays for the whole track.
+/// This reads only the requested span, in ≤32 s windows, so peak memory stays
+/// proportional to one window and independent of file length. `cancel` is
+/// polled between windows so a superseded request stops promptly.
+///
+/// Returns the level, the sample rate, and the source time the first bucket
+/// starts at. Bucket width is uniform (`round(rate / buckets_per_sec)`), so the
+/// result is directly comparable to a window sliced from the whole-file level.
+pub fn decode_range_to_waveform(
+    path: &std::path::Path,
+    start_sec: f64,
+    end_sec: f64,
+    buckets_per_sec: usize,
+    cancel: &dyn Fn() -> bool,
+) -> anyhow::Result<(WaveformLevel, u32, f64)> {
+    const MAX_WINDOW_MS: f64 = 32_000.0;
+    const MAX_WINDOWS: usize = 4096;
+
+    let start_ms = start_sec.max(0.0) * 1000.0;
+    let end_ms = end_sec.max(0.0) * 1000.0;
+    if !(end_ms > start_ms) {
+        anyhow::bail!("empty waveform range: {start_sec}..{end_sec}");
+    }
+
+    let mixer = crate::AudioMixer::new(48_000, 2);
+    let mut buckets = Vec::new();
+    let mut total_frames = 0usize;
+    let mut frames_per_bucket = 1usize;
+    let mut sample_rate = 48_000u32;
+    let mut cursor_ms = start_ms;
+
+    for _ in 0..MAX_WINDOWS {
+        if cancel() {
+            anyhow::bail!("waveform decode cancelled");
+        }
+        if cursor_ms + 1.0 >= end_ms {
+            break;
+        }
+        let window_end_ms = (cursor_ms + MAX_WINDOW_MS).min(end_ms);
+        let (decoded, actual_start_ms) =
+            mixer.decode_audio_range(path, cursor_ms, Some(window_end_ms))?;
+        if decoded.samples.is_empty() {
+            break;
+        }
+        let rate = decoded.sample_rate.max(1);
+        sample_rate = rate;
+        let channels = decoded.channels.max(1) as usize;
+        frames_per_bucket = (rate as f64 / buckets_per_sec.max(1) as f64)
+            .round()
+            .max(1.0) as usize;
+        let wanted_ms = window_end_ms - cursor_ms;
+        let window_frames = (wanted_ms / 1000.0 * rate as f64).round() as usize;
+
+        // `decode_audio_range` seeks to `start - 250 ms` for coverage; drop the
+        // leading overlap so adjacent windows never double-count samples.
+        let lead_frames = ((cursor_ms - actual_start_ms).max(0.0) / 1000.0 * rate as f64)
+            .round()
+            .max(0.0) as usize;
+        let start_sample = lead_frames.saturating_mul(channels);
+        let end_sample = start_sample
+            .saturating_add(window_frames.saturating_mul(channels))
+            .min(decoded.samples.len());
+        if start_sample >= end_sample {
+            break;
+        }
+        let slice = &decoded.samples[start_sample..end_sample];
+        let frames = slice.len() / channels;
+        if frames == 0 {
+            break;
+        }
+        let columns = frames.div_ceil(frames_per_bucket).max(1);
+        let level = waveform::waveform_level_interleaved(slice, channels, frames, columns);
+        if buckets.try_reserve(level.buckets.len()).is_err() {
+            anyhow::bail!("waveform bucket accumulation allocation failed");
+        }
+        buckets.extend(level.buckets);
+        total_frames = total_frames.saturating_add(frames);
+
+        // Advance by what was actually consumed; a short read is the end of the
+        // source (or of the requested range).
+        let got_ms = frames as f64 / rate as f64 * 1000.0;
+        if got_ms <= 0.0 {
+            break;
+        }
+        if got_ms + 1.0 < wanted_ms {
+            break;
+        }
+        cursor_ms += got_ms;
+    }
+
+    Ok((
+        WaveformLevel {
+            bucket_count: buckets.len(),
+            frames_per_bucket,
+            frames: total_frames,
+            buckets,
+        },
+        sample_rate,
+        start_ms / 1000.0,
+    ))
+}
+
 /// Decode then analyse a stored file.
 pub fn analyze_file(path: &std::path::Path, opts: &AnalysisOptions) -> anyhow::Result<AnalysisReport> {
     let pcm = decode_file_to_pcm(path)?;
