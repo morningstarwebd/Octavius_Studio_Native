@@ -187,8 +187,9 @@ pub(crate) fn octavius_project_load(
         .project_io_caps
         .lock()
         .consume(&token, ProjectIoOperation::Load)?;
-    let (project, _meta) =
+    let (mut project, _meta) =
         persistence_ops::load_project_from_file(&path).map_err(|e| format!("{e:#}"))?;
+    materialize_loaded_project(&state, &mut project);
     super::media::allow_linked_video_sources(&app, &project);
     let (revision, changed) = {
         let mut store = state.store.lock();
@@ -240,8 +241,9 @@ pub(crate) fn octavius_project_hydrate(
     state: State<'_, AppState>,
     project: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let (project, _meta) =
+    let (mut project, _meta) =
         persistence_ops::load_project_from_value(&project).map_err(|e| format!("{e:#}"))?;
+    materialize_loaded_project(&state, &mut project);
     super::media::allow_linked_video_sources(&app, &project);
     let (revision, changed) = {
         let mut store = state.store.lock();
@@ -264,6 +266,35 @@ pub(crate) fn octavius_project_hydrate(
     state.kick_gpu_warm();
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+}
+
+/// F3 step 2 legacy materialization, shared by File Open and boot hydrate:
+/// assign persisted storage modes to pre-field assets (rules B1-B6 in
+/// `persistence_ops::materialize_legacy_storage_modes`) BEFORE the
+/// asset-protocol allow-list is computed, so authorization keys on the
+/// persisted mode even when the materialized project has not been saved yet.
+/// No-op until `octavius_assets_init` has named the storage base — unresolved
+/// assets stay unresolved (fail closed).
+fn materialize_loaded_project(state: &AppState, project: &mut Project) {
+    let base = state.assets_base.lock().clone();
+    if base.as_os_str().is_empty() {
+        return;
+    }
+    let Ok(own_dir) =
+        octavius_app::asset_store::project_assets_dir(&base, &project.id, &project.name)
+    else {
+        return;
+    };
+    let count =
+        persistence_ops::materialize_legacy_storage_modes(project, &own_dir, &base);
+    if count > 0 {
+        tracing::info!(
+            target: "native_preview",
+            project_id = project.id.as_str(),
+            count,
+            "materialized legacy media storage modes"
+        );
+    }
 }
 
 /// Project identity is stable from here (or, on File Open, restored from
