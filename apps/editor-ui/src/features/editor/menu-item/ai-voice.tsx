@@ -21,6 +21,8 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Voice, VoiceFilters } from "../interfaces/editor";
+import { addEditorSoundEffect } from "./sfx-add";
+import { generateAiVoiceAudio, generateAndAddAiVoice } from "./ai-voice-add";
 
 export const AiVoice = () => {
   const [text, setText] = useState("");
@@ -192,47 +194,21 @@ export const AiVoice = () => {
     setIsGenerating(true);
 
     try {
-      // Call the TTS API
-      const response = await fetch("/api/generate-voice", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
+      // U4: success is reported ONLY after the generated audio is
+      // confirmed placed on the timeline. Previously this toasted
+      // "Voice generated successfully!" and discarded the audio (TODO).
+      const result = await generateAndAddAiVoice(
+        { voiceId: selectedVoice.id, text },
+        {
+          generate: generateAiVoiceAudio,
+          addAudio: (payload) => addEditorSoundEffect(payload),
         },
-        body: JSON.stringify({
-          text: text.trim(),
-          voiceId: selectedVoice.id,
-          folder: "ai-voice-generations" // Optional folder for organization
-        })
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || `HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
-
-      // Handle successful generation
-      // You can add logic here to handle the generated audio
-      // For example, add it to the timeline, play it, etc.
-      if (data.agent?.url) {
-        console.log("Generated audio URL:", data.agent.url);
-        console.log("Audio duration:", data.agent.duration);
-
-        toast.success("Voice generated successfully!");
-
-        // TODO: Add the generated audio to the editor timeline
-        // This would typically involve calling a store action or context function
-      } else {
-        toast.error("Voice generation completed but no audio URL received");
-      }
-    } catch (error) {
-      console.error("Error generating voice:", error instanceof Error ? error.message : String(error));
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Failed to generate voice. Please try again."
       );
+      if (result.ok) {
+        toast.success("Voice added to the timeline.");
+      } else {
+        toast.error(`Voice generation failed: ${result.error}`);
+      }
     } finally {
       setIsGenerating(false);
     }
