@@ -140,6 +140,11 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
     // Cleared by any successful publication so the lead re-arms as soon as
     // the stream is running ahead again.
     let mut lead_collapsed = false;
+    // PRA-09 Gate 1: generation-confined decode stamps are invalidated
+    // whenever the tick generation changes (seek/edit supersession), so
+    // a stamp produced under an earlier generation can never be consumed
+    // by a later generation's eval.
+    let mut last_decode_stamp_generation: u64 = u64::MAX;
     // Loop-boundary timing (diagnostic): armed when the scheduler's desired
     // frame jumps backwards (the engine folded the playhead at a wrap), and
     // consumed by the next published frame. This is the interval the
@@ -296,6 +301,12 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // to. A transition or edit that lands mid-render must supersede the
         // result (checked after the render below).
         let tick_generation = state.preview_generation.load(Ordering::Acquire);
+        if last_decode_stamp_generation != u64::MAX
+            && last_decode_stamp_generation != tick_generation
+        {
+            ner_protocol::perf::invalidate_decode_stamps();
+        }
+        last_decode_stamp_generation = tick_generation;
         let tick_revision = state.preview_snapshot.revision();
 
         // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ 1. Resolve the desired frame key (cheap, atomic) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
@@ -502,11 +513,17 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // `leaded_target_index` owns the tail rule. Both are unit-tested in
         // `preview_pipeline` so the worker's math is provable without a
         // render loop.
+        // PRA-06: while a play preroll is armed the lead is zero so the
+        // worker renders the exact start frame the ready-check waits for
+        // (see `lead_frames_for`). Brief leaf-lock read; released before
+        // any other lock is taken on this tick.
+        let preroll_armed = state.playback_preroll.lock().is_some();
         let lead_frames = preview_pipeline::lead_frames_for(
             lead_us,
             rate,
             lead_collapsed,
             MAX_LEAD_FRAMES,
+            preroll_armed,
         );
         let target_index = preview_pipeline::leaded_target_index(
             desired.frame_index,
@@ -600,6 +617,13 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                 );
                 continue;
             }
+            // PRA-09 Gate 1: tag cache-served frames at their source.
+            // No decode stamp is fabricated for cache hits.
+            ner_protocol::perf::note_frame_source(
+                target.frame_index,
+                tick_generation,
+                ner_protocol::perf::FrameSource::CacheHit,
+            );
             let _serve_t0 = std::time::Instant::now();
             if let Some(cached) = cached_frame_rgba(&state.frame_cache, cache_key) {
                 // `time_ms` is the outer LEADED target time: a hit publishes
@@ -998,6 +1022,13 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
 
                 match outcome {
                     Ok(Some((rendered, timing))) => {
+                        // PRA-09 Gate 1: fetch-path decode completed by
+                        // return time; stamp keyed by (frame, generation).
+                        ner_protocol::perf::note_frame_decode(
+                            target.frame_index,
+                            tick_generation,
+                            ner_protocol::perf::FrameSource::Fetch,
+                        );
                         (rendered, timing.with_snapshot_us(snapshot_us))
                     }
                     Ok(None) => {
