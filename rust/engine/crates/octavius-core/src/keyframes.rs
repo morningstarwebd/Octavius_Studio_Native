@@ -1006,7 +1006,7 @@ mod tests {
     }
 
     #[test]
-    fn phase0_auto_handles_are_in_raw_ms_not_normalized() {
+    fn auto_handles_are_normalized_to_segment_units() {
         let make = |gap: f64| {
             let mut track = KeyframeTrack::new("opacity", 100.0);
             for (id, time, value) in [("a", 0.0, 0.0), ("b", gap, 50.0), ("c", gap + gap, 100.0)] {
@@ -1027,14 +1027,17 @@ mod tests {
         };
         let wide = make(1000.0);
         let narrow = make(100.0);
-        let wide_out = wide.keyframes[1].out_handle.expect("auto handle")[0];
-        let narrow_out = narrow.keyframes[1].out_handle.expect("auto handle")[0];
-        assert!((wide_out - 1000.0 / 3.0).abs() < 1e-6, "got {wide_out}");
-        assert!((narrow_out - 100.0 / 3.0).abs() < 1e-6, "got {narrow_out}");
-        assert!(
-            wide_out > 1.0,
-            "normalized handles must stay within 0..1; current code emits raw milliseconds"
-        );
+        let wide_out = wide.keyframes[1].out_handle.expect("auto handle");
+        let narrow_out = narrow.keyframes[1].out_handle.expect("auto handle");
+        // FX-1: handles are consumed as normalized control points by the
+        // sampler (defaults [0.42,0]/[0.58,1]). Raw-ms deltas (gap/3 ≈ 333)
+        // made the bezier solve explode; both gaps must now yield ±1/3.
+        assert!((wide_out[0] - 1.0 / 3.0).abs() < 1e-6, "wide dx: {}", wide_out[0]);
+        assert!((narrow_out[0] - 1.0 / 3.0).abs() < 1e-6, "narrow dx: {}", narrow_out[0]);
+        assert!((wide_out[1] - 1.0 / 3.0).abs() < 1e-6, "wide dy (linear ramp): {}", wide_out[1]);
+        let wide_in = wide.keyframes[1].in_handle.expect("auto in-handle");
+        assert!((wide_in[0] + 1.0 / 3.0).abs() < 1e-6, "in dx: {}", wide_in[0]);
+        assert!((wide_in[1] + 1.0 / 3.0).abs() < 1e-6, "in dy: {}", wide_in[1]);
     }
 
     #[test]
