@@ -31,6 +31,8 @@ import { DEFAULT_CAPTION_SCALE } from "./constants/constants";
 import { addTrack, addClip, selectClip } from "./engine/commands";
 import { selectOrderedTracks } from "./engine/selectors";
 import { nanoid } from "nanoid";
+import { showEditorNotice } from "./editor-notice";
+import { takeEditorSnapshot } from "./snapshot-capture";
 
 // ─── Volume automation slider ────────────────────────────────────────────────
 // The Volume button in this toolbar is the entry point; the vertical control
@@ -440,6 +442,19 @@ function MediaToolbar() {
     }
   }, []);
 
+  // U1 (Snapshot false-success): capture the presented frame and add it
+  // to project media through the shared ingest path. Success is reported
+  // only after the ingest confirms; every failure path names why.
+  // (Previously this button was `onClick={() => {}}` — a silent no-op.)
+  const handleSnapshot = useCallback(async () => {
+    const result = await takeEditorSnapshot();
+    if (result.ok) {
+      showEditorNotice(`Snapshot added to media: ${result.fileName}`);
+    } else {
+      showEditorNotice(`Snapshot failed: ${result.error}`);
+    }
+  }, []);
+
   const handleAddText = () => {
     const state = engineStore.getState();
     const ordered = selectOrderedTracks(state);
@@ -711,7 +726,7 @@ function MediaToolbar() {
             <ToolButton
               icon={<Camera className="w-3.5 h-3.5" />}
               label="Snapshot"
-              onClick={() => {}}
+              onClick={() => void handleSnapshot()}
             />
             
             <div className="relative" ref={volumeBtnRef} data-toolbar-popover>
