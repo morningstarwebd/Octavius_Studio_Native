@@ -37,7 +37,7 @@ export function buildAgentTools() {
 			inputSchema: zodSchema(z.object({})),
 			needsApproval: requiresApproval("undo_agent_task"),
 			execute: async () => {
-				const r = undoLastAgentTask();
+				const r = await undoLastAgentTask();
 				if (!r.ok) return { ok: false, error: r.error };
 				return { ok: true, verified: true, revertedTask: r.description };
 			},
@@ -49,7 +49,7 @@ export function buildAgentTools() {
 			inputSchema: zodSchema(z.object({})),
 			needsApproval: requiresApproval("redo_agent_task"),
 			execute: async () => {
-				const r = redoAgentTask();
+				const r = await redoAgentTask();
 				if (!r.ok) return { ok: false, error: r.error };
 				return { ok: true, verified: true, reAppliedTask: r.description };
 			},
