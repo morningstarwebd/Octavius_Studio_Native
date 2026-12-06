@@ -139,6 +139,15 @@ impl PlaybackEngine {
         self.transport.loop_enabled && self.effective_loop_out(upper_ms) > self.transport.loop_in_ms
     }
 
+    /// Effective loop span (`out − in`, out clamped into content) — the
+    /// distance video position jumps backward at a wrap. The desktop
+    /// clock's A/V reconciliation uses it to recognise a wrap (audio
+    /// position suddenly a span ahead of wrapped video) and reseek the
+    /// audio session to the wrapped position (PRA-08).
+    pub fn effective_loop_span_ms(&self, upper_ms: f64) -> f64 {
+        (self.effective_loop_out(upper_ms) - self.transport.loop_in_ms).max(0.0)
+    }
+
     /// Fold a raw (unwrapped) position into the armed loop, clamped to content.
     ///
     /// Overshoot is preserved exactly like the legacy `advance`: the first
