@@ -584,6 +584,7 @@ fn build_window(
     start_ms: f64,
     consumer: &str,
     epoch: u64,
+    fps: f64,
 ) -> Result<GstWindow> {
     let forced_software = std::env::var("OCTAVIUS_PREVIEW_CONVERT")
         .map(|value| value.eq_ignore_ascii_case("software"))
@@ -593,7 +594,7 @@ fn build_window(
         && ElementFactory::find("d3d11convert").is_some()
         && ElementFactory::find("d3d11download").is_some();
     if gpu_available {
-        match build_window_path(path, width, height, start_ms, consumer, epoch, true) {
+        match build_window_path(path, width, height, start_ms, consumer, epoch, true, fps) {
             Ok(window) => return Ok(window),
             Err(error) => {
                 tracing::warn!(
@@ -605,7 +606,7 @@ fn build_window(
             }
         }
     }
-    build_window_path(path, width, height, start_ms, consumer, epoch, false)
+    build_window_path(path, width, height, start_ms, consumer, epoch, false, fps)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -617,6 +618,7 @@ fn build_window_path(
     consumer: &str,
     epoch: u64,
     use_gpu: bool,
+    fps: f64,
 ) -> Result<GstWindow> {
     let caps = gstreamer::Caps::builder("video/x-raw")
         .field("format", "RGBA")
@@ -799,6 +801,7 @@ fn build_window_path(
                 reader_consumer,
                 reader_counters,
                 (width, height),
+                fps,
             );
         })?;
 
@@ -833,6 +836,7 @@ fn preview_reader_loop(
     consumer: String,
     counters: ReaderCounters,
     requested: (u32, u32),
+    fps: f64,
 ) {
     let bus = pipeline.bus();
     let mut previous_source_ms: Option<f64> = None;
@@ -1022,7 +1026,16 @@ fn preview_reader_loop(
             // decode → bounded-window-queue boundary after the stride-aware
             // RGBA copy. It is NOT a hardware decode-completion timestamp:
             // no appsink callback establishes that stronger guarantee.
-            ner_protocol::perf::note_decode_complete();
+            // PRA-09 Gate 1: keyed by this frame's own index (derived from
+            // its source timestamp at the file fps) so eval joins consume
+            // exactly one stamp per frame — never another frame's.
+            if fps > 0.0 {
+                let fi = (source_ms / 1000.0 * fps).round().max(0.0) as u64;
+                ner_protocol::perf::note_decode_complete_for(
+                    fi,
+                    ner_protocol::perf::FrameSource::GstLive,
+                );
+            }
         }
     }
 }
@@ -1245,6 +1258,7 @@ impl GStreamerVideoProvider {
             target_ms,
             consumer,
             epoch,
+            self.fps,
         )?);
         self.restarts.fetch_add(1, Ordering::Relaxed);
         windows.push(window);
