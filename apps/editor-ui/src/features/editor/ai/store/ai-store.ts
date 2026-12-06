@@ -260,10 +260,13 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 		} catch (err) {
 			safeError("ai-store", err);
 		}
-		const current = get().connection;
 		set({
 			vaultBusy: false,
-			connection: current,
+			// P2-13: drop the connection descriptor too. Keeping it left the
+			// panel showing Connected (hasConnection = Boolean(connection))
+			// with no credential in the vault, so sends failed downstream
+			// as AI_NOT_CONFIGURED instead of prompting to configure.
+			connection: null,
 			gateway: {
 				connected: false,
 				provider: null,
