@@ -85,7 +85,7 @@ test("retokenizeCaptionText: preserves existing word timestamps when count match
 	assert.deepEqual(result.lineBreaks, [2]);
 });
 
-test("retokenizeCaptionText: when text grows, the new (extra) words get NaN timestamps", () => {
+test("retokenizeCaptionText: when text grows, new words chain neighbour timing — never NaN (CP-3)", () => {
 	const originalWords = [
 		{ word: "hello", start: 100, end: 200 },
 		{ word: "world", start: 200, end: 300 },
@@ -97,14 +97,46 @@ test("retokenizeCaptionText: when text grows, the new (extra) words get NaN time
 	assert.equal(result.words[0]?.end, 200);
 	assert.equal(result.words[1]?.start, 200);
 	assert.equal(result.words[1]?.end, 300);
-	// Words 3,4,5 are new and have NaN timestamps (we cannot guess them).
-	for (const w of result.words.slice(2)) {
-		assert.ok(
-			Number.isNaN(w.start) && Number.isNaN(w.end),
-			`new word "${w.word}" should have NaN timestamps`,
-		);
+	// Words 3,4,5 chain after the last timed word at its 100 ms cadence.
+	assert.deepEqual(
+		result.words.slice(2).map((w) => [w.start, w.end]),
+		[[300, 400], [400, 500], [500, 600]],
+	);
+	for (const w of result.words) {
+		assert.ok(Number.isFinite(w.start) && Number.isFinite(w.end), `word "${w.word}" must be finite`);
 	}
 	assert.deepEqual(result.lineBreaks, []);
+});
+
+test("retokenizeCaptionText: legacy NaN timings are repaired, not propagated (CP-3)", () => {
+	const originalWords = [
+		{ word: "hello", start: 100, end: 200 },
+		{ word: "world", start: Number.NaN, end: Number.NaN },
+		{ word: "foo", start: 300, end: 450 },
+	];
+	const result = retokenizeCaptionText("hello brave new world", originalWords);
+	assert.equal(result.words.length, 4);
+	for (const w of result.words) {
+		assert.ok(Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start,
+			`word "${w.word}" must have a finite positive span`);
+	}
+	// The usable first word keeps its exact timing.
+	assert.deepEqual([result.words[0]?.start, result.words[0]?.end], [100, 200]);
+});
+
+test("retokenizeCaptionText: with no previous timing, words distribute over the window (CP-3)", () => {
+	const result = retokenizeCaptionText("one two three four", [], { from: 1000, to: 5000 });
+	assert.deepEqual(
+		result.words.map((w) => [w.start, w.end]),
+		[[1000, 2000], [2000, 3000], [3000, 4000], [4000, 5000]],
+	);
+});
+
+test("retokenizeCaptionText: with neither timing nor window, words still get finite spans (CP-3)", () => {
+	const result = retokenizeCaptionText("one two", []);
+	for (const w of result.words) {
+		assert.ok(Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start);
+	}
 });
 
 test("retokenizeCaptionText: when text shrinks, remaining words keep their timestamps", () => {
