@@ -401,10 +401,34 @@ pub const CPU_ONLY_TRANSITION_KINDS: &[&str] = &[
     "motion-tween",
 ];
 
-/// Returns true if the CPU renderer has a dedicated per-pixel implementation
+/// FX-3: map a FilmImpact panel kind (`fi-*`) to the donor/CPU spelling
+/// the CPU coverage list uses (`fi-chaos` → `chaos`, `fi-mosaic-impact` →
+/// `mosaic-transition`). Generic rule: strip the `fi-` prefix and the
+/// `-impact` suffix; irregular names are tabled. `fi-blur-to-color` has
+/// NO donor equivalent (GPU bespoke only) and maps to a spelling absent
+/// from the CPU list, so coverage correctly reports it unimplemented.
+/// Keep in sync with `ner_renderer::vendor::transitions::donor_id`.
+pub fn fi_cpu_spelling(kind: &str) -> &str {
+    match kind {
+        "fi-mosaic-impact" => "mosaic-transition",
+        "fi-glitch-2" => "glitch",
+        "fi-3d-roll" => "roll-3d",
+        "fi-3d-spin" => "spin-3d",
+        "fi-mirror-impact" => "mirror-transition",
+        other => {
+            let base = other.strip_prefix("fi-").unwrap_or(other);
+            base.strip_suffix("-impact").unwrap_or(base)
+        }
+    }
+}
+
+/// Returns true if the CPU renderer has a dedicated implementation
 /// for this transition kind (i.e. it does NOT degrade to cross-dissolve).
+/// FX-3: `fi-*` kinds count when their donor spelling is CPU-implemented,
+/// matching the renderer donor dispatch.
 pub fn is_cpu_implemented_transition_kind(kind: &str) -> bool {
     CPU_IMPLEMENTED_TRANSITION_KINDS.contains(&kind)
+        || CPU_IMPLEMENTED_TRANSITION_KINDS.contains(&fi_cpu_spelling(kind))
 }
 
 /// Returns true if the kind is CPU-only: it has a CPU kernel and no GPU
