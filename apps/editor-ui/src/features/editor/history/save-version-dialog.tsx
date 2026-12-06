@@ -78,6 +78,8 @@ export default function SaveVersionDialog({
         setName("");
         setDescription("");
         await onSaved();
+      } else {
+        showEditorNotice("Version saving is unavailable outside the desktop app.");
       }
     } catch (err) {
       console.error("[SaveVersion] Failed:", err);
