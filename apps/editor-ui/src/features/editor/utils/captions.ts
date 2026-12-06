@@ -1,7 +1,11 @@
 import { generateId } from "./local-timeline";
 import { ICaption } from "../types";
 import { DEFAULT_CAPTION_SCALE } from "../constants/constants";
-import { resolveNonOverlappingRanges } from "../captions/caption-timeline";
+import {
+  mapSourceMsToTimelineMs,
+  resolveNonOverlappingRanges,
+  type CaptionSourceMapping,
+} from "../captions/caption-timeline";
 
 interface Word {
   start: number;
@@ -18,14 +22,33 @@ interface ICaptionLine {
   lineBreaks: number[];
 }
 
+/** Placement mapping from legacy options (CP-4: trim/speed-aware). */
+const mappingFromOptions = (options: Options): CaptionSourceMapping | undefined => {
+  if (
+    options.sourceTrimFromMs === undefined
+    && options.sourceTrimToMs === undefined
+    && options.sourceSpeedFactor === undefined
+    && !options.reverse
+  ) {
+    return undefined;
+  }
+  return {
+    trimFromMs: options.sourceTrimFromMs ?? 0,
+    ...(options.sourceTrimToMs !== undefined ? { trimToMs: options.sourceTrimToMs } : {}),
+    speedFactor: options.sourceSpeedFactor ?? 1,
+    reverse: options.reverse,
+  };
+};
+
 export const generateCaption = (
   captionLine: ICaptionLine,
   fontInfo: FontInfo,
   options: Options,
   sourceUrl: string
 ): ICaption => {
-  const displayFrom = options.displayFrom + captionLine.start * 1000;
-  const displayTo = options.displayFrom + captionLine.end * 1000;
+  const mapping = mappingFromOptions(options);
+  const displayFrom = mapSourceMsToTimelineMs(captionLine.start * 1000, options.displayFrom, mapping);
+  const displayTo = mapSourceMsToTimelineMs(captionLine.end * 1000, options.displayFrom, mapping);
   const caption = {
     id: generateId(),
     type: "caption",
@@ -60,8 +83,8 @@ export const generateCaption = (
       words: captionLine.words.map((w) => ({
         ...w,
         // Absolute timeline milliseconds, matching the clip display window.
-        start: options.displayFrom + w.start * 1000,
-        end: options.displayFrom + w.end * 1000
+        start: mapSourceMsToTimelineMs(w.start * 1000, options.displayFrom, mapping),
+        end: mapSourceMsToTimelineMs(w.end * 1000, options.displayFrom, mapping)
       })),
       lineBreaks: captionLine.lineBreaks
     }
@@ -96,7 +119,13 @@ function createCaptionLines(
   context.font = `${fontInfo.fontSize}px ${fontInfo.fontFamily}`;
 
   const captionLines: ICaptionLine[] = [];
-  const words: Word[] = input.results.main.words;
+  // CP-3: non-finite word times from external JSON never enter caption
+  // ranges (they previously poisoned display windows and, via the range
+  // resolver's old drop behaviour, shifted every following caption).
+  const words: Word[] = (input.results.main.words ?? []).filter(
+    (w) => typeof w?.word === "string" && w.word.trim().length > 0
+      && Number.isFinite(w.start) && Number.isFinite(w.end)
+  );
 
   let currentLine: ICaptionLine = {
     text: "",
@@ -167,6 +196,11 @@ interface Options {
   linesPerCaption: number;
   parentId: string;
   displayFrom: number;
+  /** Parent-clip source trim/speed placement (CP-4). Omit for identity mapping. */
+  sourceTrimFromMs?: number;
+  sourceTrimToMs?: number;
+  sourceSpeedFactor?: number;
+  reverse?: boolean;
 }
 
 export function generateCaptions(
@@ -188,7 +222,9 @@ export function generateCaptions(
   })));
   return captions.flatMap((caption, index) => {
     const range = ranges[index];
-    if (!range) return [];
+    // Placeholder = the caption's own range was non-finite; drop just this
+    // caption. Indices stay aligned because the resolver preserves length.
+    if (!range || range.placeholder || range.to <= range.from) return [];
     const details = caption.details as { words?: Array<{ start: number; end: number }> };
     const words = (details.words ?? [])
       .filter((word) => word.start + range.shift < range.to && word.end + range.shift > range.from)
