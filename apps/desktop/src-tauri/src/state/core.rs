@@ -661,21 +661,41 @@ impl AppState {
         next_gen
     }
 
-    /// Transport-boundary bump. A pause/stop/seek/newer arm/promotion
-    /// supersedes the play INTENT, so any armed play-preroll request's identity
-    /// is now officially stale and it is dropped here rather than waiting for
-    /// the preroll loop's next generation check — an explicitly disarmed
-    /// request must not keep the render worker rendering preroll frames its
-    /// ready-check could no longer satisfy.
+    /// Generation bump shared by transport transitions AND non-transport
+    /// events (still requests, preview configure).
     ///
-    /// A content edit is NOT a transport boundary; it uses
-    /// [`Self::supersede_preview_for_edit`], which keeps the pending play and
-    /// retargets it at the new pixels.
+    /// PRA-06: this used to DROP any armed preroll. That made a valid play
+    /// intent fragile to unrelated bumps racing the ≤500 ms preroll window
+    /// — reproduced at cold boot: a first Play after import was silently
+    /// abandoned (transport stayed paused, no forced start) because a
+    /// non-transport bump cleared the slot. The bump now RETARGETS the
+    /// armed request at the new identity (deadline preserved), exactly
+    /// like the content-edit path: readiness still requires the ring
+    /// frame to match the CURRENT generation/revision, so stale-frame
+    /// protection is unchanged.
+    ///
+    /// Superseding the play INTENT itself (pause / stop / seek / step /
+    /// store-truth assertions) is now explicit: those callers invoke
+    /// [`Self::clear_armed_preroll`] under `transport_gate` before bumping.
     fn bump_preview_generation_locked(&self) {
-        self.advance_preview_generation_locked();
-        *self.playback_preroll.lock() = None;
+        let next_gen = self.advance_preview_generation_locked();
+        let current_rev = self.preview_snapshot.revision();
+        if let Some(req) = self.playback_preroll.lock().as_mut() {
+            req.generation = next_gen;
+            req.revision = current_rev;
+        }
         preview_diag::diag().wake_notify();
         self.preview_waker.notify();
+    }
+
+    /// Explicitly supersede any armed play intent. Called by transport
+    /// boundaries (pause / stop / seek / step) and by store-truth
+    /// assertions (sync / mirror) under `transport_gate`, so a pending
+    /// promotion can never race the newer decision: promotion is
+    /// identity-checked under the same gate and will observe the empty
+    /// slot and abandon instead.
+    pub(crate) fn clear_armed_preroll(&self) {
+        *self.playback_preroll.lock() = None;
     }
 
     /// Re-target an armed play-preroll request at a newer render identity,
@@ -858,7 +878,16 @@ impl AppState {
         // that only a PUBLISH can clear. Requesting a still is itself proof
         // that still work is wanted now.
         self.still_executor.set_live_underrun(false);
-        *self.playback_preroll.lock() = None;
+        // PRA-06: a still is not a transport boundary — it must not kill a
+        // valid armed play intent (reproduced at cold boot: a trailing
+        // still raced the first Play and the preroll was silently
+        // abandoned). Retarget at the new identity like every other
+        // non-transport bump; the loop's identity-checked promotion and
+        // ready predicate keep stale-frame protection intact.
+        if let Some(req) = self.playback_preroll.lock().as_mut() {
+            req.generation = next_gen;
+            req.revision = current_rev;
+        }
         preview_diag::diag().wake_notify();
         self.preview_waker.notify();
     }
