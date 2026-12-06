@@ -381,11 +381,17 @@ export function AIPanel() {
 			// The shared history action rather than the engine store's own undo: inside the shell
 			// Rust owns history and the local stack holds no entries, so undoing
 			// locally was a guaranteed no-op that still printed "Undid last action."
-			if (cmd.op === "undo") await performUndo();
-			else await performRedo();
+			const applied =
+				cmd.op === "undo" ? await performUndo() : await performRedo();
 			appendSlashResult(
-				cmd.op === "undo" ? "Undid last action." : "Redid action.",
-				"ok",
+				applied
+					? cmd.op === "undo"
+						? "Undid last action."
+						: "Redid action."
+					: cmd.op === "undo"
+						? "Nothing to undo."
+						: "Nothing to redo.",
+				applied ? "ok" : "error",
 			);
 			return;
 		}
