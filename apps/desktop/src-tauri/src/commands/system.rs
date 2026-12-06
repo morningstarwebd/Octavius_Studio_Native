@@ -155,7 +155,55 @@ pub(crate) fn octavius_perf_snapshot(state: State<'_, AppState>) -> std::collect
     }
     let transport = state.playback.lock().transport;
     let preview = *state.preview.lock();
-    let gauges: [(&str, u64); 11] = [
+    // PRA-08: A/V synchronization gauges. av_drift_us is signed (audio −
+    // video, µs) when the audio device clock is the published master;
+    // encode sign+magnitude in two u64 gauges (the snapshot contract is
+    // u64-only). audio.playhead_ms is raw consumed session frames.
+    let drift_us = state.av_drift_us.load(std::sync::atomic::Ordering::Relaxed);
+    let (
+        audio_playhead_ms,
+        audio_clock_valid,
+        audio_playing,
+        audio_ended,
+        audio_prep_ready,
+        audio_prep_pending,
+        audio_prep_failed,
+        audio_prep_total,
+        audio_win_ready,
+        audio_win_pending,
+        audio_win_evicted,
+        audio_win_retained_bytes,
+        audio_win_budget_bytes,
+        audio_win_evictions,
+    ) = {
+        let session = state.audio_session.lock();
+        match session.as_ref() {
+            Some(s) => {
+                // PRA-08-FU1 Phase A: incremental preparation observability —
+                // pending clips are silent by design and must be separable
+                // from a dead device / stalled clock in these gauges.
+                let prep = s.prep_readiness();
+                (
+                    millis_rounded(s.playhead_ms()),
+                    u64::from(s.clock_playhead_ms().is_some()),
+                    u64::from(s.is_playing()),
+                    u64::from(s.is_ended()),
+                    prep.ready_clips as u64,
+                    prep.pending_clips as u64,
+                    prep.failed_clips as u64,
+                    prep.total_clips as u64,
+                    prep.window_ready as u64,
+                    prep.window_pending as u64,
+                    prep.window_evicted as u64,
+                    prep.retained_window_bytes,
+                    prep.window_budget_bytes,
+                    prep.window_evictions,
+                )
+            }
+            None => (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+        }
+    };
+    let gauges: [(&str, u64); 28] = [
         ("transport.playing", u64::from(transport.playing)),
         ("transport.sequence", transport.sequence),
         (
@@ -190,6 +238,29 @@ pub(crate) fn octavius_perf_snapshot(state: State<'_, AppState>) -> std::collect
             preview_pipeline::frame_deadline(select_fps(&state.store.lock().project)).as_micros()
                 as u64,
         ),
+        // PRA-08 A/V gauges (see declaration above).
+        ("av.drift_abs_us", drift_us.unsigned_abs()),
+        ("av.drift_negative", u64::from(drift_us < 0)),
+        (
+            "av.audio_master",
+            u64::from(state.audio_clock_master.load(std::sync::atomic::Ordering::Relaxed)),
+        ),
+        ("audio.playhead_ms", audio_playhead_ms),
+        ("audio.clock_valid", audio_clock_valid),
+        ("audio.playing", audio_playing),
+        ("audio.ended", audio_ended),
+        // PRA-08-FU1 Phase A incremental-preparation gauges.
+        ("audio.prep_ready", audio_prep_ready),
+        ("audio.prep_pending", audio_prep_pending),
+        ("audio.prep_failed", audio_prep_failed),
+        ("audio.prep_total", audio_prep_total),
+        // PRA-08-FU1 Phase A2 window lifecycle / retention gauges.
+        ("audio.win_ready", audio_win_ready),
+        ("audio.win_pending", audio_win_pending),
+        ("audio.win_evicted", audio_win_evicted),
+        ("audio.win_retained_bytes", audio_win_retained_bytes),
+        ("audio.win_budget_bytes", audio_win_budget_bytes),
+        ("audio.win_evictions", audio_win_evictions),
     ];
     state
         .perf
