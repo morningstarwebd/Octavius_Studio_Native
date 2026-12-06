@@ -22,6 +22,20 @@ use crate::playback_clock::*;
 // The two locks (`playback`, `store`) are never held at the same time.
 // ---------------------------------------------------------------------------
 
+/// PRA-06-FU1: the one play-refusal condition, shared by the engine body
+/// (`transport_play`, which refuses loudly and returns the paused
+/// snapshot) and the IPC command (which must surface the refusal as an
+/// error so the TS driver can tell "refused" apart from "preroll armed" —
+/// both otherwise return an identical paused snapshot and the driver's
+/// `nativePlayPending` latch stayed set on an empty timeline).
+pub(crate) fn play_refusal_reason(upper_ms: f64) -> Option<&'static str> {
+    if upper_ms <= 0.0 {
+        Some("play-refused-empty-timeline")
+    } else {
+        None
+    }
+}
+
 impl AppState {
     /// Stamp a new audio transition token. Called under `transport_gate` by
     /// every transport state change so async audio completions can tell that
@@ -56,18 +70,34 @@ impl AppState {
     /// `octavius_preview_diagnostics`) rather than only reaching a log the user
     /// never sees, because the symptom is a monitor stuck on "waiting" with no
     /// frames and no sound ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â indistinguishable from a hang.
+    /// Legacy snapshot-returning play for internal/test callers. The IPC
+    /// command uses [`Self::transport_play_checked`] so a refusal is an
+    /// explicit outcome instead of an ambiguous paused snapshot.
     pub(crate) fn transport_play(&self) -> TransportState {
+        match self.transport_play_checked() {
+            Ok(t) => t,
+            Err(_) => self.playback.lock().transport,
+        }
+    }
+
+    /// PRA-06-FU1.1: the authoritative play operation. Refusal (empty
+    /// timeline) is returned as `Err` from INSIDE the gated operation —
+    /// the same lock hold that would arm/promote — so there is no
+    /// check-then-act window between a command-boundary pre-check and
+    /// the play itself (FU1's pre-check could be raced by a concurrent
+    /// media removal and fall back to the ambiguous paused snapshot).
+    pub(crate) fn transport_play_checked(&self) -> Result<TransportState, &'static str> {
         let _transition = self.transport_gate.lock();
         self.bump_audio_transition_seq();
         let upper = content_upper_ms(self);
-        if upper <= 0.0 {
+        if let Some(reason) = play_refusal_reason(upper) {
             tracing::warn!(
                 target: "native_preview",
                 upper_ms = upper,
                 native_clip_count = self.store.lock().project.clips.len(),
                 "[NATIVE-PREVIEW][TRANSPORT] play-rejected-empty-timeline",
             );
-            return self.playback.lock().transport;
+            return Err(reason);
         }
         // `play` can be dispatched more than once by a toggle/UI race. While
         // already playing, the stored `playhead_ms` is the transport anchor,
@@ -81,12 +111,12 @@ impl AppState {
                 if current_ms < upper {
                     let mut current = playback.transport;
                     current.playhead_ms = current_ms;
-                    return current;
+                    return Ok(current);
                 }
             }
         }
         if self.playback_preroll.lock().is_some() {
-            return self.playback.lock().transport;
+            return Ok(self.playback.lock().transport);
         }
         self.cancel_still_render();
         // PR2 preroll: when the native preview is enabled, play starts from a
@@ -99,7 +129,7 @@ impl AppState {
         // synchronous behavior is kept verbatim — the transport contract the
         // IPC tests pin only changes where preroll is meaningfully engaged.
         if !self.preview.lock().enabled {
-            return self.transport_play_prepared(upper);
+            return Ok(self.transport_play_prepared(upper));
         }
         // The engine sits where the user parked; `play()` would restart from
         // 0 when parked at/past the end (TS parity), so the preroll must arm
@@ -163,7 +193,7 @@ impl AppState {
             generation,
             revision,
         );
-        self.playback.lock().transport
+        Ok(self.playback.lock().transport)
     }
 
     /// The POST-preroll (or preview-disabled) play: anchor the engine, mirror
@@ -266,6 +296,9 @@ impl AppState {
             session.pause();
         }
         self.audio.lock().pause();
+        // PRA-06: pause supersedes any pending play intent explicitly
+        // (non-transport bumps now only retarget — see core.rs).
+        self.clear_armed_preroll();
         // Park the preview workers until the next transition.
         self.bump_preview_generation();
         // Pause commits clock + audio together: assert the sink parked so a
@@ -314,6 +347,8 @@ impl AppState {
             a.pause();
             a.seek(0.0);
         }
+        // PRA-06: stop supersedes any pending play intent explicitly.
+        self.clear_armed_preroll();
         // Park the preview workers until the next transition.
         self.bump_preview_generation();
         t
@@ -401,6 +436,9 @@ impl AppState {
         // A seek is a transition for parked workers (fresh anchor/keys).
         // Bumped AFTER the resume so pre-seek in-flight renders carry the
         // old generation and are dropped at publish (stale-generation drop).
+        // PRA-06: the seek itself supersedes any pending play intent;
+        // the bump alone now only retargets, so clear explicitly first.
+        self.clear_armed_preroll();
         self.bump_preview_generation();
         // Tripwire on the AUTHORITATIVE session. The legacy sink is a NullSink
         // in this build (no `legacy-audio-sink` feature) and can never arm, so
@@ -487,6 +525,8 @@ impl AppState {
             a.seek(t.playhead_ms);
         }
         // A step is a transition for parked workers (fresh anchor/keys).
+        // PRA-06: stepping supersedes any pending play intent explicitly.
+        self.clear_armed_preroll();
         self.bump_preview_generation();
         tracing::info!(
             target: "native_preview",
@@ -519,6 +559,14 @@ impl AppState {
         {
             let mut s = self.store.lock();
             s.dispatch(EditorCommand::SetPlaybackRate { rate: clamped });
+        }
+        // PRA-08-FU1 Phase B: the audio worker converts at the transport
+        // rate (worker-side, before the ring) — push the clamped value.
+        {
+            let mut guard = self.audio_session.lock();
+            if let Some(session) = guard.as_mut() {
+                session.set_playback_rate(clamped);
+            }
         }
         t
     }
@@ -585,6 +633,17 @@ impl AppState {
         // workers so the new state takes effect without polling delay.
         // Bumps the render generation so stale in-flight renders cannot
         // overwrite the newly asserted state.
+        // PRA-08-FU1 Phase B: external truth may carry a new rate.
+        {
+            let mut guard = self.audio_session.lock();
+            if let Some(session) = guard.as_mut() {
+                session.set_playback_rate(clamped);
+            }
+        }
+        // PRA-06: an asserted truth supersedes any pending play intent —
+        // promotion must never resurrect playback the store just denied
+        // (or double-play over an asserted playing=true).
+        self.clear_armed_preroll();
         self.bump_preview_generation();
         t
     }
@@ -611,6 +670,17 @@ impl AppState {
                 || before.playback_rate != after.playback_rate
         };
         if changed {
+            // PRA-08-FU1 Phase B: mirrored rate changes reach the worker.
+            let rate_now = self.playback.lock().transport.playback_rate;
+            {
+                let mut guard = self.audio_session.lock();
+                if let Some(session) = guard.as_mut() {
+                    session.set_playback_rate(rate_now);
+                }
+            }
+            // PRA-06: a mirrored truth change supersedes any pending play
+            // intent (the bump alone now only retargets).
+            self.clear_armed_preroll();
             self.bump_preview_generation();
         }
     }
