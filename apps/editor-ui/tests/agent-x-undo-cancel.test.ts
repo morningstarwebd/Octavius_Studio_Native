@@ -11,10 +11,13 @@ import { test } from "node:test";
  * These use the REAL engine store (isolated instance) and the REAL task
  * envelope — no mocked engine.
  */
-import { engineStore } from "@/features/editor/engine";
+import { engineStore, type Project } from "@/features/editor/engine";
 import {
+	agentTaskHistory,
 	beginAgentRun,
 	endAgentRun,
+	redoAgentTask,
+	undoLastAgentTask,
 	withAgentTaskEnvelope,
 } from "../src/features/editor/ai/runtime/agent-tasks";
 import {
@@ -173,4 +176,199 @@ test("INVARIANT K: Stop ends the run and blocks every downstream gate", () => {
 	assert.equal(getRunTelemetry(), null);
 	assert.equal(isCurrentRun(generation), false, "no further tool execution");
 	__resetAgentRunForTests();
+});
+
+// ---------------------------------------------------------------------------
+// P0-1 (2026-12-06 audit): task undo/redo must restore through the native
+// store and report honestly. A declined restore leaves the timeline AND
+// the task history untouched; a confirmed restore reverts the whole task.
+// ---------------------------------------------------------------------------
+
+/** Run one completed mutating agent task that adds a track. */
+async function completedMutatingTask(trackId: string): Promise<void> {
+	const tools = withAgentTaskEnvelope({
+		mutate: {
+			description: "adds a track",
+			execute: async () => {
+				engineStore.dispatch({
+					type: "ADD_TRACK",
+					payload: {
+						track: {
+							id: trackId,
+							kind: "video",
+							name: trackId,
+							order: Object.keys(engineStore.getState().tracks).length,
+							locked: false,
+							muted: false,
+							hidden: false,
+							// biome-ignore lint/suspicious/noExplicitAny: minimal test track
+						} as any,
+					},
+					// biome-ignore lint/suspicious/noExplicitAny: minimal test double
+				} as any);
+				return { ok: true, verified: true, changed: true };
+			},
+			// biome-ignore lint/suspicious/noExplicitAny: minimal test double
+		} as any,
+	});
+	beginAgentRun(`add ${trackId}`, { model: "test", provider: "test" });
+	await (tools.mutate as any).execute({});
+	endAgentRun("completed");
+}
+
+const failingRestore = {
+	restoreSnapshot: async () =>
+		({ ok: false, error: "Native store declined the restore." }) as const,
+};
+
+const localRestore = {
+	restoreSnapshot: async (snapshot: Project) => {
+		engineStore.dispatch(
+			// biome-ignore lint/suspicious/noExplicitAny: test seam mirrors production local apply
+			{ type: "LOAD_PROJECT", payload: { project: snapshot } } as any,
+			{ skipHistory: true },
+		);
+		return { ok: true } as const;
+	},
+};
+
+test("P0-1: a declined restore leaves timeline and task history untouched", async () => {
+	resetEngine();
+	const historyBefore = agentTaskHistory().length;
+	await completedMutatingTask("undo-fail-1");
+	assert.ok(
+		engineStore.getState().tracks["undo-fail-1"],
+		"setup: the task really added its track",
+	);
+	assert.equal(
+		agentTaskHistory().length,
+		historyBefore + 1,
+		"setup: the completed task is on the task history",
+	);
+
+	const r = await undoLastAgentTask(failingRestore);
+	assert.equal(r.ok, false, "undo must report the declined restore");
+	assert.match(r.error ?? "", /declined/);
+	assert.ok(
+		engineStore.getState().tracks["undo-fail-1"],
+		"timeline unchanged: the edit is still there (no fake undo)",
+	);
+	assert.equal(
+		agentTaskHistory().length,
+		historyBefore + 1,
+		"task history unchanged: the task was NOT popped",
+	);
+	resetEngine();
+});
+
+test("P0-1: a confirmed restore reverts the whole task and redo reapplies it", async () => {
+	resetEngine();
+	const historyBefore = agentTaskHistory().length;
+	await completedMutatingTask("undo-ok-1");
+	assert.ok(engineStore.getState().tracks["undo-ok-1"], "setup: track added");
+
+	const undone = await undoLastAgentTask(localRestore);
+	assert.equal(undone.ok, true, `undo failed: ${undone.error ?? ""}`);
+	assert.equal(
+		engineStore.getState().tracks["undo-ok-1"],
+		undefined,
+		"whole task reverted in one step",
+	);
+	assert.equal(agentTaskHistory().length, historyBefore, "task popped to the redo stack");
+
+	const redone = await redoAgentTask(localRestore);
+	assert.equal(redone.ok, true, `redo failed: ${redone.error ?? ""}`);
+	assert.ok(
+		engineStore.getState().tracks["undo-ok-1"],
+		"redo reapplies the whole task",
+	);
+	assert.equal(
+		agentTaskHistory().length,
+		historyBefore + 1,
+		"task back on the undo history",
+	);
+	resetEngine();
+});
+
+test("AX-7: aborting a run rolls the whole task back (no partial commit)", async () => {
+	resetEngine();
+	const historyBefore = agentTaskHistory().length;
+	const tools = withAgentTaskEnvelope({
+		mutate: {
+			description: "adds a track",
+			execute: async () => {
+				engineStore.dispatch({
+					type: "ADD_TRACK",
+					payload: {
+						track: {
+							id: "abort-1",
+							kind: "video",
+							name: "abort-1",
+							order: Object.keys(engineStore.getState().tracks).length,
+							locked: false,
+							muted: false,
+							hidden: false,
+							// biome-ignore lint/suspicious/noExplicitAny: minimal test track
+						} as any,
+					},
+					// biome-ignore lint/suspicious/noExplicitAny: minimal test double
+				} as any);
+				return { ok: true, verified: true, changed: true };
+			},
+			// biome-ignore lint/suspicious/noExplicitAny: minimal test double
+		} as any,
+	});
+	beginAgentRun("abort me", { model: "test", provider: "test" });
+	await (tools.mutate as any).execute({});
+	assert.ok(
+		engineStore.getState().tracks["abort-1"],
+		"setup: the mutation really applied",
+	);
+	endAgentRun("aborted");
+	assert.equal(
+		engineStore.getState().tracks["abort-1"],
+		undefined,
+		"abort rolled the task back to its pre-task snapshot",
+	);
+	assert.equal(
+		agentTaskHistory().length,
+		historyBefore,
+		"aborted work leaves no undoable task-history entry",
+	);
+	resetEngine();
+});
+
+test("AX-5: performUndo honestly reports whether anything was undone", async () => {
+	const { performUndo } = await import(
+		"../src/features/editor/bridge/native-history-actions"
+	);
+	resetEngine();
+	assert.equal(
+		await performUndo(),
+		false,
+		"empty history: nothing was undone (no fake success)",
+	);
+	engineStore.dispatch({
+		type: "ADD_TRACK",
+		payload: {
+			track: {
+				id: "ax5-1",
+				kind: "video",
+				name: "ax5-1",
+				order: Object.keys(engineStore.getState().tracks).length,
+				locked: false,
+				muted: false,
+				hidden: false,
+				// biome-ignore lint/suspicious/noExplicitAny: minimal test track
+			} as any,
+		},
+		// biome-ignore lint/suspicious/noExplicitAny: minimal test double
+	} as any);
+	assert.equal(await performUndo(), true, "one local entry: undone for real");
+	assert.equal(
+		engineStore.getState().tracks["ax5-1"],
+		undefined,
+		"the entry really unwound",
+	);
+	resetEngine();
 });
