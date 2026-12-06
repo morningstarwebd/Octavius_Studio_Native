@@ -55,6 +55,12 @@ export interface ResolvedRange {
 	shift: number;
 	/** Minimum length this range must keep when an earlier neighbour is trimmed. */
 	minDuration: number;
+	/**
+	 * True when the input range was non-finite and this entry is a
+	 * zero-length placeholder emitted only to preserve index alignment
+	 * for the surviving ranges. Callers must not emit a caption for it.
+	 */
+	placeholder?: boolean;
 }
 
 /** Strict gap between neighbouring captions. Non-zero means never touching. */
@@ -77,15 +83,28 @@ export function resolveNonOverlappingRanges(
 	gapMs: number = CAPTION_GAP_MS,
 ): ResolvedRange[] {
 	const out: ResolvedRange[] = [];
+	// The last *valid* range, tracked separately from `out` so a placeholder
+	// (below) never becomes an overlap anchor. Output length always equals
+	// input length: callers index ranges by original position, and silently
+	// dropping a non-finite entry used to shift every following caption
+	// onto its neighbour's window (CP-3).
+	let prevValid: ResolvedRange | null = null;
 	for (const raw of ranges) {
 		let from = Math.round(raw.from);
 		let to = Math.round(raw.to);
-		const minDuration = Math.max(1, Math.round(raw.minDurationMs ?? MIN_CAPTION_DURATION_MS));
-		if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
+		const requestedMin = raw.minDurationMs ?? MIN_CAPTION_DURATION_MS;
+		const minDuration = Number.isFinite(requestedMin)
+			? Math.max(1, Math.round(requestedMin))
+			: MIN_CAPTION_DURATION_MS;
+		if (!Number.isFinite(from) || !Number.isFinite(to)) {
+			const at = prevValid ? prevValid.to : 0;
+			out.push({ from: at, to: at, shift: 0, minDuration, placeholder: true });
+			continue;
+		}
 		if (to < from) { const swap = from; from = to; to = swap; }
 		if (to - from < minDuration) to = from + minDuration;
 
-		const prev = out[out.length - 1];
+		const prev = prevValid;
 		let shift = 0;
 		if (prev && from < prev.to + gapMs) {
 			// Trimming is only safe if the earlier range can still honour its
@@ -100,21 +119,125 @@ export function resolveNonOverlappingRanges(
 				to += shift;
 			}
 		}
-		out.push({ from, to, shift, minDuration });
+		const resolved: ResolvedRange = { from, to, shift, minDuration };
+		out.push(resolved);
+		prevValid = resolved;
 	}
 	return out;
+}
+
+/**
+ * How source-media milliseconds map onto the timeline for one parent clip
+ * (CP-4). `timelineMs = timelineOffsetMs + (sourceMs - trimFromMs) / speedFactor`,
+ * mirrored inside the trim window when `reverse` is set. This mirrors the
+ * constant-rate leg of `player/mask/matte-time.ts#sourceTimeMs`
+ * (`source = trim.from + clipMs * factor`); keyframed variable speed is not
+ * integrated here — `details.timeRemap`/`playbackRate` are the constant-rate
+ * inputs the matte path also falls back to.
+ */
+export interface CaptionSourceMapping {
+	trimFromMs: number;
+	/** Source end of the trim window; words outside [trimFromMs, trimToMs] are not on the timeline. */
+	trimToMs?: number;
+	speedFactor: number;
+	reverse?: boolean;
+}
+
+/** Resolved placement for caption generation against one parent clip. */
+export interface CaptionPlacement {
+	timelineOffsetMs: number;
+	sourceMapping: CaptionSourceMapping;
+}
+
+const MIN_SPEED_FACTOR = 0.0625;
+
+/**
+ * Constant speed factor from clip details, mirroring matte-time:
+ * `(timeRemap% / 100) * playbackRate`, clamped to a positive floor.
+ * Throws on non-finite persisted values instead of letting NaN reach
+ * caption ranges (CP-3).
+ */
+export function speedFactorFromDetails(details: Record<string, unknown>): number {
+	const timeRemap = details.timeRemap === undefined ? 100 : details.timeRemap;
+	const playbackRate = details.playbackRate === undefined ? 1 : details.playbackRate;
+	if (typeof timeRemap !== "number" || !Number.isFinite(timeRemap)) {
+		throw new TypeError(`Invalid clip timeRemap for caption placement: ${String(timeRemap)}`);
+	}
+	if (typeof playbackRate !== "number" || !Number.isFinite(playbackRate)) {
+		throw new TypeError(`Invalid clip playbackRate for caption placement: ${String(playbackRate)}`);
+	}
+	return Math.max(MIN_SPEED_FACTOR, (timeRemap / 100) * Math.max(0, playbackRate));
+}
+
+/**
+ * Derive caption placement from a timeline clip's own display/trim/details,
+ * so generated captions land where the clip actually plays (CP-4) instead
+ * of assuming the whole source file starts at the clip's first frame.
+ * Throws TypeError on non-finite persisted timing values.
+ */
+export function captionPlacementFromClip(clip: {
+	display: { from: number; to: number };
+	trim: { from: number; to: number };
+	details: Record<string, unknown>;
+}): CaptionPlacement {
+	const { display, trim, details } = clip;
+	if (!Number.isFinite(display.from)) {
+		throw new TypeError(`Invalid clip display.from for caption placement: ${String(display.from)}`);
+	}
+	if (!Number.isFinite(trim.from)) {
+		throw new TypeError(`Invalid clip trim.from for caption placement: ${String(trim.from)}`);
+	}
+	const hasTrimEnd = Number.isFinite(trim.to) && trim.to > trim.from;
+	return {
+		timelineOffsetMs: display.from,
+		sourceMapping: {
+			trimFromMs: trim.from,
+			...(hasTrimEnd ? { trimToMs: trim.to } : {}),
+			speedFactor: speedFactorFromDetails(details),
+			reverse: details.reverse === true,
+		},
+	};
+}
+
+/** Map one source-media millisecond onto the absolute timeline. */
+export function mapSourceMsToTimelineMs(
+	sourceMs: number,
+	timelineOffsetMs: number,
+	mapping?: CaptionSourceMapping,
+): number {
+	if (!Number.isFinite(sourceMs)) {
+		throw new TypeError(`Invalid source time for caption placement: ${String(sourceMs)}`);
+	}
+	if (!Number.isFinite(timelineOffsetMs)) {
+		throw new TypeError(`Invalid timeline offset for caption placement: ${String(timelineOffsetMs)}`);
+	}
+	if (!mapping) return timelineOffsetMs + sourceMs;
+	const { trimFromMs, trimToMs, speedFactor, reverse } = mapping;
+	if (!Number.isFinite(trimFromMs) || !(speedFactor > 0) || !Number.isFinite(speedFactor)) {
+		throw new TypeError("Invalid caption source mapping (trim/speed).");
+	}
+	if (reverse && trimToMs !== undefined && trimToMs > trimFromMs) {
+		return timelineOffsetMs + (trimToMs - sourceMs) / speedFactor;
+	}
+	return timelineOffsetMs + (sourceMs - trimFromMs) / speedFactor;
 }
 
 function normalizeLayerWords(
 	words: CaptionLayerInput["words"],
 	offsetMs: number,
+	mapping?: CaptionSourceMapping,
 ): CaptionWordTiming[] {
 	const clean = words
 		.filter((w) => !!w.text?.trim() && Number.isFinite(w.startMs) && Number.isFinite(w.endMs))
+		// With a trim window, speech outside the played segment never reaches
+		// the timeline; mapping it anyway would place captions before/after
+		// the parent clip (CP-4).
+		.filter((w) => !mapping || mapping.trimToMs === undefined
+			|| (w.startMs >= mapping.trimFromMs && w.endMs <= mapping.trimToMs))
 		.map((w) => ({
 			word: w.text,
-			startMs: w.startMs + offsetMs,
-			endMs: w.endMs + offsetMs,
+			startMs: mapSourceMsToTimelineMs(w.startMs, offsetMs, mapping),
+			endMs: mapSourceMsToTimelineMs(w.endMs, offsetMs, mapping),
 			isPower: !!w.bold,
 			isKeyword: !!w.bold,
 			alignment: w.alignment,
@@ -174,6 +297,12 @@ export interface BuildCaptionClipsArgs {
 	wordsPerLine: number;
 	/** Timeline position of the video/audio clip the words came from. */
 	timelineOffsetMs: number;
+	/**
+	 * Parent-clip trim/speed mapping (CP-4). When present, word times are
+	 * source-media times and are placed via the mapping; when absent, word
+	 * times are already relative to `timelineOffsetMs`.
+	 */
+	sourceMapping?: CaptionSourceMapping;
 	makeId: () => string;
 }
 
@@ -184,10 +313,15 @@ export interface BuildCaptionClipsArgs {
  *  - every caption and every word is clamped into a strictly increasing range.
  */
 export function buildCaptionClips(args: BuildCaptionClipsArgs): CaptionClipSpec[] {
-	const offset = Number.isFinite(args.timelineOffsetMs) ? args.timelineOffsetMs : 0;
+	// A non-finite origin is invalid input, not a silent zero: placing
+	// captions at timeline 0 would misalign every one of them (CP-3).
+	if (!Number.isFinite(args.timelineOffsetMs)) {
+		throw new TypeError(`Invalid caption timeline offset: ${String(args.timelineOffsetMs)}`);
+	}
+	const offset = args.timelineOffsetMs;
 	const lines: CaptionWordTiming[][] = [];
 	for (const layer of args.layers) {
-		const words = normalizeLayerWords(layer.words, offset);
+		const words = normalizeLayerWords(layer.words, offset, args.sourceMapping);
 		if (words.length > 0) lines.push(...splitLayerIntoLines(words, args.wordsPerLine));
 	}
 	if (lines.length === 0) return [];
@@ -208,6 +342,8 @@ export function buildCaptionClips(args: BuildCaptionClipsArgs): CaptionClipSpec[
 	let previousCaptionEnd = -Infinity;
 	for (let i = 0; i < lines.length; i++) {
 		const range = ranges[i];
+		// Placeholder ranges keep indices aligned but carry no caption.
+		if (!range || range.placeholder) continue;
 		const words = fitWordsToRange(lines[i], range, previousCaptionEnd);
 		if (words.length === 0) continue;
 		out.push({
