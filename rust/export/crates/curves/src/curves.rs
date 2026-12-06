@@ -162,12 +162,19 @@ fn sample_curve_derivative_x(x1: f64, x2: f64, t: f64) -> f64 {
 
 /// Computes smooth auto-Bézier tangents for `curr` using Catmull-Rom harmonic slope estimation.
 ///
-/// Returns `(in_handle, out_handle)` normalized relative to neighboring segments.
+/// Returns `(in_handle, out_handle)` NORMALIZED as control points for
+/// `solve_cubic_bezier`: dx is a fraction of the adjacent segment's
+/// duration (±1/3), dy a fraction of that segment's value delta. FX-1:
+/// this previously returned raw millisecond deltas (e.g. dx ≈ 333 for a
+/// 1000 ms segment), which the sampler fed straight into the normalized
+/// bezier solve — wild overshoot on every auto-bezier segment.
 pub fn compute_auto_bezier_handles(
     prev: Option<(f64, f64)>,
     curr: (f64, f64),
     next: Option<(f64, f64)>,
 ) -> ([f64; 2], [f64; 2]) {
+    // dy in value-fraction units of the segment it belongs to.
+    let norm_dy = |raw_dy: f64, dv: f64| if dv.abs() > 1e-9 { raw_dy / dv } else { 0.0 };
     match (prev, next) {
         (Some(p), Some(n)) => {
             let dt1 = (curr.0 - p.0).max(1e-6);
@@ -179,25 +186,23 @@ pub fn compute_auto_bezier_handles(
             } else {
                 2.0 * s1 * s2 / (s1 + s2)
             };
-            let in_dx = -dt1 / 3.0;
-            let in_dy = in_dx * slope;
-            let out_dx = dt2 / 3.0;
-            let out_dy = out_dx * slope;
+            let in_dx = -1.0 / 3.0;
+            let in_dy = norm_dy((-dt1 / 3.0) * slope, curr.1 - p.1);
+            let out_dx = 1.0 / 3.0;
+            let out_dy = norm_dy((dt2 / 3.0) * slope, n.1 - curr.1);
             ([in_dx, in_dy], [out_dx, out_dy])
         }
         (Some(p), None) => {
             let dt = (curr.0 - p.0).max(1e-6);
             let slope = (curr.1 - p.1) / dt;
-            let in_dx = -dt / 3.0;
-            let in_dy = in_dx * slope;
-            ([in_dx, in_dy], [0.0, 0.0])
+            let in_dy = norm_dy((-dt / 3.0) * slope, curr.1 - p.1);
+            ([-1.0 / 3.0, in_dy], [0.0, 0.0])
         }
         (None, Some(n)) => {
             let dt = (n.0 - curr.0).max(1e-6);
             let slope = (n.1 - curr.1) / dt;
-            let out_dx = dt / 3.0;
-            let out_dy = out_dx * slope;
-            ([0.0, 0.0], [out_dx, out_dy])
+            let out_dy = norm_dy((dt / 3.0) * slope, n.1 - curr.1);
+            ([0.0, 0.0], [1.0 / 3.0, out_dy])
         }
         (None, None) => ([0.0, 0.0], [0.0, 0.0]),
     }
@@ -246,6 +251,23 @@ mod tests {
     fn test_solve_cubic_bezier_ease_in_out() {
         let mid = solve_cubic_bezier(0.42, 0.0, 0.58, 1.0, 0.5);
         assert!((mid - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_auto_bezier_handles_are_normalized() {
+        // FX-1: a linear ramp over a 1000 ms segment must yield the
+        // normalized ±1/3 control points, NOT raw ms (333.33…).
+        let (in_h, out_h) =
+            compute_auto_bezier_handles(Some((0.0, 0.0)), (1000.0, 50.0), Some((2000.0, 100.0)));
+        assert!((in_h[0] + 1.0 / 3.0).abs() < 1e-9, "in dx: {}", in_h[0]);
+        assert!((in_h[1] + 1.0 / 3.0).abs() < 1e-9, "in dy: {}", in_h[1]);
+        assert!((out_h[0] - 1.0 / 3.0).abs() < 1e-9, "out dx: {}", out_h[0]);
+        assert!((out_h[1] - 1.0 / 3.0).abs() < 1e-9, "out dy: {}", out_h[1]);
+        // Single-neighbor arms normalize the same way.
+        let (_, out1) = compute_auto_bezier_handles(None, (0.0, 0.0), Some((1000.0, 50.0)));
+        assert!((out1[0] - 1.0 / 3.0).abs() < 1e-9 && (out1[1] - 1.0 / 3.0).abs() < 1e-9);
+        let (in1, _) = compute_auto_bezier_handles(Some((0.0, 0.0)), (1000.0, 50.0), None);
+        assert!((in1[0] + 1.0 / 3.0).abs() < 1e-9 && (in1[1] + 1.0 / 3.0).abs() < 1e-9);
     }
 
     #[test]
