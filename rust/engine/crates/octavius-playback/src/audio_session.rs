@@ -99,6 +99,13 @@ pub const SEEK_PREROLL_MAX_FRAMES: u64 = 96_000;
 /// benchmark in `deterministic_batch_8_streaming_acceptance` validates both
 /// 8 and 16).
 const DEFAULT_RING_BLOCKS: usize = 32;
+/// PRA-08-FU1 Phase A: estimated PCM bytes (dry + rendered, ~2x the
+/// single-buffer estimate) prepared synchronously at `create` before the
+/// session installs. The single nearest clip to the priority position is
+/// always prepared synchronously regardless of budget, so first audio is
+/// never gated on an unrelated clip; everything beyond the budget is
+/// prepared on the background thread, nearest the playhead first.
+const DEFAULT_SYNC_PREP_BUDGET_BYTES: u64 = 48 * 1024 * 1024;
 // One normal device callback (~11 ms at 48 kHz). Video and audio can park
 // on either side of this boundary without requiring a decoder seek.
 const RESUME_TOLERANCE_FRAMES: u64 = 512;
@@ -142,9 +149,72 @@ struct SessionState {
     clips: Vec<SessionClipRt>,
 }
 
+/// PRA-08-FU1 Phase A2: fixed-length (5 s @ 48 kHz) preparation window
+/// inside a long clip. Windows are prepared independently (range decode
+/// with padding, then the clip's static rack), retained under a session
+/// byte budget, and evicted when inactive; seeking back re-prepares them.
+pub const WINDOW_FRAMES: u64 = 240_000;
+/// Window length in source milliseconds at effective rate 1.0 (the only
+/// rate the windowed path accepts; rate≠1 clips stay whole-clip).
+const WINDOW_MS: f64 = 5_000.0;
+/// Decode/render padding around each window so resampler taps and short
+/// effect tails settle before the retained slice starts.
+const WINDOW_PAD_MS: f64 = 250.0;
+/// Estimated single-buffer PCM bytes above which a clip uses the windowed
+/// path (16 MiB ≈ 43 s stereo @ 48 kHz). Smaller clips keep the exact
+/// whole-clip path (bit-identical legacy behavior).
+const WINDOWED_MIN_ESTIMATED_BYTES: u64 = 16 * 1024 * 1024;
+/// Default retained-window budget (dry + rendered, all windowed clips).
+const DEFAULT_WINDOW_BUDGET_BYTES: u64 = 96 * 1024 * 1024;
+
+/// PRA-08-FU1 Phase A2: lifecycle of one preparation window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowState {
+    Pending,
+    Preparing,
+    Ready,
+    /// PCM released by eviction; re-prepared on demand near the playhead.
+    Evicted,
+    Failed,
+}
+
+/// One retained (or formerly retained) window of a windowed clip.
+#[derive(Clone)]
+struct ClipWindow {
+    index: usize,
+    dry_l: Arc<Vec<f32>>,
+    dry_r: Arc<Vec<f32>>,
+    rendered: Arc<RenderedClip>,
+    state: WindowState,
+}
+
+impl ClipWindow {
+    fn pending(index: usize) -> Self {
+        Self {
+            index,
+            dry_l: Arc::new(Vec::new()),
+            dry_r: Arc::new(Vec::new()),
+            rendered: Arc::new(RenderedClip {
+                l: Vec::new(),
+                r: Vec::new(),
+            }),
+            state: WindowState::Pending,
+        }
+    }
+    fn retained_bytes(&self) -> u64 {
+        if self.state != WindowState::Ready {
+            return 0;
+        }
+        ((self.dry_l.len() + self.dry_r.len() + self.rendered.l.len() + self.rendered.r.len())
+            * 4) as u64
+    }
+}
+
 /// Control-side preparation for one clip, retained so a live parameter update
 /// can re-render just this clip. Never read by the real-time callback.
 /// Dry PCM is Arc-shared so worker plan rebuilds are zero-copy.
+#[derive(Clone)]
 struct SessionClipPrep {
     clip_id: String,
     dry_l: Arc<Vec<f32>>,
@@ -153,6 +223,72 @@ struct SessionClipPrep {
     effects: Vec<Effect>,
     /// Snapshot clip (trim/display/details) the render reads.
     clip: ExportClip,
+    /// PRA-08-FU1 Phase A: false while this clip's PCM exists only as a
+    /// registered slot (empty dry/rendered buffers). The background
+    /// preparation thread fills the slot and flips this to true; until then
+    /// the clip contributes silence to the worker plan and parameter edits
+    /// are recorded here but do not enqueue a Lane B render.
+    ready: bool,
+    /// PRA-08-FU1 Phase A: background preparation failed for this clip
+    /// (decode/render error). Observable via `prep_readiness`; the slot
+    /// stays silent instead of failing the whole session install.
+    failed: bool,
+    /// PRA-08-FU1 Phase A2: true when this clip uses bounded windows
+    /// instead of whole-clip PCM (long, static, rate-1.0 clips only —
+    /// see `clip_is_windowed`). Whole-clip fields stay empty then.
+    windowed: bool,
+    /// PRA-08-FU1 Phase A2: per-window slots (empty when !windowed).
+    windows: Vec<ClipWindow>,
+    /// Estimated total clip-local frames (windowed planning bound).
+    est_total_frames: u64,
+    /// PRA-08-FU1 Phase A2: bumped whenever recorded parameters change;
+    /// preparation jobs carry the revision they were queued with and a
+    /// stale result is dropped (counted as a cancellation) instead of
+    /// being adopted into a superseded slot state.
+    revision: u64,
+}
+
+/// PRA-08-FU1 Phase A: per-clip preparation state for incremental session
+/// readiness. `Pending`/`Preparing` clips contribute silence until the
+/// background preparation thread adopts their PCM at a worker block
+/// boundary; `Failed` clips stay silent and are reported, never hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipPrepState {
+    Pending,
+    Preparing,
+    Ready,
+    Failed,
+}
+
+/// PRA-08-FU1 Phase A: observable snapshot of incremental preparation.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrepReadiness {
+    pub total_clips: usize,
+    pub ready_clips: usize,
+    pub pending_clips: usize,
+    pub failed_clips: usize,
+    /// Clip currently being prepared on the background thread, if any.
+    pub preparing_clip: Option<String>,
+    /// Per-clip states in deterministic session order.
+    pub clips: Vec<(String, ClipPrepState)>,
+    /// PRA-08-FU1 Phase A2: window-level aggregates across windowed clips.
+    pub window_total: usize,
+    pub window_ready: usize,
+    pub window_pending: usize,
+    pub window_evicted: usize,
+    pub window_failed: usize,
+    /// Retained window PCM bytes (dry + rendered) right now.
+    pub retained_window_bytes: u64,
+    /// Configured retained-window budget in bytes.
+    pub window_budget_bytes: u64,
+    /// Windows evicted since session create.
+    pub window_evictions: u64,
+    /// Preparation jobs dropped as stale (revision/session fencing).
+    pub prep_cancellations: u64,
+    /// Most recent single-window preparation duration (ms).
+    pub last_window_prep_ms: f64,
 }
 
 /// Lock-free transport/position/ring state shared between the control
@@ -246,6 +382,35 @@ struct SharedIo {
     underrun_window_count: AtomicU32,
     underrun_window_start_frame: AtomicU64,
     underrun_autopause: AtomicBool,
+    /// PRA-08-FU1 Phase A: per-clip incremental-preparation states
+    /// (control/worker threads only; the callback never reads this).
+    prep_states: Mutex<HashMap<String, ClipPrepState>>,
+    /// Clip currently being prepared by the background prep thread.
+    prep_current: Mutex<Option<String>>,
+    prep_ready_count: AtomicUsize,
+    prep_failed_count: AtomicUsize,
+    /// Timeline frame the background prep thread prioritizes next
+    /// (updated on seek/play so the playhead region prepares first).
+    prep_priority_frame: AtomicU64,
+    /// PRA-08-FU1 Phase B: worker-side rate conversion state.
+    /// Playback rate ×256 (256 = 1.0×). The render worker reads it per
+    /// block; the device callback NEVER does (it only drains the ring).
+    playback_rate_x256: AtomicU64,
+    /// Worker production cursor (source/timeline frames mixed so far).
+    source_frames: AtomicU64,
+    /// Callback-consumed source position ×256 (exact fractional advance
+    /// by consumed_output_frames × rate). This is the timeline playhead.
+    consumed_source_x256: AtomicU64,
+    /// Total output frames generated by the worker (stats).
+    generated_frames: AtomicU64,
+    /// PRA-08-FU1 Phase A2: prepared window segments awaiting worker
+    /// adoption at the next block boundary, keyed by (clip_id, window).
+    pending_segments: Mutex<HashMap<(String, usize), Arc<RenderedClip>>>,
+    /// PRA-08-FU1 Phase A2: window lifecycle counters (observability).
+    window_evictions: AtomicU64,
+    prep_cancellations: AtomicU64,
+    window_prep_count: AtomicU64,
+    last_window_prep_ns: AtomicU64,
 }
 
 /// Fixed-capacity 375-element ring buffer holding the most recent 1-second of 128-frame block durations (ns) at 48 kHz.
@@ -328,7 +493,41 @@ impl SharedIo {
             underrun_window_count: AtomicU32::new(0),
             underrun_window_start_frame: AtomicU64::new(0),
             underrun_autopause: AtomicBool::new(false),
+            prep_states: Mutex::new(HashMap::new()),
+            prep_current: Mutex::new(None),
+            prep_ready_count: AtomicUsize::new(0),
+            prep_failed_count: AtomicUsize::new(0),
+            prep_priority_frame: AtomicU64::new(0),
+            playback_rate_x256: AtomicU64::new(256),
+            source_frames: AtomicU64::new(0),
+            consumed_source_x256: AtomicU64::new(0),
+            generated_frames: AtomicU64::new(0),
+            pending_segments: Mutex::new(HashMap::new()),
+            window_evictions: AtomicU64::new(0),
+            prep_cancellations: AtomicU64::new(0),
+            window_prep_count: AtomicU64::new(0),
+            last_window_prep_ns: AtomicU64::new(0),
         })
+    }
+
+    /// PRA-08-FU1 Phase B: current worker conversion rate (1.0 = passthrough).
+    fn playback_rate(&self) -> f64 {
+        (self.playback_rate_x256.load(Ordering::Relaxed).max(1) as f64) / 256.0
+    }
+
+    fn set_playback_rate(&self, rate: f64) {
+        let r = if rate.is_finite() && rate > 0.0 {
+            rate.clamp(0.05, 8.0)
+        } else {
+            1.0
+        };
+        self.playback_rate_x256
+            .store((r * 256.0).round() as u64, Ordering::Relaxed);
+    }
+
+    /// Callback-consumed SOURCE (timeline) frames, floored.
+    fn consumed_source_frames(&self) -> u64 {
+        self.consumed_source_x256.load(Ordering::Relaxed) / 256
     }
 
     fn volume_f32(&self) -> f32 {
@@ -452,6 +651,516 @@ struct LaneBShared {
     /// visible to the POST-render re-check. Unused in production.
     #[cfg(test)]
     post_check_hold_ns: AtomicU64,
+}
+
+/// PRA-08-FU1 Phase A2: one unit of background preparation work. Window
+/// jobs carry the slot revision they were queued with; a result whose
+/// revision no longer matches the slot is fenced (dropped + counted),
+/// so stale PCM can never be adopted into a superseded slot state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum PrepJob {
+    Clip(usize),
+    Window { slot: usize, window: usize, revision: u64 },
+}
+
+/// PRA-08-FU1 Phase A: shared state for the incremental preparation thread.
+/// The queue holds final slot indices into the session's prep/state vectors;
+/// it is re-sorted before every pop so the region nearest the current
+/// playhead (seek updates `SharedIo::prep_priority_frame`) prepares first.
+/// Phase A2 adds window jobs, lookahead candidates, and the retained
+/// window byte budget enforced after every fill.
+struct PrepShared {
+    queue: Mutex<std::collections::VecDeque<PrepJob>>,
+    /// Slot start frames, aligned with the queue indices.
+    start_frames: Vec<u64>,
+    shutdown: AtomicBool,
+    window_budget_bytes: u64,
+}
+
+fn prep_job_distance(job: PrepJob, start_frames: &[u64], priority: u64) -> u64 {
+    match job {
+        PrepJob::Clip(slot) => start_frames
+            .get(slot)
+            .copied()
+            .unwrap_or(0)
+            .abs_diff(priority),
+        PrepJob::Window { slot, window, .. } => start_frames
+            .get(slot)
+            .copied()
+            .unwrap_or(0)
+            .saturating_add(window as u64 * WINDOW_FRAMES)
+            .abs_diff(priority),
+    }
+}
+
+/// Effective preparation priority: the live consumption cursor while
+/// playing (lookahead follows the playhead), else the last seek/play
+/// target recorded on the control thread.
+fn effective_priority_frame(shared: &SharedIo) -> u64 {
+    if shared.playing.load(Ordering::Relaxed) {
+        let pos = shared.consumed_source_frames();
+        if pos > 0 {
+            return pos;
+        }
+    }
+    shared.prep_priority_frame.load(Ordering::Relaxed)
+}
+
+/// Enqueue work that belongs near the playhead: pending whole clips and
+/// pending/evicted windows intersecting [priority, priority + 2 windows].
+/// Jobs already queued are not duplicated.
+fn enqueue_prep_candidates(
+    prep_shared: &PrepShared,
+    prep_store: &Mutex<Vec<SessionClipPrep>>,
+    priority: u64,
+) {
+    let mut fresh: Vec<PrepJob> = Vec::new();
+    {
+        let g = prep_store.lock().unwrap_or_else(|p| p.into_inner());
+        for (slot_idx, slot) in g.iter().enumerate() {
+            if slot.windowed {
+                let clip_start = prep_shared
+                    .start_frames
+                    .get(slot_idx)
+                    .copied()
+                    .unwrap_or(0);
+                for w in &slot.windows {
+                    if !matches!(w.state, WindowState::Pending | WindowState::Evicted) {
+                        continue;
+                    }
+                    let ws = clip_start.saturating_add(w.index as u64 * WINDOW_FRAMES);
+                    let in_lookahead = ws <= priority.saturating_add(2 * WINDOW_FRAMES)
+                        && ws.saturating_add(WINDOW_FRAMES) >= priority;
+                    if in_lookahead {
+                        fresh.push(PrepJob::Window {
+                            slot: slot_idx,
+                            window: w.index,
+                            revision: slot.revision,
+                        });
+                    }
+                }
+            } else if !slot.ready && !slot.failed {
+                fresh.push(PrepJob::Clip(slot_idx));
+            }
+        }
+    }
+    if fresh.is_empty() {
+        return;
+    }
+    let mut q = prep_shared.queue.lock().unwrap_or_else(|p| p.into_inner());
+    for job in fresh {
+        if !q.contains(&job) {
+            q.push_back(job);
+        }
+    }
+}
+
+/// PRA-08-FU1 Phase A2: enforce the retained-window byte budget. Evicts
+/// the ready window farthest from the priority frame, never the window
+/// containing it or the next window. Dropping the store's Arc references
+/// is the eviction: any worker plan that already adopted the segment
+/// keeps its own Arc alive and stays bit-valid.
+fn enforce_window_budget(
+    prep_shared: &PrepShared,
+    shared: &SharedIo,
+    prep_store: &Mutex<Vec<SessionClipPrep>>,
+    priority: u64,
+) {
+    loop {
+        let mut retained: u64 = 0;
+        let mut victim: Option<(usize, usize, u64)> = None; // slot, window, distance
+        {
+            let g = prep_store.lock().unwrap_or_else(|p| p.into_inner());
+            for (slot_idx, slot) in g.iter().enumerate() {
+                if !slot.windowed {
+                    continue;
+                }
+                let clip_start = prep_shared
+                    .start_frames
+                    .get(slot_idx)
+                    .copied()
+                    .unwrap_or(0);
+                // Protected: window containing the priority frame, and the
+                // next window after it (imminent playback).
+                let containing_ws = if priority >= clip_start {
+                    clip_start + ((priority - clip_start) / WINDOW_FRAMES) * WINDOW_FRAMES
+                } else {
+                    clip_start
+                };
+                for w in &slot.windows {
+                    retained = retained.saturating_add(w.retained_bytes());
+                    if w.state != WindowState::Ready {
+                        continue;
+                    }
+                    let ws = clip_start.saturating_add(w.index as u64 * WINDOW_FRAMES);
+                    if ws == containing_ws || ws == containing_ws + WINDOW_FRAMES {
+                        continue;
+                    }
+                    let dist = ws.abs_diff(priority);
+                    if victim.map(|(_, _, d)| dist > d).unwrap_or(true) {
+                        victim = Some((slot_idx, w.index, dist));
+                    }
+                }
+            }
+        }
+        if retained <= prep_shared.window_budget_bytes {
+            return;
+        }
+        let Some((slot_idx, win_idx, _)) = victim else {
+            return; // everything retained is protected; budget yields
+        };
+        {
+            let mut g = prep_store.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(slot) = g.get_mut(slot_idx) {
+                if let Some(w) = slot.windows.get_mut(win_idx) {
+                    if w.state == WindowState::Ready {
+                        let idx = w.index;
+                        *w = ClipWindow::pending(idx);
+                        w.state = WindowState::Evicted;
+                        shared.window_evictions.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// PRA-08-FU1 Phase A: background preparation for clips that were not
+/// synchronously prepared at `create`. For each queued slot (nearest the
+/// playhead first) it runs the exact create-time pipeline
+/// (`prepare_dry_clip` -> `render_clip`), fills the prep slot, swaps the
+/// registry PCM, and hands the rendered clip to the worker through
+/// `pending_fallback` — the existing block-boundary adoption seam, so a
+/// clip becomes audible at the producer cursor with no ring flush and no
+/// transport disruption. Failures mark the clip `Failed` (observable);
+/// they never fail the already-installed session.
+/// Phase A2 extends this with window jobs: each window is range-decoded
+/// and rendered independently, adopted via `pending_segments`, and the
+/// retained set is held under the session window byte budget.
+#[allow(clippy::too_many_arguments)]
+fn prep_worker_main(
+    prep_shared: Arc<PrepShared>,
+    shared: Arc<SharedIo>,
+    state: Arc<Mutex<SessionState>>,
+    prep_store: Arc<Mutex<Vec<SessionClipPrep>>>,
+    snapshot: ExportSnapshot,
+    assets_dir: std::path::PathBuf,
+) {
+    let snapshot_end = snapshot_end_frame(&snapshot);
+    loop {
+        if prep_shared.shutdown.load(Ordering::Relaxed) {
+            return;
+        }
+        let priority = effective_priority_frame(&shared);
+        enqueue_prep_candidates(&prep_shared, &prep_store, priority);
+        let job = {
+            let mut q = match prep_shared.queue.lock() {
+                Ok(g) => g,
+                Err(p) => p.into_inner(),
+            };
+            if q.is_empty() {
+                drop(q);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                continue;
+            }
+            // Reprioritize around the current playhead before each pop:
+            // a seek during preparation pulls its region to the front.
+            let mut items: Vec<PrepJob> = q.drain(..).collect();
+            items.sort_by_key(|&j| prep_job_distance(j, &prep_shared.start_frames, priority));
+            let first = items.remove(0);
+            q.extend(items);
+            first
+        };
+        match job {
+            PrepJob::Window { slot: slot_idx, window: win_idx, revision } => {
+                prep_window_job(
+                    job, slot_idx, win_idx, revision, &prep_shared, &shared, &prep_store,
+                    &snapshot, &assets_dir, priority,
+                );
+            }
+            PrepJob::Clip(idx) => {
+                prep_clip_job(
+                    idx, &shared, &state, &prep_store, &snapshot, &assets_dir, snapshot_end,
+                );
+            }
+        }
+    }
+}
+
+/// Phase A2: claim, prepare, fence, and adopt one window.
+#[allow(clippy::too_many_arguments)]
+fn prep_window_job(
+    _job: PrepJob,
+    slot_idx: usize,
+    win_idx: usize,
+    revision: u64,
+    prep_shared: &PrepShared,
+    shared: &Arc<SharedIo>,
+    prep_store: &Arc<Mutex<Vec<SessionClipPrep>>>,
+    snapshot: &ExportSnapshot,
+    assets_dir: &Path,
+    priority: u64,
+) {
+    // Claim under a short lock; verify identity + revision fencing.
+    let (clip_id, clip_def, overlay_effects, total_windows) = {
+        let g = prep_store.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(slot) = g.get(slot_idx) else {
+            shared.prep_cancellations.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
+        if !slot.windowed || slot.revision != revision {
+            shared.prep_cancellations.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let Some(w) = slot.windows.get(win_idx) else {
+            shared.prep_cancellations.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
+        if w.state == WindowState::Ready {
+            return; // already prepared (dedup: queue held a stale twin)
+        }
+        (slot.clip_id.clone(), slot.clip.clone(), slot.effects.clone(), slot.windows.len())
+    };
+    {
+        let mut g = prep_store.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(slot) = g.get_mut(slot_idx) {
+            if slot.revision == revision {
+                if let Some(w) = slot.windows.get_mut(win_idx) {
+                    w.state = WindowState::Preparing;
+                }
+            }
+        }
+    }
+    if let Ok(mut c) = shared.prep_current.lock() {
+        *c = Some(clip_id.clone());
+    }
+    let t0 = std::time::Instant::now();
+    let outcome = prepare_audio_window(snapshot, &clip_def, assets_dir, win_idx, total_windows, &overlay_effects);
+    let elapsed = t0.elapsed();
+    match outcome {
+        Ok((dry_l, dry_r, rend_l, rend_r)) if !rend_l.is_empty() => {
+            let rendered = Arc::new(RenderedClip { l: rend_l, r: rend_r });
+            let dry_l = Arc::new(dry_l);
+            let dry_r = Arc::new(dry_r);
+            // Revision fence at fill time: parameter edits during the
+            // decode bumped the revision; drop the stale result.
+            let mut fenced = false;
+            let mut first_ready = false;
+            {
+                let mut g = prep_store.lock().unwrap_or_else(|p| p.into_inner());
+                match g.get_mut(slot_idx) {
+                    Some(slot) if slot.clip_id == clip_id && slot.revision == revision => {
+                        if let Some(w) = slot.windows.get_mut(win_idx) {
+                            w.dry_l = Arc::clone(&dry_l);
+                            w.dry_r = Arc::clone(&dry_r);
+                            w.rendered = Arc::clone(&rendered);
+                            w.state = WindowState::Ready;
+                        }
+                        if !slot.ready {
+                            slot.ready = true;
+                            slot.failed = false;
+                            first_ready = true;
+                        }
+                    }
+                    _ => {
+                        fenced = true;
+                    }
+                }
+            }
+            if fenced {
+                shared.prep_cancellations.fetch_add(1, Ordering::Relaxed);
+            } else {
+                if first_ready {
+                    if let Ok(mut m) = shared.prep_states.lock() {
+                        m.insert(clip_id.clone(), ClipPrepState::Ready);
+                    }
+                    shared.prep_ready_count.fetch_add(1, Ordering::Relaxed);
+                }
+                if let Ok(mut m) = shared.pending_segments.lock() {
+                    m.insert((clip_id.clone(), win_idx), Arc::clone(&rendered));
+                }
+                shared.window_prep_count.fetch_add(1, Ordering::Relaxed);
+                shared.last_window_prep_ns.store(elapsed.as_nanos() as u64, Ordering::Relaxed);
+                enforce_window_budget(prep_shared, shared, prep_store, priority);
+            }
+        }
+        other => {
+            if let Err(e) = &other {
+                eprintln!(
+                    "octavius audio session: window preparation failed for clip {clip_id} window {win_idx} ({e:#}); window stays silent and is reported Failed"
+                );
+            }
+            let mut g = prep_store.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(slot) = g.get_mut(slot_idx) {
+                if slot.revision == revision {
+                    if let Some(w) = slot.windows.get_mut(win_idx) {
+                        w.state = WindowState::Failed;
+                    }
+                    // Clip-level failure only when no window is usable.
+                    let any_ready = slot.windows.iter().any(|w| w.state == WindowState::Ready);
+                    if !any_ready && !slot.ready {
+                        slot.failed = true;
+                        if let Ok(mut m) = shared.prep_states.lock() {
+                            m.insert(clip_id.clone(), ClipPrepState::Failed);
+                        }
+                        shared.prep_failed_count.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(mut c) = shared.prep_current.lock() {
+        if c.as_deref() == Some(clip_id.as_str()) {
+            *c = None;
+        }
+    }
+}
+
+/// Phase A (whole-clip job): prepare one pending clip end-to-end.
+fn prep_clip_job(
+    idx: usize,
+    shared: &Arc<SharedIo>,
+    state: &Arc<Mutex<SessionState>>,
+    prep_store: &Arc<Mutex<Vec<SessionClipPrep>>>,
+    snapshot: &ExportSnapshot,
+    assets_dir: &Path,
+    snapshot_end: u64,
+) {
+    // Snapshot the slot (clip def + any parameter edits recorded while
+    // pending) under a short lock; the expensive decode/render below
+    // runs unlocked.
+    let (clip_id, clip_def, pending_effects) = {
+        let g = prep_store.lock().unwrap_or_else(|p| p.into_inner());
+        match g.get(idx) {
+            Some(slot) => (slot.clip_id.clone(), slot.clip.clone(), slot.effects.clone()),
+            None => return,
+        }
+    };
+    if let Ok(mut m) = shared.prep_states.lock() {
+        m.insert(clip_id.clone(), ClipPrepState::Preparing);
+    }
+    if let Ok(mut c) = shared.prep_current.lock() {
+        *c = Some(clip_id.clone());
+    }
+    let mixer = ner_audio::AudioMixer::new(SESSION_RATE, SESSION_CHANNELS);
+    let outcome = mixer
+        .prepare_dry_clip(snapshot, &clip_def, assets_dir)
+        .and_then(|prepared| {
+            let prepared = prepared.ok_or_else(|| anyhow!("clip not audible/resolvable"))?;
+            // Parameter edits recorded while pending live in the slot's
+            // effect list; overlay them onto the freshly measured list
+            // so the first audible render already reflects them.
+            let mut effects = prepared.effects.clone();
+            for eff in effects.iter_mut() {
+                if let Some(src) = pending_effects.iter().find(|e| e.id == eff.id) {
+                    eff.params = src.params.clone();
+                }
+            }
+            render_clip(&prepared.l, &prepared.r, &effects, snapshot, &clip_def)
+                .map(|(l, r)| (prepared, effects, l, r))
+        });
+    match outcome {
+        Ok((prepared, effects, l, r)) if !l.is_empty() => {
+            let dry_l = Arc::new(prepared.l);
+            let dry_r = Arc::new(prepared.r);
+            let rendered = Arc::new(RenderedClip { l, r });
+            let clip_bytes = ((rendered.l.len() + rendered.r.len()) * 4)
+                .saturating_add((dry_l.len() + dry_r.len()) * 4);
+            let cached = AudioClipReuseKey::from_clip(snapshot, &clip_def, assets_dir)
+                .map(|key| {
+                    audio_clip_cache_put(
+                        key,
+                        CachedAudioClipBuffers {
+                            dry_l: Arc::clone(&dry_l),
+                            dry_r: Arc::clone(&dry_r),
+                            effects: effects.clone(),
+                            rendered: Arc::clone(&rendered),
+                        },
+                    )
+                })
+                .unwrap_or(false);
+            if !cached {
+                ner_protocol::resource_pressure::sub_subsystem_bytes(
+                    ner_protocol::resource_pressure::SubsystemMemory::AudioSession,
+                    clip_bytes as u64,
+                );
+            }
+            {
+                let mut g = prep_store.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(slot) = g.get_mut(idx) {
+                    // Identity fence: the slot index is fixed at create and
+                    // the clip def was cloned from it; verify before fill.
+                    if slot.clip_id == clip_id {
+                        slot.dry_l = dry_l;
+                        slot.dry_r = dry_r;
+                        slot.effects = effects;
+                        slot.ready = true;
+                        slot.failed = false;
+                    }
+                }
+            }
+            if let Ok(mut st) = state.lock() {
+                if let Some(slot) = st.clips.get_mut(idx) {
+                    if slot.clip_id == clip_id {
+                        slot.rendered = Arc::clone(&rendered);
+                    }
+                }
+                let total = recompute_total_frames(&st.clips).max(snapshot_end);
+                shared.total_frames.store(total, Ordering::Relaxed);
+            }
+            if let Ok(mut m) = shared.pending_fallback.lock() {
+                m.insert(clip_id.clone(), rendered);
+            }
+            if let Ok(mut m) = shared.prep_states.lock() {
+                m.insert(clip_id.clone(), ClipPrepState::Ready);
+            }
+            shared.prep_ready_count.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(_) => {
+            // Audible-prepare returned nothing (muted/unresolvable/empty
+            // appeared between create and preparation): failed slot.
+            if let Ok(mut g) = prep_store.lock() {
+                if let Some(slot) = g.get_mut(idx) {
+                    slot.failed = true;
+                }
+            }
+            if let Ok(mut m) = shared.prep_states.lock() {
+                m.insert(clip_id.clone(), ClipPrepState::Failed);
+            }
+            shared.prep_failed_count.fetch_add(1, Ordering::Relaxed);
+        }
+        Err(e) => {
+            eprintln!(
+                "octavius audio session: background preparation failed for clip {clip_id} ({e:#}); clip stays silent and is reported Failed"
+            );
+            if let Ok(mut g) = prep_store.lock() {
+                if let Some(slot) = g.get_mut(idx) {
+                    slot.failed = true;
+                }
+            }
+            if let Ok(mut m) = shared.prep_states.lock() {
+                m.insert(clip_id.clone(), ClipPrepState::Failed);
+            }
+            shared.prep_failed_count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    if let Ok(mut c) = shared.prep_current.lock() {
+        if c.as_deref() == Some(clip_id.as_str()) {
+            *c = None;
+        }
+    }
+}
+
+/// Timeline end frame implied by the snapshot's clip display windows.
+/// Used as the session total while clips are still pending so the
+/// transport length never shrinks just because preparation is incomplete.
+fn snapshot_end_frame(snapshot: &ExportSnapshot) -> u64 {
+    snapshot
+        .clips
+        .iter()
+        .map(|c| clip_start_frame(c.display.to.max(c.display.from)))
+        .max()
+        .unwrap_or(0)
 }
 
 /// Lane B background re-render thread. Pops the newest request, waits out a
@@ -647,6 +1356,11 @@ struct WorkerClipSpec {
     /// (proven by the Stage A parity harness). Also the recovery path on a
     /// rack fault.
     fallback: Arc<RenderedClip>,
+    /// PRA-08-FU1 Phase A2: windowed clips carry per-window rendered
+    /// segments instead of one whole-clip fallback. `segment_frames == 0`
+    /// means whole-clip mode (`fallback` above is authoritative).
+    segments: Vec<Arc<RenderedClip>>,
+    segment_frames: u64,
     /// Stage E: latency-compensation shift for THIS clip, in frames Ã¢â‚¬â€
     /// `max over all clips of effective latency Ã¢Ë†â€™ this clip's effective
     /// latency`. 0 when ALC has nothing to align (single-clip sessions,
@@ -755,13 +1469,41 @@ pub struct StreamStats {
     /// 3 = stream error. Lets the UI distinguish silent-ambient playback from
     /// an actually failed device instead of hanging on silence.
     pub device_status: u8,
+    /// PRA-08-FU1 Phase A: incremental preparation counters.
+    pub prep_total_clips: usize,
+    pub prep_ready_clips: usize,
+    pub prep_pending_clips: usize,
+    pub prep_failed_clips: usize,
+    /// Clip currently being prepared in the background, if any.
+    pub prep_current_clip: Option<String>,
+    /// PRA-08-FU1 Phase A2: window lifecycle aggregates.
+    pub window_total: usize,
+    pub window_ready: usize,
+    pub window_pending: usize,
+    pub window_evicted: usize,
+    pub window_failed: usize,
+    pub retained_window_bytes: u64,
+    pub window_budget_bytes: u64,
+    pub window_evictions: u64,
+    pub prep_cancellations: u64,
+    pub last_window_prep_ms: f64,
+    /// PRA-08-FU1 Phase B: worker source (emission) position in frames,
+    /// callback-consumed source position in frames, current conversion
+    /// rate, and total generated output frames.
+    pub source_frames: u64,
+    pub consumed_source_frames: u64,
+    pub playback_rate: f64,
+    pub generated_frames: u64,
 }
 
 /// A long-lived, seekable audio session over one project.
 pub struct AudioSession {
     state: Arc<Mutex<SessionState>>,
     /// Retained per-clip dry PCM + effects + clip defs for live re-render.
-    prep: Vec<SessionClipPrep>,
+    /// PRA-08-FU1 Phase A: interior-mutable so the background preparation
+    /// thread can fill pending slots; locks are held only for slot reads /
+    /// writes on control threads, never on the callback.
+    prep: Arc<Mutex<Vec<SessionClipPrep>>>,
     snapshot: ExportSnapshot,
     /// Channel to the dedicated audio thread; the thread keeps the stream alive
     /// for as long as this `Sender` exists. `None` until `play`, and in builds
@@ -777,6 +1519,13 @@ pub struct AudioSession {
     /// immediately â€” never renders.
     lane_b: Arc<LaneBShared>,
     lane_b_thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+    /// PRA-08-FU1 Phase A: background incremental-preparation pool. The
+    /// session installs with priority clips ready; this thread prepares the
+    /// remaining clips nearest the playhead first and hands each rendered
+    /// clip to the worker via `pending_fallback` (block-boundary adoption,
+    /// no ring flush, no generation bump).
+    prep_shared: Arc<PrepShared>,
+    prep_thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     last_tap: Mutex<Option<std::time::Instant>>,
     accounting: ner_protocol::resource_pressure::SubsystemAccounting,
     /// Test-only counter of per-clip re-renders, proving a live parameter
@@ -1008,14 +1757,43 @@ fn audio_clip_cache_put(key: AudioClipReuseKey, val: CachedAudioClipBuffers) -> 
 }
 
 impl AudioSession {
-    /// Decode + rack every audible clip and build the session. Does NOT open an
-    /// audio device (headless-safe); `play` opens it lazily.
+    /// Decode + rack the priority clips around the project playhead, build
+    /// the session, and prepare the remaining clips on a background thread
+    /// (PRA-08-FU1 Phase A incremental readiness). Does NOT open an audio
+    /// device (headless-safe); `play` opens it lazily.
     pub fn create(project: &Project, assets_dir: &Path) -> Result<Self> {
         let ring_blocks = std::env::var("OCTAVIUS_RING_BLOCKS")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(DEFAULT_RING_BLOCKS);
-        Self::create_impl(project, assets_dir, ring_blocks.clamp(4, 64))
+        Self::create_impl(
+            project,
+            assets_dir,
+            ring_blocks.clamp(4, 64),
+            project.ui.playhead_time,
+            DEFAULT_SYNC_PREP_BUDGET_BYTES,
+            Self::window_budget_from_env(),
+        )
+    }
+
+    /// PRA-08-FU1 Phase A: `create` with an explicit priority position (ms).
+    /// Clips overlapping/nearest this position are prepared synchronously
+    /// (up to the synchronous byte budget, always at least the single
+    /// nearest clip); the rest are prepared on the background prep thread
+    /// nearest-first and adopted by the worker at block boundaries.
+    pub fn create_at(project: &Project, assets_dir: &Path, priority_ms: f64) -> Result<Self> {
+        let ring_blocks = std::env::var("OCTAVIUS_RING_BLOCKS")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(DEFAULT_RING_BLOCKS);
+        Self::create_impl(
+            project,
+            assets_dir,
+            ring_blocks.clamp(4, 64),
+            priority_ms,
+            DEFAULT_SYNC_PREP_BUDGET_BYTES,
+            Self::window_budget_from_env(),
+        )
     }
 
     /// Test-only constructor with an explicit ring capacity (in blocks),
@@ -1026,7 +1804,65 @@ impl AudioSession {
         assets_dir: &Path,
         ring_blocks: usize,
     ) -> Result<Self> {
-        Self::create_impl(project, assets_dir, ring_blocks.clamp(4, 64))
+        Self::create_impl(
+            project,
+            assets_dir,
+            ring_blocks.clamp(4, 64),
+            project.ui.playhead_time,
+            DEFAULT_SYNC_PREP_BUDGET_BYTES,
+            Self::window_budget_from_env(),
+        )
+    }
+
+    /// Test-only constructor with explicit priority position and
+    /// synchronous-preparation byte budget, so partial-readiness behavior
+    /// is deterministic without process-global env vars.
+    #[cfg(test)]
+    pub fn create_with_prep_budget(
+        project: &Project,
+        assets_dir: &Path,
+        ring_blocks: usize,
+        priority_ms: f64,
+        sync_budget_bytes: u64,
+    ) -> Result<Self> {
+        Self::create_impl(
+            project,
+            assets_dir,
+            ring_blocks.clamp(4, 64),
+            priority_ms,
+            sync_budget_bytes,
+            DEFAULT_WINDOW_BUDGET_BYTES,
+        )
+    }
+
+    /// PRA-08-FU1 Phase A2: retained-window budget from the environment
+    /// (`OCTAVIUS_AUDIO_WINDOW_BUDGET_BYTES`), defaulting to 96 MiB.
+    fn window_budget_from_env() -> u64 {
+        std::env::var("OCTAVIUS_AUDIO_WINDOW_BUDGET_BYTES")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(DEFAULT_WINDOW_BUDGET_BYTES)
+    }
+
+    /// Test-only constructor with explicit window budget (bytes) in
+    /// addition to the Phase A prep budget, for deterministic eviction.
+    #[cfg(test)]
+    pub fn create_with_window_budget(
+        project: &Project,
+        assets_dir: &Path,
+        ring_blocks: usize,
+        priority_ms: f64,
+        sync_budget_bytes: u64,
+        window_budget_bytes: u64,
+    ) -> Result<Self> {
+        Self::create_impl(
+            project,
+            assets_dir,
+            ring_blocks.clamp(4, 64),
+            priority_ms,
+            sync_budget_bytes,
+            window_budget_bytes,
+        )
     }
 
     /// Conservative upper bound for one clip's PCM footprint. Uses the larger
@@ -1041,14 +1877,22 @@ impl AudioSession {
             .max(0.0) as u64
     }
 
-    fn create_impl(project: &Project, assets_dir: &Path, ring_blocks: usize) -> Result<Self> {
+    fn create_impl(
+        project: &Project,
+        assets_dir: &Path,
+        ring_blocks: usize,
+        priority_ms: f64,
+        sync_budget_bytes: u64,
+        window_budget_bytes: u64,
+    ) -> Result<Self> {
         ner_protocol::resource_pressure::enforce_pressure_policy(false);
         let snapshot = project_to_audio_snapshot(project);
         let mixer = ner_audio::AudioMixer::new(SESSION_RATE, SESSION_CHANNELS);
 
-        // Deterministic clip order Ã¢â‚¬â€ the same ordering `render_audio` mixes in
+        // Deterministic clip order — the same ordering `render_audio` mixes in
         // (`display.from`, then `id`), so float summation order (and thus the
-        // summed samples) match the export path exactly.
+        // summed samples) match the export path exactly. Assembly below
+        // always uses this order; preparation order is a separate concern.
         let mut clips: Vec<&ExportClip> = snapshot.clips.iter().collect();
         clips.sort_by(|a, b| {
             a.display
@@ -1058,27 +1902,74 @@ impl AudioSession {
                 .then_with(|| a.id.cmp(&b.id))
         });
 
-        let mut prep: Vec<SessionClipPrep> = Vec::new();
-        let mut rt: Vec<SessionClipRt> = Vec::new();
+        // PRA-08-FU1 Phase A: preparation priority. Clips overlapping the
+        // priority position first, then nearest-gap, then deterministic
+        // order. Synchronous preparation walks this order until the byte
+        // budget is spent (the single nearest clip always syncs); the rest
+        // become pending slots for the background prep thread.
+        let gap_of = |clip: &ExportClip| -> f64 {
+            let s = clip.display.from;
+            let e = clip.display.to.max(s);
+            if priority_ms < s {
+                s - priority_ms
+            } else if priority_ms >= e {
+                priority_ms - e
+            } else {
+                0.0
+            }
+        };
+        let mut order: Vec<usize> = (0..clips.len()).collect();
+        order.sort_by(|&a, &b| {
+            gap_of(clips[a])
+                .partial_cmp(&gap_of(clips[b]))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    clips[a]
+                        .display
+                        .from
+                        .partial_cmp(&clips[b].display.from)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .then_with(|| clips[a].id.cmp(&clips[b].id))
+        });
+
+        struct SyncPrepared {
+            dry_l: Arc<Vec<f32>>,
+            dry_r: Arc<Vec<f32>>,
+            effects: Vec<Effect>,
+            rendered: Arc<RenderedClip>,
+        }
+        let mut prepared_by_sorted: HashMap<usize, SyncPrepared> = HashMap::new();
+        // PRA-08-FU1 Phase A2: synchronously prepared windows for windowed
+        // clips (sorted index -> (window index, ready window)).
+        let mut sync_windows: HashMap<usize, (usize, ClipWindow)> = HashMap::new();
+        let mut pending_sorted: Vec<usize> = Vec::new();
         let mut session_pcm_bytes: usize = 0;
-        for clip in clips {
-            let start_frame = clip_start_frame(clip.display.from);
-            let reuse_key = AudioClipReuseKey::from_clip(&snapshot, clip, assets_dir);
+        let mut sync_spent: u64 = 0;
+        let mut synced_any = false;
+        for &si in &order {
+            let clip = clips[si];
+            let estimate = Self::estimated_clip_pcm_bytes(clip);
+            let windowed = clip_is_windowed(&snapshot, clip, estimate);
+            let reuse_key = if windowed {
+                // Windowed clips never enter the whole-clip reuse cache:
+                // retaining whole PCM there would defeat the byte bound.
+                None
+            } else {
+                AudioClipReuseKey::from_clip(&snapshot, clip, assets_dir)
+            };
             if let Some(cached) = reuse_key.as_ref().and_then(audio_clip_cache_get) {
                 if !cached.rendered.l.is_empty() {
                     // Cache owns the byte accounting for shared Arc-backed entries.
-                    rt.push(SessionClipRt {
-                        clip_id: clip.id.clone(),
-                        start_frame,
-                        rendered: Arc::clone(&cached.rendered),
-                    });
-                    prep.push(SessionClipPrep {
-                        clip_id: clip.id.clone(),
-                        dry_l: Arc::clone(&cached.dry_l),
-                        dry_r: Arc::clone(&cached.dry_r),
-                        effects: cached.effects,
-                        clip: clip.clone(),
-                    });
+                    prepared_by_sorted.insert(
+                        si,
+                        SyncPrepared {
+                            dry_l: Arc::clone(&cached.dry_l),
+                            dry_r: Arc::clone(&cached.dry_r),
+                            effects: cached.effects,
+                            rendered: Arc::clone(&cached.rendered),
+                        },
+                    );
                     continue;
                 }
             }
@@ -1087,7 +1978,61 @@ impl AudioSession {
             // content. The explicit admission records the pressure decision;
             // range-bounded decoding keeps the request proportional to the
             // clip's actual span rather than the whole source file.
-            let estimate = Self::estimated_clip_pcm_bytes(clip);
+            if synced_any && sync_spent >= sync_budget_bytes {
+                pending_sorted.push(si);
+                continue;
+            }
+            if windowed {
+                // PRA-08-FU1 Phase A2: synchronously prepare only the
+                // window containing (or nearest to) the priority frame.
+                // All other windows prepare in the background under the
+                // retained-byte budget; no whole-clip PCM is retained.
+                let total_windows = window_count_for_clip(clip);
+                let start_frame = clip_start_frame(clip.display.from);
+                let prio_frame = clip_start_frame(priority_ms);
+                let win_idx = if prio_frame <= start_frame {
+                    0
+                } else {
+                    (((prio_frame - start_frame) / WINDOW_FRAMES) as usize)
+                        .min(total_windows.saturating_sub(1))
+                };
+                let _admission = ner_protocol::resource_pressure::request_memory_admission(
+                    "audio_session_prepare_window",
+                    estimate.min(2 * WINDOW_FRAMES * 2 * 4),
+                    ner_protocol::resource_pressure::AdmissionPriority::Essential,
+                );
+                let (dry_l, dry_r, rend_l, rend_r) = prepare_audio_window(
+                    &snapshot,
+                    clip,
+                    assets_dir,
+                    win_idx,
+                    total_windows,
+                    &[],
+                )?;
+                if rend_l.is_empty() {
+                    pending_sorted.push(si);
+                    continue;
+                }
+                let win_bytes = ((dry_l.len() + dry_r.len() + rend_l.len() + rend_r.len()) * 4) as u64;
+                session_pcm_bytes = session_pcm_bytes.saturating_add(win_bytes as usize);
+                sync_windows.insert(
+                    si,
+                    (
+                        win_idx,
+                        ClipWindow {
+                            index: win_idx,
+                            dry_l: Arc::new(dry_l),
+                            dry_r: Arc::new(dry_r),
+                            rendered: Arc::new(RenderedClip { l: rend_l, r: rend_r }),
+                            state: WindowState::Ready,
+                        },
+                    ),
+                );
+                sync_spent = sync_spent
+                    .saturating_add(2 * WINDOW_FRAMES * SESSION_CHANNELS as u64 * 4);
+                synced_any = true;
+                continue;
+            }
             let _admission = ner_protocol::resource_pressure::request_memory_admission(
                 "audio_session_prepare",
                 estimate,
@@ -1121,36 +2066,183 @@ impl AudioSession {
             if !cached_in_reuse {
                 session_pcm_bytes = session_pcm_bytes.saturating_add(clip_bytes);
             }
-            rt.push(SessionClipRt {
-                clip_id: clip.id.clone(),
-                start_frame,
-                rendered,
-            });
-            prep.push(SessionClipPrep {
-                clip_id: clip.id.clone(),
-                dry_l,
-                dry_r,
-                effects: prepared.effects,
-                clip: clip.clone(),
-            });
+            prepared_by_sorted.insert(
+                si,
+                SyncPrepared {
+                    dry_l,
+                    dry_r,
+                    effects: prepared.effects,
+                    rendered,
+                },
+            );
+            sync_spent = sync_spent.saturating_add(estimate.saturating_mul(2));
+            synced_any = true;
         }
-        let session = Self::finish_create(snapshot, prep, rt, ring_blocks)?;
+
+        // Assembly in deterministic sorted order (bit-exact mixing order is
+        // preserved). Pending clips get registered slots with empty PCM so
+        // the worker plan, total duration, and readiness map all include
+        // them from the moment the session installs.
+        let pending_set: std::collections::HashSet<usize> = pending_sorted.iter().copied().collect();
+        let mut prep_vec: Vec<SessionClipPrep> = Vec::new();
+        let mut rt: Vec<SessionClipRt> = Vec::new();
+        let mut start_frames: Vec<u64> = Vec::new();
+        for (si, &clip) in clips.iter().enumerate() {
+            let start_frame = clip_start_frame(clip.display.from);
+            if let Some(p) = prepared_by_sorted.remove(&si) {
+                start_frames.push(start_frame);
+                rt.push(SessionClipRt {
+                    clip_id: clip.id.clone(),
+                    start_frame,
+                    rendered: Arc::clone(&p.rendered),
+                });
+                prep_vec.push(SessionClipPrep {
+                    clip_id: clip.id.clone(),
+                    dry_l: p.dry_l,
+                    dry_r: p.dry_r,
+                    effects: p.effects,
+                    clip: clip.clone(),
+                    ready: true,
+                    failed: false,
+                    windowed: false,
+                    windows: Vec::new(),
+                    est_total_frames: 0,
+                    revision: 0,
+                });
+            } else if let Some((win_idx, ready_window)) = sync_windows.remove(&si) {
+                // PRA-08-FU1 Phase A2: windowed slot with its priority
+                // window synchronously ready; remaining windows pending.
+                start_frames.push(start_frame);
+                rt.push(SessionClipRt {
+                    clip_id: clip.id.clone(),
+                    start_frame,
+                    rendered: Arc::new(RenderedClip {
+                        l: Vec::new(),
+                        r: Vec::new(),
+                    }),
+                });
+                let total_windows = window_count_for_clip(clip);
+                let mut windows: Vec<ClipWindow> = (0..total_windows)
+                    .map(ClipWindow::pending)
+                    .collect();
+                windows[win_idx] = ready_window;
+                let est_total_frames =
+                    (((clip.trim.to - clip.trim.from).max(0.0) / 1000.0) * SESSION_RATE as f64)
+                        as u64;
+                prep_vec.push(SessionClipPrep {
+                    clip_id: clip.id.clone(),
+                    dry_l: Arc::new(Vec::new()),
+                    dry_r: Arc::new(Vec::new()),
+                    effects: clip.applied_effects.clone(),
+                    clip: clip.clone(),
+                    ready: true,
+                    failed: false,
+                    windowed: true,
+                    windows,
+                    est_total_frames,
+                    revision: 0,
+                });
+            } else if pending_set.contains(&si) {
+                start_frames.push(start_frame);
+                rt.push(SessionClipRt {
+                    clip_id: clip.id.clone(),
+                    start_frame,
+                    rendered: Arc::new(RenderedClip {
+                        l: Vec::new(),
+                        r: Vec::new(),
+                    }),
+                });
+                let win = clip_is_windowed(
+                    &snapshot,
+                    clip,
+                    Self::estimated_clip_pcm_bytes(clip),
+                );
+                let (windows, est_total_frames) = if win {
+                    (
+                        (0..window_count_for_clip(clip))
+                            .map(ClipWindow::pending)
+                            .collect::<Vec<_>>(),
+                        (((clip.trim.to - clip.trim.from).max(0.0) / 1000.0)
+                            * SESSION_RATE as f64) as u64,
+                    )
+                } else {
+                    (Vec::new(), 0)
+                };
+                prep_vec.push(SessionClipPrep {
+                    clip_id: clip.id.clone(),
+                    dry_l: Arc::new(Vec::new()),
+                    dry_r: Arc::new(Vec::new()),
+                    effects: clip.applied_effects.clone(),
+                    clip: clip.clone(),
+                    ready: false,
+                    failed: false,
+                    windowed: win,
+                    windows,
+                    est_total_frames,
+                    revision: 0,
+                });
+            }
+        }
+        // Background preparation jobs are derived from the assembled slots
+        // inside `finish_create` (whole-clip pending slots and pending
+        // windows of windowed clips).
+        let session = Self::finish_create(
+            snapshot,
+            Arc::new(Mutex::new(prep_vec)),
+            rt,
+            ring_blocks,
+            window_budget_bytes,
+            start_frames,
+            assets_dir.to_path_buf(),
+            clip_start_frame(priority_ms),
+        )?;
         session.accounting.set(session_pcm_bytes as u64);
         Ok(session)
     }
 
-    /// Inner constructor: spawns the render worker and assembles the session.
+    /// Inner constructor: spawns the render worker (and, when clips remain
+    /// pending, the background preparation thread) and assembles the session.
+    #[allow(clippy::too_many_arguments)]
     fn finish_create(
         snapshot: ExportSnapshot,
-        prep: Vec<SessionClipPrep>,
+        prep: Arc<Mutex<Vec<SessionClipPrep>>>,
         rt: Vec<SessionClipRt>,
         ring_blocks: usize,
+        window_budget_bytes: u64,
+        start_frames: Vec<u64>,
+        assets_dir: std::path::PathBuf,
+        priority_frame: u64,
     ) -> Result<Self> {
-        let total_frames = recompute_total_frames(&rt);
+        // Total duration never shrinks while clips are pending: the
+        // snapshot's timeline end is the floor.
+        let total_frames = recompute_total_frames(&rt).max(snapshot_end_frame(&snapshot));
 
         let shared = SharedIo::new(ring_blocks);
         shared.total_frames.store(total_frames, Ordering::Relaxed);
         shared.set_volume(snapshot.master_volume.clamp(0.0, 4.0));
+        shared
+            .prep_priority_frame
+            .store(priority_frame, Ordering::Relaxed);
+        {
+            let slots = prep.lock().unwrap();
+            if let Ok(mut m) = shared.prep_states.lock() {
+                for slot in slots.iter() {
+                    let st = if slot.ready {
+                        ClipPrepState::Ready
+                    } else if slot.failed {
+                        ClipPrepState::Failed
+                    } else {
+                        ClipPrepState::Pending
+                    };
+                    if st == ClipPrepState::Ready {
+                        shared.prep_ready_count.fetch_add(1, Ordering::Relaxed);
+                    } else if st == ClipPrepState::Failed {
+                        shared.prep_failed_count.fetch_add(1, Ordering::Relaxed);
+                    }
+                    m.insert(slot.clip_id.clone(), st);
+                }
+            }
+        }
 
         let state = Arc::new(Mutex::new(SessionState { clips: rt }));
 
@@ -1182,6 +2274,53 @@ impl AudioSession {
                 .map_err(|e| anyhow!("spawn audio lane-b thread: {e}"))?
         };
 
+        // PRA-08-FU1 Phase A: background incremental preparation. Spawned
+        // only when clips remain; joins are handled in dispose (Drop
+        // detaches — a decode already in flight cannot be cancelled, and
+        // blocking drop on it would hang project switches).
+        // Initial background jobs derived from the assembled slots:
+        // pending whole clips only. Windowed clips contribute NO initial
+        // jobs: their windows are enqueued solely by the prep thread's
+        // lookahead candidate scan (playhead ± bounded lookahead), so
+        // distant windows are never prepared just to be evicted under
+        // the byte budget — they prepare on demand when approached.
+        let initial_jobs: Vec<PrepJob> = {
+            let g = prep.lock().unwrap_or_else(|p| p.into_inner());
+            let mut jobs: Vec<PrepJob> = Vec::new();
+            for (slot_idx, slot) in g.iter().enumerate() {
+                if !slot.windowed && !slot.ready && !slot.failed {
+                    jobs.push(PrepJob::Clip(slot_idx));
+                }
+            }
+            jobs
+        };
+        let prep_shared = Arc::new(PrepShared {
+            queue: Mutex::new(initial_jobs.into_iter().collect()),
+            start_frames,
+            shutdown: AtomicBool::new(false),
+            window_budget_bytes,
+        });
+        let prep_thread = {
+            let prep_shared = Arc::clone(&prep_shared);
+            let shared = Arc::clone(&shared);
+            let state = Arc::clone(&state);
+            let prep_store = Arc::clone(&prep);
+            let snapshot = snapshot.clone();
+            std::thread::Builder::new()
+                .name("octavius-audio-prep".into())
+                .spawn(move || {
+                    prep_worker_main(
+                        prep_shared,
+                        shared,
+                        state,
+                        prep_store,
+                        snapshot,
+                        assets_dir,
+                    )
+                })
+                .map_err(|e| anyhow!("spawn audio prep thread: {e}"))?
+        };
+
         let worker_stop = Arc::new(AtomicBool::new(false));
         let worker = {
             let shared = Arc::clone(&shared);
@@ -1202,6 +2341,8 @@ impl AudioSession {
             worker: Mutex::new(Some(worker)),
             lane_b,
             lane_b_thread: Mutex::new(Some(lane_b_thread)),
+            prep_shared,
+            prep_thread: Mutex::new(Some(prep_thread)),
             last_tap: Mutex::new(None),
             accounting: ner_protocol::resource_pressure::SubsystemAccounting::new(
                 ner_protocol::resource_pressure::SubsystemMemory::AudioSession,
@@ -1211,9 +2352,116 @@ impl AudioSession {
         })
     }
 
-    /// Number of audible clips prepared at `create`.
+    /// Number of audible clip slots registered at `create` (ready +
+    /// pending + failed; PRA-08-FU1 Phase A incremental readiness).
     pub fn clip_count(&self) -> usize {
-        self.prep.len()
+        self.prep
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .len()
+    }
+
+    /// Slot index of a clip, or `None` when the clip has no slot (muted /
+    /// unresolvable at create, or unknown id).
+    fn prep_index(&self, clip_id: &str) -> Option<usize> {
+        self.prep
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .position(|c| c.clip_id == clip_id)
+    }
+
+    /// PRA-08-FU1 Phase A: observable incremental-preparation snapshot.
+    /// Pending/preparing clips are silent by design until adopted; failed
+    /// clips stay silent and are counted here instead of failing install.
+    pub fn prep_readiness(&self) -> PrepReadiness {
+        let order: Vec<String> = self
+            .prep
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .map(|c| c.clip_id.clone())
+            .collect();
+        let (states, current) = match self.shared.prep_states.lock() {
+            Ok(m) => {
+                let current = self
+                    .shared
+                    .prep_current
+                    .lock()
+                    .ok()
+                    .and_then(|c| c.clone());
+                (m.clone(), current)
+            }
+            Err(p) => (p.into_inner().clone(), None),
+        };
+        let mut ready = 0usize;
+        let mut failed = 0usize;
+        let mut clips: Vec<(String, ClipPrepState)> = Vec::with_capacity(order.len());
+        for id in &order {
+            let st = states.get(id).copied().unwrap_or(ClipPrepState::Pending);
+            match st {
+                ClipPrepState::Ready => ready += 1,
+                ClipPrepState::Failed => failed += 1,
+                _ => {}
+            }
+            clips.push((id.clone(), st));
+        }
+        let total = clips.len();
+        let preparing = clips
+            .iter()
+            .filter(|(_, s)| *s == ClipPrepState::Preparing)
+            .count();
+        // PRA-08-FU1 Phase A2: window aggregates from the prep slots.
+        let (mut w_total, mut w_ready, mut w_pending, mut w_evicted, mut w_failed, mut retained) =
+            (0usize, 0usize, 0usize, 0usize, 0usize, 0u64);
+        {
+            let g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            for slot in g.iter() {
+                if !slot.windowed {
+                    continue;
+                }
+                for w in &slot.windows {
+                    w_total += 1;
+                    retained = retained.saturating_add(w.retained_bytes());
+                    match w.state {
+                        WindowState::Ready => w_ready += 1,
+                        WindowState::Pending | WindowState::Preparing => w_pending += 1,
+                        WindowState::Evicted => w_evicted += 1,
+                        WindowState::Failed => w_failed += 1,
+                    }
+                }
+            }
+        }
+        PrepReadiness {
+            total_clips: total,
+            ready_clips: ready,
+            pending_clips: total.saturating_sub(ready + failed + preparing),
+            failed_clips: failed,
+            preparing_clip: current,
+            clips,
+            window_total: w_total,
+            window_ready: w_ready,
+            window_pending: w_pending,
+            window_evicted: w_evicted,
+            window_failed: w_failed,
+            retained_window_bytes: retained,
+            window_budget_bytes: self
+                .prep_shared
+                .window_budget_bytes,
+            window_evictions: self.shared.window_evictions.load(Ordering::Relaxed),
+            prep_cancellations: self.shared.prep_cancellations.load(Ordering::Relaxed),
+            last_window_prep_ms: self.shared.last_window_prep_ns.load(Ordering::Relaxed) as f64
+                / 1_000_000.0,
+        }
+    }
+
+    /// PRA-08-FU1 Phase A: preparation state of one clip.
+    pub fn clip_readiness(&self, clip_id: &str) -> Option<ClipPrepState> {
+        self.prep_readiness()
+            .clips
+            .into_iter()
+            .find(|(id, _)| id == clip_id)
+            .map(|(_, s)| s)
     }
 
     /// Playable timeline length (ms), derived from the prepared clip windows.
@@ -1241,7 +2489,7 @@ impl AudioSession {
         if total == 0 {
             return;
         }
-        let pos = self.shared.position_frames.load(Ordering::Relaxed);
+        let pos = self.shared.consumed_source_frames();
         let ended = self.shared.ended.load(Ordering::Relaxed);
         let fresh = pos >= total
             || ended
@@ -1267,12 +2515,17 @@ impl AudioSession {
     pub fn play_at(&mut self, time_ms: f64) {
         let total = self.shared.total_frames.load(Ordering::Relaxed);
         let target = (time_ms.max(0.0) / 1000.0 * SESSION_RATE as f64).round() as u64;
+        // PRA-08-FU1 Phase A: pull background preparation toward the
+        // playhead region the user is about to hear.
+        self.shared
+            .prep_priority_frame
+            .store(target, Ordering::Relaxed);
         if target >= total {
             // The timeline can have a silent tail after the last audio clip.
             self.pause();
             return;
         }
-        let cursor = self.shared.position_frames.load(Ordering::Acquire);
+        let cursor = self.shared.consumed_source_frames();
         if self.shared.ended.load(Ordering::Acquire)
             || cursor.abs_diff(target) > RESUME_TOLERANCE_FRAMES
         {
@@ -1300,13 +2553,21 @@ impl AudioSession {
     pub fn seek_ms(&mut self, time_ms: f64) {
         let total = self.shared.total_frames.load(Ordering::Relaxed);
         let frame = (time_ms.max(0.0) / 1000.0 * SESSION_RATE as f64).round() as u64;
+        // PRA-08-FU1 Phase A: the seek destination becomes the prep
+        // priority, so a seek into an unprepared region prepares that
+        // region next instead of finishing the old queue order.
+        self.shared
+            .prep_priority_frame
+            .store(frame, Ordering::Relaxed);
         self.publish_plan(false, Some(frame.min(total)));
     }
 
-    /// Current playhead (ms) derived from consumed session frames.
+    /// Current playhead (ms) in SOURCE timeline time, derived from
+    /// callback-consumed frames × conversion rate (Phase B). At 1.0× this
+    /// is exactly the historical consumed-frames position.
     pub fn playhead_ms(&self) -> f64 {
-        let pos = self.shared.position_frames.load(Ordering::Relaxed);
-        pos as f64 / SESSION_RATE as f64 * 1000.0
+        let pos_x256 = self.shared.consumed_source_x256.load(Ordering::Relaxed);
+        pos_x256 as f64 / 256.0 / SESSION_RATE as f64 * 1000.0
     }
 
     /// The current audio cursor is useful as a video clock only while the
@@ -1329,6 +2590,19 @@ impl AudioSession {
     /// Master session gain (0..1; clamped up to 4).
     pub fn set_volume(&mut self, volume_0_1: f32) {
         self.shared.set_volume(volume_0_1.clamp(0.0, 4.0));
+    }
+
+    /// PRA-08-FU1 Phase B: set the worker-side rate conversion rate.
+    /// Conversion runs in the render worker before the PCM ring; the
+    /// device callback is unchanged. Pitch shifts with rate by design
+    /// (conventional resampling, no time stretching).
+    pub fn set_playback_rate(&self, rate: f64) {
+        self.shared.set_playback_rate(rate);
+    }
+
+    /// Current worker conversion rate (1.0 = passthrough).
+    pub fn playback_rate(&self) -> f64 {
+        self.shared.playback_rate()
     }
 
     /// Write one numeric/bool/enum parameter into an effect's JSON params.
@@ -1404,32 +2678,36 @@ impl AudioSession {
             );
         }
         let idx = self
-            .prep
-            .iter()
-            .position(|c| c.clip_id == clip_id)
+            .prep_index(clip_id)
             .ok_or_else(|| anyhow!("no prepared clip '{clip_id}' in this session"))?;
-        let effect = self.prep[idx]
-            .effects
-            .iter()
-            .find(|e| e.id == effect_id)
-            .ok_or_else(|| {
-                anyhow!("no enabled effect '{effect_id}' on clip '{clip_id}' in this session")
-            })?;
+        let effect_kind = {
+            let g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            g[idx]
+                .effects
+                .iter()
+                .find(|e| e.id == effect_id)
+                .map(|e| e.kind.clone())
+        }
+        .ok_or_else(|| {
+            anyhow!("no enabled effect '{effect_id}' on clip '{clip_id}' in this session")
+        })?;
 
         // Stage C routing decision (before any mutation).
         let mailbox = self.clip_live_in_plan(clip_id)
-            && crate::param_mailbox::param_capability(&effect.kind, param)
+            && crate::param_mailbox::param_capability(&effect_kind, param)
                 == crate::param_mailbox::ParamCap::Continuous
             && !self.param_is_animated(clip_id, effect_id, param);
 
         if mailbox {
             // Mutate prep so a later structural rebuild keeps the new value.
-            let effect_mut = self.prep[idx]
+            let mut g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            let effect_mut = g[idx]
                 .effects
                 .iter_mut()
                 .find(|e| e.id == effect_id)
                 .expect("effect presence was validated above");
             Self::write_effect_param(effect_mut, param, value)?;
+            drop(g);
             self.shared.mailbox.set(
                 crate::param_mailbox::ParamSlot {
                     clip_id: clip_id.to_string(),
@@ -1447,8 +2725,8 @@ impl AudioSession {
         // block-boundary adoption paths (swap/crossfade). The control thread
         // never renders â€” this is the whole point of Lane B.
         {
-            let prep = &mut self.prep[idx];
-            let effect = prep
+            let mut g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            let effect = g[idx]
                 .effects
                 .iter_mut()
                 .find(|e| e.id == effect_id)
@@ -1532,13 +2810,12 @@ impl AudioSession {
     /// over the static value inside `render_clip`.
     pub fn set_clip_volume(&mut self, clip_id: &str, volume_pct: f64) -> Result<()> {
         let idx = self
-            .prep
-            .iter()
-            .position(|c| c.clip_id == clip_id)
+            .prep_index(clip_id)
             .ok_or_else(|| anyhow!("no prepared clip '{clip_id}' in this session"))?;
         {
-            let prep = &mut self.prep[idx];
-            prep.clip
+            let mut g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            g[idx]
+                .clip
                 .details
                 .insert("volume".into(), serde_json::json!(volume_pct));
         }
@@ -1572,13 +2849,12 @@ impl AudioSession {
         }
         let pan = pan.clamp(-1.0, 1.0);
         let idx = self
-            .prep
-            .iter()
-            .position(|c| c.clip_id == clip_id)
+            .prep_index(clip_id)
             .ok_or_else(|| anyhow!("no prepared clip '{clip_id}' in this session"))?;
         {
-            let prep = &mut self.prep[idx];
-            prep.clip
+            let mut g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            g[idx]
+                .clip
                 .details
                 .insert("pan".into(), serde_json::json!(pan));
         }
@@ -1616,13 +2892,12 @@ impl AudioSession {
         tracks: &std::collections::HashMap<String, serde_json::Value>,
     ) -> Result<()> {
         let idx = self
-            .prep
-            .iter()
-            .position(|c| c.clip_id == clip_id)
+            .prep_index(clip_id)
             .ok_or_else(|| anyhow!("no prepared clip '{clip_id}' in this session"))?;
 
         let parsed = {
-            let clip = &self.prep[idx].clip;
+            let g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            let clip = &g[idx].clip;
             let mut parsed = std::collections::HashMap::new();
             for (prop, raw) in tracks {
                 let fallback = clip_automation_default(clip, prop);
@@ -1664,15 +2939,16 @@ impl AudioSession {
         range_effects: &serde_json::Value,
     ) -> Result<()> {
         let idx = self
-            .prep
-            .iter()
-            .position(|c| c.clip_id == clip_id)
+            .prep_index(clip_id)
             .ok_or_else(|| anyhow!("no prepared clip '{clip_id}' in this session"))?;
         let items = range_effects
             .as_array()
             .ok_or_else(|| anyhow!("set_clip_range_effects: rangeEffects must be an array"))?;
         {
-            let mut probe = self.prep[idx].clip.clone();
+            let mut probe = {
+                let g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+                g[idx].clip.clone()
+            };
             probe
                 .details
                 .insert("rangeEffects".into(), serde_json::Value::Array(items.clone()));
@@ -1691,10 +2967,13 @@ impl AudioSession {
                 }
             }
         }
-        self.prep[idx]
-            .clip
-            .details
-            .insert("rangeEffects".into(), range_effects.clone());
+        {
+            let mut g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            g[idx]
+                .clip
+                .details
+                .insert("rangeEffects".into(), range_effects.clone());
+        }
         self.lane_b_enqueue(idx);
         Ok(())
     }
@@ -1712,7 +2991,7 @@ impl AudioSession {
         }
         let frames = frames.clamp(64, 1 << 17);
         let columns = columns.clamp(1, 4096);
-        let start = self.shared.position_frames.load(Ordering::Relaxed);
+        let start = self.shared.consumed_source_frames();
         let playing = self.shared.playing.load(Ordering::Relaxed);
 
         let mut l = vec![0.0f32; frames];
@@ -1824,11 +3103,12 @@ impl AudioSession {
         effect: Option<&Effect>,
         columns: usize,
     ) -> Result<ClipPreview> {
-        let prep = self
-            .prep
-            .iter()
-            .find(|c| c.clip_id == clip_id)
-            .ok_or_else(|| anyhow!("no prepared clip '{clip_id}' in this session"))?;
+        let prep_owned = {
+            let g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            g.iter().find(|c| c.clip_id == clip_id).cloned()
+        }
+        .ok_or_else(|| anyhow!("no prepared clip '{clip_id}' in this session"))?;
+        let prep = &prep_owned;
         let columns = columns.clamp(1, 4096);
         let effects: Vec<Effect> = match effect {
             Some(e) if e.is_enabled() => vec![e.clone()],
@@ -1883,6 +3163,15 @@ impl AudioSession {
         self.shared.playing.store(false, Ordering::Release);
         self.worker_stop.store(true, Ordering::Release);
         self.lane_b.shutdown.store(true, Ordering::Release);
+        // PRA-08-FU1 Phase A: stop background preparation. The join waits
+        // for a clip already mid-decode to finish that clip (decode is not
+        // cancellable); queued clips are abandoned via the shutdown flag.
+        self.prep_shared.shutdown.store(true, Ordering::Release);
+        if let Ok(mut g) = self.prep_thread.lock() {
+            if let Some(h) = g.take() {
+                let _ = h.join();
+            }
+        }
         if let Ok(mut g) = self.lane_b_thread.lock() {
             if let Some(h) = g.take() {
                 let _ = h.join();
@@ -1957,10 +3246,14 @@ impl AudioSession {
                 // Wait until at least one chunk of audio is queued, the
                 // timeline runs dry, transport parks, or the deadline hits.
                 loop {
-                    let pos = self.shared.position_frames.load(Ordering::Acquire);
+                    let pos = self.shared.consumed_source_frames();
                     let total = self.shared.total_frames.load(Ordering::Acquire);
                     let avail = self.shared.ring.occupancy_frames();
-                    let exhausted = pos.saturating_add(avail) >= total;
+                    // avail is OUTPUT frames; convert to source span.
+                    let avail_src = avail
+                        .saturating_mul(self.shared.playback_rate_x256.load(Ordering::Relaxed))
+                        / 256;
+                    let exhausted = pos.saturating_add(avail_src) >= total;
                     if avail >= chunk as u64
                         || exhausted
                         || !self.shared.playing.load(Ordering::Acquire)
@@ -1992,10 +3285,12 @@ impl AudioSession {
         self.shared.playing.store(playing, Ordering::Release);
         if playing {
             self.shared.ended.store(false, Ordering::Release);
-            let pos = self.shared.position_frames.load(Ordering::Relaxed);
+            let pos = self.shared.consumed_source_frames();
             let total = self.shared.total_frames.load(Ordering::Relaxed);
             if pos >= total {
                 self.shared.position_frames.store(0, Ordering::Relaxed);
+                self.shared.consumed_source_x256.store(0, Ordering::Relaxed);
+                self.shared.source_frames.store(0, Ordering::Relaxed);
             }
             if !self.shared.plan_ready.load(Ordering::Acquire) || pos >= total {
                 self.publish_plan(false, None);
@@ -2014,7 +3309,43 @@ impl AudioSession {
     /// waits out a 150 ms settle window, renders, and publishes via the
     /// block-boundary fallback/replacement adoption path.
     fn lane_b_enqueue(&self, idx: usize) {
-        let prep = &self.prep[idx];
+        // PRA-08-FU1 Phase A2: windowed clips have no whole-clip dry PCM
+        // to re-render. The edit is already recorded in the slot; bump the
+        // revision (fencing in-flight stale results) and evict retained
+        // windows so they re-prepare with the new parameters near the
+        // playhead. Worker plans keep their Arc references until the next
+        // publish, so audible playback is not cut.
+        {
+            let mut g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(slot) = g.get_mut(idx) {
+                if slot.windowed {
+                    slot.revision = slot.revision.wrapping_add(1);
+                    for w in slot.windows.iter_mut() {
+                        if w.state == WindowState::Ready {
+                            let wi = w.index;
+                            *w = ClipWindow::pending(wi);
+                            w.state = WindowState::Evicted;
+                            self.shared
+                                .window_evictions
+                                .fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+        // PRA-08-FU1 Phase A: a not-yet-ready clip has empty dry PCM; a
+        // Lane B render now would adopt empty audio over the slot the prep
+        // thread is about to fill. The edit itself is already recorded in
+        // the slot (effects/details), and the prep thread overlays recorded
+        // effect params onto its first render, so skipping is correct.
+        let prep = {
+            let g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            match g.get(idx) {
+                Some(slot) if slot.ready => slot.clone(),
+                _ => return,
+            }
+        };
         let job = LaneBJob {
             clip_id: prep.clip_id.clone(),
             effects: prep.effects.clone(),
@@ -2054,7 +3385,14 @@ impl AudioSession {
             }
             let gen = self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1;
             if let Some(position) = position {
+                // `position` is a SOURCE (timeline) frame. Reset every
+                // cursor domain together: output counter (legacy), worker
+                // production cursor, and consumed source position (×256).
                 self.shared.position_frames.store(position, Ordering::Relaxed);
+                self.shared
+                    .consumed_source_x256
+                    .store(position.saturating_mul(256), Ordering::Relaxed);
+                self.shared.source_frames.store(position, Ordering::Relaxed);
             }
             self.shared.ended.store(false, Ordering::Relaxed);
             self.shared.last_device_pcm_ms.store(0, Ordering::Release);
@@ -2111,7 +3449,12 @@ impl AudioSession {
     /// i.e. once per fresh play, seek, or 2A parameter update.
     fn build_plan_seed(&self, generation: u64, force_fallback: bool) -> WorkerPlanSeed {
         let clips_guard = self.state.lock().unwrap();
-        let total_frames = recompute_total_frames(&clips_guard.clips);
+        // PRA-08-FU1 Phase A: prep lock is taken AFTER the state lock here;
+        // the prep thread never holds both at once (slot fill, then state
+        // swap), so the ordering cannot deadlock.
+        let prep_guard = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+        let total_frames =
+            recompute_total_frames(&clips_guard.clips).max(snapshot_end_frame(&self.snapshot));
         self.shared.total_frames.store(total_frames, Ordering::Relaxed);
 
         let track_formats: HashMap<&str, &str> = self
@@ -2173,7 +3516,7 @@ impl AudioSession {
         // state by feeding the summed fallback PCM of its own track over
         // the preroll window, at absolute timeline origins — deterministic
         // and inaudible (control thread).
-        let seek_pos = self.shared.position_frames.load(Ordering::Relaxed);
+        let seek_pos = self.shared.consumed_source_frames();
         if seek_pos > 0 {
             for track in track_specs.iter_mut() {
                 let Some(rack) = track.rack.as_mut() else {
@@ -2188,7 +3531,7 @@ impl AudioSession {
                 let scratch = (seek_pos - start0) as usize;
                 let mut pre_l = vec![0.0f32; scratch];
                 let mut pre_r = vec![0.0f32; scratch];
-                for (idx, prep) in self.prep.iter().enumerate() {
+                for (idx, prep) in prep_guard.iter().enumerate() {
                     if prep.clip.track_id != track.track_id {
                         continue;
                     }
@@ -2231,15 +3574,32 @@ impl AudioSession {
             .enumerate()
             .map(|(i, t)| (t.track_id.as_str(), i))
             .collect();
-        let mut specs = Vec::with_capacity(self.prep.len());
-        for (idx, prep) in self.prep.iter().enumerate() {
+        let mut specs = Vec::with_capacity(prep_guard.len());
+        for (idx, prep) in prep_guard.iter().enumerate() {
             let Some(entry) = clips_guard.clips.get(idx) else {
                 continue;
             };
             let fallback = Arc::clone(&entry.rendered);
-            let len_frames = fallback.frames() as u64;
+            // PRA-08-FU1 Phase A: pending slots carry empty fallback PCM, so
+            // len_frames is 0 and the clip mixes silence until the prep
+            // thread's block-boundary adoption supplies real PCM (the worker
+            // then extends len_frames/total to the adopted clip).
+            // PRA-08-FU1 Phase A2: windowed clips instead carry segment
+            // PCM with the estimated total length up front; not-yet-ready
+            // segments mix silence until adopted.
+            let len_frames = if prep.windowed {
+                prep.est_total_frames
+            } else {
+                fallback.frames() as u64
+            };
+            let segments: Vec<Arc<RenderedClip>> = if prep.windowed {
+                prep.windows.iter().map(|w| Arc::clone(&w.rendered)).collect()
+            } else {
+                Vec::new()
+            };
+            let segment_frames: u64 = if prep.windowed { WINDOW_FRAMES } else { 0 };
 
-            let live = if !force_fallback && self.clip_live_eligible(prep) {
+            let live = if prep.ready && !prep.windowed && !force_fallback && self.clip_live_eligible(prep) {
                 let owned: Vec<Effect> = prep
                     .effects
                     .iter()
@@ -2332,6 +3692,8 @@ impl AudioSession {
                 },
                 live,
                 fallback,
+                segments,
+                segment_frames,
                 alc_shift: 0,       // set below once every clip's latency is known
                 eff_latency,
                 track_mono,
@@ -2392,7 +3754,13 @@ impl AudioSession {
         let p99_1s = self.shared.block_durations_1s.lock().map(|r| r.p99_us()).unwrap_or(0.0);
         let tap_age = self.last_tap.lock().ok().and_then(|t| t.as_ref().map(|inst| inst.elapsed().as_secs_f64() * 1000.0)).unwrap_or(0.0);
         let active_c = self.state.lock().ok().map(|s| s.clips.len()).unwrap_or(0);
-        let active_fx = self.prep.iter().map(|p| p.effects.iter().filter(|e| e.is_enabled()).count()).sum();
+        let active_fx = {
+            let g = self.prep.lock().unwrap_or_else(|p| p.into_inner());
+            g.iter()
+                .map(|p| p.effects.iter().filter(|e| e.is_enabled()).count())
+                .sum()
+        };
+        let prep = self.prep_readiness();
 
         StreamStats {
             ring_blocks: self.shared.ring.capacity_frames() / BLOCK_FRAMES,
@@ -2433,6 +3801,25 @@ impl AudioSession {
             active_effects: active_fx,
             underrun_autopaused: self.shared.underrun_autopause.load(Ordering::Relaxed),
             device_status: self.shared.device_status.load(Ordering::Relaxed),
+            prep_total_clips: prep.total_clips,
+            prep_ready_clips: prep.ready_clips,
+            prep_pending_clips: prep.pending_clips,
+            prep_failed_clips: prep.failed_clips,
+            prep_current_clip: prep.preparing_clip,
+            window_total: prep.window_total,
+            window_ready: prep.window_ready,
+            window_pending: prep.window_pending,
+            window_evicted: prep.window_evicted,
+            window_failed: prep.window_failed,
+            retained_window_bytes: prep.retained_window_bytes,
+            window_budget_bytes: prep.window_budget_bytes,
+            window_evictions: prep.window_evictions,
+            prep_cancellations: prep.prep_cancellations,
+            last_window_prep_ms: prep.last_window_prep_ms,
+            source_frames: self.shared.source_frames.load(Ordering::Relaxed),
+            consumed_source_frames: self.shared.consumed_source_frames(),
+            playback_rate: self.shared.playback_rate(),
+            generated_frames: self.shared.generated_frames.load(Ordering::Relaxed),
         }
     }
 
@@ -2502,6 +3889,13 @@ impl Drop for AudioSession {
         self.shared.playing.store(false, Ordering::Release);
         self.worker_stop.store(true, Ordering::Release);
         self.lane_b.shutdown.store(true, Ordering::Release);
+        // PRA-08-FU1 Phase A: signal the prep thread but DETACH (dropping
+        // the JoinHandle) instead of joining — a decode already in flight
+        // must not block drop (project switches drop the old session).
+        self.prep_shared.shutdown.store(true, Ordering::Release);
+        if let Ok(mut g) = self.prep_thread.lock() {
+            let _detached = g.take();
+        }
         if let Ok(mut g) = self.lane_b_thread.lock() {
             if let Some(h) = g.take() {
                 let _ = h.join();
@@ -2770,6 +4164,106 @@ fn try_copy_channel(samples: &[f32], tag: &'static str) -> Result<Vec<f32>> {
     Ok(out)
 }
 
+/// PRA-08-FU1 Phase A2: whether a clip uses bounded windows instead of
+/// whole-clip PCM. Only long clips qualify, and only when segment-local
+/// rendering is semantically identical to whole-clip rendering: static
+/// effective rate 1.0 (source ms == timeline ms), no keyframe automation
+/// (automation is evaluated clip-locally from buffer start), and no
+/// range effects (windowed attachments are clip-absolute). Everything
+/// else keeps the exact whole-clip path.
+fn clip_is_windowed(snapshot: &ExportSnapshot, clip: &ExportClip, estimate_bytes: u64) -> bool {
+    if estimate_bytes <= WINDOWED_MIN_ESTIMATED_BYTES {
+        return false;
+    }
+    let eff = ner_audio::rack::automation_helpers::effective_rate(clip);
+    if (eff - 1.0).abs() > 1e-9 {
+        return false;
+    }
+    if snapshot
+        .keyframes_by_clip
+        .get(&clip.id)
+        .is_some_and(|m| !m.is_empty())
+    {
+        return false;
+    }
+    if ner_audio::range_effects::clip_has_enabled_range_effects(clip) {
+        return false;
+    }
+    true
+}
+
+/// Number of 5 s windows covering a clip's trim span (source ms, rate 1).
+fn window_count_for_clip(clip: &ExportClip) -> usize {
+    let span_ms = (clip.trim.to - clip.trim.from).max(0.0);
+    let n = (span_ms / WINDOW_MS).ceil() as usize;
+    n.max(1)
+}
+
+/// PRA-08-FU1 Phase A2: decode + render ONE window of a long clip.
+/// The source range is decoded with ±250 ms padding (so resampler taps
+/// and short effect tails settle), rendered through the clip's static
+/// rack with fades suppressed except at true clip edges, and the padding
+/// is sliced off. Returns (dry_l, dry_r, rendered_l, rendered_r) slices
+/// for exactly this window's clip-local frame range. Parameter edits
+/// recorded in the slot (`overlay_effects`) are overlaid by effect id.
+fn prepare_audio_window(
+    snapshot: &ExportSnapshot,
+    clip: &ExportClip,
+    assets_dir: &Path,
+    window_index: usize,
+    total_windows: usize,
+    overlay_effects: &[Effect],
+) -> Result<(Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>)> {
+    let trim_span_ms = (clip.trim.to - clip.trim.from).max(0.0);
+    let seg_start_ms = window_index as f64 * WINDOW_MS;
+    let seg_end_ms = (seg_start_ms + WINDOW_MS).min(trim_span_ms);
+    if seg_end_ms <= seg_start_ms {
+        anyhow::bail!("window {window_index} outside trim span");
+    }
+    let decode_start_ms = (clip.trim.from + seg_start_ms - WINDOW_PAD_MS).max(clip.trim.from);
+    let decode_end_ms = (clip.trim.from + seg_end_ms + WINDOW_PAD_MS).min(clip.trim.to);
+    let mut seg_clip = clip.clone();
+    seg_clip.trim = ner_protocol::snapshot::TimeRange {
+        from: decode_start_ms,
+        to: decode_end_ms,
+    };
+    seg_clip.display = ner_protocol::snapshot::TimeRange {
+        from: clip.display.from + seg_start_ms,
+        to: clip.display.from + seg_end_ms,
+    };
+    if window_index > 0 {
+        seg_clip.details.insert("fadeInMs".into(), serde_json::json!(0.0));
+        seg_clip.details.insert("fade_in_ms".into(), serde_json::json!(0.0));
+    }
+    if window_index + 1 < total_windows {
+        seg_clip.details.insert("fadeOutMs".into(), serde_json::json!(0.0));
+        seg_clip.details.insert("fade_out_ms".into(), serde_json::json!(0.0));
+    }
+    let mixer = ner_audio::AudioMixer::new(SESSION_RATE, SESSION_CHANNELS);
+    let prepared = mixer
+        .prepare_dry_clip(snapshot, &seg_clip, assets_dir)?
+        .ok_or_else(|| anyhow!("window source unresolvable"))?;
+    let mut effects = prepared.effects.clone();
+    for eff in effects.iter_mut() {
+        if let Some(src) = overlay_effects.iter().find(|e| e.id == eff.id) {
+            eff.params = src.params.clone();
+        }
+    }
+    let (l, r) = render_clip(&prepared.l, &prepared.r, &effects, snapshot, &seg_clip)?;
+    let pad_before_frames =
+        (((clip.trim.from + seg_start_ms) - decode_start_ms) / 1000.0 * SESSION_RATE as f64)
+            .round() as usize;
+    let seg_frames = (((seg_end_ms - seg_start_ms) / 1000.0) * SESSION_RATE as f64).round() as usize;
+    let slice = |v: &[f32]| -> Vec<f32> {
+        if pad_before_frames >= v.len() {
+            Vec::new()
+        } else {
+            v[pad_before_frames..(pad_before_frames + seg_frames).min(v.len())].to_vec()
+        }
+    };
+    Ok((slice(&prepared.l), slice(&prepared.r), slice(&l), slice(&r)))
+}
+
 fn render_clip(
     dry_l: &[f32],
     dry_r: &[f32],
@@ -2879,14 +4373,24 @@ fn drain_ring(
     let gen = shared.generation.load(Ordering::Acquire);
     let position = shared.position_frames.load(Ordering::Relaxed);
     let total = shared.total_frames.load(Ordering::Relaxed);
-    let expected = (total.saturating_sub(position)).min(frames as u64) as usize;
+    // PRA-08-FU1 Phase B: remaining OUTPUT frames derive from the consumed
+    // SOURCE position and the worker conversion rate (all atomics; the
+    // callback still does no DSP, locks, or allocation). At 1.0× this is
+    // exactly the historical `total - position`.
+    let consumed_x256 = shared.consumed_source_x256.load(Ordering::Relaxed);
+    let rate_x256 = shared.playback_rate_x256.load(Ordering::Relaxed).max(1);
+    let remaining_src_x256 = (total.saturating_mul(256)).saturating_sub(consumed_x256);
+    let remaining_out = remaining_src_x256
+        .saturating_add(rate_x256 - 1)
+        / rate_x256;
+    let expected = remaining_out.min(frames as u64) as usize;
     let is_device = output == AudioOutput::Device;
     let prebuffer = frames
         .saturating_mul(2)
         .min(shared.ring.capacity_frames()) as u64;
     let priming = is_device
         && !shared.device_clock_recent()
-        && shared.ring.occupancy_frames() < prebuffer.min(total.saturating_sub(position));
+        && shared.ring.occupancy_frames() < prebuffer.min(remaining_out);
     if !shared.playing.load(Ordering::Acquire)
         || shared.consumer_gen.load(Ordering::Acquire) != gen
         || priming
@@ -2931,6 +4435,12 @@ fn drain_ring(
     }
     let pos = position + f as u64;
     shared.position_frames.store(pos, Ordering::Relaxed);
+    // Advance the consumed SOURCE position by exactly f × rate (×256
+    // fixed point — no accumulation drift at any rate).
+    let consumed_new = consumed_x256.saturating_add((f as u64).saturating_mul(rate_x256));
+    shared
+        .consumed_source_x256
+        .store(consumed_new, Ordering::Relaxed);
     if is_device {
         let last_pcm = if f == expected && f > 0 {
             shared.clock_ms()
@@ -2939,7 +4449,7 @@ fn drain_ring(
         };
         shared.last_device_pcm_ms.store(last_pcm, Ordering::Release);
     }
-    if total > 0 && pos >= total {
+    if total > 0 && consumed_new >= total.saturating_mul(256) {
         shared.playing.store(false, Ordering::Release);
         shared.ended.store(true, Ordering::Release);
     }
@@ -3295,6 +4805,11 @@ struct LocalClip {
     post: ClipPostPlan,
     audio: LocalAudio,
     fallback: Arc<RenderedClip>,
+    /// PRA-08-FU1 Phase A2: windowed segments (empty in whole-clip mode);
+    /// `segment_frames == 0` means `fallback` is authoritative. Segment
+    /// swaps arrive via `SharedIo::pending_segments` at block boundaries.
+    segments: Vec<Arc<RenderedClip>>,
+    segment_frames: u64,
     alc: AlcDelay,
     /// Mono-formatted track — the clip's contribution is folded to mono
     /// (l=r=(l+r)/2) before entering the bus, so mono content stays
@@ -3336,6 +4851,14 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
     let mut track_bufs: Vec<(Vec<f32>, Vec<f32>)> = Vec::new();
     let mut orphan_l: [f32; BLOCK_FRAMES];
     let mut orphan_r: [f32; BLOCK_FRAMES];
+    // PRA-08-FU1 Phase B: rate-conversion state (worker-local). `cursor`
+    // remains the integer SOURCE production cursor; `src_pos` is the
+    // fractional source position of the next output sample; `src_queue`
+    // holds produced-but-unconsumed interleaved source samples starting
+    // at frame `queue_start`. At 1.0× the queue stays empty (direct path).
+    let mut src_pos: f64 = 0.0;
+    let mut src_queue: std::collections::VecDeque<f32> = std::collections::VecDeque::new();
+    let mut queue_start: u64 = 0;
 
     while !stop.load(Ordering::Relaxed) {
         let gen = shared.generation.load(Ordering::Acquire);
@@ -3343,7 +4866,7 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
             let seed = shared.plan.lock().unwrap().take();
             match seed {
                 Some(seed) if seed.generation == gen => {
-                    let pos = shared.position_frames.load(Ordering::Acquire);
+                    let pos = shared.source_frames.load(Ordering::Acquire);
                     tracks = seed
                         .tracks
                         .into_iter()
@@ -3410,6 +4933,8 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
                                 _ => LocalAudio::Fallback,
                             },
                             fallback: spec.fallback,
+                            segments: spec.segments,
+                            segment_frames: spec.segment_frames,
                             alc: AlcDelay::new(spec.alc_shift as usize),
                             volume_slew: None,
                             pan_current: pan_seed,
@@ -3483,6 +5008,12 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
                         }
                     }
                     cursor = pos;
+                    // Phase B: conversion state resets at every plan
+                    // adoption (seek/play): fractional source position
+                    // restarts exactly at the seek target, queue cleared.
+                    src_pos = pos as f64;
+                    queue_start = pos;
+                    src_queue.clear();
                     total_frames = seed.total_frames;
                     local_gen = gen;
                     continue;
@@ -3494,8 +5025,9 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
                 }
             }
         }
-        if total_frames == 0 || cursor >= total_frames {
-            // Timeline fully rendered; idle until a transport change.
+        if total_frames == 0 || (cursor >= total_frames && src_pos >= total_frames as f64) {
+            // Timeline fully rendered (production cursor AND converted
+            // emission both at the end); idle until a transport change.
             std::thread::sleep(std::time::Duration::from_millis(2));
             continue;
         }
@@ -3533,27 +5065,81 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
                 let rel = cursor.saturating_sub(clip.start_frame) as usize;
                 match &mut clip.audio {
                     LocalAudio::Fallback => {
-                        let mut l = new_fb.l.clone();
-                        let mut r = new_fb.r.clone();
-                        crossfade_stereo(
-                            &mut l,
-                            &mut r,
-                            &clip.fallback.l,
-                            &clip.fallback.r,
-                            rel,
-                            64,
-                        );
-                        clip.fallback = Arc::new(RenderedClip { l, r });
+                        if clip.fallback.l.is_empty() {
+                            // PRA-08-FU1 Phase A: first adoption of a pending
+                            // clip — nothing to crossfade against, and cloning
+                            // a long clip's PCM here would spike memory/time
+                            // on the worker for no audible benefit.
+                            clip.fallback = Arc::clone(new_fb);
+                        } else {
+                            let mut l = new_fb.l.clone();
+                            let mut r = new_fb.r.clone();
+                            crossfade_stereo(
+                                &mut l,
+                                &mut r,
+                                &clip.fallback.l,
+                                &clip.fallback.r,
+                                rel,
+                                64,
+                            );
+                            clip.fallback = Arc::new(RenderedClip { l, r });
+                        }
                     }
                     LocalAudio::Live(_) => {
                         clip.fallback = Arc::clone(new_fb);
                     }
+                }
+                // PRA-08-FU1 Phase A: a pending clip adopted at this seam
+                // grows from len 0 to its real length; the mix bounds and
+                // the timeline total must grow with it or the clip would
+                // stay silent (len 0) / the transport would end early.
+                let new_len = new_fb.frames() as u64;
+                clip.len_frames = new_len;
+                clip.post.len_frames = new_len;
+                let end = clip.start_frame + new_len;
+                if end > total_frames {
+                    total_frames = end;
+                    shared.total_frames.store(end, Ordering::Relaxed);
                 }
                 applied += 1;
             }
             if applied > 0 {
                 shared.fallback_swaps_adopted.fetch_add(applied, Ordering::Relaxed);
                 shared.last_fallback_swap_frame.store(cursor, Ordering::Relaxed);
+            }
+        }
+        // ── PRA-08-FU1 Phase A2: adopt prepared window segments ─────────
+        // Segments prepared by the background thread (initial windows and
+        // reconstructions after eviction) swap in at this block boundary:
+        // no generation bump, no ring flush. The segment containing the
+        // producer cursor is replaced in place; segments ahead simply
+        // become audible when the cursor reaches them. Missing segments
+        // mix silence until their swap lands.
+        let segment_swaps: HashMap<(String, usize), Arc<RenderedClip>> =
+            match shared.pending_segments.lock() {
+                Ok(mut m) => std::mem::take(&mut *m),
+                Err(_) => HashMap::new(),
+            };
+        if !segment_swaps.is_empty() {
+            for clip in clips.iter_mut() {
+                if clip.segment_frames == 0 {
+                    continue;
+                }
+                for ((cid, wi), seg) in segment_swaps.iter() {
+                    if *cid == clip.clip_id {
+                        if *wi < clip.segments.len() {
+                            clip.segments[*wi] = Arc::clone(seg);
+                        } else {
+                            while clip.segments.len() <= *wi {
+                                clip.segments.push(Arc::new(RenderedClip {
+                                    l: Vec::new(),
+                                    r: Vec::new(),
+                                }));
+                            }
+                            clip.segments[*wi] = Arc::clone(seg);
+                        }
+                    }
+                }
             }
         }
         // Ã¢â€â‚¬Ã¢â€â‚¬ Stage E: prepared structural replacement (block boundary) Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
@@ -3624,10 +5210,41 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
         // a lookahead-geometry rebuild) is re-applied at this same block
         // boundary, so the freshly adopted rack never falls behind the user.
         apply_mailbox_deliveries(&mut clips, &mut tracks, &shared);
+        let rate_x256 = shared.playback_rate_x256.load(Ordering::Relaxed).max(1);
+        if cursor >= total_frames {
+            // Production exhausted; only the conversion tail may remain
+            // (rate != 1). Emit what we can, then idle briefly.
+            if rate_x256 != 256 {
+                emit_rate_converted(
+                    &shared,
+                    &mut src_queue,
+                    &mut queue_start,
+                    &mut src_pos,
+                    total_frames,
+                    local_gen,
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            continue;
+        }
         let n = ((total_frames - cursor).min(BLOCK_FRAMES as u64)) as usize;
-        if shared.ring.available_write_frames() < n as u64 {
-            // A parked transport may fill the queue, then naturally parks the
-            // worker here as well. The callback never waits on the worker.
+        if rate_x256 == 256 {
+            if shared.ring.available_write_frames() < n as u64 {
+                // A parked transport may fill the queue, then naturally parks the
+                // worker here as well. The callback never waits on the worker.
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            }
+        } else if src_queue.len() / 2 > 16384 {
+            // Conversion queue is ahead of the ring: emit, don't produce.
+            emit_rate_converted(
+                &shared,
+                &mut src_queue,
+                &mut queue_start,
+                &mut src_pos,
+                total_frames,
+                local_gen,
+            );
             std::thread::sleep(std::time::Duration::from_millis(1));
             continue;
         }
@@ -3754,16 +5371,171 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
             inter[2 * i] = mix_l[i];
             inter[2 * i + 1] = mix_r[i];
         }
+        if rate_x256 == 256 {
+            // 1.0×: historical direct write, bit-exact legacy behavior.
+            let written = {
+                let _guard = shared.plan.lock().unwrap();
+                if shared.generation.load(Ordering::Acquire) != local_gen {
+                    continue;
+                }
+                shared.ring.write_block(&inter[..n * 2])
+            };
+            debug_assert_eq!(written, n, "ring capacity always holds one block");
+            shared.generated_frames.fetch_add(n as u64, Ordering::Relaxed);
+            src_pos += n as f64;
+        } else {
+            // Phase B: divert produced source samples into the conversion
+            // queue; emission below resamples them into ring blocks.
+            src_queue.extend(&inter[..n * 2]);
+        }
+        cursor += n as u64;
+        shared.source_frames.store(cursor, Ordering::Relaxed);
+        if rate_x256 != 256 {
+            emit_rate_converted(
+                &shared,
+                &mut src_queue,
+                &mut queue_start,
+                &mut src_pos,
+                total_frames,
+                local_gen,
+            );
+        }
+        shared.record_block_duration(t0.elapsed().as_nanos() as u64);
+    }
+}
+
+/// PRA-08-FU1 Phase B: Blackman-Harris window over [-1, 1] for the
+/// streaming sinc resampler (selected by benchmark over linear
+/// interpolation: near-transparent at 0.5×/1.5× in the ignored
+/// `phase_b_rate_candidate_benchmark` test, correct anti-aliasing at
+/// 2×, at a few percent of one core in release builds).
+fn blackman_harris(x: f64) -> f64 {
+    let x = x.abs().min(1.0);
+    let p = std::f64::consts::PI;
+    (0.35875 - 0.48829 * (p * (1.0 - x)).cos() + 0.14128 * (2.0 * p * (1.0 - x)).cos()
+        - 0.01168 * (3.0 * p * (1.0 - x)).cos())
+        .max(0.0)
+}
+
+/// One windowed-sinc sample at fractional source position `x`.
+/// `queue` holds interleaved stereo source samples starting at frame
+/// `queue_start`; out-of-range taps are skipped and the kernel is
+/// renormalized over in-range taps (DC-exact at edges).
+fn sinc_sample_at(
+    queue: &std::collections::VecDeque<f32>,
+    queue_start: u64,
+    x: f64,
+    rate: f64,
+    ch: usize,
+) -> f32 {
+    let fc = (1.0f64 / rate).min(1.0);
+    let half = 32.0 * rate.max(1.0);
+    let lo = (x - half).ceil() as i64;
+    let hi = (x + half).floor() as i64;
+    let mut acc = 0.0f64;
+    let mut norm = 0.0f64;
+    for i in lo..=hi {
+        let rel = i - queue_start as i64;
+        if rel < 0 {
+            continue;
+        }
+        let idx = rel as usize * 2 + ch;
+        if idx >= queue.len() {
+            continue;
+        }
+        let d = x - i as f64;
+        let s = if (fc * d).abs() < 1e-9 {
+            1.0
+        } else {
+            (std::f64::consts::PI * fc * d).sin() / (std::f64::consts::PI * fc * d)
+        };
+        let h = fc * s * blackman_harris(d / half);
+        acc += h * queue[idx] as f64;
+        norm += h;
+    }
+    if norm.abs() < 1e-12 {
+        0.0
+    } else {
+        (acc / norm) as f32
+    }
+}
+
+/// PRA-08-FU1 Phase B: emit converted output blocks from the source
+/// queue into the ring. Advances `src_pos` by exactly `emitted × rate`
+/// per block (fractional cursor persists across blocks, windows, and
+/// rate changes; resets only on plan adoption). Stops when the ring is
+/// full, the plan generation moved, more source is needed, or the
+/// timeline end is reached. Worker-thread only: may allocate briefly
+/// via plan lock (same as the legacy direct-write path).
+fn emit_rate_converted(
+    shared: &Arc<SharedIo>,
+    queue: &mut std::collections::VecDeque<f32>,
+    queue_start: &mut u64,
+    src_pos: &mut f64,
+    total_frames: u64,
+    local_gen: u64,
+) {
+    loop {
+        if *src_pos >= total_frames as f64 {
+            break;
+        }
+        let rate_x256 = shared.playback_rate_x256.load(Ordering::Relaxed).max(1);
+        let rate = rate_x256 as f64 / 256.0;
+        if shared.ring.available_write_frames() < BLOCK_FRAMES as u64 {
+            break;
+        }
+        if shared.generation.load(Ordering::Acquire) != local_gen {
+            break;
+        }
+        // Enhancement: ahead of the last emitted sample, the kernel needs
+        // source up to src_pos + 127*rate + half_width. If production has
+        // not delivered that far (and is not done), wait for more.
+        let half = 32.0 * rate.max(1.0);
+        let need_to = (*src_pos + 127.0 * rate + half).ceil() as u64;
+        let have_to = *queue_start + (queue.len() / 2) as u64;
+        if have_to < total_frames && need_to >= have_to {
+            break;
+        }
+        let mut out = [0.0f32; BLOCK_FRAMES * 2];
+        let mut emitted = 0usize;
+        for k in 0..BLOCK_FRAMES {
+            let x = *src_pos + k as f64 * rate;
+            if x >= total_frames as f64 {
+                break;
+            }
+            out[2 * k] = sinc_sample_at(queue, *queue_start, x, rate, 0);
+            out[2 * k + 1] = sinc_sample_at(queue, *queue_start, x, rate, 1);
+            emitted += 1;
+        }
+        if emitted == 0 {
+            break;
+        }
         let written = {
             let _guard = shared.plan.lock().unwrap();
             if shared.generation.load(Ordering::Acquire) != local_gen {
-                continue;
+                0
+            } else {
+                shared.ring.write_block(&out[..emitted * 2])
             }
-            shared.ring.write_block(&inter[..n * 2])
         };
-        debug_assert_eq!(written, n, "ring capacity always holds one block");
-        shared.record_block_duration(t0.elapsed().as_nanos() as u64);
-        cursor += n as u64;
+        if written == 0 {
+            break;
+        }
+        shared.generated_frames.fetch_add(emitted as u64, Ordering::Relaxed);
+        *src_pos += emitted as f64 * rate;
+        shared
+            .source_frames
+            .store((*src_pos as u64).min(total_frames), Ordering::Relaxed);
+        // Drop consumed front, keeping the sinc history radius.
+        let keep_from = (*src_pos as i64 - half.ceil() as i64 - 2).max(0) as u64;
+        if keep_from > *queue_start {
+            let drop = (((keep_from - *queue_start) as usize) * 2).min(queue.len());
+            queue.drain(..drop);
+            *queue_start = keep_from;
+        }
+        if emitted < BLOCK_FRAMES {
+            break; // timeline end reached
+        }
     }
 }
 
@@ -4015,17 +5787,67 @@ fn mix_block_clip(
 
     match &mut clip.audio {
         LocalAudio::Fallback => {
-            for k in 0..count {
-                let (sl, sr) =
-                    clip.alc
+            if clip.segment_frames > 0 {
+                // PRA-08-FU1 Phase A2: windowed fallback. Walk the block in
+                // segment-sized chunks; a missing/not-yet-adopted segment
+                // mixes silence (still pushed through ALC so inter-clip
+                // latency alignment is preserved).
+                let seg_frames = clip.segment_frames as usize;
+                let mut done = 0usize;
+                while done < count {
+                    let pos = l0 as usize + done;
+                    let seg_idx = pos / seg_frames;
+                    let within = pos % seg_frames;
+                    let seg_len = clip
+                        .segments
+                        .get(seg_idx)
+                        .map(|s| s.l.len())
+                        .unwrap_or(0);
+                    let to_boundary = seg_frames - within;
+                    if seg_len <= within {
+                        let take = (count - done).min(to_boundary.max(1));
+                        for k in 0..take {
+                            let (sl, sr) = clip.alc.push(0.0, 0.0);
+                            if clip.track_mono {
+                                let s = (sl + sr) * 0.5;
+                                mix_l[m0 + done + k] += s;
+                                mix_r[m0 + done + k] += s;
+                            } else {
+                                mix_l[m0 + done + k] += sl;
+                                mix_r[m0 + done + k] += sr;
+                            }
+                        }
+                        done += take;
+                        continue;
+                    }
+                    let take = (count - done).min(seg_len - within).min(to_boundary);
+                    let seg = Arc::clone(&clip.segments[seg_idx]);
+                    for k in 0..take {
+                        let (sl, sr) = clip.alc.push(seg.l[within + k], seg.r[within + k]);
+                        if clip.track_mono {
+                            let s = (sl + sr) * 0.5;
+                            mix_l[m0 + done + k] += s;
+                            mix_r[m0 + done + k] += s;
+                        } else {
+                            mix_l[m0 + done + k] += sl;
+                            mix_r[m0 + done + k] += sr;
+                        }
+                    }
+                    done += take;
+                }
+            } else {
+                for k in 0..count {
+                    let (sl, sr) = clip
+                        .alc
                         .push(clip.fallback.l[l0 as usize + k], clip.fallback.r[l0 as usize + k]);
-                if clip.track_mono {
-                    let s = (sl + sr) * 0.5;
-                    mix_l[m0 + k] += s;
-                    mix_r[m0 + k] += s;
-                } else {
-                    mix_l[m0 + k] += sl;
-                    mix_r[m0 + k] += sr;
+                    if clip.track_mono {
+                        let s = (sl + sr) * 0.5;
+                        mix_l[m0 + k] += s;
+                        mix_r[m0 + k] += s;
+                    } else {
+                        mix_l[m0 + k] += sl;
+                        mix_r[m0 + k] += sr;
+                    }
                 }
             }
         }
@@ -4901,6 +6723,606 @@ mod tests {
         session.arm_transport(true);
         let out = session.render_into(2, 4800);
         assert!(peak(&out) < 1e-6, "muted track must be silent");
+    }
+
+    /// PRA-08-FU1 Phase A: with a zero synchronous-preparation budget the
+    /// session installs with only the playhead clip ready; the far clip is
+    /// a registered pending slot (counted, duration-included, silent) and
+    /// is prepared on the background thread, then adopted by the worker
+    /// without a transport flush, after which it is audible at its window.
+    #[test]
+    fn phase_a_installs_pending_and_prepares_in_background() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("phase-a-partial");
+        write_wav(
+            &dir.join("beep.wav"),
+            &synthesize_sine(500.0, 48_000, 440.0, 660.0, 0.5),
+            48_000,
+            2,
+        )
+        .unwrap();
+        // 30 s far clip: background decode reliably outlasts the install
+        // assertions below, so "pending at install" is deterministic.
+        write_wav(
+            &dir.join("beep2.wav"),
+            &synthesize_sine(30_000.0, 48_000, 440.0, 660.0, 0.5),
+            48_000,
+            2,
+        )
+        .unwrap();
+        let mut project = project_with_audio_clip(
+            &dir,
+            "beep.wav",
+            500.0,
+            json!({ "src": "beep.wav", "volume": 100.0 }),
+        );
+        let mut c2 = project.clips.get("c1").unwrap().clone();
+        c2.id = "c2".into();
+        c2.name = "beep2".into();
+        c2.display = TimeRange {
+            from: 5000.0,
+            to: 35_000.0,
+        };
+        c2.trim = TimeRange {
+            from: 0.0,
+            to: 30_000.0,
+        };
+        c2.source_duration = Some(30_000.0);
+        c2.details = json!({ "src": "beep2.wav", "volume": 100.0 });
+        project.clips.insert("c2".into(), c2);
+        project
+            .tracks
+            .get_mut("a1")
+            .unwrap()
+            .clip_ids
+            .push("c2".into());
+
+        let mut session =
+            AudioSession::create_with_prep_budget(&project, &dir, 4, 0.0, 0).unwrap();
+        assert_eq!(2, session.clip_count(), "both clips registered as slots");
+        assert_eq!(
+            Some(ClipPrepState::Ready),
+            session.clip_readiness("c1"),
+            "playhead clip is synchronously ready at install"
+        );
+        assert!(
+            matches!(
+                session.clip_readiness("c2"),
+                Some(ClipPrepState::Pending) | Some(ClipPrepState::Preparing)
+            ),
+            "far clip must be pending/preparing at install, got {:?}",
+            session.clip_readiness("c2")
+        );
+        assert!(
+            session.duration_ms() >= 35_000.0,
+            "duration must include the pending clip ({} ms)",
+            session.duration_ms()
+        );
+        // First audio is NOT gated on the far clip.
+        assert!(
+            window_peak(&mut session, 0.0, 4800) > 0.1,
+            "playhead clip must be audible immediately after install"
+        );
+        // A parameter edit recorded while pending must not panic and must
+        // land in the slot (the prep thread renders with it).
+        session.set_clip_volume("c2", 50.0).unwrap();
+        {
+            let g = session.prep.lock().unwrap();
+            let slot = g.iter().find(|c| c.clip_id == "c2").unwrap();
+            assert_eq!(
+                slot.clip.details.get("volume").and_then(|v| v.as_f64()),
+                Some(50.0)
+            );
+        }
+        // Background preparation completes and is observable.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while session.clip_readiness("c2") != Some(ClipPrepState::Ready) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "far clip never became Ready (state {:?})",
+                session.clip_readiness("c2")
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let stats = session.stream_stats();
+        assert_eq!(2, stats.prep_ready_clips);
+        assert_eq!(0, stats.prep_failed_clips);
+        assert_eq!(0, stats.prep_pending_clips);
+        // Adopted clip is audible at its timeline window.
+        assert!(
+            window_peak(&mut session, 6000.0, 4800) > 0.1,
+            "background-prepared clip must be audible at its window after adoption"
+        );
+    }
+
+    /// PRA-08-FU1 Phase A: a clip that fails background preparation is
+    /// reported `Failed` (observable) while the session stays installed
+    /// and the ready clips keep playing — never a silent whole-session
+    /// failure, never a hidden silent clip.
+    #[test]
+    fn phase_a_failed_background_clip_is_observable() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("phase-a-failed");
+        write_wav(
+            &dir.join("beep.wav"),
+            &synthesize_sine(500.0, 48_000, 440.0, 660.0, 0.5),
+            48_000,
+            2,
+        )
+        .unwrap();
+        let mut project = project_with_audio_clip(
+            &dir,
+            "beep.wav",
+            500.0,
+            json!({ "src": "beep.wav", "volume": 100.0 }),
+        );
+        let mut c2 = project.clips.get("c1").unwrap().clone();
+        c2.id = "c2".into();
+        c2.display = TimeRange {
+            from: 5000.0,
+            to: 5500.0,
+        };
+        c2.trim = TimeRange {
+            from: 0.0,
+            to: 500.0,
+        };
+        c2.source_duration = Some(500.0);
+        // No such file is written: background preparation must fail loudly
+        // in the readiness state, not take the session down.
+        c2.details = json!({ "src": "does-not-exist.wav", "volume": 100.0 });
+        project.clips.insert("c2".into(), c2);
+        project
+            .tracks
+            .get_mut("a1")
+            .unwrap()
+            .clip_ids
+            .push("c2".into());
+
+        let mut session =
+            AudioSession::create_with_prep_budget(&project, &dir, 4, 0.0, 0).unwrap();
+        assert_eq!(
+            Some(ClipPrepState::Ready),
+            session.clip_readiness("c1")
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while session.clip_readiness("c2") != Some(ClipPrepState::Failed) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "far clip never reached Failed (state {:?})",
+                session.clip_readiness("c2")
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(1, session.stream_stats().prep_failed_clips);
+        assert!(session.is_active(), "session stays installed");
+        assert!(
+            window_peak(&mut session, 0.0, 4800) > 0.1,
+            "ready clip must stay audible when a sibling fails preparation"
+        );
+    }
+
+    /// Poll until window `win_idx` of clip `clip_id` reaches `want`.
+    fn poll_window_state(
+        session: &AudioSession,
+        clip_id: &str,
+        win_idx: usize,
+        want: WindowState,
+        timeout_secs: u64,
+    ) -> bool {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+        loop {
+            let st = {
+                let g = session.prep.lock().unwrap();
+                g.iter()
+                    .find(|s| s.clip_id == clip_id)
+                    .and_then(|s| s.windows.get(win_idx))
+                    .map(|w| w.state)
+            };
+            if st == Some(want) {
+                return true;
+            }
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+    }
+
+    /// PRA-08-FU1 Phase B benchmark (ignored; run with --ignored --nocapture):
+    /// Candidate A linear interpolation vs Candidate B windowed sinc,
+    /// measured on identical material: RMS error vs the ANALYTIC signal
+    /// (exact ground truth at fractional source positions) and CPU cost.
+    /// Debug-profile numbers are for relative comparison only.
+    #[test]
+    #[ignore]
+    fn phase_b_rate_candidate_benchmark() {
+        let sr = SESSION_RATE as f64;
+        // Analytic stereo test signal: 1 kHz + 12 kHz components.
+        let analytic = |t: f64, ch: usize| -> f32 {
+            let ph = if ch == 0 { 0.0 } else { 0.7 };
+            (0.5 * (2.0 * std::f64::consts::PI * 1000.0 * t + ph).sin()
+                + 0.25 * (2.0 * std::f64::consts::PI * 12_000.0 * t + ph).sin()) as f32
+        };
+        let dur_s = 4.0f64;
+        let n_src = (dur_s * sr) as usize;
+        let mut src = vec![0.0f32; n_src * 2];
+        for i in 0..n_src {
+            let t = i as f64 / sr;
+            src[2 * i] = analytic(t, 0);
+            src[2 * i + 1] = analytic(t, 1);
+        }
+        let sinc_gc = |d: f64| -> f64 {
+            // Blackman-Harris window over [-1, 1].
+            let x = d.abs().min(1.0);
+            let p = std::f64::consts::PI;
+            (0.35875 - 0.48829 * (p * (1.0 - x)).cos() + 0.14128 * (2.0 * p * (1.0 - x)).cos()
+                - 0.01168 * (3.0 * p * (1.0 - x)).cos())
+            .max(0.0)
+        };
+        for &rate in &[0.5f64, 1.5, 2.0] {
+            let n_out = (n_src as f64 / rate) as usize;
+            // --- linear ---
+            let lin_at = |x: f64, ch: usize| -> f32 {
+                let i0 = x.floor() as usize;
+                let f = (x - i0 as f64) as f32;
+                let a = src[2 * i0.min(n_src - 2) + ch];
+                let b = src[2 * (i0 + 1).min(n_src - 1) + ch];
+                a + (b - a) * f
+            };
+            // --- windowed sinc (streaming-equivalent kernel) ---
+            let fc = (1.0f64 / rate).min(1.0);
+            let half = 32.0 * rate.max(1.0);
+            let sinc_at = |x: f64, ch: usize| -> f32 {
+                let lo = (x - half).ceil() as i64;
+                let hi = (x + half).floor() as i64;
+                let mut acc = 0.0f64;
+                let mut norm = 0.0f64;
+                for i in lo..=hi {
+                    if i < 0 || i as usize >= n_src {
+                        continue;
+                    }
+                    let d = x - i as f64;
+                    let win = sinc_gc(d / half);
+                    let s = if (fc * d).abs() < 1e-9 {
+                        1.0
+                    } else {
+                        (std::f64::consts::PI * fc * d).sin() / (std::f64::consts::PI * fc * d)
+                    };
+                    let h = fc * s * win;
+                    acc += h * src[2 * i as usize + ch] as f64;
+                    norm += h;
+                }
+                (acc / norm.max(1e-12)) as f32
+            };
+            for (name, f) in [("linear", &lin_at as &dyn Fn(f64, usize) -> f32), ("sinc", &sinc_at as &dyn Fn(f64, usize) -> f32)] {
+                let mut se = 0.0f64;
+                let mut cnt = 0usize;
+                for k in 0..n_out {
+                    let x = k as f64 * rate;
+                    if x < 64.0 || x > n_src as f64 - 64.0 {
+                        continue;
+                    }
+                    for ch in 0..2 {
+                        let want = analytic(x / sr, ch);
+                        let got = f(x, ch);
+                        se += ((got - want) as f64).powi(2);
+                        cnt += 1;
+                    }
+                }
+                let rms = (se / cnt as f64).sqrt();
+                // CPU: emit 480k output frames.
+                let t0 = std::time::Instant::now();
+                let reps = 480_000usize;
+                let mut sink = 0.0f32;
+                for k in 0..reps {
+                    let x = (k % (n_out - 128)) as f64 * rate + 64.0;
+                    sink += f(x, 0) + f(x, 1);
+                }
+                let ns_per_frame = t0.elapsed().as_nanos() as f64 / reps as f64;
+                eprintln!(
+                    "BENCH rate={rate} algo={name} rms_err={rms:.6} ns_per_stereo_frame={ns_per_frame:.1} sink={sink:.3}"
+                );
+            }
+        }
+    }
+
+    /// PRA-08-FU1 Phase A2: a long (60 s) clip prepares in bounded windows:
+    /// only the priority window syncs, lookahead windows follow in the
+    /// background, retention stays within budget + protected windows via
+    /// eviction, and a far seek reconstructs its window sample-accurately
+    /// against the whole-clip offline render.
+    #[test]
+    fn phase_a2_long_clip_windows_bounded_and_reconstruct() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("phase-a2-windows");
+        let project = project_with_gain(&dir, "long.wav", 60_000.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        // 8 MiB budget ≈ 2 retained 5 s windows (3.84 MiB each dry+rendered).
+        let mut session =
+            AudioSession::create_with_window_budget(&project, &dir, 4, 0.0, 0, 8 * 1024 * 1024)
+                .unwrap();
+        assert_eq!(
+            Some(ClipPrepState::Ready),
+            session.clip_readiness("c1"),
+            "priority window synchronously ready at install"
+        );
+        let r0 = session.prep_readiness();
+        assert_eq!(12, r0.window_total, "60 s / 5 s windows");
+        assert!(r0.window_ready >= 1, "sync window ready at install");
+        // Background lookahead + eviction under the tiny budget.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let r = session.prep_readiness();
+            if r.window_evictions >= 1 {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no eviction under an 8 MiB budget (ready={}, retained={})",
+                r.window_ready,
+                r.retained_window_bytes
+            );
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        let r1 = session.prep_readiness();
+        let one_window = 2 * (WINDOW_FRAMES as usize * 2 * 4);
+        assert!(
+            r1.retained_window_bytes <= 8 * 1024 * 1024 + one_window as u64,
+            "retained {} exceeds budget + one protected window",
+            r1.retained_window_bytes
+        );
+
+        // Seek far: window 11 (55-60 s) must reconstruct in the background.
+        session.seek_ms(55_000.0);
+        assert!(
+            poll_window_state(&session, "c1", 11, WindowState::Ready, 30),
+            "far window never reconstructed after seek"
+        );
+        session.seek_ms(55_000.0);
+        session.arm_transport(true);
+        let out = session.render_into(2, 4800);
+        assert!(peak(&out) > 0.1, "reconstructed far window must be audible");
+        // Sample-accuracy vs the whole-clip offline render at the same offset.
+        let snapshot = crate::audio_export::project_to_audio_snapshot(&project);
+        let mixed = ner_audio::AudioMixer::new(SESSION_RATE, SESSION_CHANNELS)
+            .render_audio(&snapshot, &dir)
+            .unwrap();
+        let base = (55_000.0 / 1000.0 * SESSION_RATE as f64) as usize * 2;
+        let mut max_diff = 0.0f32;
+        for i in 0..out.len().min(9600) {
+            max_diff = max_diff.max((out[i] - mixed.samples[base + i]).abs());
+        }
+        assert!(
+            max_diff < 1e-3,
+            "windowed segment diverged from whole-clip render (max diff {max_diff})"
+        );
+
+        // Seek back to the start: window 0 is usable (retained or rebuilt).
+        session.seek_ms(0.0);
+        assert!(
+            poll_window_state(&session, "c1", 0, WindowState::Ready, 30),
+            "window 0 never became ready after seek-back"
+        );
+        assert!(
+            window_peak(&mut session, 0.0, 4800) > 0.1,
+            "seek-back window must be audible"
+        );
+    }
+
+    /// PRA-08-FU1 Phase A2: rapid alternating seeks must not starve window
+    /// preparation — both extreme windows eventually become ready.
+    #[test]
+    fn phase_a2_rapid_seeks_do_not_starve_windows() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("phase-a2-rapid-seek");
+        let project = project_with_gain(&dir, "long.wav", 60_000.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        let mut session = AudioSession::create_with_window_budget(
+            &project,
+            &dir,
+            4,
+            0.0,
+            0,
+            32 * 1024 * 1024,
+        )
+        .unwrap();
+        for target in [55_000.0, 2_000.0, 40_000.0, 0.0, 55_000.0, 10_000.0] {
+            session.seek_ms(target);
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+        assert!(
+            poll_window_state(&session, "c1", 0, WindowState::Ready, 30),
+            "first window starved after rapid seek changes"
+        );
+        // Demanding the far window (seeking to it) must always reconstruct
+        // it — distant windows wait unprepared by design (bounded memory),
+        // but must never starve once the playhead needs them.
+        session.seek_ms(55_000.0);
+        assert!(
+            poll_window_state(&session, "c1", 11, WindowState::Ready, 30),
+            "far window starved after rapid seek changes + demand seek"
+        );
+        assert!(
+            window_peak(&mut session, 55_000.0, 4800) > 0.1,
+            "far window audible after rapid seeks settle"
+        );
+    }
+
+    /// PRA-08-FU1 Phase B: continuous source-cursor progression at every
+    /// target rate. Pulling N output frames must advance the SOURCE
+    /// playhead by N × rate (the worker conversion contract).
+    #[test]
+    fn phase_b_source_cursor_progression_at_all_rates() {
+        let _cache_lock = decode_cache_test_lock();
+        for rate in [0.5f64, 1.0, 1.5, 2.0] {
+            let dir = temp_assets(&format!("phase-b-rate-{rate}"));
+            let project =
+                project_with_gain(&dir, "beep.wav", 4000.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+            let mut session = AudioSession::create(&project, &dir).unwrap();
+            session.set_playback_rate(rate);
+            session.arm_transport(true);
+            let out = session.render_into(2, 4800); // 100 ms of OUTPUT
+            assert!(peak(&out) > 0.05, "rate {rate}: pull must be audible");
+            let ph = session.playhead_ms();
+            let want = 100.0 * rate;
+            assert!(
+                (ph - want).abs() < 12.0,
+                "rate {rate}: source playhead {ph} ms, want ~{want} ms"
+            );
+            let stats = session.stream_stats();
+            assert!(
+                (stats.playback_rate - rate).abs() < 0.01,
+                "rate {rate}: stats playback_rate {}",
+                stats.playback_rate
+            );
+            assert!(
+                stats.generated_frames >= 4800,
+                "rate {rate}: generated {} < consumed pull",
+                stats.generated_frames
+            );
+            assert!(
+                stats.source_frames as f64 / SESSION_RATE as f64 * 1000.0 >= ph - 200.0,
+                "rate {rate}: production cursor {} behind consumed {ph} ms",
+                stats.source_frames
+            );
+        }
+    }
+
+    /// PRA-08-FU1 Phase B: sinc output is continuous across worker block
+    /// boundaries (no restart clicks) and tracks the analytic reference.
+    #[test]
+    fn phase_b_sinc_continuity_across_blocks() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("phase-b-continuity");
+        // 440 Hz sine (project_with_gain fixture), rate 0.5: output epoch
+        // must follow the slowed analytic sine without block-boundary jumps.
+        let project = project_with_gain(&dir, "beep.wav", 2000.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        let mut session = AudioSession::create(&project, &dir).unwrap();
+        session.set_playback_rate(0.5);
+        session.arm_transport(true);
+        let out = session.render_into(2, 9600); // 200 ms out = 100 ms source
+        let mut max_step = 0.0f32;
+        for i in 1..4800 {
+            max_step = max_step.max((out[2 * i] - out[2 * (i - 1)]).abs());
+        }
+        // 440 Hz @ 0.5x: per-sample step of the slower sine is ~0.015;
+        // a block-restart click would dwarf it.
+        assert!(
+            max_step < 0.12,
+            "block-boundary discontinuity suspected (max step {max_step})"
+        );
+        // RMS error vs analytic slowed sine stays small (sinc quality).
+        let sr = SESSION_RATE as f64;
+        let mut se = 0.0f64;
+        let mut cnt = 0usize;
+        for i in 128..4700 {
+            let x = i as f64 * 0.5;
+            let want = 0.5 * (2.0 * std::f64::consts::PI * 440.0 * (x / sr)).sin() as f32;
+            let got = out[2 * i];
+            if (i as f64 * 0.5) < 2360.0 {
+                se += ((got - want) as f64).powi(2);
+                cnt += 1;
+            }
+        }
+        let rms = (se / cnt as f64).sqrt();
+        assert!(rms < 0.02, "sinc output diverged from analytic sine (rms {rms})");
+    }
+
+    /// PRA-08-FU1 Phase B: seeks at rate, rapid rate changes mid-playback,
+    /// and pause/resume without cursor discontinuity.
+    #[test]
+    fn phase_b_seek_ratechange_pause_resume() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("phase-b-seek-pause");
+        let project = project_with_gain(&dir, "beep.wav", 4000.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        let mut session = AudioSession::create(&project, &dir).unwrap();
+        session.set_playback_rate(2.0);
+        session.seek_ms(1000.0);
+        session.arm_transport(true);
+        let _ = session.render_into(2, 2400); // 50 ms out = 100 ms source
+        let ph1 = session.playhead_ms();
+        assert!(
+            (ph1 - 1100.0).abs() < 25.0,
+            "seek+2x playhead {ph1} ms, want ~1100"
+        );
+        // Rapid rate changes during playback.
+        session.set_playback_rate(0.5);
+        let _ = session.render_into(2, 4800); // 100 ms out = 50 ms source
+        let ph2 = session.playhead_ms();
+        assert!(
+            (ph2 - (ph1 + 50.0)).abs() < 25.0,
+            "rate change advance {} -> {}, want +50",
+            ph1,
+            ph2
+        );
+        session.set_playback_rate(1.5);
+        let _ = session.render_into(2, 4800); // 100 ms out = 150 ms source
+        let ph3 = session.playhead_ms();
+        assert!(
+            (ph3 - (ph2 + 150.0)).abs() < 25.0,
+            "rate change advance {} -> {}, want +150",
+            ph2,
+            ph3
+        );
+        // Backward seek at rate.
+        session.seek_ms(200.0);
+        let ph4 = session.playhead_ms();
+        assert!((ph4 - 200.0).abs() < 5.0, "backward seek playhead {ph4}");
+        // Pause freezes the source cursor; resume continues from it.
+        session.pause();
+        let frozen = session.playhead_ms();
+        let _ = session.render_into(2, 1024);
+        assert!(
+            (session.playhead_ms() - frozen).abs() < 1e-6,
+            "pause must freeze source cursor ({} -> {})",
+            frozen,
+            session.playhead_ms()
+        );
+        session.set_playback_rate(1.0);
+        session.play();
+        let _ = session.render_into(2, 4800);
+        let ph5 = session.playhead_ms();
+        assert!(
+            (ph5 - (frozen + 100.0)).abs() < 25.0,
+            "resume at 1x: {} -> {}, want +100",
+            frozen,
+            ph5
+        );
+        // Session replacement/dispose while processing must not hang.
+        session.dispose();
+    }
+
+    /// PRA-08-FU1 Phase B: rate conversion continues across A2 window
+    /// boundaries — no silent gap at the seam when both windows are ready.
+    #[test]
+    fn phase_b_rate_across_a2_window_boundary() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("phase-b-window-boundary");
+        let project = project_with_gain(&dir, "long.wav", 60_000.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        let mut session =
+            AudioSession::create_with_window_budget(&project, &dir, 4, 0.0, 0, 32 * 1024 * 1024)
+                .unwrap();
+        // Demand the boundary window (5-10 s) first.
+        session.seek_ms(5000.0);
+        assert!(
+            poll_window_state(&session, "c1", 1, WindowState::Ready, 30),
+            "window 1 never prepared"
+        );
+        session.set_playback_rate(2.0);
+        session.seek_ms(4900.0);
+        session.arm_transport(true);
+        // 200 ms of output at 2x = 400 ms source: spans the 5 s seam.
+        let out = session.render_into(2, 9600);
+        let seam_peak = out[3600..8400]
+            .iter()
+            .fold(0.0f32, |m, &s| m.max(s.abs()));
+        assert!(
+            seam_peak > 0.1,
+            "silent gap at A2 window seam under 2x conversion (peak {seam_peak})"
+        );
+        let ph = session.playhead_ms();
+        assert!(
+            (ph - 5300.0).abs() < 40.0,
+            "playhead after seam crossing {ph} ms, want ~5300"
+        );
     }
 
     #[test]
@@ -6770,7 +9192,8 @@ mod tests {
         assert_eq!(pending.len(), 1);
         assert!((pending[0].1.value - 3.75).abs() < 1e-12, "last update {} expected 3.75", pending[0].1.value);
         // Prep stores the continuous value too (source of truth for rebuilds).
-        let prep = &session.prep[0];
+        let prep_guard = session.prep.lock().unwrap();
+        let prep = &prep_guard[0];
         let gain = prep.effects[0]
             .params
             .get("band1Gain")
