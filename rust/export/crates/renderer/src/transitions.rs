@@ -908,14 +908,24 @@ pub(crate) fn apply_transition_frame(
     // encoded back to sRGB u8 here.
     {
         use vendor::transitions::{Ctx, Frame, Tx};
-        let tx = Tx::new(kind, p, params, w, h);
+        // The vendor's modules (and Tx definition defaults) are keyed by
+        // the DONOR's ids. FX-3: resolve fi-* spellings here so the CPU
+        // fallback reaches the donor kernels instead of degrading, and
+        // bridge TS control names (blockSize/intensity) onto donor params.
+        let donor_id = vendor::transitions::donor_id(kind);
+        let bridged;
+        let effective_params = if kind.starts_with("fi-") {
+            bridged = vendor::transitions::bridge_fi_params(&donor_id, params);
+            &bridged
+        } else {
+            params
+        };
+        let tx = Tx::new(&donor_id, p, effective_params, w, h);
         let ctx = Ctx {
             tx,
             a: Frame::new(w, h, buf_a),
             b: Frame::new(w, h, buf_b),
         };
-        // The vendor's modules are keyed by the DONOR's ids.
-        let donor_id = vendor::transitions::donor_id(kind);
         if let Some(lin) = vendor::transitions::apply_frame(&donor_id, &ctx) {
             let n = (w * h).min(lin.len() / 4);
             for i in 0..n {
