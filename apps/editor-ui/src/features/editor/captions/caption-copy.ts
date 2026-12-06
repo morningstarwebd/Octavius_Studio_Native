@@ -35,6 +35,7 @@ export const CAPTION_COPY = {
 	transcribing: "Getting your captions ready…",
 	building: "Placing captions on your timeline…",
 	success: "Captions added to your timeline.",
+	noSpeech: "We couldn't find any speech in this audio.",
 	failure: "We couldn't finish your captions. Please try again.",
 	genericError: "Something went wrong. Please try again.",
 } as const;
