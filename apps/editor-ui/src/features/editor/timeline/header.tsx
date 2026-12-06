@@ -12,7 +12,7 @@ import { selectDuration, selectFps, selectNaturalEndMs, selectActiveClip } from 
 import { deleteClips, cloneClip, setZoom, clearAll, setPlayhead, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
 import { firstSelectedClipId, guardedSplitClip } from "../engine/split-guard";
 import { engineStore } from "../engine/engine-core";
-import { driveNativeTransport, isNativeTransportDriving } from "../player/native-transport-driver";
+import { driveNativeTransport, isNativeTransportDriving, isNativeTransportPlayPending } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { loadFonts } from "../utils/fonts";
 import { createTrack, nanoid, type Clip, type EditorCommand } from "../engine/engine-core";
@@ -25,7 +25,7 @@ import AutoCaptionModal from "./auto-caption-modal";
 import { confirmEditor } from "../editor-notice";
 import type { AutoCaptionConfig } from "./auto-caption-modal";
 import ModelSetupDialog from "../captions/model-setup-dialog";
-import { buildCaptionClips } from "../captions/caption-timeline";
+import { buildCaptionClips, captionPlacementFromClip } from "../captions/caption-timeline";
 import { CAPTION_COPY, friendlyCaptionError, friendlyCaptionStage } from "../captions/caption-copy";
 import {
 	cancelCaptionGeneration,
@@ -272,12 +272,18 @@ const Header = () => {
       setGenerationStatus(CAPTION_COPY.building);
 
       // Layer boundaries and pauses are preserved; every emitted caption and
-      // word is clamped into a strictly increasing timeline range. The media
-      // clip's own timeline position is the origin, not zero.
+      // word is clamped into a strictly increasing timeline range. CP-4:
+      // word times are source-media times, placed through the media clip's
+      // own trim/speed mapping — not just its timeline position — so a
+      // trimmed or sped-up clip's captions land where the speech plays.
+      // A non-finite persisted trim/display/speed throws and is reported
+      // below instead of producing misaligned captions.
+      const placement = captionPlacementFromClip(mediaClip);
       const captions = buildCaptionClips({
         layers: result.layers,
         wordsPerLine: config.wordsPerSentence,
-        timelineOffsetMs: mediaClip.display?.from ?? 0,
+        timelineOffsetMs: placement.timelineOffsetMs,
+        sourceMapping: placement.sourceMapping,
         makeId: nanoid,
       });
       if (captions.length === 0) throw new Error(CAPTION_COPY.failure);
@@ -557,7 +563,9 @@ const handleFrameBack = () => {
           break;
         case " ":
           e.preventDefault();
-          if (isPlaying) {
+          // PRA-06: same pending-aware toggle decision as the button —
+          // Space during native preroll must pause, not re-issue Play.
+          if (isPlaying || isNativeTransportPlayPending()) {
             handlePause();
           } else {
             handlePlay();
@@ -709,7 +717,13 @@ return (
                 <ChevronLeft size={14} />
               </Button>
               <Button
-                onClick={() => isPlaying ? handlePause() : handlePlay()}
+                // PRA-06: during native preroll the store still reads
+                // paused (promotion has not dispatched SetPlaying yet), so
+                // branching on `isPlaying` alone re-issued Play for a user
+                // pressing pause inside the preroll window — playback
+                // started anyway. A pending native play counts as playing
+                // for the toggle decision (read live at click time).
+                onClick={() => (isPlaying || isNativeTransportPlayPending()) ? handlePause() : handlePlay()}
                 variant={"ghost"}
                 size={"icon"}
                 className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
