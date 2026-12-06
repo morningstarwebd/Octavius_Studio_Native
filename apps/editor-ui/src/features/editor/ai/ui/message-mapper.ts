@@ -110,7 +110,11 @@ export function toLegacyMessages(messages: UIMessage[]): Message[] {
               toolName,
               toolCallId,
               args,
-              result: { approved: Boolean(p.approval?.approved) },
+              // P2-15: a DENIED approval must render as cancelled (red X),
+              // not the green done check — ToolActivity keys off __cancelled.
+              result: p.approval?.approved
+                ? { approved: true }
+                : { approved: false, __cancelled: true },
             } as ToolInvocation,
           });
         }
