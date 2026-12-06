@@ -226,13 +226,21 @@ pub(crate) fn deadline_exceeded_rate(start: Instant, rate: octavius_core::time::
 ///   asking for them guarantees a permanent hold (frozen picture) instead of a
 ///   stutter. The lead re-arms only once a leaded target is actually served.
 ///   Trailing audio by a frame or two is strictly better than freezing.
+/// * **Zero while a play preroll is armed (PRA-06).** Preroll readiness is
+///   defined on the exact start frame (`preroll_frame_ready`: ring timestamp
+///   within one frame cell of the start playhead). A leaded target sits
+///   `lead_frames` cells ahead, so with any lead ≥ 2 frames the ready check
+///   can never pass and every play silently pays the full `PREROLL_MAX_WAIT`
+///   forced-start deadline. While armed, the worker renders the start frame
+///   itself; the lead resumes at promotion, where it belongs.
 pub(crate) fn lead_frames_for(
     lead_us: f64,
     rate: octavius_core::time::FrameRate,
     collapsed: bool,
     max_frames: u64,
+    preroll_armed: bool,
 ) -> u64 {
-    if collapsed || lead_us <= 0.0 {
+    if preroll_armed || collapsed || lead_us <= 0.0 {
         return 0;
     }
     let frame_ms = rate.frame_duration_ns() as f64 / 1_000_000.0;

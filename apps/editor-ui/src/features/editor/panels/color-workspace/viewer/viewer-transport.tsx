@@ -14,6 +14,8 @@ import {
   SkipForward,
 } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
+import { showEditorNotice } from "../../../editor-notice";
+import { takeEditorSnapshot } from "../../../snapshot-capture";
 
 interface ViewerTransportProps {
   isPlaying?: boolean;
@@ -107,7 +109,18 @@ export function ViewerTransport({
           <div className="px-1.5 py-0.5 rounded bg-[#181922] border border-[#262835] font-mono text-[9.5px] text-zinc-200 font-semibold tracking-wider">
             {timecode}
           </div>
-          <button className="p-1 text-zinc-400 hover:text-zinc-200" title="Grab Still Snapshot">
+          <button
+            className="p-1 text-zinc-400 hover:text-zinc-200"
+            title="Grab Still Snapshot"
+            onClick={async () => {
+              const result = await takeEditorSnapshot();
+              showEditorNotice(
+                result.ok
+                  ? `Snapshot added to media: ${result.fileName}`
+                  : `Snapshot failed: ${result.error}`,
+              );
+            }}
+          >
             <Camera className="w-3 h-3" />
           </button>
           <button className="p-1 text-zinc-400 hover:text-zinc-200" title="Viewer Fullscreen">

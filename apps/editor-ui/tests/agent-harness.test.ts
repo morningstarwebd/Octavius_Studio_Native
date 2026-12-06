@@ -349,7 +349,7 @@ test("agent task envelope: one run of tool calls = one undoable task + task undo
   // Both ops committed.
   assert.equal((engineStore.getState().clips.c1.details as any).blendMode, "multiply");
   // Task undo reverts BOTH in one step.
-  const u = undoLastAgentTask();
+  const u = await undoLastAgentTask();
   assert.equal(u.ok, true);
   assert.equal(engineStore.getState(), stateBefore, "state restored to pre-task reference");
   assert.equal(agentTaskHistory().length, 0);

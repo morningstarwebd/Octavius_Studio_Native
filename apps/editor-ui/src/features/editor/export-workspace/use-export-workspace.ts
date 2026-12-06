@@ -265,7 +265,10 @@ export function useExportWorkspace(): WorkspaceController {
 
   const togglePlay = useCallback(() => {
     if (!native) return;
-    void invokeNative(playing ? "octavius_playback_pause" : "octavius_playback_play");
+    // PRA-06-FU1: play on an empty timeline now rejects explicitly
+    // (refused) instead of resolving to a paused snapshot — swallow here
+    // so the fire-and-forget toggle never surfaces an unhandled rejection.
+    invokeNative(playing ? "octavius_playback_pause" : "octavius_playback_play")?.catch(() => undefined);
   }, [native, playing]);
 
   const toggleMute = useCallback(() => {

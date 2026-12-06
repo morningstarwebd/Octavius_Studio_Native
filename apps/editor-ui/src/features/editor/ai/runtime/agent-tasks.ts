@@ -19,6 +19,11 @@ import {
 } from "@/features/browser-agent/perception-projection";
 import type { PageModel } from "@/features/browser-agent/types";
 import { type Project, engineStore } from "@/features/editor/engine";
+import {
+	beginNativeTaskBatch,
+	drainPendingNativeDispatches,
+	endNativeTaskBatch,
+} from "../../bridge/dispatch-facade";
 import type { ToolSet } from "ai";
 import {
 	type PendingCandidate,
@@ -145,9 +150,17 @@ export function endAgentTask(
 	if (!task) return null;
 	if (runtime.batchOpen) {
 		try {
-			engineStore.endBatch(
-				status === "completed" ? `Agent: ${task.description}` : undefined,
-			);
+			if (status === "completed") {
+				engineStore.endBatch(`Agent: ${task.description}`);
+				void endNativeTaskBatch(true);
+			} else {
+				// AX-7: abort/error rolls the whole task back — locally to
+				// the pre-task snapshot and natively via batchCancel(true) —
+				// instead of committing a half-applied edit set that the
+				// agent-task undo can then never revert.
+				engineStore.cancelBatch(task.before ?? undefined);
+				void endNativeTaskBatch(false);
+			}
 		} finally {
 			runtime.batchOpen = false;
 		}
@@ -184,61 +197,118 @@ export function agentTaskHistory(): readonly AgentTaskRecord[] {
 }
 
 // ── Task-level undo/redo ──────────────────────────────────────────────────────
+//
+// P0-1 (2026-12-06 audit): undo/redo used to dispatch LOAD_PROJECT locally
+// only. The Rust reducer declines LoadProject by design, so the native
+// store (preview/export authority) kept the pre-undo project while the UI
+// showed the snapshot — and the next decline-reconcile silently resurrected
+// the "undone" edits. The restore now goes through the loader the reducer
+// points at (`octavius_project_hydrate` via nativePersistenceClient):
+// native store first, awaited; local stores second, from the project Rust
+// actually landed. On any failure the local timeline is untouched and the
+// caller gets ok:false — never a fake success.
 
-export function undoLastAgentTask(): {
+export type AgentSnapshotRestoreResult =
+	| { ok: true }
+	| { ok: false; error: string };
+
+export interface AgentSnapshotRestoreDeps {
+	restoreSnapshot: (snapshot: Project) => Promise<AgentSnapshotRestoreResult>;
+}
+
+async function defaultRestoreAgentSnapshot(
+	snapshot: Project,
+): Promise<AgentSnapshotRestoreResult> {
+	const { isNativeShell } = await import("../../bridge/native-event-bridge");
+	if (!isNativeShell()) {
+		// Web/off-shell: the local store IS the authority.
+		engineStore.dispatch(
+			{ type: "LOAD_PROJECT", payload: { project: snapshot } } as never,
+			{ skipHistory: true },
+		);
+		return { ok: true };
+	}
+	try {
+		const { nativePersistenceClient } =
+			await import("../../bridge/native-persistence-client");
+		const landed = await nativePersistenceClient.hydrateProject(
+			snapshot as unknown as Record<string, unknown>,
+		);
+		if (!landed) {
+			return {
+				ok: false,
+				error:
+					"Native store did not confirm the restore (no project returned); timeline unchanged.",
+			};
+		}
+		const { hydrateFromNativeProject } =
+			await import("../../bridge/native-authority-hydrate");
+		try {
+			await hydrateFromNativeProject(landed);
+		} catch (error) {
+			return {
+				ok: false,
+				error: `Native store restored, but local hydrate failed: ${error instanceof Error ? error.message : String(error)}`,
+			};
+		}
+		return { ok: true };
+	} catch (error) {
+		return {
+			ok: false,
+			error: `Native restore failed; timeline unchanged locally: ${error instanceof Error ? error.message : String(error)}`,
+		};
+	}
+}
+
+const defaultSnapshotRestoreDeps: AgentSnapshotRestoreDeps = {
+	restoreSnapshot: defaultRestoreAgentSnapshot,
+};
+
+export async function undoLastAgentTask(
+	deps: AgentSnapshotRestoreDeps = defaultSnapshotRestoreDeps,
+): Promise<{
 	ok: boolean;
 	description?: string;
 	error?: string;
-} {
+}> {
 	if (runtime.activeTask)
 		return { ok: false, error: "An agent task is still running." };
 	const last = runtime.taskHistory[runtime.taskHistory.length - 1];
 	if (!last || !last.before)
 		return { ok: false, error: "No completed agent task to undo." };
 	internalUndoOp = true;
+	let restored: AgentSnapshotRestoreResult;
 	try {
-		// DELIBERATELY direct: the Rust reducer DECLINES LoadProject by design
-		// ("full replace handled by the loader"). A mirrored LOAD_PROJECT would
-		// be reported as a decline and would trigger the facade's reconcile,
-		// re-hydrating the restored snapshot from the native store.
-		engineStore.dispatch(
-			{ type: "LOAD_PROJECT", payload: { project: last.before } } as never,
-			{
-				skipHistory: true,
-			},
-		);
+		restored = await deps.restoreSnapshot(last.before);
 	} finally {
 		internalUndoOp = false;
 	}
+	if (!restored.ok) return { ok: false, error: restored.error };
 	runtime.taskHistory.pop();
 	runtime.taskRedoStack.push(last);
 	return { ok: true, description: last.description };
 }
 
-export function redoAgentTask(): {
+export async function redoAgentTask(
+	deps: AgentSnapshotRestoreDeps = defaultSnapshotRestoreDeps,
+): Promise<{
 	ok: boolean;
 	description?: string;
 	error?: string;
-} {
+}> {
 	if (runtime.activeTask)
 		return { ok: false, error: "An agent task is still running." };
 	const next = runtime.taskRedoStack[runtime.taskRedoStack.length - 1];
 	if (!next || !next.after)
 		return { ok: false, error: "No agent task to redo." };
 	internalUndoOp = true;
+	let restored: AgentSnapshotRestoreResult;
 	try {
-		// DELIBERATELY direct: see undoLastAgentTask above — the Rust reducer
-		// declines LoadProject, so this snapshot replay cannot cross the
-		// boundary through the facade.
-		engineStore.dispatch(
-			{ type: "LOAD_PROJECT", payload: { project: next.after } } as never,
-			{
-				skipHistory: true,
-			},
-		);
+		restored = await deps.restoreSnapshot(next.after);
 	} finally {
 		internalUndoOp = false;
 	}
+	if (!restored.ok) return { ok: false, error: restored.error };
 	runtime.taskRedoStack.pop();
 	runtime.taskHistory.push(next);
 	return { ok: true, description: next.description };
@@ -786,6 +856,9 @@ function projectToolResult(name: string, result: unknown): unknown {
 					runtime.batchOpen = true;
 					runtime.editorMutated = true;
 					if (!task.before) task.before = engineStore.getState();
+					// AX-6: group the task's native dispatches into ONE Rust
+					// history entry, so one editor Undo reverts the task.
+					await beginNativeTaskBatch();
 				}
 				try {
 					// C34: the browser activity feed is driven from HERE, not from
@@ -818,16 +891,32 @@ function projectToolResult(name: string, result: unknown): unknown {
 						tool.execute as (a: unknown, b: unknown) => unknown
 					)(args[0], args[1]);
 					const result = raw as NeedsInputResult | undefined;
+					// AX-1: tools fire-and-forget dispatchEditorCommand and then
+					// hardcode ok/verified. Drain the façade-tracked native
+					// legs now and override the claim when any declined or
+					// failed — the model must never report "Done ✓" for an
+					// edit Rust refused. (Off-shell drain is trivially true.)
+					const nativeConfirmed = await drainPendingNativeDispatches();
 					if (openedBatch && result?.needsInput === true) {
 						// Nothing was mutated: discard the batch entirely.
 						engineStore.cancelBatch(task.before ?? undefined);
+						await endNativeTaskBatch(false);
 						runtime.batchOpen = false;
 						runtime.editorMutated = false;
 						task.ops.push({ tool: name, ok: true, at: Date.now() });
 						registerPending(task.runId, name, result);
 						return result as never;
 					}
-					const ok = result?.ok !== false;
+					const confirmedResult =
+						nativeConfirmed || result == null || typeof result !== "object"
+							? result
+							: {
+									...result,
+									ok: false,
+									verified: false,
+									error: `Native store did not confirm this edit (${name}); it was declined or failed to apply. Do not report it as done — re-read the project state before retrying.`,
+								};
+					const ok = confirmedResult?.ok !== false;
 					task.ops.push({ tool: name, ok, at: Date.now() });
 					// The recycling milestone: a reused tab changing sites with no
 					// explanation reads as the agent wandering off. The expand
@@ -835,10 +924,10 @@ function projectToolResult(name: string, result: unknown): unknown {
 					// happened while the intent is still known.
 					if (
 						name === "browser_research_expand" &&
-						typeof result === "object" &&
-						result !== null
+						typeof confirmedResult === "object" &&
+						confirmedResult !== null
 					) {
-						const report = (result as { report?: unknown }).report as
+						const report = (confirmedResult as unknown as { report?: unknown }).report as
 							| {
 									tab_id?: unknown;
 									opened_domain?: unknown;
@@ -867,7 +956,7 @@ function projectToolResult(name: string, result: unknown): unknown {
 					// C32: projection. A `browser_perceive` returns 200 elements
 					// and an action returns a whole observation; neither belongs in
 					// the model's context verbatim on every turn.
-					return projectToolResult(name, result) as never;
+					return projectToolResult(name, confirmedResult) as never;
 				} catch (err) {
 					task.ops.push({ tool: name, ok: false, at: Date.now() });
 					throw err;

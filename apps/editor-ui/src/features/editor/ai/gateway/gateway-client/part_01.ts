@@ -57,6 +57,8 @@ export interface GatewayChatBody {
 	tools?: unknown;
 	max_tokens?: number;
 	temperature?: number;
+	/** OpenAI-shaped tool_choice (P0-4 resume routing), forwarded verbatim. */
+	tool_choice?: unknown;
 	stream: boolean;
 }
 export interface GatewayLlmResponse {

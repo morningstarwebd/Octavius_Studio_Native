@@ -325,6 +325,46 @@ async function adoptExtractedAudioUrl(extracted: {
 // construction — there is nothing to probe and nothing to recover. Keeping the
 // dead-string check would only reintroduce the failure it was written for.
 
+/**
+ * PRA-05: the ONE gap-fit placement computation shared by every
+ * track-target branch of `addFileToTimeline`.
+ *
+ * Contract: the insertion position derives from the actual drop time —
+ * including on EMPTY tracks (the old code fell through to 0 there, so a
+ * drop at +400px landed at the origin regardless of scroll/zoom). With no
+ * drop time (the "+" append gestures) the clip appends after the last
+ * finite clip end. Source range is never consulted here: position and
+ * trim are independent axes and must stay that way.
+ */
+export function resolveGapFitStartMs(
+  trackClips: readonly { display: { from: number; to: number } }[],
+  dropTimeMs: number | undefined,
+  durationMs: number,
+): number {
+  const finiteEnds = trackClips
+    .map((c) => c.display.to)
+    .filter((v): v is number => Number.isFinite(v));
+  const appendMs = finiteEnds.length > 0 ? Math.max(...finiteEnds) : 0;
+  if (dropTimeMs === undefined) return appendMs;
+  const sorted = trackClips
+    .filter((c) => Number.isFinite(c.display.from) && Number.isFinite(c.display.to))
+    .slice()
+    .sort((a, b) => a.display.from - b.display.from);
+  if (sorted.length === 0) return Math.max(0, dropTimeMs);
+  for (let i = 0; i < sorted.length; i++) {
+    const gapStart = i === 0 ? 0 : sorted[i - 1].display.to;
+    const gapEnd = sorted[i].display.from;
+    if (dropTimeMs >= gapStart && dropTimeMs + durationMs <= gapEnd) {
+      return dropTimeMs;
+    }
+  }
+  const lastClip = sorted[sorted.length - 1];
+  if (dropTimeMs >= lastClip.display.to || dropTimeMs < sorted[0].display.from) {
+    return dropTimeMs;
+  }
+  return lastClip.display.to;
+}
+
 export async function addFileToTimeline(
   upload: UploadedFile,
   targetTrackId?: string,
@@ -484,42 +524,10 @@ export async function addFileToTimeline(
       // Never gap-fit here — the caller resolves overlaps explicitly with a
       // typed RESOLVE_OVERWRITE command, or ripples followers with MOVE_CLIP.
       startMs = Math.max(0, dropTimeMs);
-    } else if (dropTimeMs !== undefined) {
-      // Place at the exact drop position, clamped to available gaps
-      const sortedClips = trackClips
-        .slice()
-        .sort((a, b) => a.display.from - b.display.from);
-
-      let placed = false;
-      for (let i = 0; i < sortedClips.length; i++) {
-        const clip = sortedClips[i];
-        // Check gap before this clip
-        const gapStart = i === 0 ? 0 : sortedClips[i - 1].display.to;
-        const gapEnd = clip.display.from;
-        if (dropTimeMs >= gapStart && dropTimeMs + durationMs <= gapEnd) {
-          startMs = dropTimeMs;
-          placed = true;
-          break;
-        }
-      }
-      if (!placed) {
-        // Check gap after last clip
-        const lastClip = sortedClips[sortedClips.length - 1];
-        if (lastClip && dropTimeMs >= lastClip.display.to) {
-          startMs = dropTimeMs;
-        } else if (lastClip && dropTimeMs < sortedClips[0].display.from) {
-          // Drop is before all clips — place at drop position
-          startMs = dropTimeMs;
-        } else {
-          // No gap big enough — place after last clip
-          startMs = lastClip ? lastClip.display.to : 0;
-        }
-      }
-    } else if (trackClips.length > 0) {
-      // No drop position provided — append to end (fallback for + button)
-      // Guard: ignore poisoned clips with non-finite display.to
-      const finiteEnds = trackClips.map(c => c.display.to).filter((v): v is number => Number.isFinite(v));
-      startMs = finiteEnds.length > 0 ? Math.max(...finiteEnds) : 0;
+    } else {
+      // PRA-05: one gap-fit authority for every branch — empty tracks now
+      // honor the drop position instead of collapsing to 0.
+      startMs = resolveGapFitStartMs(trackClips, dropTimeMs, durationMs);
     }
   }
   
@@ -574,12 +582,7 @@ export async function addFileToTimeline(
       const trackClips = Object.values(state.clips).filter(
         c => c && c.trackId === track!.id
       );
-      if (trackClips.length > 0) {
-        const finiteEnds = trackClips.map(c => c.display.to).filter((v): v is number => Number.isFinite(v));
-        startMs = finiteEnds.length > 0 ? Math.max(...finiteEnds) : 0;
-      } else {
-        startMs = 0;
-      }
+      startMs = resolveGapFitStartMs(trackClips, dropTimeMs, durationMs);
     }
   } else {
     // Create new track with proper name and order
@@ -591,7 +594,8 @@ export async function addFileToTimeline(
     });
     createdNewTrack = true;
     console.log("[addFileToTimeline] creating new track:", newTrackName, track.id.slice(0,6), "for", upload.fileName);
-    startMs = placementMode === "exact" && dropTimeMs !== undefined ? Math.max(0, dropTimeMs) : 0;
+    startMs =
+      dropTimeMs !== undefined ? Math.max(0, dropTimeMs) : 0;
   }
 
   // Final invariant: never insert non-finite display

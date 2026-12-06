@@ -196,4 +196,38 @@ mod transition_support_tests {
             );
         }
     }
+
+    /// FX-3: `fi-*` panel kinds are CPU-implemented through their donor
+    /// kernels (the renderer dispatch resolves the same spellings), so a
+    /// GPU-less export renders the donor effect instead of failing the
+    /// GPU-required gate or degrading to a cross-dissolve.
+    #[test]
+    fn fi_kinds_are_cpu_implemented_via_donor_spelling() {
+        for kind in [
+            "fi-chaos",
+            "fi-earthquake",
+            "fi-mosaic-impact",
+            "fi-star-wipe-impact",
+            "fi-block-motion",
+            "fi-3d-roll",
+            "fi-mirror-impact",
+            "fi-glitch-2",
+            "fi-page-peel-impact",
+            "fi-stretch-impact",
+        ] {
+            assert!(
+                is_cpu_implemented_transition_kind(kind),
+                "{kind} must be CPU-implemented via its donor spelling {}",
+                fi_cpu_spelling(kind)
+            );
+        }
+        assert!(
+            !is_cpu_implemented_transition_kind("fi-blur-to-color"),
+            "no donor equivalent: stays GPU-only (loud CPU degrade)"
+        );
+        assert!(!is_cpu_implemented_transition_kind("no-such-kind"));
+        // Non-fi kinds unaffected.
+        assert!(is_cpu_implemented_transition_kind("chaos"));
+        assert!(is_cpu_implemented_transition_kind("cross-dissolve"));
+    }
 }

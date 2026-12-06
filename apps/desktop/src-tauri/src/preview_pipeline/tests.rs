@@ -1639,19 +1639,25 @@
     #[test]
     fn lead_frames_quantize_down_and_collapse_when_starved() {
         // 30 fps → 33.33 ms cells.
-        assert_eq!(2, lead_frames_for(70_000.0, octavius_core::time::FrameRate::FPS_30, false, 4));
+        assert_eq!(2, lead_frames_for(70_000.0, octavius_core::time::FrameRate::FPS_30, false, 4, false));
         // 67.0 ms / 33.33 = 2.01 → floors to 2, never 2.01; and 66.0 ms is
         // 1.98 cells, which must NOT round up to 2.
-        assert_eq!(2, lead_frames_for(67_000.0, octavius_core::time::FrameRate::FPS_30, false, 4));
-        assert_eq!(1, lead_frames_for(66_000.0, octavius_core::time::FrameRate::FPS_30, false, 4));
+        assert_eq!(2, lead_frames_for(67_000.0, octavius_core::time::FrameRate::FPS_30, false, 4, false));
+        assert_eq!(1, lead_frames_for(66_000.0, octavius_core::time::FrameRate::FPS_30, false, 4, false));
         // Just under one cell must not round UP to a frame the pipeline has
         // not paid for.
-        assert_eq!(0, lead_frames_for(33_000.0, octavius_core::time::FrameRate::FPS_30, false, 4));
-        assert_eq!(1, lead_frames_for(33_400.0, octavius_core::time::FrameRate::FPS_30, false, 4));
+        assert_eq!(0, lead_frames_for(33_000.0, octavius_core::time::FrameRate::FPS_30, false, 4, false));
+        assert_eq!(1, lead_frames_for(33_400.0, octavius_core::time::FrameRate::FPS_30, false, 4, false));
         // Starved: the lead is exactly 0 however large the measured delay.
-        assert_eq!(0, lead_frames_for(500_000.0, octavius_core::time::FrameRate::FPS_30, true, 4));
+        assert_eq!(0, lead_frames_for(500_000.0, octavius_core::time::FrameRate::FPS_30, true, 4, false));
         // A negative/NaN-ish measurement can never produce a negative lead.
-        assert_eq!(0, lead_frames_for(-1.0, octavius_core::time::FrameRate::FPS_30, false, 4));
+        assert_eq!(0, lead_frames_for(-1.0, octavius_core::time::FrameRate::FPS_30, false, 4, false));
+        // PRA-06: while a play preroll is armed the lead is exactly 0 at any
+        // measured delay — a leaded target can never satisfy the ready
+        // check's one-cell window around the start playhead, which made
+        // every play pay the full forced-start deadline.
+        assert_eq!(0, lead_frames_for(500_000.0, octavius_core::time::FrameRate::FPS_30, false, 4, true));
+        assert_eq!(0, lead_frames_for(70_000.0, octavius_core::time::FrameRate::FPS_30, false, 4, true));
     }
 
     /// The cap is the caller's (`MAX_LEAD_FRAMES`): pure math must not
@@ -1659,8 +1665,8 @@
     #[test]
     fn lead_frames_respect_the_caller_cap() {
         // 500 ms of measured delay at 30 fps would be 15 frames uncapped.
-        assert_eq!(4, lead_frames_for(500_000.0, octavius_core::time::FrameRate::FPS_30, false, 4));
-        assert_eq!(1, lead_frames_for(500_000.0, octavius_core::time::FrameRate::FPS_30, false, 1));
+        assert_eq!(4, lead_frames_for(500_000.0, octavius_core::time::FrameRate::FPS_30, false, 4, false));
+        assert_eq!(1, lead_frames_for(500_000.0, octavius_core::time::FrameRate::FPS_30, false, 1, false));
     }
 
     /// The tail rule: a leaded target that would render past the duration is

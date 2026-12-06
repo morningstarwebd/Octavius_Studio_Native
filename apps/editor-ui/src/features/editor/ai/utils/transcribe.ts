@@ -19,7 +19,11 @@ import {
 import type { EditorCommand } from "@/features/editor/engine/engine-core";
 import { dispatchEditorCommand, dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 import { selectTracksByGroup } from "@/features/editor/engine/selectors";
-import { generateCaptions } from "@/features/editor/utils/captions";
+import {
+	buildCaptionClips,
+	captionPlacementFromClip,
+} from "@/features/editor/captions/caption-timeline";
+import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
 import { loadFonts } from "@/features/editor/utils/fonts";
 import { safeError } from "../security/credentials";
 import { CAPTION_COPY, friendlyCaptionError } from "@/features/editor/captions/caption-copy";
@@ -57,6 +61,9 @@ export async function runTranscription(
 		const intensity = opts.intensity ?? "medium";
 		const language = opts.language ?? "en";
 		const displayFrom = opts.displayFrom ?? 0;
+		if (!Number.isFinite(wordsPerLine) || !Number.isFinite(displayFrom)) {
+			return { ok: false, error: CAPTION_COPY.failure };
+		}
 
 		const probe = await probeCaptions();
 		if (!probe) {
@@ -86,34 +93,14 @@ export async function runTranscription(
 		if (!result) {
 			return { ok: false, error: CAPTION_COPY.offline };
 		}
-		const allWords = result.layers.flatMap((layer) => layer.words.map((w) => ({
-			word: w.text,
-			start: w.startMs / 1000,
-			end: w.endMs / 1000,
-			confidence: w.score,
-			is_keyword: w.bold,
-			is_power: w.bold,
-		})));
-		if (!allWords.length) {
-			return { ok: false, error: CAPTION_COPY.failure };
+		const wordCount = result.layers.reduce(
+			(count, layer) => count + layer.words.filter((w) => w.text.trim()).length,
+			0,
+		);
+		if (wordCount === 0) {
+			return { ok: false, error: CAPTION_COPY.noSpeech };
 		}
 		const via: TranscribeResult["via"] = "native-whisper";
-
-		const captionsInput = {
-			sourceUrl: file.name,
-			results: {
-				main: {
-					words: allWords.map((w) => ({
-						word: w.word,
-						start: w.start,
-						end: w.end,
-						confidence: w.confidence ?? 1.0,
-						is_keyword: w.is_keyword || w.is_power || false,
-						is_power: w.is_power || false,
-					})),
-				},
-			},
-		};
 
 		const fontInfo = {
 			fontFamily: "Inter-Bold",
@@ -122,27 +109,42 @@ export async function runTranscription(
 			fontSize: 32,
 		};
 
-		const generateOptions = {
-			containerWidth: 800,
-			linesPerCaption: wordsPerLine,
-			parentId: parentClipId ?? "",
-			displayFrom,
-		};
+		// CP-1: same layer-preserving builder the timeline header uses — the
+		// old path flattened layers and re-grouped by count, producing
+		// different captions for the same audio. CP-4: when the parent clip
+		// is on the timeline, its trim/speed define the placement.
+		const stateBefore = engineStore.getState();
+		const parentClip = parentClipId
+			? (stateBefore.clips[parentClipId]
+				?? Object.values(stateBefore.clips).find((c) => c.assetId === parentClipId))
+			: undefined;
+		const placement = parentClip ? captionPlacementFromClip(parentClip) : undefined;
 
 		await loadFonts([{ family: fontInfo.fontFamily, url: fontInfo.fontUrl }]);
-		const captions = generateCaptions(captionsInput, fontInfo, generateOptions);
+		const captions = buildCaptionClips({
+			layers: result.layers,
+			wordsPerLine,
+			timelineOffsetMs: placement?.timelineOffsetMs ?? displayFrom,
+			sourceMapping: placement?.sourceMapping,
+			makeId: nanoid,
+		});
+		if (captions.length === 0) {
+			return { ok: false, error: CAPTION_COPY.noSpeech };
+		}
 
-		let captionCount = 0;
+		// Generated-caption count is reported whether or not placement was
+		// requested; an empty generation already returned ok:false above.
+		let captionCount = captions.length;
 		if (opts.applyToTimeline) {
 			const state = engineStore.getState();
 			const subtitleTracks = selectTracksByGroup("subtitle")(state);
 			let track = subtitleTracks[0];
 			const createCmds: EditorCommand[] = [];
-			const newFrom = Math.min(...captions.map((c) => c.display.from));
-			const newTo = Math.max(...captions.map((c) => c.display.to));
+			const newFrom = Math.min(...captions.map((c) => c.from));
+			const newTo = Math.max(...captions.map((c) => c.to));
 			const staleIds = Object.values(state.clips)
 				.filter((c: any) => c?.type === "caption"
-					&& c.metadata?.generatedCaptionFor
+					&& c.metadata?.generatedCaptionFor?.sourceName === file.name
 					&& c.display?.to > newFrom
 					&& c.display?.from < newTo)
 				.map((c: any) => c.id as string);
@@ -154,19 +156,23 @@ export async function runTranscription(
 			const clipIds: string[] = [];
 			for (const captionItem of captions) {
 				const id = captionItem.id || nanoid();
-				const displayStart =
-					typeof captionItem.display?.from === "number"
-						? captionItem.display.from
-						: displayFrom;
-				const displayEnd =
-					typeof captionItem.display?.to === "number"
-						? captionItem.display.to
-						: displayStart + 2000;
+				const displayStart = captionItem.from;
+				const displayEnd = captionItem.to;
+				// Absolute timeline ms, matching the header path's word shape.
+				const words = captionItem.words.map((w) => ({
+					word: w.word,
+					start: w.startMs,
+					end: w.endMs,
+					is_keyword: w.isKeyword ?? w.isPower,
+					is_power: w.isPower,
+					alignment: w.alignment,
+					timingConfidence: w.timingConfidence,
+				}));
 				const clip: Clip = {
 					id,
 					type: "caption",
 					trackId: track.id,
-					name: captionItem.name || "Caption",
+					name: "Caption",
 					display: { from: displayStart, to: displayEnd },
 					trim: { from: 0, to: displayEnd - displayStart },
 					transform: {
@@ -182,7 +188,12 @@ export async function runTranscription(
 						anchorY: 0.5,
 					},
 					details: {
-						...captionItem.details,
+						text: captionItem.text,
+						fontSize: fontInfo.fontSize,
+						fontFamily: fontInfo.fontFamily,
+						fontUrl: fontInfo.fontUrl,
+						textAlign: "center",
+						words,
 						appearedColor: "#FFFFFF",
 						activeColor: "#A0D83E",
 						activeFillColor: "transparent",
@@ -194,8 +205,9 @@ export async function runTranscription(
 					effectIds: [],
 					keyframeIds: [],
 					metadata: {
-						...captionItem.metadata,
-						words: captionItem.details.words,
+						sourceUrl: file.name,
+						parentId: parentClipId ?? "",
+						words,
 						generatedCaptionFor: { sourceName: file.name },
 					},
 				};
@@ -205,15 +217,20 @@ export async function runTranscription(
 			// One transcription gesture, one ordered native batch: the Rust
 			// reducer declines an ADD_CLIP whose lane does not exist yet, and a
 			// direct engineStore write never reached Rust at all (native preview
-			// rendered no captions while the timeline showed them).
-			void dispatchEditorCommands(createCmds);
-			void dispatchEditorCommand(setSelection(clipIds));
+			// rendered no captions while the timeline showed them). CP-2: the
+			// batch result gates success — in the shell anything but an
+			// explicit native accept is a failure, never ok:true.
+			const applied = await dispatchEditorCommands(createCmds);
+			if (applied !== true && isNativeShell()) {
+				return { ok: false, error: CAPTION_COPY.failure };
+			}
+			await dispatchEditorCommand(setSelection(clipIds));
 			captionCount = clipIds.length;
 		}
 
 		return {
 			ok: true,
-			wordCount: allWords.length,
+			wordCount,
 			captionCount,
 			via,
 			note: "Captions were prepared on your device. Nothing was uploaded.",

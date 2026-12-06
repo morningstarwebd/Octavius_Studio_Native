@@ -562,7 +562,7 @@ export default function Navbar({
         open={historyModalOpen}
         onClose={() => setHistoryModalOpen(false)}
         onVersionSaved={fetchVcsState}
-        projectName={projectName || "cartesia_audio_2026-03-23"}
+        projectName={projectName || "Untitled project"}
       />
       <SaveVersionDialog
         open={saveVersionDialogOpen}

@@ -512,6 +512,152 @@ fn transport_play_arms_a_preroll_behind_preview() {
 
 
 #[test]
+fn non_transport_bump_retargets_armed_preroll_pra06() {
+    // PRA-06 regression: a generation bump that is NOT a transport
+    // boundary (still request, preview configure, mirror) used to DROP
+    // the armed slot, silently abandoning a valid play — reproduced at
+    // cold boot where the first Play after import never promoted. The
+    // bump must re-fence the request at the new identity instead,
+    // preserving the play intent and its original deadline.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(250.0);
+    app.transport_play();
+    let armed = app.playback_preroll.lock().as_ref().cloned().expect("armed");
+
+    app.bump_preview_generation();
+
+    let after = app
+        .playback_preroll
+        .lock()
+        .as_ref()
+        .cloned()
+        .expect("intent must survive a non-transport bump");
+    assert_eq!(armed.time_ms, after.time_ms, "start position unchanged");
+    assert_eq!(armed.started, after.started, "deadline preserved across retarget");
+    assert_eq!(
+        app.preview_generation.load(Ordering::Acquire),
+        after.generation,
+        "retargeted to the bumped generation"
+    );
+    assert_ne!(armed.generation, after.generation);
+    assert_eq!(app.preview_snapshot.revision(), after.revision);
+}
+
+#[test]
+fn still_generation_bump_retargets_armed_preroll_pra06() {
+    // PRA-06 regression: `bump_still_generation` (every still request)
+    // used to clear the slot, so a trailing still racing a fresh play
+    // silently cancelled it. A still is not a transport boundary.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(250.0);
+    app.transport_play();
+    let armed = app.playback_preroll.lock().as_ref().cloned().expect("armed");
+
+    app.bump_still_generation();
+
+    let after = app
+        .playback_preroll
+        .lock()
+        .as_ref()
+        .cloned()
+        .expect("a still must not abandon a pending play");
+    assert_eq!(armed.time_ms, after.time_ms);
+    assert_eq!(armed.started, after.started, "deadline preserved");
+    assert_eq!(app.preview_generation.load(Ordering::Acquire), after.generation);
+}
+
+#[test]
+fn pause_and_seek_supersede_armed_preroll_pra06() {
+    // The split's other half: explicit transport boundaries still clear
+    // the intent immediately (under transport_gate), so promotion can
+    // never resurrect a superseded play.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(250.0);
+    app.transport_play();
+    assert!(app.playback_preroll.lock().is_some(), "armed");
+
+    app.transport_pause();
+    assert!(app.playback_preroll.lock().is_none(), "pause clears the intent");
+    assert!(!app.playback.lock().transport.playing);
+
+    app.transport_play();
+    assert!(app.playback_preroll.lock().is_some(), "re-armed");
+    app.transport_seek(100.0);
+    assert!(app.playback_preroll.lock().is_none(), "seek clears the intent");
+    assert!(!app.playback.lock().transport.playing, "seek-while-prerolling stays paused");
+}
+
+#[test]
+fn play_refusal_reason_only_fires_on_empty_timeline_pra06fu1() {
+    // PRA-06-FU1: the IPC play contract distinguishes refusal (error) from
+    // an armed preroll (paused snapshot) via this one predicate. Empty or
+    // negative content refuses; any positive bound accepts.
+    use crate::state::transport::play_refusal_reason;
+    assert_eq!(Some("play-refused-empty-timeline"), play_refusal_reason(0.0));
+    assert_eq!(Some("play-refused-empty-timeline"), play_refusal_reason(-1.0));
+    assert_eq!(None, play_refusal_reason(0.001));
+    assert_eq!(None, play_refusal_reason(753_067.0));
+}
+
+#[test]
+fn transport_play_checked_refuses_empty_timeline_pra06fu11() {
+    // PRA-06-FU1.1: the refusal is decided by the authoritative gated
+    // operation itself (no command-boundary pre-check to race). Empty
+    // store -> Err; with content -> Ok (arm or immediate play). The
+    // legacy snapshot wrapper keeps its historical behavior for
+    // internal/test callers.
+    let empty = AppState::new();
+    assert_eq!(
+        Err("play-refused-empty-timeline"),
+        empty.transport_play_checked(),
+        "empty timeline must refuse authoritatively"
+    );
+    let legacy = empty.transport_play();
+    assert!(!legacy.playing, "legacy wrapper still returns the paused snapshot");
+
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    let checked = app.transport_play_checked();
+    assert!(checked.is_ok(), "with content, play is accepted: {checked:?}");
+    assert!(!checked.expect("ok").playing, "preview-enabled play arms preroll (paused snapshot)");
+    assert!(app.playback_preroll.lock().is_some(), "preroll armed");
+}
+
+#[test]
+fn drift_action_policy_pra08() {
+    use crate::playback_clock::{drift_action, DriftAction};
+    // 1x: trim inside the window, reseek beyond it (both signs).
+    assert_eq!(DriftAction::Trim, drift_action(1.0, false, 0.0, Some(0.0), true, true, false));
+    assert_eq!(DriftAction::Trim, drift_action(1.0, false, 0.0, Some(-250.0), true, true, false));
+    assert_eq!(DriftAction::Reseek, drift_action(1.0, false, 0.0, Some(250.1), true, true, false));
+    assert_eq!(DriftAction::Reseek, drift_action(1.0, false, 0.0, Some(-1_200.0), true, true, false));
+    // Rate != 1 unmatched (legacy 1x-consuming session): no trim; bounded
+    // reseek only beyond the wider window — no unbounded accumulation.
+    assert_eq!(DriftAction::None, drift_action(2.0, false, 0.0, Some(-999.0), true, true, false));
+    assert_eq!(DriftAction::Reseek, drift_action(2.0, false, 0.0, Some(-1_000.1), true, true, false));
+    assert_eq!(DriftAction::Reseek, drift_action(0.5, false, 0.0, Some(1_500.0), true, true, false));
+    // PRA-08-FU1 Phase B matched rates: conversion bounds drift by
+    // construction, so the 1x trim band applies at every matched rate;
+    // reseek remains only as a gross-divergence safety.
+    assert_eq!(DriftAction::Trim, drift_action(2.0, false, 0.0, Some(-40.0), true, true, true));
+    assert_eq!(DriftAction::Trim, drift_action(0.5, false, 0.0, Some(249.0), true, true, true));
+    assert_eq!(DriftAction::Trim, drift_action(1.5, false, 0.0, Some(0.0), true, true, true));
+    assert_eq!(DriftAction::Reseek, drift_action(2.0, false, 0.0, Some(300.0), true, true, true));
+    // Loop wrap: audio a span ahead of wrapped video reseeks at any rate.
+    assert_eq!(DriftAction::Reseek, drift_action(1.0, true, 15_000.0, Some(14_000.0), true, true, false));
+    assert_eq!(DriftAction::Reseek, drift_action(2.0, true, 15_000.0, Some(8_000.0), true, true, true));
+    // Inside a loop, ordinary small drift still trims at 1x.
+    assert_eq!(DriftAction::Trim, drift_action(1.0, true, 15_000.0, Some(-40.0), true, true, false));
+    // No valid sample: recover only when the session is alive but idle.
+    assert_eq!(DriftAction::Recover, drift_action(1.0, false, 0.0, None, true, false, false));
+    assert_eq!(DriftAction::None, drift_action(1.0, false, 0.0, None, true, true, false));
+    assert_eq!(DriftAction::None, drift_action(1.0, false, 0.0, None, false, false, false));
+}
+
+#[test]
 fn transport_play_arms_from_zero_when_parked_at_the_end() {
     // The arm must replicate the engine's restart-at-end rule: playing
     // from the end boundary rewinds to 0, so the preroll renders frame 0.
@@ -983,7 +1129,14 @@ fn publish_gate_serializes_generation_transitions() {
 }
 
 #[test]
-fn still_generation_bump_invalidates_armed_preroll() {
+fn still_generation_bump_retargets_armed_preroll() {
+    // PRA-06 contract correction: this test previously asserted that a
+    // still bump INVALIDATES (clears) an armed preroll. Runtime evidence
+    // at cold boot showed that clearing silently abandons a valid play
+    // when a trailing still races the preroll window. A still is not a
+    // transport boundary: the intent survives, re-fenced at the new
+    // generation with its deadline preserved (stale-frame protection is
+    // unchanged — readiness/promotion are identity-checked).
     let state = AppState::new();
     let request = PlaybackPreroll {
         generation: 1,
@@ -999,7 +1152,15 @@ fn still_generation_bump_invalidates_armed_preroll() {
         state.preview_generation.load(std::sync::atomic::Ordering::Acquire),
         generation + 1
     );
-    assert!(state.playback_preroll.lock().is_none());
+    let after = state
+        .playback_preroll
+        .lock()
+        .as_ref()
+        .cloned()
+        .expect("a still bump must not abandon a pending play");
+    assert_eq!(generation + 1, after.generation, "retargeted to the bumped generation");
+    assert_eq!(request.started, after.started, "deadline preserved");
+    assert_eq!(request.time_ms, after.time_ms);
 }
 
 #[test]

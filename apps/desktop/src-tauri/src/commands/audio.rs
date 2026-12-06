@@ -59,9 +59,13 @@ pub(crate) async fn octavius_audio_load(state: State<'_, AppState>, assets_dir: 
     // failure are distinguishable from one another at the call site.
     *state.audio_sources.lock() = report;
     crate::resource_telemetry::log_memory_boundary("audio_session_create:before");
+    // PRA-08-FU1 Phase A: priority preparation around the parked playhead;
+    // remaining clips prepare in the background (see AudioSession::create_at).
+    let priority_ms = project.ui.playhead_time;
     let session = tauri::async_runtime::spawn_blocking(move || {
         crate::resource_telemetry::log_memory_boundary("audio_session_create:worker_enter");
-        let result = octavius_playback::audio_session::AudioSession::create(&project, &dir);
+        let result =
+            octavius_playback::audio_session::AudioSession::create_at(&project, &dir, priority_ms);
         crate::resource_telemetry::log_memory_boundary("audio_session_create:worker_exit");
         result
     })
@@ -171,10 +175,18 @@ pub(crate) fn resolve_project_media(
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioSessionInfo {
-    /// Audible clips prepared (muted / unresolvable clips are skipped).
+    /// Audible clip slots registered (muted / unresolvable-at-create clips
+    /// are skipped). PRA-08-FU1 Phase A: includes pending/failed slots.
     pub clip_count: usize,
     /// Playable timeline length in milliseconds.
     pub duration_ms: f64,
+    /// PRA-08-FU1 Phase A: clips ready at install time.
+    pub ready_clips: usize,
+    /// PRA-08-FU1 Phase A: clips still preparing in the background.
+    pub pending_clips: usize,
+    /// PRA-08-FU1 Phase A: clips failed at install time (background
+    /// failures land here later via `octavius_audio_session_prep_stats`).
+    pub failed_clips: usize,
 }
 
 /// Create (or replace) the native audio session for the active project.
@@ -192,15 +204,37 @@ pub(crate) async fn octavius_audio_session_create(
     let audio_seq = state.audio_transition_seq.load(Ordering::Acquire);
     let (project, dir, report) = resolve_project_media(&state, &assets_dir)?;
     let project_id = project.id.clone();
+    // PRA-08-FU1 Phase A: prepare around the live transport position when
+    // playing, else the parked playhead. The session installs as soon as
+    // the priority region is ready; the rest prepares in the background.
+    let priority_ms = {
+        let upper = select_duration(&project);
+        let playback = state.playback.lock();
+        if playback.transport.playing {
+            playback.current_playhead_ms(upper)
+        } else {
+            project.ui.playhead_time
+        }
+    };
     let mut session = tauri::async_runtime::spawn_blocking(move || {
-        octavius_playback::audio_session::AudioSession::create(&project, &dir)
+        octavius_playback::audio_session::AudioSession::create_at(&project, &dir, priority_ms)
     })
     .await
     .map_err(|e| format!("audio session worker failed: {e}"))?
     .map_err(|e| format!("audio session create failed: {e:#}"))?;
+    // PRA-08-FU1 Phase B: initialize worker conversion at the live
+    // transport rate (a project restored at 2x must not start at 1x).
+    {
+        let rate_now = state.playback.lock().transport.playback_rate;
+        session.set_playback_rate(rate_now);
+    }
+    let prep_at_install = session.prep_readiness();
     let info = AudioSessionInfo {
         clip_count: session.clip_count(),
         duration_ms: session.duration_ms(),
+        ready_clips: prep_at_install.ready_clips,
+        pending_clips: prep_at_install.pending_clips,
+        failed_clips: prep_at_install.failed_clips,
     };
     let previous = {
         let _transition = state.transport_gate.lock();
@@ -265,6 +299,9 @@ pub(crate) async fn octavius_audio_session_play(
         None
     };
     if let Some(session) = state.audio_session.lock().as_mut() {
+        // PRA-08-FU1 Phase B: never play at a stale conversion rate.
+        let rate_now = state.playback.lock().transport.playback_rate;
+        session.set_playback_rate(rate_now);
         if let Some(time_ms) = target {
             session.play_at(time_ms);
         } else {
@@ -347,6 +384,17 @@ pub(crate) async fn octavius_audio_session_stats(
 ) -> Result<Option<octavius_playback::audio_session::StreamStats>, String> {
     let guard = state.audio_session.lock();
     Ok(guard.as_ref().map(|s| s.stream_stats()))
+}
+
+/// PRA-08-FU1 Phase A: incremental preparation readiness of the live
+/// session (per-clip pending/preparing/ready/failed). Observable so a
+/// not-yet-prepared clip is never indistinguishable from silence-by-design.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_prep_stats(
+    state: State<'_, AppState>,
+) -> Result<Option<octavius_playback::audio_session::PrepReadiness>, String> {
+    let guard = state.audio_session.lock();
+    Ok(guard.as_ref().map(|s| s.prep_readiness()))
 }
 
 /// Whether a clip (or any clip in the session) is currently re-rendering in Lane B.

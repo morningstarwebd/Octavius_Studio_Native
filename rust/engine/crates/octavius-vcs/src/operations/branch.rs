@@ -95,6 +95,13 @@ pub fn switch_branch(repo: &Repository, target_branch_id: &str) -> io::Result<Op
         None
     };
 
+    // RS-2: decode_project validated relationship closure only. The full
+    // publication gate (adapter validation) must also pass BEFORE HEAD
+    // moves, so an invalid branch head fails closed with refs untouched.
+    if let Some(ref proj) = restored_project {
+        super::validate_publication_gate(proj)?;
+    }
+
     // 2. Only after target project is validated, perform atomic branch switch
     let target_hash = restored_project
         .as_ref()

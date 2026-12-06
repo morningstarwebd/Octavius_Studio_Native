@@ -1,15 +1,30 @@
 /**
  * Caption cues → Octavius timeline carriers.
  *
- * Cues are canonical in `details.recordly.captions.cues` and the caption overlay
- * is the only renderer of caption pixels. A carrier clip exists so a cue can be
- * selected, moved and trimmed with the normal timeline tools; it paints nothing
- * itself. Cue spans are clip-local (the clock the overlay samples), so the
- * carrier's position is the owning recording clip's start plus that span.
+ * Cues are canonical in `details.recordly.captions.cues`. IMPORTANT (CP-5):
+ * no production path renders Recordly caption pixels today — the Rust
+ * `RecordlyClipData` does not model captions, the TS preview has no overlay
+ * caller for `buildActiveCaptionLayout`, and the carriers built here are
+ * transparent by design. Cues/styling are therefore preserved project data
+ * plus .srt/.vtt sidecar output only; nothing may claim they are visible
+ * in preview or export until an overlay renderer ships.
+ * `RECORDLY_CAPTION_OVERLAY_RENDERED` below is the single flag for that
+ * fact — flip it only together with the renderer that paints the cues.
+ * A carrier clip exists so a cue can be selected, moved and trimmed with
+ * the normal timeline tools; it paints nothing itself. Cue spans are
+ * clip-local, so the carrier's position is the owning recording clip's
+ * start plus that span.
  */
 
 import type { Clip } from "../engine/engine-core";
 import type { CaptionCue } from "./types";
+
+/**
+ * False until a production preview/export path actually paints Recordly
+ * caption cues (CP-5). UI copy must read this rather than implying
+ * visibility.
+ */
+export const RECORDLY_CAPTION_OVERLAY_RENDERED = false;
 
 export const CAPTION_CARRIER_TYPE = "shape" as const;
 export const CAPTION_CARRIER_DETAILS_KEY = "recordlyCaptionId";

@@ -31,6 +31,7 @@ import {
   resolveLiveTrackInfo,
   resolveTimelineContent,
 } from "./timeline-drop-helpers";
+import { resolveDropDestination } from "./new-track-drop-resolver";
 
 interface PrepareMediaDropParams {
   e: React.DragEvent;
@@ -73,17 +74,58 @@ export function prepareMediaDrop({
   };
 
   const timelineElement = e.currentTarget as HTMLElement;
-  const liveTrackInfo = resolveLiveTrackInfo(
-    e.clientY,
-    e.target,
-    timelineElement,
-    engineStore.getState().tracks,
-    displayTracks,
-    segmentHeights,
+  // PRA-05 D2: the drop destination comes from the SAME authoritative
+  // resolver as hover preview (resolveDropDestination over real tracks
+  // only). The preview strip is an overlay and never participates: element
+  // hit-testing supplies the real-lane hit, geometry supplies only the
+  // external new-track bands. Drop X/time below is unchanged.
+  const scrollContainer = (
+    timelineElement.matches?.("[data-timeline]")
+      ? timelineElement
+      : timelineElement.querySelector("[data-timeline]")
+  ) as HTMLElement | null;
+  const rectEl = scrollContainer ?? timelineElement;
+  const scRect =
+    typeof rectEl?.getBoundingClientRect === "function"
+      ? rectEl.getBoundingClientRect()
+      : null;
+  const relativeY = scRect
+    ? e.clientY - scRect.top + (scrollContainer?.scrollTop ?? 0)
+    : null;
+  // Same hit source hover preview uses (element hit-test, then geometry
+  // fallback) so element and geometry results cannot diverge (§4.4) —
+  // e.g. drops landing on a clip element still resolve to its lane.
+  const elementHitId =
+    resolveLiveTrackInfo(
+      e.clientY,
+      e.target,
+      timelineElement,
+      engineStore.getState().tracks,
+      displayTracks,
+      segmentHeights,
+    )?.trackId ?? null;
+  const realTracks = Object.values(engineStore.getState().tracks).filter(
+    (t: any) => t.id !== PREVIEW_TRACK_ID,
   );
-  let effectiveTargetTrackId: string | null = liveTrackInfo?.trackId ?? null;
+  const destination = resolveDropDestination({
+    fileGroup: deriveFileTypeGroup(fileType),
+    hitTrackId: elementHitId,
+    relativeY,
+    tracks: realTracks as any,
+    segmentHeights,
+  });
+  let effectiveTargetTrackId: string | null =
+    destination.kind === "lane"
+      ? destination.trackId
+      : destination.kind === "new-track"
+        ? PREVIEW_TRACK_ID
+        : null;
   let effectiveTargetTrackGroup =
-    liveTrackInfo?.trackGroup ?? getTrackGroupForFileType(fileType);
+    destination.kind === "lane"
+      ? destination.trackGroup
+      : destination.kind === "new-track"
+        ? destination.group
+        : getTrackGroupForFileType(fileType);
   const isPreviewDrop = effectiveTargetTrackId === PREVIEW_TRACK_ID;
   let createdPreviewTrackId: string | null = null;
 

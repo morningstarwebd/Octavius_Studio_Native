@@ -15,6 +15,7 @@ import { requiresApproval } from "./approval-policy";
 import { needsInputResult } from "./preconditions";
 import { SILENCE_INTENSITIES } from "./silence-modes";
 import { near, verifyPostcondition } from "./verification";
+import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
 
 const INTENSITIES = SILENCE_INTENSITIES;
 const LANGS = ["hi", "en", "hinglish"] as const;
@@ -239,10 +240,25 @@ export function buildAITools() {
         // Wrap the multi-cut ripple so the entire silence removal is a single
         // undoable operation.
         engineStore.beginBatch();
+        let applied: boolean | null;
         try {
-          applyAutoCutSilence(clip as never, cutPlan, engineStore);
+          // AX-2: await the cut and honor its outcome instead of discarding
+          // it while endBatch races the async native leg. `null` with zero
+          // planned cuts is a legitimate no-op; declined/failed is not.
+          applied = await applyAutoCutSilence(clip as never, cutPlan, engineStore);
         } finally {
           engineStore.endBatch();
+        }
+        if (
+          isNativeShell() &&
+          (applied === false || (applied === null && cutPlan.cutCount > 0))
+        ) {
+          return {
+            ok: false,
+            verified: false,
+            error: "Silence cut was not applied by the native store.",
+            clipId: clip.id,
+          };
         }
         // INVARIANT I: verify by RE-READING state, never by declaration.
         const after = engineStore.getState().clips[clip.id];

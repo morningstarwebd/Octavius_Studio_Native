@@ -174,7 +174,9 @@ export const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
         effect: {
           id: newEffectId(preset.effectKind),
           kind: preset.effectKind,
-          params: { ...preset.params },
+          // FX-2: deep-clone — nested-section presets (Lumetri) must not
+          // share object identity with the stored preset.
+          params: JSON.parse(JSON.stringify(preset.params)),
           enabled: true,
         },
       },

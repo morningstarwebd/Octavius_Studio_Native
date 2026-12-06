@@ -61,9 +61,15 @@ export function createPending(
 	input: Omit<PendingTask, "id" | "createdAt">,
 ): PendingTask {
 	const task: PendingTask = { ...input, id: genId(), createdAt: Date.now() };
-	// One live question per run: a newer ask supersedes an older one.
-	const prior = byRun.get(task.runId);
-	if (prior) byId.delete(prior.id);
+	// One live question per conversation (P0-3): the agent's visible
+	// question is singular, and the user's answer arrives in a NEW run
+	// whose id never matches the run that asked — keying liveness by run
+	// (the old invariant) made resume unreachable. A newer ask therefore
+	// supersedes EVERY live pending, not just same-run ones, so
+	// getLatestPending() is unambiguous and stale questions cannot
+	// resurrect after the conversation has moved on.
+	byRun.clear();
+	byId.clear();
 	byRun.set(task.runId, task);
 	byId.set(task.id, task);
 	return task;
@@ -72,6 +78,17 @@ export function createPending(
 export function getPendingForRun(runId: string | null): PendingTask | null {
 	if (!runId) return null;
 	return byRun.get(runId) ?? null;
+}
+
+/**
+ * The conversation's live pending question, regardless of which run asked
+ * it. This is the lookup prepareStep must use: the answer is sent as a new
+ * run (new run id), so a per-run lookup can never find the question.
+ */
+export function getLatestPending(): PendingTask | null {
+	let latest: PendingTask | null = null;
+	for (const task of byId.values()) latest = task;
+	return latest;
 }
 
 export function getPendingById(id: string): PendingTask | null {

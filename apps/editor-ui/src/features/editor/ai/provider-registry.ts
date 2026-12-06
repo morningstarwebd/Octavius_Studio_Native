@@ -282,6 +282,21 @@ export interface AgentProbeResult {
  * A passing result proves Agent X can complete a tool loop, not just that
  * the provider credential works (which is all `testConnection` proves).
  */
+/** AX-8: a promise that rejects when the signal aborts (probe race). */
+function abortRejection(signal: AbortSignal): Promise<never> {
+	return new Promise((_, reject) => {
+		if (signal.aborted) {
+			reject(new DOMException("Aborted", "AbortError"));
+			return;
+		}
+		signal.addEventListener(
+			"abort",
+			() => reject(new DOMException("Aborted", "AbortError")),
+			{ once: true },
+		);
+	});
+}
+
 export async function probeAgentPath(
 	cfg: AIConnectionConfig,
 	signal?: AbortSignal,
@@ -299,8 +314,16 @@ export async function probeAgentPath(
 
 	let report: GatewayAgentProbeReport | null;
 	try {
-		report = await gatewayAgentProbe(cfg.id, cfg.model, cfg.baseUrl, transport);
+		const probing = gatewayAgentProbe(cfg.id, cfg.model, cfg.baseUrl, transport);
+		// AX-8: the probe is two full provider round-trips; without this race
+		// a Stop during prepareStep could not interrupt it. The underlying
+		// invoke is not abortable from here (the race frees the caller; the
+		// Rust-side stream keeps its own bounded budgets and finishes alone).
+		report = signal
+			? await Promise.race([probing, abortRejection(signal)])
+			: await probing;
 	} catch (err) {
+		if (signal?.aborted) return { ok: false, error: "Cancelled." };
 		return { ok: false, error: safeErrorMessage(err) };
 	}
 	if (!report) {
@@ -396,12 +419,13 @@ export interface AgentPathProbeDeps {
 export async function ensureAgentPathProbed(
 	cfg: AIConnectionConfig,
 	deps: AgentPathProbeDeps = {},
+	signal?: AbortSignal,
 ): Promise<boolean> {
 	const cached = getToolSupport(cfg.id, cfg.model);
 	if (cached !== null) return cached;
 
 	const probe = deps.probe ?? probeAgentPath;
-	const res = await probe(cfg);
+	const res = await probe(cfg, signal);
 
 	if (!res.steps?.stream) {
 		throw new Error(

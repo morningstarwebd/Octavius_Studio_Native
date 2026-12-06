@@ -15,7 +15,9 @@ import { millisecondsToHHMMSS } from "../utils/format";
 import { useEngineSelector } from "../engine/engine-provider";
 import { selectAllClips } from "../engine/selectors";
 import { engineStore, createTrack, nanoid, type Clip, type EditorCommand } from "../engine/engine-core";
-import { dispatchEditorCommands } from "../bridge/dispatch-facade";
+import { dispatchEditorCommand, dispatchEditorCommands } from "../bridge/dispatch-facade";
+import { speedFactorFromDetails } from "../captions/caption-timeline";
+import { isNativeShell } from "../bridge/native-event-bridge";
 import { addTrack, addClip, setSelection, setPlayhead } from "../engine/commands";
 import { selectTracksByGroup } from "../engine/selectors";
 import { driveNativeTransport } from "../player/native-transport-driver";
@@ -40,6 +42,7 @@ export const Captions = () => {
   >({});
   const [mediaTrackItems, setMediaTrackItems] = useState<ITrackItem[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
 
   useEffect(() => {
     const mediaTrackItems = fetchMediaTrackItems(trackItemsMap);
@@ -67,6 +70,7 @@ export const Captions = () => {
 
   const createCaptions = async (selectedMedia: string) => {
     setIsGenerating(true);
+    setGenerationError(null);
     try {
       const trackItem = mediaTrackItems.find(
         (m) => m.details.src === selectedMedia
@@ -87,7 +91,17 @@ export const Captions = () => {
         containerWidth: 800,
         linesPerCaption: 1,
         parentId: trackItem.id,
-        displayFrom: trackItem.display.from
+        displayFrom: trackItem.display.from,
+        // CP-4: place through the parent clip's trim/speed, not just its
+        // timeline position.
+        sourceTrimFromMs: trackItem.trim?.from ?? 0,
+        ...(trackItem.trim && trackItem.trim.to > trackItem.trim.from
+          ? { sourceTrimToMs: trackItem.trim.to }
+          : {}),
+        sourceSpeedFactor: speedFactorFromDetails(
+          (trackItem.details ?? {}) as Record<string, unknown>
+        ),
+        reverse: (trackItem.details as Record<string, unknown> | undefined)?.reverse === true,
       };
 
       await loadFonts([{ family: fontInfo.fontFamily, url: fontInfo.fontUrl }]);
@@ -96,6 +110,9 @@ export const Captions = () => {
         fontInfo,
         options
       );
+      if (captions.length === 0) {
+        throw new Error("No captions could be built from the transcription.");
+      }
 
       const playheadTime = engineStore.getState().ui?.playheadTime ?? 0;
       const state = engineStore.getState();
@@ -136,10 +153,15 @@ export const Captions = () => {
       // reducer declines an ADD_CLIP whose lane does not exist yet, and a
       // direct engineStore write never reached Rust at all — the native
       // preview rendered no captions while the timeline showed them.
-      void dispatchEditorCommands(createCmds);
-      engineStore.dispatch(setSelection(clipIds));
+      // CP-2: a declined batch in the shell is a visible failure, not silence.
+      const applied = await dispatchEditorCommands(createCmds);
+      if (applied !== true && isNativeShell()) {
+        throw new Error("We couldn't finish your captions. Please try again.");
+      }
+      await dispatchEditorCommand(setSelection(clipIds));
     } catch (error) {
       console.error("Error generating captions:", error instanceof Error ? error.message : String(error));
+      setGenerationError(error instanceof Error ? error.message : String(error));
     } finally {
       setIsGenerating(false);
     }
@@ -147,6 +169,14 @@ export const Captions = () => {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
+      {generationError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+        >
+          {generationError}
+        </div>
+      )}
       {mediaTrackItems.length === 0 ? (
         <EmptyMediaTrackItems />
       ) : (

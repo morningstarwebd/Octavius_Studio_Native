@@ -27,6 +27,7 @@ import assert from "node:assert/strict";
 import {
 	createEditorBatchDispatcher,
 	createEditorDispatcher,
+	drainPendingNativeDispatches,
 	type LocalDispatch,
 	type FacadeDeps,
 } from "../src/features/editor/bridge/dispatch-facade";
@@ -581,4 +582,30 @@ test("batch: without a batch seam the commands still go natively, in order", asy
 		["dispatch:ADD_TRACK", "dispatch:ADD_CLIP"],
 		"order is the load-bearing property; the envelope degrades gracefully",
 	);
+});
+
+test("AX-1: drainPendingNativeDispatches confirms applied legs and flags declines", async () => {
+	// Applied leg (fire-and-forget, as AI tools dispatch): drain confirms.
+	const applied = makeDeps({ nativeResult: true });
+	const dispatchOk = createEditorDispatcher(makeLocal([]), applied.deps);
+	void dispatchOk(updateTransition("tr-ax1-ok", { durationMs: 100 }));
+	assert.equal(
+		await drainPendingNativeDispatches(),
+		true,
+		"an applied native leg must confirm",
+	);
+
+	// Declined leg: drain must FAIL so the envelope can override the
+	// tool's hardcoded ok/verified claim instead of reporting "Done ✓".
+	const declined = makeDeps({ nativeResult: false });
+	const dispatchBad = createEditorDispatcher(makeLocal([]), declined.deps);
+	void dispatchBad(updateTransition("tr-ax1-bad", { durationMs: 100 }));
+	assert.equal(
+		await drainPendingNativeDispatches(),
+		false,
+		"a declined native leg must fail the drain",
+	);
+
+	// Nothing pending: trivially true (off-shell tools are unaffected).
+	assert.equal(await drainPendingNativeDispatches(), true);
 });

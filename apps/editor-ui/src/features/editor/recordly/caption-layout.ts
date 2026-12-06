@@ -186,8 +186,14 @@ export function getVisibleCaptionPageIndex(
 	timeMs: number,
 ): number {
 	for (let index = 0; index < pages.length; index += 1) {
-		if (timeMs >= pages[index].startMs && timeMs <= pages[index].endMs)
-			return index;
+		const page = pages[index];
+		// Half-open intervals: a page boundary (`endMs` of one page ==
+		// `startMs` of the next, set in buildCaptionPages) belongs to the
+		// NEXT page. The last page keeps an inclusive end so the final
+		// instant of the cue still resolves inside its page.
+		const isLast = index === pages.length - 1;
+		const withinEnd = isLast ? timeMs <= page.endMs : timeMs < page.endMs;
+		if (timeMs >= page.startMs && withinEnd) return index;
 	}
 	return -1;
 }
@@ -264,7 +270,12 @@ export function buildActiveCaptionLayout(options: {
 		lines,
 		words,
 		maxRows,
-		hasWordTimings: true,
+		// Real aggregate: only when every word carries genuine timing do
+		// page windows come from word times; otherwise buildCaptionPages'
+		// proportional branch distributes the cue by word count. (This was
+		// hardcoded `true`, leaving that branch dead and giving untimed
+		// cues page windows from synthesized per-word slots.)
+		hasWordTimings: words.every((word) => word.hasRealTiming),
 		cue: {
 			id: sourceWords[0].cueId,
 			startMs: sourceWords[0].startMs,

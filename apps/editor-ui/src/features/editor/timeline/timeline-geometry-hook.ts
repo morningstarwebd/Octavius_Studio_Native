@@ -6,7 +6,6 @@
 
 import { useMemo } from "react";
 import { getTrackGroup, type Clip } from "../engine/engine-core";
-import { PREVIEW_TRACK_ID } from "./new-track-drop-resolver";
 import { getTrackGroups, GROUP_SEPARATOR_HEIGHT } from "./timeline-drop-helpers";
 
 interface UseTimelineGeometryParams {
@@ -30,45 +29,12 @@ export function useTimelineGeometry({
   sequenceDuration,
   pixelsPerMs,
 }: UseTimelineGeometryParams) {
-  const displayTracks = useMemo(() => {
-    const wants = previewState.active || previewState.collapsing || previewState.affordance != null;
-    if (!wants) return tracks;
-    // Premiere placement:
-    //   video ghost → on top of the video stack (ascending order; lanes render reversed)
-    //   audio ghost → BELOW the audio stack (audio grows downward)
-    // Lanes render in `getTrackGroups` order, which reverses non-audio groups
-    // (visual tracks grow upward). Video: splice after the last video lane
-    // (reversed walk then paints it on top). Audio: splice after the last
-    // audio lane (unreversed walk then paints it below).
-    const kind: "video" | "audio" = (previewState.trackGroup ?? "video") as "video" | "audio";
-    const virtualLane: any = {
-      id: PREVIEW_TRACK_ID,
-      type: kind,
-      group: kind,
-      name: previewState.identity?.name ?? (kind === "audio" ? "A?" : "V?"),
-      locked: false,
-    };
-    const out = [...tracks];
-    const anchorGroup = kind === "audio" ? "audio" : "video";
-    let lastAnchorIdx = -1;
-    for (let i = 0; i < out.length; i++) {
-      if (getTrackGroup(out[i]) === anchorGroup) lastAnchorIdx = i;
-    }
-    if (lastAnchorIdx >= 0) {
-      out.splice(lastAnchorIdx + 1, 0, virtualLane);
-    } else if (kind === "audio") {
-      // No audio lanes yet — append the audio ghost below the video/text/
-      // subtitle stack, right where audio would render.
-      let lastVideoIdx = -1;
-      for (let i = 0; i < out.length; i++) {
-        if (getTrackGroup(out[i]) === "video") lastVideoIdx = i;
-      }
-      out.splice(lastVideoIdx >= 0 ? lastVideoIdx + 1 : out.length, 0, virtualLane);
-    } else {
-      out.unshift(virtualLane);
-    }
-    return out;
-  }, [tracks, previewState.active, previewState.collapsing, previewState.affordance, previewState.identity, previewState.trackGroup]);
+  // PRA-05 D1/D2: displayTracks are REAL tracks only. The new-track
+  // preview strip renders as an absolute overlay (timeline-tracks-layer),
+  // never as an in-flow virtual lane — inserting it used to shift every
+  // lane down 36px mid-drag, moving the pointer's intended target.
+  void previewState;
+  const displayTracks = tracks;
 
   const timelineInnerHeight = useMemo(() => {
     let total = 0;

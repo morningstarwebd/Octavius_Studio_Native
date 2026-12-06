@@ -44,6 +44,12 @@ pub fn restore_version(
         return Ok(project);
     }
 
+    // RS-2: the in-place restore below publishes refs WITHOUT going
+    // through save_version, so the publication gate must run here too.
+    // An invalid historical snapshot fails closed (nothing staged or
+    // published); a snapshot satisfying current rules restores as before.
+    super::validate_publication_gate(&project)?;
+
     let (canonical_bytes, snapshot_hash) = crate::canonical::canonicalize_project(&project)
         .map(|(b, h)| (b, h))
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -120,6 +126,10 @@ pub fn rollback_branch(
     let target_project = target_snapshot.decode_project()?;
     let (target_bytes, target_hash) = crate::canonical::canonicalize_project(&target_project)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    // RS-2: rollback publishes refs directly — gate the target snapshot
+    // before any mutation, exactly like a fresh save would.
+    super::validate_publication_gate(&target_project)?;
 
     if current_head == target_commit_id {
         return Err(io::Error::new(

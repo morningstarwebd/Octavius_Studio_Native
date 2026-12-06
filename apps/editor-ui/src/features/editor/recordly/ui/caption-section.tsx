@@ -117,6 +117,18 @@ export const CaptionSection: React.FC<{ bridge: RecordlyClipBridge }> = ({
 			active={settings.enabled}
 			onToggleActive={(next) => setSettings({ enabled: next })}
 		>
+			{/* CP-5: honest unsupported state — cues/settings are saved
+			    project data and exportable as sidecars, but no preview or
+			    export renderer paints them yet. The controls below edit
+			    that saved data; they must not be read as visible output. */}
+			<div
+				role="status"
+				className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200"
+			>
+				Caption overlays aren’t rendered in preview or export yet. Cues
+				are saved with the project and can be downloaded below as
+				.srt/.vtt; styling changes won’t appear on screen for now.
+			</div>
 			<div className="flex items-center justify-between gap-2">
 				<span className="text-[10px] text-muted-foreground">
 					{cues.length} cue{cues.length === 1 ? "" : "s"} ·{" "}

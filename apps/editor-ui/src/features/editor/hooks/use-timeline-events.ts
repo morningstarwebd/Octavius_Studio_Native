@@ -16,7 +16,7 @@ import { engineStore } from "../engine/engine-core";
 import { onPlayerEvent } from "./player-bus";
 import { setPlaying } from "../engine/commands";
 import { pushLivePlayhead, flushLivePlayhead } from "../player/live-playhead";
-import { driveNativeTransport, isNativeTransportDriving } from "../player/native-transport-driver";
+import { driveNativeTransport, isNativeTransportDriving, isNativeTransportPlayPending } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { createEditorDispatcher } from "../bridge/dispatch-facade";
 
@@ -69,8 +69,14 @@ const useTimelineEvents = (): void => {
             type: "toggle",
             currentlyPlaying: engineStore.getState().ui?.isPlaying ?? false,
           });
+          // PRA-06: the audio leg must follow the same pending-aware
+          // decision as the transport leg (which converts toggle→pause
+          // during preroll) — branching on store isPlaying alone started
+          // audio while the transport correctly paused.
           driveNativeAudio(
-            engineStore.getState().ui?.isPlaying ? { type: "pause" } : { type: "play" },
+            engineStore.getState().ui?.isPlaying || isNativeTransportPlayPending()
+              ? { type: "pause" }
+              : { type: "play" },
           );
           break;
         case "SEEK_BY_FRAMES": {

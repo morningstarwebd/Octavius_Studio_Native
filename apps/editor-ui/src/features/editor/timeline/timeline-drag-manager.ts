@@ -21,6 +21,8 @@ import {
   computeNewVideoTrackIdentity,
   computeNewAudioTrackIdentity,
   deriveFileTypeGroup,
+  resolveDropDestination,
+  type DropDestination,
 } from "./new-track-drop-resolver";
 import { trackPreviewManager } from "./track-preview-manager";
 import {
@@ -41,10 +43,10 @@ export function resolveDragTargetLane(
   pixelsPerMs: number,
   newStart: number,
   displayTracks?: any[],
-): { moveLane: string | undefined; isPreview: boolean } {
-  // Zero layout reads per frame: walk the (already laid out) display track
-  // geometry arithmetically. The list includes the virtual new-track lane
-  // when the affordance is open, so strip hits resolve geometrically.
+): { moveLane: string | undefined; isPreview: boolean; destination: DropDestination } {
+  // Walk the (already laid out) display track geometry arithmetically.
+  // displayTracks are REAL tracks only (PRA-05): the preview strip is an
+  // overlay and never participates in destination geometry.
   const timelineElement = timelineRef.current;
   const hit = timelineElement
     ? detectTrackFromMousePosition(pointer.y, timelineElement, displayTracks ?? tracks, segmentHeights)
@@ -52,7 +54,19 @@ export function resolveDragTargetLane(
   const detectedTrackId: string | null = hit?.trackId ?? null;
 
   const clipGroup = deriveFileTypeGroup(clip.type);
-  const isOverVirtualLane = detectedTrackId === PREVIEW_TRACK_ID;
+  // PRA-05 D2: internal drags resolve through the SAME authoritative
+  // destination contract as media drops (real lane hit wins; only the
+  // strictly external band beyond a stack edge requests a new track).
+  const rect = timelineElement?.getBoundingClientRect();
+  const relativeY = rect ? pointer.y - rect.top + (timelineElement?.scrollTop ?? 0) : null;
+  const destination = resolveDropDestination({
+    fileGroup: clipGroup,
+    hitTrackId: detectedTrackId,
+    relativeY,
+    tracks,
+    segmentHeights,
+  });
+  const isOverVirtualLane = destination.kind === "new-track";
 
   // Track creation arms ONLY while the pointer is over the new-track
   // affordance lane itself. Real lanes, clips on them and arbitrary
@@ -95,7 +109,7 @@ export function resolveDragTargetLane(
     }
   }
 
-  return { moveLane, isPreview: previewActiveNow };
+  return { moveLane, isPreview: previewActiveNow, destination };
 }
 
 /**

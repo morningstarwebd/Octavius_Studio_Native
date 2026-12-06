@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import type { MediaDragPayload } from "@/components/shared/media-drop-contract";
-import { PREVIEW_TRACK_ID } from "../timeline/new-track-drop-resolver";
+import { PREVIEW_TRACK_ID, PUSH_ZONE_HALF_PX } from "../timeline/new-track-drop-resolver";
 
 export type { MediaDragPayload };
 
@@ -218,6 +218,26 @@ class PointerMediaDragSession {
     }
     const timeline = element?.closest?.(TIMELINE_DROP_SELECTOR) ?? null;
     if (!timeline) {
+      // PRA-05 D1: the intentional new-video-track band lies strictly
+      // ABOVE the lane stack — for a topmost video group that is the
+      // ruler row above the scrollport (`relativeY ∈ [top − 28, top)`).
+      // Extend the timeline zone over that external band (same width as
+      // PUSH_ZONE_HALF_PX) so the gesture can arm AND commit through the
+      // one authoritative resolver; no lane is involved, so no existing
+      // lane interior can be captured by this extension.
+      if (typeof document !== "undefined" && typeof document.querySelector === "function") {
+        const timelineEl = document.querySelector(TIMELINE_DROP_SELECTOR) as HTMLElement | null;
+        const rect = timelineEl?.getBoundingClientRect?.();
+        if (
+          rect &&
+          x >= rect.left &&
+          x <= rect.right &&
+          y >= rect.top - PUSH_ZONE_HALF_PX &&
+          y < rect.top
+        ) {
+          return { zone: "timeline", trackId: null, x, y };
+        }
+      }
       return { zone: null, trackId: null, x, y };
     }
     const lane = element?.closest?.(TRACK_LANE_SELECTOR) ?? null;

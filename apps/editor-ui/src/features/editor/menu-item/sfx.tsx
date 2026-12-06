@@ -6,16 +6,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { debounce } from "lodash";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-
-const ADD_AUDIO = "ADD_AUDIO";
-
-const dispatch = (key: string, payload: { payload?: unknown; options?: unknown }) => {
-  console.log("dispatch", key, payload);
-};
-
-const generateId = () => {
-  return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-};
+import { showEditorNotice } from "../editor-notice";
+import { addEditorSoundEffect } from "./sfx-add";
 
 interface IAudio {
   id?: string;
@@ -97,13 +89,24 @@ export function SFX() {
     fetchSFX("");
   }, []);
 
-  const handleAddAudio = (payload: Partial<IAudio>) => {
-    payload.id = generateId();
-    console.log(payload);
-    dispatch(ADD_AUDIO, {
-      payload,
-      options: {}
-    });
+  // U2: previously this dispatched to a console.log-only stub — clicking
+  // a sound effect did nothing at all. Now it ingests through the shared
+  // timeline path (same as the music panel) and reports honestly.
+  const handleAddAudio = async (payload: Partial<IAudio>) => {
+    const result = await addEditorSoundEffect(payload);
+    if (result.ok) {
+      showEditorNotice(`Added "${result.name}" to the timeline.`);
+    } else {
+      showEditorNotice(
+        `Could not add "${payload.name ?? "sound effect"}": ${result.error}`,
+      );
+    }
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery("");
+    setPage(1);
+    void fetchSFX("", 1);
   };
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const query = e.target.value;
@@ -154,7 +157,7 @@ export function SFX() {
           <Button
             size="sm"
             variant="outline"
-            // onClick={handleClearSearch}
+            onClick={handleClearSearch}
             disabled={isLoading}
           >
             Clear

@@ -75,10 +75,12 @@ fn hydrate_and_broadcast(
 
 /// Durable write of the authoritative project file.
 ///
-/// This is the single choke point for all six VCS publication paths. It
-/// returns `Err` BEFORE the caller hydrates the store, advances
-/// `saved_revision` or emits a success event, so a failed write can never be
-/// reported as a successful restore/merge/revert.
+/// This is the choke point for the VCS publication paths that persist the
+/// user file (save-version, restore, combine, rollback, recover, delta
+/// revert/cherry-pick, switch, resolve/abandon conflict). It returns `Err`
+/// BEFORE the caller hydrates the store, advances `saved_revision` or
+/// emits a success event, so a failed write can never be reported as a
+/// successful restore/merge/revert/switch.
 pub(crate) fn persist_project_file(
     state: &AppState,
     project: &octavius_core::model::Project,
@@ -143,14 +145,12 @@ pub(crate) fn octavius_vcs_save_version(
         (store.project.clone(), store.revision())
     };
 
-    // 1. Write the authoritative bare JSON project file if path is established
-    let proj_path = state.current_project_path.lock().clone();
-    if let Some(ref path) = proj_path {
-        let bytes = encode_project_file(&project).map_err(|e| format!("{e:#}"))?;
-        atomic_write(path, &bytes).map_err(|e| format!("{e:#}"))?;
-    }
+    // RS-4: the user project file is written ONLY after the engine has
+    // accepted the version (publication gate included, inside
+    // `save_version`). Previously the file was overwritten first, so a
+    // gate rejection left the invalid project on disk as the user's file.
 
-    // 2. Format commit message
+    // 1. Format commit message
     let combined_message = match (message, description) {
         (Some(m), Some(d)) if !d.trim().is_empty() => Some(format!("{m}\n\n{d}")),
         (Some(m), _) => Some(m),
@@ -158,12 +158,14 @@ pub(crate) fn octavius_vcs_save_version(
         _ => None,
     };
 
-    // 3. Decode thumbnail if provided
+    // 2. Decode thumbnail if provided
     let thumb_bytes = thumbnail_base64
         .as_deref()
         .and_then(|b64| base64::engine::general_purpose::STANDARD.decode(b64).ok());
 
-    // 4. Save Version via VCS Engine
+    // 3. Save Version via VCS Engine (publication gate runs inside,
+    // before the transaction opens — a rejection here has written
+    // nothing anywhere).
     let res = engine
         .save_version(
             &project,
@@ -172,6 +174,20 @@ pub(crate) fn octavius_vcs_save_version(
             thumb_bytes.as_deref(),
         )
         .map_err(|e| format!("{e:#}"))?;
+
+    // 4. Persist the user project file (RS-4). If this fails, the version
+    // IS committed but the file is stale — report that distinction
+    // explicitly and leave `saved_revision` unadvanced (below) so the
+    // dirty state stays truthful instead of pretending either full
+    // success or full failure.
+    if let Err(e) = persist_project_file(&state, &project) {
+        return Err(format!(
+            "Version {} was saved to history, but writing your project file failed: {e}. \
+             The version exists in history (reopen it to recover); your project file still \
+             contains the previous state. Fix the file problem and save again.",
+            res.commit_id
+        ));
+    }
 
     // 5. Synchronize saved revision
     state.saved_revision.store(revision, Ordering::SeqCst);
@@ -236,6 +252,20 @@ pub(crate) fn octavius_vcs_switch_branch(
     state: State<'_, AppState>,
     target_branch_id: String,
 ) -> Result<Option<serde_json::Value>, String> {
+    // Fail closed on a dirty working tree: switching replaces the live
+    // project, so edits that exist only in the store / plain-saved file
+    // would be lost without a trace. The user must save a version (or
+    // explicitly discard) first. `is_dirty` derives exactly this way in
+    // the state report above (current_revision != saved_revision).
+    let current_revision = state.store.lock().revision();
+    let saved_revision = state.saved_revision.load(Ordering::SeqCst);
+    if current_revision != saved_revision {
+        return Err(
+            "Unsaved changes: save a version before switching branches \
+             (a plain file save does not version your work)"
+                .into(),
+        );
+    }
     let engine = state.ensure_vcs_engine()?;
     let restored = engine
         .switch_branch(&target_branch_id)
@@ -243,6 +273,21 @@ pub(crate) fn octavius_vcs_switch_branch(
 
     match restored {
         Some(project) => {
+            // RS-3: persist the user file BEFORE hydrating the store, so
+            // the file matches the branch being switched to. Previously
+            // only the VCS working file was materialized: a reopen loaded
+            // the previous branch's content from the user file, and a
+            // later save could commit it onto the new HEAD. The engine
+            // has already moved HEAD — if this write fails, report that
+            // partial state explicitly and leave the live store untouched.
+            if let Err(e) = persist_project_file(&state, &project) {
+                return Err(format!(
+                    "Switched branch in history, but writing your project file failed: {e}. \
+                     Your project file still contains the previous branch's state; \
+                     reopen the switched version to recover, or switch again after \
+                     fixing the file problem."
+                ));
+            }
             let json = hydrate_and_broadcast(&app, &state, project)?;
             let rev = state.store.lock().revision();
             state.saved_revision.store(rev, Ordering::SeqCst);
@@ -500,13 +545,22 @@ pub(crate) fn octavius_vcs_recover_candidate(
     let loaded = decode(&bytes).map_err(|e| format!("Failed to decode project snapshot: {e:#}"))?;
     let project = loaded.project;
 
+    // RS-2: recovery loads untrusted snapshot bytes into live state —
+    // run the full publication gate before persisting or hydrating. On
+    // rejection the session directory is preserved (cleanup below is
+    // never reached), so the candidate stays available for inspection.
+    octavius_vcs::VcsOperations::validate_publication_gate(&project)
+        .map_err(|e| format!("{e:#}"))?;
+
     // Persist before mutating live state: never report success on a failed write.
     persist_project_file(&state, &project)?;
 
     let json = hydrate_and_broadcast(&app, &state, project)?;
 
-    let rev = state.store.lock().revision();
-    state.saved_revision.store(rev, Ordering::SeqCst);
+    // Deliberately do NOT advance `saved_revision`: recovery restores
+    // uncommitted work. Claiming it versioned-clean here would let a
+    // branch switch discard the recovered project silently. The user
+    // saves a version to commit the recovered state.
 
     std::fs::remove_dir_all(&session_dir).map_err(|e| {
         format!("Failed to clean recovered session directory {}: {e:#}", session_dir.display())
@@ -911,6 +965,15 @@ pub(crate) async fn octavius_vcs_abandon_conflict(
     let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
     engine.abandon_conflict(&txn_id).map_err(map_vcs_err)?;
     if let Ok(project) = engine.load_active_project() {
+        // RS-3: persist before hydrating (same partial-failure contract
+        // as RS-4 — the abandon already happened in history).
+        persist_project_file(&state, &project).map_err(|e| VcsCommandError {
+            category: "internal".into(),
+            message: format!(
+                "Conflict transaction was abandoned in history, but writing your project file failed: {e}. \
+                 Your project file still contains the previous state; reopen the active version to recover."
+            ),
+        })?;
         let _json = hydrate_and_broadcast(&app, &state, project).map_err(|m| VcsCommandError {
             category: "internal".into(),
             message: m,
@@ -938,6 +1001,16 @@ pub(crate) async fn octavius_vcs_resolve_conflict(
         })?;
     let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
     engine.resolve_conflict(&txn_id, &project).map_err(map_vcs_err)?;
+    // RS-3: persist before hydrating, so the user file matches the
+    // resolved state being broadcast. On failure the resolution already
+    // exists in history — report that explicitly and do not hydrate.
+    persist_project_file(&state, &project).map_err(|e| VcsCommandError {
+        category: "internal".into(),
+        message: format!(
+            "Conflict transaction was resolved in history, but writing your project file failed: {e}. \
+             The resolved state exists in history; your project file still contains the previous state."
+        ),
+    })?;
     let json = hydrate_and_broadcast(&app, &state, project).map_err(|m| VcsCommandError {
         category: "internal".into(),
         message: m,

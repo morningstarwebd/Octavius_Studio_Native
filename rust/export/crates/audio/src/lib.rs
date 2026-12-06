@@ -123,6 +123,43 @@ pub fn clear_decoded_cache() {
     CACHE_MISSES.store(0, Ordering::Relaxed);
 }
 
+/// AU-3: one clip whose audio could not be rendered (asset missing or
+/// undecodable). Audio-only clips land in `failures` (the export must
+/// fail naming them); audio embedded in video clips lands in `warnings`
+/// (named degradation, export continues) — silent gaps are not allowed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioClipFailure {
+    pub clip_id: String,
+    pub src: String,
+    pub reason: String,
+}
+
+impl AudioClipFailure {
+    pub fn describe(&self) -> String {
+        format!("clip {} ({}): {}", self.clip_id, self.src, self.reason)
+    }
+}
+
+fn record_audio_clip_issue(
+    failures: &mut Vec<AudioClipFailure>,
+    warnings: &mut Vec<AudioClipFailure>,
+    is_video: bool,
+    clip_id: &str,
+    src: &str,
+    reason: String,
+) {
+    let failure = AudioClipFailure {
+        clip_id: clip_id.to_string(),
+        src: src.to_string(),
+        reason,
+    };
+    if is_video {
+        warnings.push(failure);
+    } else {
+        failures.push(failure);
+    }
+}
+
 /// Mixed audio output with PCM samples.
 #[derive(Debug, Clone)]
 pub struct MixedAudio {
@@ -130,6 +167,11 @@ pub struct MixedAudio {
     pub channels: u16,
     pub samples: Vec<f32>,
     pub duration_secs: f64,
+    /// Audio-only clips that could not be rendered (AU-3) — fatal.
+    pub failures: Vec<AudioClipFailure>,
+    /// Video-embedded audio that could not be rendered (AU-3) — named
+    /// warnings; the export continues with those gaps identified.
+    pub warnings: Vec<AudioClipFailure>,
 }
 
 /// Maximum target-rate frames rendered per streaming window (PRA-02):
@@ -142,7 +184,7 @@ pub const AUDIO_EXPORT_WINDOW_FRAMES: usize = 240_000;
 const AUDIO_STREAM_SOURCE_CHUNK_FRAMES: usize = 16_384;
 
 /// Outcome accounting for [`AudioMixer::render_audio_streaming`].
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StreamingAudioStats {
     /// Virtual samples emitted to the sink (post window-slice).
     pub frames_written: u64,
@@ -152,6 +194,10 @@ pub struct StreamingAudioStats {
     pub total_virtual_samples: u64,
     /// Reference-semantics duration: max clip end in seconds (no tail).
     pub duration_secs: f64,
+    /// Audio-only clips that could not be rendered (AU-3) — fatal.
+    pub failures: Vec<AudioClipFailure>,
+    /// Video-embedded audio that could not be rendered (AU-3) — warnings.
+    pub warnings: Vec<AudioClipFailure>,
 }
 
 /// Sequential source reader for one clip: Symphonia packets decoded in
@@ -769,6 +815,8 @@ impl ClipVoice {
         snapshot: &ExportSnapshot,
         clip: &ner_protocol::snapshot::ExportClip,
         assets_dir: &Path,
+        failures: &mut Vec<AudioClipFailure>,
+        warnings: &mut Vec<AudioClipFailure>,
     ) -> Result<Option<Self>> {
         let is_video = clip.clip_type == "video";
         if clip.clip_type != "audio" && !is_video {
@@ -787,6 +835,13 @@ impl ClipVoice {
             return Ok(None);
         }
         let Some(src_str) = clip.details.get("src").and_then(|v| v.as_str()) else {
+            if !is_video {
+                warnings.push(AudioClipFailure {
+                    clip_id: clip.id.clone(),
+                    src: "<missing>".to_string(),
+                    reason: "clip has no media source (missing src)".to_string(),
+                });
+            }
             return Ok(None);
         };
         let native = clip
@@ -801,6 +856,14 @@ impl ClipVoice {
             } else {
                 warn!("Audio asset not found: {src_str}");
             }
+            record_audio_clip_issue(
+                failures,
+                warnings,
+                is_video,
+                &clip.id,
+                src_str,
+                "asset not found".to_string(),
+            );
             return Ok(None);
         };
 
@@ -836,6 +899,14 @@ impl ClipVoice {
                 } else {
                     warn!("Failed to decode audio {src_str}: {e}");
                 }
+                record_audio_clip_issue(
+                    failures,
+                    warnings,
+                    is_video,
+                    &clip.id,
+                    src_str,
+                    format!("decode failed: {e}"),
+                );
                 return Ok(None);
             }
         };
@@ -1210,6 +1281,11 @@ impl AudioMixer {
         // Per-track accumulation buffers (the track-chain scope boundary).
         let mut per_track: std::collections::HashMap<String, (Vec<f32>, Vec<f32>)> =
             std::collections::HashMap::new();
+        // AU-3: audible clips that cannot be rendered are collected by
+        // name (audio-only = fatal failures, video-embedded = warnings)
+        // instead of vanishing into silent gaps.
+        let mut failures: Vec<AudioClipFailure> = Vec::new();
+        let mut warnings: Vec<AudioClipFailure> = Vec::new();
 
         for clip in &snapshot.clips {
             // Video clips contribute their EMBEDDED audio: that is the only
@@ -1238,6 +1314,13 @@ impl AudioMixer {
                 continue;
             }
 
+            if clip.details.get("src").and_then(|v| v.as_str()).is_none() && !is_video {
+                warnings.push(AudioClipFailure {
+                    clip_id: clip.id.clone(),
+                    src: "<missing>".to_string(),
+                    reason: "clip has no media source (missing src)".to_string(),
+                });
+            }
             if let Some(src) = clip.details.get("src") {
                 if let Some(src_str) = src.as_str() {
                     // One shared interpretation with the video providers
@@ -1258,6 +1341,14 @@ impl AudioMixer {
                         } else {
                             warn!("Audio asset not found: {src_str}");
                         }
+                        record_audio_clip_issue(
+                            &mut failures,
+                            &mut warnings,
+                            is_video,
+                            &clip.id,
+                            src_str,
+                            "asset not found".to_string(),
+                        );
                         continue;
                     };
 
@@ -1471,6 +1562,14 @@ impl AudioMixer {
                             } else {
                                 warn!("Failed to decode audio {}: {}", src_str, e);
                             }
+                            record_audio_clip_issue(
+                                &mut failures,
+                                &mut warnings,
+                                is_video,
+                                &clip.id,
+                                src_str,
+                                format!("decode failed: {e}"),
+                            );
                         }
                     }
                 }
@@ -1564,16 +1663,26 @@ impl AudioMixer {
         // ring out past the last clip (contract §16) — computed during mixing.
         let total_samples =
             ((max_duration_secs + tail_seconds) * self.target_sample_rate as f64) as usize;
-        let channel_samples = total_samples * self.target_channels as usize;
+        // P0-5: mono targets get ONE sample per frame (the L/R mean). The
+        // old code always sized/interleaved stereo pairs and then declared
+        // `channels: 1`, so mono exports played back garbled at half speed.
+        let frames = total_samples.max(all_l.len());
+        let channel_samples = frames * self.target_channels as usize;
 
         let master_volume = snapshot.master_volume.clamp(0.0, 4.0);
-        let mut samples: Vec<f32> = vec![0.0f32; channel_samples.max(all_l.len() * 2)];
-        for i in 0..all_l.len() {
-            let base = i * 2;
-            if base + 1 < samples.len() {
-                // Contract §16: pure summation, NO per-sample soft clip.
-                samples[base] = all_l[i] * master_volume;
-                samples[base + 1] = all_r[i] * master_volume;
+        let mut samples: Vec<f32> = vec![0.0f32; channel_samples];
+        if self.target_channels == 1 {
+            for i in 0..all_l.len() {
+                samples[i] = (all_l[i] + all_r[i]) * 0.5 * master_volume;
+            }
+        } else {
+            for i in 0..all_l.len() {
+                let base = i * 2;
+                if base + 1 < samples.len() {
+                    // Contract §16: pure summation, NO per-sample soft clip.
+                    samples[base] = all_l[i] * master_volume;
+                    samples[base + 1] = all_r[i] * master_volume;
+                }
             }
         }
 
@@ -1616,6 +1725,8 @@ impl AudioMixer {
             channels: self.target_channels,
             samples,
             duration_secs: max_duration_secs,
+            failures,
+            warnings,
         })
     }
 
@@ -1656,8 +1767,14 @@ impl AudioMixer {
         let mut clip_tail = 0.0f64;
         let mut max_duration_secs = 0.0f64;
         let mut all_l_len: u64 = 0;
+        // AU-3: per-clip render failures/warnings collected during voice
+        // construction and reported on the stats (never silent gaps).
+        let mut failures: Vec<AudioClipFailure> = Vec::new();
+        let mut warnings: Vec<AudioClipFailure> = Vec::new();
         for clip in &snapshot.clips {
-            let Some(voice) = ClipVoice::new(self, snapshot, clip, assets_dir)? else {
+            let Some(voice) =
+                ClipVoice::new(self, snapshot, clip, assets_dir, &mut failures, &mut warnings)?
+            else {
                 continue;
             };
             let clip_end = voice.start_secs + voice.effective_duration;
@@ -1752,9 +1869,12 @@ impl AudioMixer {
 
         let tail_seconds = clip_tail + track_tail;
         let total_frames = ((max_duration_secs + tail_seconds) * sr) as u64;
+        // P0-5: virtual samples per frame — mono emits the L/R mean (1 per
+        // frame); stereo emits pairs. Range math below is in these units.
+        let stride: u64 = if channels == 1 { 1 } else { 2 };
         let total_virtual = total_frames
             .saturating_mul(channels as u64)
-            .max(all_l_len.saturating_mul(2));
+            .max(all_l_len.saturating_mul(stride));
         let (range_start, range_end) = match export_range {
             Some((start_frame, end_frame, fps)) => {
                 let fps = f64::from(fps.max(1));
@@ -1778,6 +1898,8 @@ impl AudioMixer {
             windows: 0,
             total_virtual_samples: total_virtual,
             duration_secs: max_duration_secs,
+            failures,
+            warnings,
         };
         if total_frames == 0 || range_start >= range_end {
             return Ok(stats);
@@ -1829,19 +1951,27 @@ impl AudioMixer {
             }
 
             // Emit the virtual-sample slice for this window (reference
-            // MixedAudio layout: stereo pairs, zero beyond all_l_len).
-            let virt_start = win_start.saturating_mul(2);
-            let virt_end = win_end.saturating_mul(2);
+            // MixedAudio layout: stereo pairs, or one mono mean per frame
+            // for mono targets — P0-5; zero beyond all_l_len).
+            let virt_start = win_start.saturating_mul(stride);
+            let virt_end = win_end.saturating_mul(stride);
             let emit_lo = virt_start.max(range_start);
             let emit_hi = virt_end.min(range_end);
             if emit_lo < emit_hi {
                 let mut chunk: Vec<f32> = Vec::with_capacity((emit_hi - emit_lo) as usize);
                 for v in emit_lo..emit_hi {
-                    let frame = v / 2;
-                    let c = (v % 2) as usize;
+                    let frame = v / stride;
+                    let c = v % stride;
                     let val = if frame < all_l_len {
                         let li = (frame - win_start) as usize;
-                        (if c == 0 { master_l[li] } else { master_r[li] }) * master_volume
+                        let sample = if channels == 1 {
+                            (master_l[li] + master_r[li]) * 0.5
+                        } else if c == 0 {
+                            master_l[li]
+                        } else {
+                            master_r[li]
+                        };
+                        sample * master_volume
                     } else {
                         0.0
                     };
@@ -3117,6 +3247,145 @@ mod tests {
         );
         let reference = mixer.render_audio(&snapshot, &dir).expect("reference mix");
         assert_streaming_close("long timeline", &streamed, &reference.samples);
+    }
+
+    /// Stereo wav with DIFFERENT content per channel (L=440 Hz @12000,
+    /// R=880 Hz @6000) so a mono downmix is observably the mean, not a
+    /// copy of either channel.
+    fn write_wav_stereo_distinct(path: &Path, rate: u32, frames: usize) {
+        let mut data = Vec::with_capacity(44 + frames * 4);
+        data.extend_from_slice(b"RIFF");
+        data.extend_from_slice(&((36 + frames * 4) as u32).to_le_bytes());
+        data.extend_from_slice(b"WAVEfmt ");
+        data.extend_from_slice(&16u32.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&2u16.to_le_bytes());
+        data.extend_from_slice(&rate.to_le_bytes());
+        data.extend_from_slice(&(rate * 4).to_le_bytes());
+        data.extend_from_slice(&4u16.to_le_bytes());
+        data.extend_from_slice(&16u16.to_le_bytes());
+        data.extend_from_slice(b"data");
+        data.extend_from_slice(&(frames as u32 * 4).to_le_bytes());
+        for i in 0..frames {
+            let t = i as f64 / rate as f64;
+            let l = ((t * 440.0 * 2.0 * std::f64::consts::PI).sin() * 12000.0) as i16;
+            let r = ((t * 880.0 * 2.0 * std::f64::consts::PI).sin() * 6000.0) as i16;
+            data.extend_from_slice(&l.to_le_bytes());
+            data.extend_from_slice(&r.to_le_bytes());
+        }
+        std::fs::write(path, data).unwrap();
+    }
+
+    #[test]
+    fn mono_export_downmixes_stereo_without_corrupting_duration() {
+        // P0-5: mono targets must carry ONE sample per frame (the L/R
+        // mean). The old code interleaved stereo pairs and declared
+        // channels=1 — garbled half-speed audio at the wrong length.
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-mono-downmix");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("distinct.wav");
+        write_wav_stereo_distinct(&wav, 48000, 24000);
+        let snapshot = mix_snapshot_with_src(&wav.to_string_lossy());
+
+        let stereo = AudioMixer::new(48000, 2)
+            .render_audio(&snapshot, &dir)
+            .expect("stereo reference mix");
+        assert_eq!(stereo.channels, 2);
+
+        let mono_mixer = AudioMixer::new(48000, 1);
+        let mono = mono_mixer.render_audio(&snapshot, &dir).expect("mono mix");
+        assert_eq!(mono.channels, 1);
+        assert_eq!(
+            mono.samples.len() * 2,
+            stereo.samples.len(),
+            "mono must carry exactly one sample per frame"
+        );
+        assert!((mono.duration_secs - stereo.duration_secs).abs() < 1e-9);
+        for i in 0..mono.samples.len() {
+            let expected = (stereo.samples[i * 2] + stereo.samples[i * 2 + 1]) * 0.5;
+            let diff = (mono.samples[i] - expected).abs();
+            assert!(
+                diff < 1e-4,
+                "frame {i}: mono {} != L/R mean {expected}",
+                mono.samples[i]
+            );
+        }
+
+        // Streaming mono must match the whole-buffer mono mix.
+        let (streamed, _stats, max_chunk) =
+            collect_streaming(&mono_mixer, &snapshot, &dir, 4096);
+        assert_streaming_close("mono streaming", &streamed, &mono.samples);
+        assert!(max_chunk <= 4096, "mono chunk bound violated: {max_chunk}");
+    }
+
+    #[test]
+    fn au3_missing_audio_asset_is_failure_naming_the_clip() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-au3-missing");
+        std::fs::create_dir_all(&dir).unwrap();
+        let snapshot = mix_snapshot_with_src("/nonexistent-definitely-missing/rs3.wav");
+        let mixer = AudioMixer::new(48000, 2);
+
+        let mixed = mixer
+            .render_audio(&snapshot, &dir)
+            .expect("whole-buffer render returns with failures recorded");
+        assert_eq!(mixed.failures.len(), 1, "missing audio asset must be a failure");
+        assert_eq!(mixed.failures[0].clip_id, "a1");
+        assert!(mixed.failures[0].describe().contains("a1"));
+        assert!(mixed.warnings.is_empty());
+
+        let (_streamed, stats, _max) = collect_streaming(&mixer, &snapshot, &dir, 4096);
+        assert_eq!(stats.failures.len(), 1, "streaming path must report the same failure");
+        assert_eq!(stats.failures[0].clip_id, "a1");
+    }
+
+    #[test]
+    fn au3_undecodable_audio_asset_is_failure_naming_the_clip() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-au3-garbage");
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = dir.join("bad.wav");
+        std::fs::write(&bad, b"this is not an audio file").unwrap();
+        let snapshot = mix_snapshot_with_src(&bad.to_string_lossy());
+        let mixer = AudioMixer::new(48000, 2);
+
+        let mixed = mixer
+            .render_audio(&snapshot, &dir)
+            .expect("whole-buffer render returns with failures recorded");
+        assert_eq!(mixed.failures.len(), 1, "undecodable asset must be a failure");
+        assert_eq!(mixed.failures[0].clip_id, "a1");
+        assert!(
+            mixed.failures[0].reason.contains("decode"),
+            "reason must name the decode failure: {}",
+            mixed.failures[0].reason
+        );
+
+        let (_streamed, stats, _max) = collect_streaming(&mixer, &snapshot, &dir, 4096);
+        assert_eq!(stats.failures.len(), 1);
+        assert_eq!(stats.failures[0].clip_id, "a1");
+    }
+
+    #[test]
+    fn au3_missing_video_embedded_audio_is_named_warning_not_failure() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-au3-video");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut snapshot = mix_snapshot_with_src("/nonexistent-definitely-missing/rs3.mp4");
+        snapshot.clips[0].clip_type = "video".to_string();
+        let mixer = AudioMixer::new(48000, 2);
+
+        let mixed = mixer
+            .render_audio(&snapshot, &dir)
+            .expect("video-embedded gap must not fail the mix");
+        assert!(mixed.failures.is_empty(), "video-embedded gap is a warning, not a failure");
+        assert_eq!(mixed.warnings.len(), 1);
+        assert_eq!(mixed.warnings[0].clip_id, "a1");
+
+        let (_streamed, stats, _max) = collect_streaming(&mixer, &snapshot, &dir, 4096);
+        assert!(stats.failures.is_empty());
+        assert_eq!(stats.warnings.len(), 1);
+        assert_eq!(stats.warnings[0].clip_id, "a1");
     }
 
     #[test]

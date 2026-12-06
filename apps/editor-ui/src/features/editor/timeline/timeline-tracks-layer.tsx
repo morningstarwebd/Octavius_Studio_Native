@@ -10,7 +10,13 @@ import React from "react";
 import { type Clip, getTrackGroup } from "../engine/engine-core";
 import { LABEL_COLORS } from "./clip-context-menu";
 import TimelineClip from "./items/timeline-clip";
-import { PREVIEW_TRACK_ID } from "./new-track-drop-resolver";
+import {
+	PREVIEW_TRACK_ID,
+	computeNewAudioTrackIdentity,
+	computeNewVideoTrackIdentity,
+	getBottomAudioLaneBottomY,
+	getTopVideoLaneTopY,
+} from "./new-track-drop-resolver";
 import {
 	TRACK_GROUP_HOVER_COLOR,
 	getFileTypeFromDrag,
@@ -184,6 +190,43 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 		? draggedClip?.type ?? getFileTypeFromDrag(getDragData())
 		: null;
 	const effectiveHoveredId = draggedClip?.trackId ?? hoveredTrackId;
+	// PRA-05 D1/D2 (§3): the new-track strip is an absolute overlay at the
+	// stack edge — never an in-flow lane. Showing/hiding it cannot move
+	// any existing lane, and pointer-events-none means it can never
+	// intercept a drop aimed at a real track. Placement mirrors the
+	// resolver geometry exactly: video strip bottom-aligned to the top
+	// video lane's top edge (clamped into the scrollport when the topmost
+	// band lies in the ruler row), audio strip from the bottom audio
+	// lane's bottom edge downward.
+	const previewKind: "video" | "audio" | null =
+		previewState.active || previewState.collapsing
+			? previewState.trackGroup
+			: previewState.affordance ?? null;
+	const realTracksForPreview = tracks.filter((t) => t.id !== PREVIEW_TRACK_ID);
+	let previewOverlay: { top: number; height: number; label: string; isAudio: boolean } | null = null;
+	if (previewKind === "video") {
+		const topY = getTopVideoLaneTopY(realTracksForPreview, segmentHeights);
+		if (topY != null) {
+			const h = getTrackHeight("video");
+			previewOverlay = {
+				top: Math.max(topY - h, 0),
+				height: h,
+				label: previewState.identity?.name ?? computeNewVideoTrackIdentity(realTracksForPreview).name,
+				isAudio: false,
+			};
+		}
+	} else if (previewKind === "audio") {
+		const bottomY = getBottomAudioLaneBottomY(realTracksForPreview, segmentHeights);
+		if (bottomY != null) {
+			const h = getTrackHeight("audio");
+			previewOverlay = {
+				top: bottomY,
+				height: h,
+				label: previewState.identity?.name ?? computeNewAudioTrackIdentity(realTracksForPreview).name,
+				isAudio: true,
+			};
+		}
+	}
 	let cumulativeHeight = 0;
 	return (
 		<>
@@ -199,20 +242,13 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 							/>
 						)}
 						{groupTracks.map((track) => {
+							// PRA-05: preview entries never render in-flow (displayTracks
+							// are real-only; this is defensive) — the strip is the
+							// absolute overlay rendered below, so lane geometry and
+							// cumulative positions are identical with/without it.
+							if (track.id === PREVIEW_TRACK_ID) return null;
 							const trackTop = cumulativeHeight;
 							cumulativeHeight += trackHeight;
-
-							const isPreview = track.id === PREVIEW_TRACK_ID;
-							if (isPreview) {
-								return (
-									<NewTrackPreviewLane
-										key={`lane-${track.id}`}
-										label={track.name ?? previewState.identity?.name ?? "V?"}
-										trackHeight={trackHeight}
-										isAudio={(track.type ?? "video") === "audio"}
-									/>
-								);
-							}
 
 							const isThisTrackHovered = effectiveHoveredId === track.id;
 							const trackGroup = getTrackGroup(track);
@@ -274,6 +310,24 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 			{tracks.length === 0 && (
 				<div className="absolute inset-0 flex items-center justify-center text-muted-foreground text-sm">
 					No tracks yet. Add media to create tracks.
+				</div>
+			)}
+
+			{/* PRA-05 (§3): new-track preview strip as an absolute overlay at
+			    the stack edge. Outside normal layout flow — lane positions are
+			    identical whether it is shown or hidden — and pointer-events-none
+			    so it can never intercept a drop aimed at an existing track. */}
+			{previewOverlay && (
+				<div
+					className="absolute left-0 right-0 z-[3] pointer-events-none"
+					style={{ top: previewOverlay.top, height: previewOverlay.height }}
+					data-preview-overlay={previewKind ?? undefined}
+				>
+					<NewTrackPreviewLane
+						label={previewOverlay.label}
+						trackHeight={previewOverlay.height}
+						isAudio={previewOverlay.isAudio}
+					/>
 				</div>
 			)}
 

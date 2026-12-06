@@ -51,6 +51,9 @@ struct FrameLatencyInner {
     presented: u64,
     dropped: u64,
     held: u64,
+    /// PRA-09 Gate 1: cumulative presented counts by frame source
+    /// [GstLive, Fetch, CacheHit, Unknown] (measurement only).
+    source_presented: [u64; 4],
 }
 
 impl Default for FrameLatencyInner {
@@ -62,7 +65,18 @@ impl Default for FrameLatencyInner {
             presented: 0,
             dropped: 0,
             held: 0,
+            source_presented: [0; 4],
         }
+    }
+}
+
+fn source_index(source: ner_protocol::perf::FrameSource) -> usize {
+    use ner_protocol::perf::FrameSource;
+    match source {
+        FrameSource::GstLive => 0,
+        FrameSource::Fetch => 1,
+        FrameSource::CacheHit => 2,
+        FrameSource::Unknown => 3,
     }
 }
 
@@ -96,7 +110,10 @@ impl FrameLatencyAccumulator {
         inner.samples.push_back((timings, decision, age_us));
         *inner.decisions.entry(decision).or_insert(0) += 1;
         match decision {
-            "Present" | "PresentLate" => inner.presented += 1,
+            "Present" | "PresentLate" => {
+                inner.presented += 1;
+                inner.source_presented[source_index(timings.source)] += 1;
+            }
             "Drop" => inner.dropped += 1,
             "HoldPrevious" => inner.held += 1,
             _ => {}
@@ -118,9 +135,27 @@ impl FrameLatencyAccumulator {
                 _ => None,
             }
         };
+        // PRA-09 Gate 1: source-split waiting distributions. GstLive
+        // waits are eval−decode (queue residency, keyed stamps);
+        // Fetch waits are decode−eval_start (decode happens inside the
+        // render after eval start was noted); CacheHit contributes no
+        // decode-latency sample by construction.
+        let mut gst_decode_to_eval: Vec<u64> = Vec::new();
+        let mut fetch_wait: Vec<u64> = Vec::new();
         for (t, _, age) in inner.samples.iter() {
-            if let Some(v) = delta(t.decode_complete_at, t.eval_start_at) {
-                decode_to_eval.push(v);
+            match t.source {
+                ner_protocol::perf::FrameSource::GstLive => {
+                    if let Some(v) = delta(t.decode_complete_at, t.eval_start_at) {
+                        gst_decode_to_eval.push(v);
+                        decode_to_eval.push(v);
+                    }
+                }
+                ner_protocol::perf::FrameSource::Fetch => {
+                    if let Some(v) = delta(t.eval_start_at, t.decode_complete_at) {
+                        fetch_wait.push(v);
+                    }
+                }
+                _ => {}
             }
             if let Some(v) = delta(t.eval_start_at, t.readback_complete_at) {
                 composite.push(v);
@@ -148,6 +183,23 @@ impl FrameLatencyAccumulator {
         out.insert("frame.presented".into(), inner.presented);
         out.insert("frame.dropped".into(), inner.dropped);
         out.insert("frame.held".into(), inner.held);
+        // PRA-09 Gate 1 per-source keys. Legacy frame.decode_to_eval.*
+        // now contains GstLive samples only (valid keyed joins); the
+        // gst_live/fetch_wait splits are the attributed distributions.
+        for (name, values) in [
+            ("frame.decode_to_eval.gst_live", &mut gst_decode_to_eval),
+            ("frame.fetch_wait", &mut fetch_wait),
+        ] {
+            out.insert(format!("{name}.p50_us"), nearest_rank_us(values, 50.0));
+            out.insert(format!("{name}.p95_us"), nearest_rank_us(values, 95.0));
+            out.insert(format!("{name}.max_us"), values.iter().copied().max().unwrap_or(0));
+        }
+        for (idx, label) in ["gst_live", "fetch", "cache_hit", "unknown"].iter().enumerate() {
+            out.insert(
+                format!("frame.source.{label}.presented"),
+                inner.source_presented[idx],
+            );
+        }
         for (decision, count) in inner.decisions.iter() {
             out.insert(format!("frame.decision.{decision}"), *count);
         }
@@ -333,5 +385,72 @@ pub(crate) fn trace_perf(state: &AppState, phase: &'static str, start: std::time
 /// overrun). Single call at the site, like `trace_perf`.
 pub(crate) fn trace_counter(state: &AppState, counter: &'static str) {
     state.perf.increment(counter);
+}
+
+#[cfg(test)]
+mod gate1_tests {
+    use super::*;
+    use ner_protocol::perf::{FrameSource, FrameTimings};
+    use std::time::Instant;
+
+    fn timings(source: FrameSource, decode_off_ms: u64, eval_off_ms: u64) -> FrameTimings {
+        let t0 = Instant::now();
+        FrameTimings {
+            decode_complete_at: Some(t0 + std::time::Duration::from_millis(decode_off_ms)),
+            eval_start_at: Some(t0 + std::time::Duration::from_millis(eval_off_ms)),
+            source,
+            ..FrameTimings::default()
+        }
+    }
+
+    /// PRA-09 Gate 1: per-source presented counts sum to presented;
+    /// cache hits carry no decode-latency sample; fetch wait measures
+    /// decode−eval_start; gst decode_to_eval measures eval−decode.
+    #[test]
+    fn per_source_counts_and_distributions_are_consistent() {
+        let acc = FrameLatencyAccumulator::default();
+        // GstLive: decode at 0ms, eval at 10ms → 10ms residency.
+        acc.record_frame(timings(FrameSource::GstLive, 0, 10), "Present", 0);
+        // Fetch: eval at 0ms, decode completes at 7ms → 7ms fetch wait.
+        acc.record_frame(timings(FrameSource::Fetch, 7, 0), "Present", 0);
+        // CacheHit: no decode stamp at all.
+        acc.record_frame(
+            FrameTimings {
+                source: FrameSource::CacheHit,
+                ..FrameTimings::default()
+            },
+            "Present",
+            0,
+        );
+        // Unknown: no stamps.
+        acc.record_frame(FrameTimings::default(), "PresentLate", 0);
+        // Dropped frames do not count as presented for any source (and
+        // this one carries no eval stamp, so no latency sample either).
+        acc.record_frame(
+            FrameTimings {
+                decode_complete_at: Some(Instant::now()),
+                source: FrameSource::GstLive,
+                ..FrameTimings::default()
+            },
+            "Drop",
+            0,
+        );
+
+        let s = acc.stats();
+        assert_eq!(s["frame.presented"], 4);
+        assert_eq!(s["frame.source.gst_live.presented"], 1);
+        assert_eq!(s["frame.source.fetch.presented"], 1);
+        assert_eq!(s["frame.source.cache_hit.presented"], 1);
+        assert_eq!(s["frame.source.unknown.presented"], 1);
+        let sum: u64 = ["gst_live", "fetch", "cache_hit", "unknown"]
+            .iter()
+            .map(|l| s[&format!("frame.source.{l}.presented")])
+            .sum();
+        assert_eq!(sum, s["frame.presented"], "per-source counts must sum to presented");
+        assert_eq!(s["frame.decode_to_eval.gst_live.p50_us"], 10_000);
+        assert_eq!(s["frame.decode_to_eval.p50_us"], 10_000, "legacy key = gst-only samples");
+        assert_eq!(s["frame.fetch_wait.p50_us"], 7_000);
+        assert_eq!(s["frame.dropped"], 1);
+    }
 }
 

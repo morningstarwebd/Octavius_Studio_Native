@@ -1,4 +1,33 @@
 // Part 1 of the split module (mechanical; logic unchanged).
+import { createLumetriColorParams } from "../../engine/lumetri-types";
+
+/**
+ * FX-2: Lumetri presets must carry the NESTED param tree that the panel,
+ * the TS preview (`processLumetriColor` guards on the full section shape)
+ * and the Rust flattener all read. The old flat keys (`saturation: 110`)
+ * matched nothing: sliders showed defaults, preview no-opped, and export
+ * multiplied saturation by 110 instead of 1.10. Built from the factory
+ * defaults so every section the guard requires is present.
+ */
+function lumetriPresetParams(overrides: {
+  temperature?: number;
+  tint?: number;
+  saturation?: number;
+  contrast?: number;
+  highlights?: number;
+  shadows?: number;
+}): Record<string, unknown> {
+  const params = createLumetriColorParams();
+  const wb = params.basicCorrection.whiteBalance;
+  const light = params.basicCorrection.light;
+  if (overrides.temperature !== undefined) wb.temperature = overrides.temperature;
+  if (overrides.tint !== undefined) wb.tint = overrides.tint;
+  if (overrides.saturation !== undefined) wb.saturation = overrides.saturation;
+  if (overrides.contrast !== undefined) light.contrast = overrides.contrast;
+  if (overrides.highlights !== undefined) light.highlights = overrides.highlights;
+  if (overrides.shadows !== undefined) light.shadows = overrides.shadows;
+  return params as unknown as Record<string, unknown>;
+}
 
 
 /**
@@ -10,7 +39,9 @@ export interface EffectPreset {
   name: string;
   effectKind: string;
   category: "custom" | "built-in" | "favorites";
-  params: Record<string, number | string | boolean>;
+  // FX-2: lumetri-color presets carry the NESTED param tree (sections are
+  // objects), so the value type can no longer be scalar-only.
+  params: Record<string, unknown>;
   createdAt: number;
   isFavorite?: boolean;
 }
@@ -42,14 +73,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
     name: "Warm Sunset",
     effectKind: "lumetri-color",
     category: "built-in",
-    params: {
-      temperature: 20,
-      tint: 10,
-      saturation: 110,
-      contrast: 0,
-      highlights: 5,
-      shadows: 0,
-    },
+    params: lumetriPresetParams({ temperature: 20, tint: 10, saturation: 110, contrast: 0, highlights: 5, shadows: 0 }),
     createdAt: 0,
   },
   {
@@ -57,14 +81,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
     name: "Cool Night",
     effectKind: "lumetri-color",
     category: "built-in",
-    params: {
-      temperature: -20,
-      tint: -15,
-      saturation: 90,
-      contrast: 10,
-      highlights: -5,
-      shadows: 10,
-    },
+    params: lumetriPresetParams({ temperature: -20, tint: -15, saturation: 90, contrast: 10, highlights: -5, shadows: 10 }),
     createdAt: 0,
   },
   {
@@ -72,14 +89,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
     name: "Cinematic",
     effectKind: "lumetri-color",
     category: "built-in",
-    params: {
-      temperature: -5,
-      tint: 0,
-      saturation: 85,
-      contrast: 25,
-      highlights: 10,
-      shadows: -15,
-    },
+    params: lumetriPresetParams({ temperature: -5, tint: 0, saturation: 85, contrast: 25, highlights: 10, shadows: -15 }),
     createdAt: 0,
   },
   {
@@ -87,14 +97,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
     name: "Faded Look",
     effectKind: "lumetri-color",
     category: "built-in",
-    params: {
-      temperature: 5,
-      tint: 0,
-      saturation: 80,
-      contrast: -10,
-      highlights: 0,
-      shadows: 5,
-    },
+    params: lumetriPresetParams({ temperature: 5, tint: 0, saturation: 80, contrast: -10, highlights: 0, shadows: 5 }),
     createdAt: 0,
   },
   {
@@ -102,14 +105,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
     name: "Orange & Teal",
     effectKind: "lumetri-color",
     category: "built-in",
-    params: {
-      temperature: 10,
-      tint: -5,
-      saturation: 120,
-      contrast: 15,
-      highlights: 15,
-      shadows: -10,
-    },
+    params: lumetriPresetParams({ temperature: 10, tint: -5, saturation: 120, contrast: 15, highlights: 15, shadows: -10 }),
     createdAt: 0,
   },
 
@@ -272,10 +268,14 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
     name: "Warm Highlights",
     effectKind: "color-balance",
     category: "built-in",
+    // FX-2: Color Balance reads per-tonal-band keys (shadow/midtone/
+    // highlight × R/G/B); the old `*Balance` keys matched nothing and the
+    // preset rendered as a no-op. The authored overall balance is applied
+    // uniformly across all three tonal bands.
     params: {
-      redBalance: 10,
-      greenBalance: 5,
-      blueBalance: -5,
+      shadowRed: 10, midtoneRed: 10, highlightRed: 10,
+      shadowGreen: 5, midtoneGreen: 5, highlightGreen: 5,
+      shadowBlue: -5, midtoneBlue: -5, highlightBlue: -5,
     },
     createdAt: 0,
   },
@@ -285,9 +285,9 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
     effectKind: "color-balance",
     category: "built-in",
     params: {
-      redBalance: -10,
-      greenBalance: 0,
-      blueBalance: 15,
+      shadowRed: -10, midtoneRed: -10, highlightRed: -10,
+      shadowGreen: 0, midtoneGreen: 0, highlightGreen: 0,
+      shadowBlue: 15, midtoneBlue: 15, highlightBlue: 15,
     },
     createdAt: 0,
   },

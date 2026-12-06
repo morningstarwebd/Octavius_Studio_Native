@@ -128,6 +128,68 @@ const defaultDeps: FacadeDeps = {
 };
 
 /**
+ * In-flight native legs (AX-1/AX-6): AI tools historically fire-and-forget
+ * `dispatchEditorCommand(...)` and hardcode `verified: true`, so a Rust
+ * decline was invisible to the model. Every native-leg promise created by
+ * the dispatchers below is tracked here; the agent envelope drains after
+ * each tool and overrides the result when any leg declined or failed.
+ * Off-shell early returns (`null`, no native leg) are not tracked.
+ */
+const pendingNativeDispatches = new Set<Promise<boolean | null>>();
+
+function trackNativeDispatch(
+	tracked: Promise<boolean | null>,
+): Promise<boolean | null> {
+	pendingNativeDispatches.add(tracked);
+	const cleanup = () => {
+		pendingNativeDispatches.delete(tracked);
+	};
+	void tracked.then(cleanup, cleanup);
+	return tracked;
+}
+
+/**
+ * Await every currently in-flight native leg. Resolves `true` only when
+ * each settled leg applied (`true`); a decline (`false`) or transport
+ * failure (`null`) makes it `false`. With nothing pending, trivially true.
+ */
+export async function drainPendingNativeDispatches(): Promise<boolean> {
+	if (pendingNativeDispatches.size === 0) return true;
+	const settled = await Promise.allSettled([...pendingNativeDispatches]);
+	return settled.every((r) => r.status === "fulfilled" && r.value === true);
+}
+
+/**
+ * Task-level native batch (AX-6): group every dispatch of one agent task
+ * into ONE Rust history entry, so one editor Undo reverts the whole task.
+ * Commands still apply immediately (batchBegin…dispatch…batchEnd on the
+ * router), so per-tool drain verification above stays meaningful.
+ */
+let nativeTaskBatchOpen = false;
+
+export async function beginNativeTaskBatch(): Promise<void> {
+	if (nativeTaskBatchOpen || !defaultDeps.isShell()) return;
+	nativeTaskBatchOpen = true;
+	try {
+		await defaultDeps.router.batchBegin?.();
+	} catch (error) {
+		nativeTaskBatchOpen = false;
+		defaultDeps.reportError(error);
+	}
+}
+
+export async function endNativeTaskBatch(commit: boolean): Promise<void> {
+	if (!nativeTaskBatchOpen) return;
+	nativeTaskBatchOpen = false;
+	try {
+		if (commit) await defaultDeps.router.batchEnd?.();
+		else await defaultDeps.router.batchCancel?.(true);
+	} catch (error) {
+		defaultDeps.reportError(error);
+	}
+}
+
+/**
  * Build the single dispatcher over a local store dispatch.
  *
  * The returned function applies the command locally first, then — only inside
@@ -182,7 +244,7 @@ export function createEditorDispatcher(
 
 		if (!deps.isShell()) return Promise.resolve(null);
 
-		return deps.router.dispatch(command).then((result) => {
+		return trackNativeDispatch(deps.router.dispatch(command).then((result) => {
 			// PREVIEW_FIX 3.1: a `false` is the reducer declining the command.
 			// For render-affecting mutations that is a real divergence (the UI
 			// shows the optimistic value while Rust kept the old one), so it
@@ -209,7 +271,7 @@ export function createEditorDispatcher(
 			if (opts?.onNativeError) opts.onNativeError(error);
 			else deps.reportError(error);
 			return null;
-		});
+		}));
 	};
 }
 
@@ -269,7 +331,7 @@ export function createEditorBatchDispatcher(
 		if (routable.length === 0) return Promise.resolve(null);
 		if (!deps.isShell()) return Promise.resolve(null);
 
-		return mirrorOrderedBatch(deps, routable, opts);
+		return trackNativeDispatch(mirrorOrderedBatch(deps, routable, opts));
 	};
 }
 

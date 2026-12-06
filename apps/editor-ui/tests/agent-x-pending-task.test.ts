@@ -15,6 +15,8 @@ import {
 	clearPendingForRun,
 	consumePending,
 	createPending,
+	getLatestPending,
+	getPendingById,
 	getPendingForRun,
 	hasPending,
 	resolvePendingAnswer,
@@ -183,5 +185,58 @@ test("PendingTask: only one pending per run; a new ask replaces the old", () => 
 	assert.equal(getPendingForRun("run-7")?.id, second.id, "latest ask wins");
 	clearPendingForRun("run-7");
 	assert.equal(getPendingForRun("run-7"), null);
+	reset();
+});
+
+test("P0-3: a pending survives into the next run (latest lookup is run-id independent)", () => {
+	reset();
+	const p = createPending({
+		runId: "tasks-run-1",
+		kind: "clarification",
+		tool: "remove_silence",
+		intent: "remove_silence",
+		resolved: { clipId: "c1" },
+		missing: ["mode"],
+		choices: ["conservative", "aggressive"],
+		question: "How aggressively?",
+	});
+	// The answer arrives as a NEW run: both the agent-tasks id and the
+	// telemetry id differ from the run that asked. Per-run lookup (the old
+	// resume path) can never find the question — latest-pending must.
+	assert.equal(getPendingForRun("tasks-run-2"), null);
+	assert.equal(getPendingForRun("telemetry-9"), null);
+	const found = getLatestPending();
+	assert.ok(found, "the next run must find the agent's live question");
+	assert.equal(found.id, p.id);
+	assert.equal(resolvePendingAnswer(found, "aggressive")?.value, "aggressive");
+	assert.equal(consumePending(found.id)?.tool, "remove_silence");
+	assert.equal(getLatestPending(), null, "consumed question is gone");
+	reset();
+});
+
+test("P0-3: a newer ask supersedes a live pending from an older run", () => {
+	reset();
+	const first = createPending({
+		runId: "run-a",
+		kind: "clarification",
+		tool: "remove_silence",
+		intent: "remove_silence",
+		resolved: {},
+		missing: ["mode"],
+		choices: ["aggressive"],
+		question: "How aggressively?",
+	});
+	const second = createPending({
+		runId: "run-b",
+		kind: "selection",
+		tool: "import_media",
+		intent: "import_media",
+		resolved: {},
+		missing: ["assetId"],
+		candidates: [{ id: "z", name: "z.mp4" }],
+		question: "Which?",
+	});
+	assert.equal(getLatestPending()?.id, second.id, "only the newest question is live");
+	assert.equal(getPendingById(first.id), null, "stale question cannot resurrect");
 	reset();
 });

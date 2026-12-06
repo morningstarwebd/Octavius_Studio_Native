@@ -6,7 +6,11 @@
 use std::fs;
 use std::path::PathBuf;
 
-use crate::commands::project::octavius_project_save;
+use tauri::Manager as _;
+
+use crate::commands::project::{
+    octavius_project_load, octavius_project_save, octavius_project_save_current,
+};
 use crate::state::{ProjectIoCapabilities, ProjectIoOperation};
 use crate::AppState;
 
@@ -70,6 +74,102 @@ fn valid_token_writes_only_its_dialog_selected_path_and_is_single_use() {
 
     let reused = tauri::async_runtime::block_on(octavius_project_save(state_from(&app), token)).unwrap_err();
     assert!(reused.contains("already-used"), "{reused}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// P0-2 regression: a plain file save must write the user file WITHOUT
+/// advancing `saved_revision`. `saved_revision` is the VCS-clean claim
+/// (`is_dirty = current_revision != saved_revision`); advancing it on a
+/// plain save lets a branch switch silently discard unversioned edits.
+#[test]
+fn plain_file_save_writes_without_claiming_vcs_clean() {
+    let root = tmp_root("plain-save-dirty");
+    let app = AppState::new();
+    // Clean baseline, then simulate an unsaved edit (revision advances,
+    // saved_revision stays behind).
+    let rev_clean = app.store.lock().revision();
+    app.saved_revision.store(rev_clean, std::sync::atomic::Ordering::SeqCst);
+    let edited = app.store.lock().project.clone();
+    app.store.lock().replace_project(edited);
+    let dirty_saved = app.saved_revision.load(std::sync::atomic::Ordering::SeqCst);
+    assert_ne!(app.store.lock().revision(), dirty_saved, "fixture must start dirty");
+
+    let target = root.join("plain.octavius");
+    *app.current_project_path.lock() = Some(target.clone());
+    let saved = tauri::async_runtime::block_on(octavius_project_save_current(state_from(&app)))
+        .expect("plain save must succeed")
+        .expect("a current path yields ProjectIo");
+    assert_eq!(saved.path, target.to_string_lossy());
+    assert!(target.is_file(), "plain save still writes the user file");
+    assert_eq!(
+        app.saved_revision.load(std::sync::atomic::Ordering::SeqCst),
+        dirty_saved,
+        "plain save must not advance saved_revision (the VCS-clean claim)"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// RS-2: File Open is a load path into live state — a gate-invalid
+/// project file must be refused before the store is touched, while a
+/// valid legacy project loads exactly as before.
+fn headless_app() -> tauri::App<tauri::Wry> {
+    tauri::Builder::<tauri::Wry>::new()
+        .any_thread()
+        .manage(AppState::new())
+        .build(tauri::test::mock_context::<tauri::Wry, _>(
+            tauri::test::noop_assets(),
+        ))
+        .expect("headless app")
+}
+
+#[test]
+fn rs2_load_rejects_gate_invalid_project_without_touching_store() {
+    let root = tmp_root("rs2-load-invalid");
+    let app = headless_app();
+    let state = app.state::<AppState>();
+    let mut invalid = octavius_core::fixtures::create_test_project("rs2-load");
+    let clip = invalid
+        .clips
+        .get_mut("clip-video-interview-1")
+        .expect("fixture clip");
+    clip.display.from = 5000.0;
+    clip.display.to = 0.0;
+    let file = root.join("invalid.octavius");
+    fs::write(
+        &file,
+        octavius_format::encode_project_file(&invalid).expect("encode invalid"),
+    )
+    .expect("write invalid file");
+
+    let rev_before = state.store.lock().revision();
+    let name_before = state.store.lock().project.name.clone();
+    let token = issue(state.inner(), file, ProjectIoOperation::Load);
+    let err = octavius_project_load(app.handle().clone(), app.state::<AppState>(), token)
+        .expect_err("gate must reject the invalid project file");
+    assert!(err.contains("NEGATIVE_CLIP_DURATION"), "gate error expected: {err}");
+    assert_eq!(state.store.lock().revision(), rev_before, "store revision untouched");
+    assert_eq!(state.store.lock().project.name, name_before, "store project untouched");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn rs2_load_accepts_valid_legacy_project() {
+    let root = tmp_root("rs2-load-ok");
+    let app = headless_app();
+    let state = app.state::<AppState>();
+    let valid = octavius_core::fixtures::create_test_project("rs2-load-ok");
+    let file = root.join("valid.octavius");
+    fs::write(
+        &file,
+        octavius_format::encode_project_file(&valid).expect("encode valid"),
+    )
+    .expect("write valid file");
+
+    let token = issue(state.inner(), file, ProjectIoOperation::Load);
+    let loaded = octavius_project_load(app.handle().clone(), app.state::<AppState>(), token)
+        .expect("valid legacy project must load");
+    assert!(loaded.is_object());
+    assert_eq!(state.store.lock().project.id, valid.id, "store holds the loaded project");
     let _ = fs::remove_dir_all(&root);
 }
 

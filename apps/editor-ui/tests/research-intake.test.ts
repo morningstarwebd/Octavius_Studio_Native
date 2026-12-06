@@ -304,9 +304,12 @@ test("ROUTING: the research phase is composed from research_only, not the grant"
 		"src/features/editor/ai/hooks/use-agent-chat.ts",
 		"utf8",
 	);
+	// AX-4: the branch condition is now `if (intent && !pending)` — a live
+	// clarification pending outranks the research intent. The body contract
+	// (compose from research_only, never the grow-only grant) is unchanged.
 	const intentBranch = src.slice(
-		src.indexOf("if (intent) {"),
-		src.indexOf("if (intent) {") + 2600,
+		src.indexOf("if (intent && !pending) {"),
+		src.indexOf("if (intent && !pending) {") + 2600,
 	);
 	assert.match(
 		intentBranch,
@@ -379,4 +382,19 @@ test("ROUTING: opening the browser is not a retrieval request", async () => {
 			`"${open}" must still open the browser`,
 		);
 	}
+});
+
+test("AX-4: a resolved intent closes cleanly and stops being the open intent", () => {
+	fresh();
+	const intent = openResearchIntent({
+		originalRequest: REQUEST,
+		resolved: { license: "free", aspect: "vertical", resolution: "any", duration: "any" },
+	});
+	assert.ok(isResolved(intent), "setup: every constraint settled");
+	assert.equal(getOpenResearchIntent()?.id, intent.id);
+	// The close the send path now performs for a settled intent: afterwards
+	// a later unrelated request ("trim the selected clip") is planned
+	// normally instead of being governed by the finished research task.
+	closeResearchIntent(intent.id);
+	assert.equal(getOpenResearchIntent(), null, "closed intent no longer captures the conversation");
 });

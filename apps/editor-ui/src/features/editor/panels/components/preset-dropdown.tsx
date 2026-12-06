@@ -17,7 +17,8 @@ import { SavePresetModal } from "./save-preset-modal";
 interface PresetDropdownProps {
   effect: AppliedEffect;
   clipId: string;
-  onApplyPreset: (params: Record<string, number | string | boolean>) => void;
+  // FX-2: presets may carry nested param trees (Lumetri sections).
+  onApplyPreset: (params: Record<string, unknown>) => void;
 }
 
 export function PresetDropdown({

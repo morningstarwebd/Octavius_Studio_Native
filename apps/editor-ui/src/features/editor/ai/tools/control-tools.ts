@@ -75,7 +75,15 @@ export function buildControlTools() {
         // inside the shell Rust owns history and the local stack holds no
         // entries, so undoing only the local mirror reported success while the
         // project — and the exported result — stayed changed.
-        await performUndo();
+        const applied = await performUndo();
+        if (!applied) {
+          return {
+            ok: false,
+            verified: false,
+            error:
+              "Nothing to undo (history is empty, undo is disabled in historical preview, or the native undo failed).",
+          };
+        }
         return { ok: true };
       },
     }),
@@ -85,7 +93,15 @@ export function buildControlTools() {
       inputSchema: zodSchema(z.object({})),
       needsApproval: requiresApproval("redo"),
       execute: async () => {
-        await performRedo();
+        const applied = await performRedo();
+        if (!applied) {
+          return {
+            ok: false,
+            verified: false,
+            error:
+              "Nothing to redo (redo history is empty, redo is disabled in historical preview, or the native redo failed).",
+          };
+        }
         return { ok: true };
       },
     }),

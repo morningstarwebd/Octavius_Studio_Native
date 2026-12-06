@@ -18,6 +18,10 @@ pub struct LlmRequest {
     pub max_tokens: Option<u32>,
     #[serde(default)]
     pub temperature: Option<f32>,
+    /// OpenAI-shaped `tool_choice`, forwarded verbatim (P0-4: clarification
+    /// resume must force the intended tool at the provider, not just ask).
+    #[serde(default)]
+    pub tool_choice: Option<serde_json::Value>,
     /// Caller-generated id so `octavius_ai_cancel` works mid-stream.
     #[serde(default)]
     pub stream_id: Option<String>,

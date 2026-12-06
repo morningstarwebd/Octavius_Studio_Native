@@ -69,6 +69,10 @@ pub struct PipelineSummary {
     pub output_path: PathBuf,
     pub frame_count: u64,
     pub duration_ms: u64,
+    /// AU-3: named video-embedded audio degradations (missing/undecodable
+    /// audio inside video clips) that were warned about, never silent.
+    /// Audio-only failures never reach the summary — they fail the export.
+    pub audio_warnings: Vec<String>,
 }
 
 fn log(
@@ -151,6 +155,8 @@ pub fn slice_audio_to_window(
         channels: mixed.channels,
         samples,
         duration_secs,
+        failures: mixed.failures,
+        warnings: mixed.warnings,
     }
 }
 
@@ -356,6 +362,8 @@ pub async fn run_export_job(
         windows: 0,
         total_virtual_samples: 0,
         duration_secs: 0.0,
+        failures: Vec::new(),
+        warnings: Vec::new(),
     };
     if config.as_ref().is_some_and(|c| !c.audio.enabled) {
         audio_temp = None;
@@ -390,9 +398,51 @@ pub async fn run_export_job(
         drop(writer);
         match stats {
             Ok(st) => {
+                // AU-3: missing/undecodable AUDIO-ONLY clips fail the
+                // export by name — never a silent gap in the delivered file.
+                if !st.failures.is_empty() {
+                    let _ = std::fs::remove_file(&raw_path);
+                    let names = st
+                        .failures
+                        .iter()
+                        .map(|f| f.describe())
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    log(
+                        sink,
+                        &job_id,
+                        None,
+                        "audio",
+                        Level::Error,
+                        format!("audio clips failed to render: {names}"),
+                    );
+                    return Err(ExportError::AudioMix(format!(
+                        "audio clips failed to render: {names}"
+                    )));
+                }
+                // Video-embedded audio gaps are named warnings; export continues.
+                for w in &st.warnings {
+                    log(
+                        sink,
+                        &job_id,
+                        None,
+                        "audio",
+                        Level::Warning,
+                        format!("audio warning: {}", w.describe()),
+                    );
+                }
+                let frames_written = st.frames_written;
                 audio_stats = st;
-                if st.frames_written > 0 {
+                if frames_written > 0 {
                     audio_temp = Some(TempAudioFile(raw_path));
+                } else if snapshot.clips.iter().any(|c| c.clip_type == "audio") {
+                    // AU-3: zero rendered frames while the timeline HAS
+                    // audio clips is a failure, never a silent success.
+                    let _ = std::fs::remove_file(&raw_path);
+                    let msg =
+                        "audio mix produced zero frames although the timeline has audio clips";
+                    log(sink, &job_id, None, "audio", Level::Error, msg.to_string());
+                    return Err(ExportError::AudioMix(msg.to_string()));
                 } else {
                     let _ = std::fs::remove_file(&raw_path);
                     audio_temp = None;
@@ -525,7 +575,7 @@ pub async fn run_export_job(
             .transitions
             .iter()
             .filter(|t| {
-                !ner_evaluation::types::CPU_IMPLEMENTED_TRANSITION_KINDS.contains(&t.kind.as_str())
+                !ner_evaluation::types::is_cpu_implemented_transition_kind(&t.kind)
                     && ner_evaluation::types::is_rendered_transition_kind(&t.kind)
             })
             .map(|t| format!("{} ({})", t.kind, t.id))
@@ -1010,6 +1060,11 @@ pub async fn run_export_job(
         output_path,
         frame_count: total_frames,
         duration_ms: start.elapsed().as_millis() as u64,
+        audio_warnings: audio_stats
+            .warnings
+            .iter()
+            .map(|w| w.describe())
+            .collect(),
     })
 }
 
@@ -2121,6 +2176,8 @@ mod tests {
             channels,
             samples: (0..count).map(|i| i as f32).collect(),
             duration_secs: count as f64 / f64::from(sample_rate.max(1)),
+            failures: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 

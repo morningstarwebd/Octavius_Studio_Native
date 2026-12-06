@@ -31,7 +31,7 @@ export const zoomRegionSchema = z.object({
 	startMs: finite(0),
 	endMs: finite(0),
 	depth: zoomDepth,
-	focus: zoomFocusSchema.default({ cx: 0.5, cy: 0.5 }),
+	focus: zoomFocusSchema.catch({ cx: 0.5, cy: 0.5 }),
 	mode: z.enum(["auto", "manual"]).optional(),
 });
 
@@ -125,11 +125,11 @@ export const cameraSchema = z.object({
 				DEFAULT_CAMERA.zoomMotionBlurTuning.zoomSafeZoneRadiusPx,
 			),
 		})
-		.default(DEFAULT_CAMERA.zoomMotionBlurTuning),
+		.catch(DEFAULT_CAMERA.zoomMotionBlurTuning),
 	classicMode: z.boolean().catch(false),
 	cursorFollow: z.boolean().catch(true),
 	keyframesDriven: z.boolean().catch(false),
-	spring: springSchema.default(DEFAULT_CAMERA.spring),
+	spring: springSchema.catch(DEFAULT_CAMERA.spring),
 	regions: z.array(zoomRegionSchema).catch([]),
 });
 
@@ -148,8 +148,8 @@ export const cursorSchema = z.object({
 	clickEffectOpacity: bounded(0, 1, 1),
 	clickEffectDurationMs: bounded(120, 1200, 600),
 	sway: bounded(0, 2, DEFAULT_CURSOR.sway),
-	spring: springSchema.default(DEFAULT_CURSOR.spring),
-	customAssetRef: z.string().nullable().optional(),
+	spring: springSchema.catch(DEFAULT_CURSOR.spring),
+	customAssetRef: z.string().nullable().optional().catch(undefined),
 	telemetry: z.array(cursorTelemetrySchema).catch([]),
 });
 
@@ -158,8 +158,8 @@ export const appearanceSchema = z.object({
 	shadowIntensity: bounded(0, 1, DEFAULT_APPEARANCE.shadowIntensity),
 	backgroundBlur: bounded(0, 100, 0),
 	borderRadius: bounded(0, 100, DEFAULT_APPEARANCE.borderRadius),
-	padding: paddingSchema.default(DEFAULT_PADDING),
-	cropRegion: cropSchema.default(DEFAULT_CROP_REGION),
+	padding: paddingSchema.catch(DEFAULT_PADDING),
+	cropRegion: cropSchema.catch(DEFAULT_CROP_REGION),
 	aspectRatio: z
 		.string()
 		.regex(/^(native|16:9|9:16|1:1|4:3|4:5|16:10|10:16|\d+:\d+)$/)

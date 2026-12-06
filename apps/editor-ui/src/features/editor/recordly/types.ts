@@ -352,6 +352,11 @@ export interface RecordlyClipData {
 	cursor: CursorSettings;
 	appearance: AppearanceSettings;
 	annotations: AnnotationRegion[];
+	/**
+	 * Saved caption data only (CP-5): cues/settings persist and can be
+	 * exported as .srt/.vtt sidecars, but no production preview/export
+	 * path renders them as pixels yet. See `RECORDLY_CAPTION_OVERLAY_RENDERED`.
+	 */
 	captions: {
 		cues: CaptionCue[];
 		settings: AutoCaptionSettings;

@@ -10,7 +10,14 @@ use crate::*;
 use futures_util::FutureExt as _;
 use octavius_core::fixtures::create_test_project;
 use octavius_format::recovery_root;
-use octavius_vcs::CombineResult;
+use octavius_vcs::canonical::sha256_hex;
+use octavius_vcs::repository::refs_manifest::RefsManifest;
+use octavius_vcs::transaction::refs_publication::{refs_transition_id, RefsBeforeEvidence};
+use octavius_vcs::transaction::{
+    RecoveryPolicy, RefsManifestSnapshot, StagingManager, TransactionEvent, TransactionEventKind,
+    TransactionIntent, TransactionKind, WorkingSnapshot,
+};
+use octavius_vcs::{CombineResult, TransactionManager, TransactionType};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -297,6 +304,13 @@ fn recover_candidate_writes_before_deleting_session_and_propagates_failure() {
         snapshot.to_string_lossy().into_owned(),
     )
     .expect("retry must succeed");
+    assert_eq!(
+        app.state::<AppState>()
+            .saved_revision
+            .load(std::sync::atomic::Ordering::SeqCst),
+        saved_before,
+        "recovered (uncommitted) work must not be marked VCS-clean"
+    );
     assert!(!session.exists(), "successful recovery removes the session");
     let _ = fs::remove_dir_all(&root);
 }
@@ -379,4 +393,530 @@ fn engine_failure_never_reaches_persist_or_advances_state() {
     f.assert_shell_state_untouched(before.0, before.1);
     f.assert_good_file_preserved();
     let _ = fs::remove_dir_all(&f.root);
+}
+
+// ---------------------------------------------------------------------------
+// P0-2: branch switch must refuse a dirty working tree (fail closed), so
+// unversioned edits (incl. plain-saved ones) can never be silently lost.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn switch_branch_refuses_dirty_tree_and_allows_clean_switch() {
+    let f = Fixture::new("switch-dirty");
+    let state = f.state();
+    // Clean baseline, then create the target branch through the real command.
+    let rev = state.store.lock().revision();
+    state.saved_revision.store(rev, std::sync::atomic::Ordering::SeqCst);
+    let branch = octavius_vcs_create_branch(
+        f.handle(),
+        f.state(),
+        "switch-target".into(),
+        None,
+        None,
+    )
+    .expect("create target branch");
+
+    // Clean working tree: switch succeeds and lands on the target branch.
+    octavius_vcs_switch_branch(f.handle(), f.state(), branch.id.clone())
+        .expect("clean switch must succeed");
+    let head = state
+        .ensure_vcs_engine()
+        .expect("engine")
+        .repo
+        .get_head_branch()
+        .expect("head branch");
+    assert_eq!(head.id, branch.id, "clean switch must move HEAD to the target branch");
+
+    // Dirty working tree (unsaved edit: revision advances, saved lags):
+    // switching back must be refused BEFORE the engine is touched.
+    let edited = state.store.lock().project.clone();
+    state.store.lock().replace_project(edited);
+    let saved_before = state.saved_revision.load(std::sync::atomic::Ordering::SeqCst);
+    let err = octavius_vcs_switch_branch(f.handle(), f.state(), f.main_branch.clone())
+        .expect_err("dirty switch must refuse");
+    assert!(err.contains("Unsaved changes"), "typed refusal expected, got: {err}");
+    assert_eq!(
+        state.saved_revision.load(std::sync::atomic::Ordering::SeqCst),
+        saved_before,
+        "refused switch must not advance saved_revision"
+    );
+    let head_after = state
+        .ensure_vcs_engine()
+        .expect("engine")
+        .repo
+        .get_head_branch()
+        .expect("head branch");
+    assert_eq!(head_after.id, branch.id, "refused switch must not move HEAD");
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+// ---------------------------------------------------------------------------
+// RS-4: Save Version publication ordering. The user project file must be
+// written ONLY after the engine accepts the version (gate included):
+// gate/engine rejection leaves the file byte-identical; a persist failure
+// AFTER a successful commit is reported as exactly that partial failure.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn rs4_gate_rejection_leaves_user_file_byte_identical() {
+    let f = Fixture::new("rs4-gate");
+    let state = f.state();
+    let file_before = fs::read(&f.working_file).expect("seeded user file");
+    let head_before = f.head_commit();
+    // Relationship-invalid project: clips reference a removed track, so
+    // the publication gate (closure first) must reject the save.
+    let mut project = create_test_project(&f.project_id);
+    project.tracks.remove("track-video-v1");
+    state.store.lock().replace_project(project);
+
+    let err = octavius_vcs_save_version(f.handle(), f.state(), Some("bad".into()), None, None)
+        .expect_err("gate must reject the invalid project");
+    assert!(!err.is_empty(), "typed gate error expected");
+    assert_eq!(
+        fs::read(&f.working_file).expect("user file"),
+        file_before,
+        "gate rejection must not touch the user file (RS-4)"
+    );
+    assert_eq!(f.head_commit(), head_before, "HEAD must not move on gate rejection");
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+#[test]
+fn rs4_persist_failure_after_commit_is_reported_distinctly() {
+    let f = Fixture::new("rs4-persist-fail");
+    let state = f.state();
+    state
+        .store
+        .lock()
+        .replace_project(create_test_project(&f.project_id));
+    let rev = state.store.lock().revision();
+    state
+        .saved_revision
+        .store(rev, std::sync::atomic::Ordering::SeqCst);
+    let head_before = f.head_commit();
+    // Persist target is a directory: the engine commit succeeds, the
+    // user-file write then fails.
+    f.inject_failure();
+
+    let err = octavius_vcs_save_version(f.handle(), f.state(), Some("v".into()), None, None)
+        .expect_err("persist failure must surface as an error, never fake success");
+    assert!(
+        err.contains("was saved to history"),
+        "partial failure must be reported explicitly: {err}"
+    );
+    assert_ne!(f.head_commit(), head_before, "the version WAS committed");
+    assert_eq!(
+        state.saved_revision.load(std::sync::atomic::Ordering::SeqCst),
+        rev,
+        "saved_revision must not advance when the file write failed"
+    );
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+#[test]
+fn rs4_successful_save_versions_and_persists_user_file() {
+    let f = Fixture::new("rs4-ok");
+    let state = f.state();
+    state
+        .store
+        .lock()
+        .replace_project(create_test_project(&f.project_id));
+
+    let res = octavius_vcs_save_version(f.handle(), f.state(), Some("v".into()), None, None)
+        .expect("clean save must succeed");
+    assert!(!res.commit_id.is_empty(), "a version was committed");
+    let loaded = octavius_format::decode(&fs::read(&f.working_file).expect("user file"))
+        .expect("user file decodable after save");
+    assert_eq!(loaded.project.id, state.store.lock().project.id);
+    assert_eq!(
+        state.saved_revision.load(std::sync::atomic::Ordering::SeqCst),
+        state.store.lock().revision(),
+        "saved_revision advances only after BOTH writes succeed"
+    );
+    assert_eq!(f.head_commit().as_deref(), Some(res.commit_id.as_str()));
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+// ---------------------------------------------------------------------------
+// RS-3: switch / abandon / resolve must persist the user file BEFORE
+// hydrating the store, so the file always matches the state being
+// broadcast. Persist failure prevents hydration and is reported as the
+// partial failure it is (history already moved).
+// ---------------------------------------------------------------------------
+
+/// Force a blocking Conflict transaction (engine-level recipe from
+/// `octavius-vcs` e2e_lifecycle_test): begin a txn, drift the manifest
+/// generation externally, then recover into Conflict state.
+fn force_blocking_conflict(f: &Fixture) -> String {
+    let state = f.state();
+    let engine = state.ensure_vcs_engine().expect("engine");
+    let _tx = TransactionManager::begin(
+        &engine.repo,
+        TransactionType::SaveVersion,
+        serde_json::json!({"test": "rs3"}),
+        None,
+    )
+    .expect("begin txn");
+    let mut m = RefsManifest::load(&engine.repo.root).expect("load manifest");
+    m.generation += 1;
+    m.save(&engine.repo.root, None).expect("save manifest");
+    TransactionManager::recover_interrupted_transactions(&engine.repo).expect("recover");
+    let blocking = engine.list_blocking_transactions().expect("list blocking");
+    assert_eq!(blocking.len(), 1, "exactly one blocking transaction");
+    blocking[0].txn_id.clone()
+}
+
+/// Conflict in the ABANDONABLE shape (refs == this txn's target image):
+/// replicate `conflict_isolation_test::setup_conflict_repository` against
+/// the fixture repo. The drift recipe in `force_blocking_conflict` makes
+/// abandon refuse by design (RecoveryRequired), so it cannot exercise
+/// the shell's abandon success/failure-after-abandon paths.
+fn force_abandonable_conflict(f: &Fixture) -> String {
+    let state = f.state();
+    let engine = state.ensure_vcs_engine().expect("engine");
+    let root = engine.repo.root.clone();
+    let manifest = RefsManifest::load(&root).expect("load manifest");
+    let initial_gen = manifest.generation;
+    let target_gen = initial_gen + 1;
+    let manifest_snap = RefsManifestSnapshot::from_manifest(&manifest);
+
+    let working_file = root.join(format!("{}.octavius", f.project_id));
+    let before_bytes = b"{\"name\":\"Before State\"}";
+    let before_hash = sha256_hex(before_bytes);
+    fs::write(&working_file, before_bytes).expect("seed repo working file");
+
+    let txn_id = "tx_rs3_abandonable".to_string();
+    let intent = TransactionIntent {
+        id: txn_id.clone(),
+        operation: TransactionType::SaveVersion,
+        before: WorkingSnapshot {
+            active_branch: Some("main".to_string()),
+            head_commit: None,
+            working_project_hash: before_hash,
+            dirty: false,
+            journal_seq: 0,
+        },
+        target: WorkingSnapshot {
+            active_branch: Some("main".to_string()),
+            head_commit: None,
+            working_project_hash: "target_missing_hash".to_string(),
+            dirty: false,
+            journal_seq: 1,
+        },
+        target_project_staging_ref: StagingManager::staging_ref(&txn_id),
+        target_project_hash: "target_missing_hash".to_string(),
+        working_temp_ref: None,
+        refs_generation_before: initial_gen,
+        refs_generation_target: target_gen,
+        refs_before: manifest_snap.clone(),
+        refs_target: manifest_snap,
+        kind: TransactionKind::Forward,
+        compensates_txn_id: None,
+        recovery_policy: RecoveryPolicy::CompleteTarget,
+        metadata: serde_json::json!({}),
+        created_at_ms: 1000,
+    };
+    intent.write_once(&root).expect("write intent");
+    let ev1 = TransactionEvent::new(1, &txn_id, TransactionEventKind::Pending, None, None, None);
+    TransactionEvent::append(&root, &ev1).expect("append pending");
+    let before_evidence = RefsBeforeEvidence::from_manifest(&manifest).expect("evidence");
+    RefsBeforeEvidence::journal(&root, &txn_id, &before_evidence).expect("journal evidence");
+
+    let mut target_manifest = manifest.clone();
+    target_manifest.generation = target_gen;
+    target_manifest.updated_by_txn = Some(txn_id.clone());
+    let target_manifest_hash = target_manifest.canonical_hash().expect("target hash");
+    let seq = {
+        let events = TransactionEvent::read_journal(&root, &txn_id).expect("read journal");
+        events.last().map(|e| e.seq + 1).unwrap_or(2)
+    };
+    TransactionEvent::append(
+        &root,
+        &TransactionEvent::new(
+            seq,
+            &txn_id,
+            TransactionEventKind::RefsTransitionPrepared,
+            None,
+            None,
+            None,
+        )
+        .with_payload(serde_json::json!({
+            "target_manifest_hash": target_manifest_hash,
+            "target_generation": target_gen,
+            "target_updated_by_txn": txn_id,
+            "transitions": [{
+                "transition_id": refs_transition_id(),
+                "transition_index": 0,
+                "op": "save_version",
+                "ref": {"scope": "whole_manifest"},
+                "before": manifest.to_value(),
+                "after": target_manifest.to_value(),
+            }],
+        })),
+    )
+    .expect("append prepared");
+    target_manifest
+        .save(&root, Some(initial_gen))
+        .expect("publish target manifest");
+    // Startup recovery (what a fresh open does in the isolation recipe)
+    // classifies the interrupted publication into Conflict state.
+    TransactionManager::recover_interrupted_transactions(&engine.repo).expect("recover");
+    let blocking = engine.list_blocking_transactions().expect("list blocking");
+    assert!(
+        blocking.iter().any(|b| b.txn_id == txn_id),
+        "txn must be in blocking Conflict state after recovery"
+    );
+    txn_id
+}
+
+fn user_file_clip_from(f: &Fixture) -> f64 {
+    let loaded = octavius_format::decode(&fs::read(&f.working_file).expect("user file"))
+        .expect("user file decodable");
+    loaded.project.clips["clip-video-interview-1"].display.from
+}
+
+#[test]
+fn rs3_switch_persists_user_file_before_hydrating() {
+    let f = Fixture::new("rs3-switch-ok");
+    let state = f.state();
+    let branch = {
+        let engine = state.ensure_vcs_engine().expect("engine");
+        engine
+            .create_branch("rs3-target", Some(f.v1.clone()), None)
+            .expect("create branch at v1")
+    };
+    let rev = state.store.lock().revision();
+    state
+        .saved_revision
+        .store(rev, std::sync::atomic::Ordering::SeqCst);
+    // Seeded user file is canonical v2 (clip from = 1200); the v1 branch
+    // head has the template clip (from = 0).
+    assert_eq!(user_file_clip_from(&f), 1200.0, "setup: seeded v2 user file");
+
+    octavius_vcs_switch_branch(f.handle(), f.state(), branch.id.clone())
+        .expect("clean switch succeeds");
+
+    assert_eq!(
+        user_file_clip_from(&f),
+        0.0,
+        "user file must match the switched-to branch BEFORE hydrate returns (RS-3)"
+    );
+    assert_eq!(
+        state.store.lock().project.clips["clip-video-interview-1"].display.from,
+        user_file_clip_from(&f),
+        "user file and hydrated store agree"
+    );
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+#[test]
+fn rs3_switch_persist_failure_prevents_hydration() {
+    let f = Fixture::new("rs3-switch-fail");
+    let state = f.state();
+    let branch = {
+        let engine = state.ensure_vcs_engine().expect("engine");
+        engine
+            .create_branch("rs3-target", Some(f.v1.clone()), None)
+            .expect("create branch at v1")
+    };
+    let rev = state.store.lock().revision();
+    state
+        .saved_revision
+        .store(rev, std::sync::atomic::Ordering::SeqCst);
+    let store_name_before = state.store.lock().project.name.clone();
+    f.inject_failure();
+
+    let err = octavius_vcs_switch_branch(f.handle(), f.state(), branch.id.clone())
+        .expect_err("persist failure must refuse the switch hydration");
+    assert!(
+        err.contains("Switched branch in history"),
+        "partial failure must be explicit: {err}"
+    );
+    assert_eq!(
+        state.store.lock().revision(),
+        rev,
+        "store must not be hydrated when persist fails (RS-3)"
+    );
+    assert_eq!(state.store.lock().project.name, store_name_before);
+    assert_eq!(
+        state.saved_revision.load(std::sync::atomic::Ordering::SeqCst),
+        rev,
+        "saved_revision must not advance on partial failure"
+    );
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+#[test]
+fn rs3_resolve_persists_user_file_before_hydrating() {
+    let f = Fixture::new("rs3-resolve-ok");
+    let state = f.state();
+    let txn_id = force_blocking_conflict(&f);
+    let mut resolved = create_test_project(&f.project_id);
+    resolved.name = "Resolved RS3".to_string();
+
+    let json = tauri::async_runtime::block_on(octavius_vcs_resolve_conflict(
+        f.handle(),
+        f.state(),
+        txn_id,
+        serde_json::to_value(&resolved).expect("resolved payload"),
+    ))
+    .expect("resolve succeeds");
+    assert!(json.is_object());
+
+    let loaded = octavius_format::decode(&fs::read(&f.working_file).expect("user file"))
+        .expect("user file decodable");
+    assert_eq!(loaded.project.name, "Resolved RS3", "user file matches resolved state");
+    assert_eq!(state.store.lock().project.name, "Resolved RS3", "store hydrated to resolved state");
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+#[test]
+fn rs3_resolve_persist_failure_prevents_hydration() {
+    let f = Fixture::new("rs3-resolve-fail");
+    let state = f.state();
+    let txn_id = force_blocking_conflict(&f);
+    let mut resolved = create_test_project(&f.project_id);
+    resolved.name = "Resolved RS3".to_string();
+    let rev_before = state.store.lock().revision();
+    let name_before = state.store.lock().project.name.clone();
+    f.inject_failure();
+
+    let err = tauri::async_runtime::block_on(octavius_vcs_resolve_conflict(
+        f.handle(),
+        f.state(),
+        txn_id,
+        serde_json::to_value(&resolved).expect("resolved payload"),
+    ))
+    .expect_err("persist failure must surface, never fake success");
+    assert!(
+        err.message.contains("resolved in history"),
+        "partial failure must be explicit: {}",
+        err.message
+    );
+    assert_eq!(state.store.lock().revision(), rev_before, "store not hydrated");
+    assert_eq!(state.store.lock().project.name, name_before);
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+#[test]
+fn rs3_abandon_persists_user_file_before_hydrating() {
+    let f = Fixture::new("rs3-abandon-ok");
+    let txn_id = force_abandonable_conflict(&f);
+    // Plant a STALE user file: after abandon, the file must be rewritten
+    // to the active (HEAD) project before hydration returns.
+    let mut stale = create_test_project(&f.project_id);
+    stale.name = "STALE".to_string();
+    fs::write(
+        &f.working_file,
+        octavius_format::encode_project_file(&stale).expect("encode stale"),
+    )
+    .expect("plant stale user file");
+
+    let done = tauri::async_runtime::block_on(octavius_vcs_abandon_conflict(
+        f.handle(),
+        f.state(),
+        txn_id,
+    ))
+    .expect("abandon succeeds");
+    assert!(done);
+
+    let loaded = octavius_format::decode(&fs::read(&f.working_file).expect("user file"))
+        .expect("user file decodable");
+    assert_ne!(loaded.project.name, "STALE", "user file rewritten to active project (RS-3)");
+    assert_eq!(
+        loaded.project.name,
+        f.state().store.lock().project.name,
+        "user file matches hydrated store"
+    );
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+#[test]
+fn rs3_abandon_persist_failure_prevents_hydration() {
+    let f = Fixture::new("rs3-abandon-fail");
+    let state = f.state();
+    let txn_id = force_abandonable_conflict(&f);
+    let rev_before = state.store.lock().revision();
+    f.inject_failure();
+
+    let err = tauri::async_runtime::block_on(octavius_vcs_abandon_conflict(
+        f.handle(),
+        f.state(),
+        txn_id,
+    ))
+    .expect_err("persist failure must surface, never fake success");
+    assert!(
+        err.message.contains("abandoned in history"),
+        "partial failure must be explicit: {}",
+        err.message
+    );
+    assert_eq!(state.store.lock().revision(), rev_before, "store not hydrated");
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+// ---------------------------------------------------------------------------
+// RS-2 (shell entry points): recovery candidates are untrusted bytes —
+// an invalid candidate must fail the publication gate BEFORE persist or
+// hydrate, and its session directory must survive for inspection.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn rs2_recover_rejects_gate_invalid_candidate_and_preserves_session() {
+    let root = temp_root("rs2-recover-invalid");
+    let session = recovery_root(&root).join("session-rs2");
+    fs::create_dir_all(&session).expect("session dir");
+    let snapshot = session.join(octavius_format::SNAPSHOT_FILE);
+    let mut invalid = create_test_project("vcs-cmd-rs2");
+    let clip = invalid.clips.get_mut("clip-video-interview-1").expect("fixture clip");
+    clip.display.from = 5000.0;
+    clip.display.to = 0.0;
+    fs::write(
+        &snapshot,
+        octavius_format::encode_project_file(&invalid).expect("encode invalid"),
+    )
+    .expect("snapshot");
+
+    let good = root.join("good.octavius");
+    let valid = create_test_project("vcs-cmd-rs2");
+    fs::write(
+        &good,
+        octavius_format::encode_project_file(&valid).expect("encode valid"),
+    )
+    .expect("good file");
+    let good_bytes = fs::read(&good).expect("good bytes");
+
+    let app = tauri::Builder::<tauri::Wry>::new()
+        .any_thread()
+        .manage(AppState::new())
+        .build(tauri::test::mock_context::<tauri::Wry, _>(tauri::test::noop_assets()))
+        .expect("headless app");
+    *app.state::<AppState>().assets_base.lock() = root.clone();
+    *app.state::<AppState>().current_project_path.lock() = Some(good.clone());
+    let rev_before = app.state::<AppState>().store.lock().revision();
+
+    let err = octavius_vcs_recover_candidate(
+        app.handle().clone(),
+        app.state::<AppState>(),
+        snapshot.to_string_lossy().into_owned(),
+    )
+    .expect_err("gate must reject the invalid candidate");
+    assert!(
+        err.contains("NEGATIVE_CLIP_DURATION"),
+        "publication-gate error expected: {err}"
+    );
+    assert!(
+        session.exists(),
+        "rejected candidate session must be preserved for inspection"
+    );
+    assert_eq!(
+        fs::read(&good).expect("good file"),
+        good_bytes,
+        "user file untouched on gate rejection"
+    );
+    assert_eq!(
+        app.state::<AppState>().store.lock().revision(),
+        rev_before,
+        "store untouched on gate rejection"
+    );
+    let _ = fs::remove_dir_all(&root);
 }

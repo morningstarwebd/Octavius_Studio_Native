@@ -65,6 +65,23 @@ use crate::perf_decoder::DECODE_RING_CAPACITY;
 // `decode_complete_at` is stamped when a decoded sample has been copied and
 // ENQUEUED into the provider's bounded window queue — NOT at hardware decode
 // completion (no GStreamer callback establishes that stronger guarantee).
+/// PRA-09 Gate 1: which path produced the frame a timing record belongs
+/// to. Measurement only — no scheduling/presentation decision reads it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FrameSource {
+    /// No valid completion stamp was ever joined to this record.
+    #[default]
+    Unknown,
+    /// Decoded by a GStreamer live window (producer-thread stamp,
+    /// consumed exactly once by the matching frame's eval).
+    GstLive,
+    /// Decoded synchronously inside the render (fetch path); the decode
+    /// stamp is written at fetch return keyed by (frame, generation).
+    Fetch,
+    /// Served from the frame cache; no decode occurred for this record.
+    CacheHit,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FrameTimings {
     pub decode_complete_at: Option<std::time::Instant>,
@@ -73,6 +90,8 @@ pub struct FrameTimings {
     pub ring_publish_at: Option<std::time::Instant>,
     pub delivery_take_at: Option<std::time::Instant>,
     pub ipc_send_at: Option<std::time::Instant>,
+    /// PRA-09 Gate 1: production path of this frame (see `FrameSource`).
+    pub source: FrameSource,
 }
 
 const FRAME_TIMING_SLOTS: usize = 256;
@@ -106,7 +125,7 @@ impl FrameTimingTable {
     /// Start a fresh record. Any previous record for the same key is replaced
     /// wholesale — never partially reused — so a superseded render cannot
     /// leak its readback stamp into a later render of the same frame index.
-    fn begin(&mut self, key: FrameTimingKey, decode: Option<std::time::Instant>) -> &mut FrameTimings {
+    fn begin(&mut self, key: FrameTimingKey) -> &mut FrameTimings {
         let at = match self.find(key) {
             Some(at) => at,
             None => {
@@ -117,9 +136,32 @@ impl FrameTimingTable {
                 at
             }
         };
+        // PRA-09 Gate 1: a re-begin (second eval note for the same
+        // frame+generation, e.g. fast path falling through to generic)
+        // preserves the decode stamp + source already joined to this
+        // record; every later stamp resets. Fresh slots start default.
+        let prev = self.values[at];
         self.values[at] = FrameTimings {
-            decode_complete_at: decode,
+            decode_complete_at: prev.decode_complete_at,
+            source: prev.source,
             ..FrameTimings::default()
+        };
+        &mut self.values[at]
+    }
+
+    /// Find-or-create the record for `key` WITHOUT resetting it (fetch /
+    /// cache tagging upserts after eval start was already noted).
+    fn upsert(&mut self, key: FrameTimingKey) -> &mut FrameTimings {
+        let at = match self.find(key) {
+            Some(at) => at,
+            None => {
+                let at = self.cursor;
+                self.cursor = (self.cursor + 1) % FRAME_TIMING_SLOTS;
+                self.keys[at] = key;
+                self.used[at] = true;
+                self.values[at] = FrameTimings::default();
+                at
+            }
         };
         &mut self.values[at]
     }
@@ -141,31 +183,122 @@ impl FrameTimingTable {
     }
 }
 
-static LAST_DECODE_COMPLETE: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
 static FRAME_TIMINGS: OnceLock<Mutex<FrameTimingTable>> = OnceLock::new();
-
-fn decode_slot() -> &'static Mutex<Option<std::time::Instant>> {
-    LAST_DECODE_COMPLETE.get_or_init(|| Mutex::new(None))
-}
 
 fn timing_table() -> &'static Mutex<FrameTimingTable> {
     FRAME_TIMINGS.get_or_init(|| Mutex::new(FrameTimingTable::new()))
 }
 
-/// Record the decode → bounded-queue boundary for the most recent frame.
-pub fn note_decode_complete() {
-    if let Ok(mut slot) = decode_slot().lock() {
-        *slot = Some(std::time::Instant::now());
+// ── PRA-09 Gate 1: per-frame decode stamps (producer side) ─────────────
+//
+// The previous mechanism was ONE global slot holding the most recent
+// decode completion of ANY frame; eval records inherited it wholesale,
+// so `decode_to_eval` joined unrelated frames (observed p50 ≈15 s).
+// Replacement: a fixed 256-slot table keyed by frame index holding the
+// LATEST GStreamer decode stamp per frame with a monotonic sequence.
+// An eval record consumes a stamp exactly once (consume_seq), only for
+// its own frame index — never a fallback to an unrelated frame's stamp,
+// and never a stamp already consumed by an earlier eval. Generation
+// safety: the shell render loop calls `invalidate_decode_stamps()` when
+// its tick generation changes, so pre-seek stamps can never be consumed
+// by a post-seek eval. Fetch-path stamps go straight into the timing
+// table keyed by (frame, generation) via `note_frame_decode` and are
+// generation-exact by construction.
+
+#[derive(Clone, Copy)]
+struct DecodeStampSlot {
+    frame_index: u64,
+    at: std::time::Instant,
+    seq: u64,
+    consumed_seq: u64,
+}
+
+static DECODE_STAMPS: OnceLock<Mutex<[Option<DecodeStampSlot>; 256]>> = OnceLock::new();
+static DECODE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn decode_stamps() -> &'static Mutex<[Option<DecodeStampSlot>; 256]> {
+    DECODE_STAMPS.get_or_init(|| Mutex::new([None; 256]))
+}
+
+/// Record decode → bounded-queue completion for ONE frame (GStreamer
+/// producer thread). `frame_index` is the producer's frame number at
+/// the file's own fps; it joins an eval record only when the sequence
+/// frame index matches exactly (consume-once, see module notes above).
+pub fn note_decode_complete_for(frame_index: u64, source: FrameSource) {
+    let seq = DECODE_SEQ.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut table) = decode_stamps().lock() {
+        let slot = &mut table[(frame_index % 256) as usize];
+        let consumed_seq = match *slot {
+            Some(old) if old.frame_index == frame_index => old.consumed_seq,
+            _ => 0,
+        };
+        *slot = Some(DecodeStampSlot {
+            frame_index,
+            at: std::time::Instant::now(),
+            seq,
+            consumed_seq,
+        });
+        let _ = source;
     }
 }
 
-/// Record evaluation start for a (frame index, generation), joining the
-/// latest decode stamp. A repeat call starts a fresh record for that key.
+/// Drop every unconsumed decode stamp. The render loop calls this when
+/// its tick generation changes (seek/edit), so a stamp produced under
+/// an earlier generation can never be consumed by a later one. The
+/// global sequence counter keeps increasing — stale seqs never recycle.
+pub fn invalidate_decode_stamps() {
+    if let Ok(mut table) = decode_stamps().lock() {
+        *table = [None; 256];
+    }
+}
+
+fn take_gst_decode_stamp(frame_index: u64) -> Option<std::time::Instant> {
+    let mut table = decode_stamps().lock().ok()?;
+    let slot = table.get_mut((frame_index % 256) as usize)?;
+    let stamp = (*slot)?;
+    if stamp.frame_index == frame_index && stamp.seq > stamp.consumed_seq {
+        slot.as_mut().unwrap().consumed_seq = stamp.seq;
+        Some(stamp.at)
+    } else {
+        None
+    }
+}
+
+/// Record evaluation start for a (frame index, generation). Joins ONLY
+/// this frame's own unconsumed GStreamer decode stamp (if any); never
+/// another frame's. A repeat call preserves decode stamp + source.
 pub fn note_frame_eval_start(frame_index: u64, generation: u64) {
-    let decode = decode_slot().lock().ok().and_then(|slot| *slot);
+    let gst_stamp = take_gst_decode_stamp(frame_index);
     if let Ok(mut table) = timing_table().lock() {
-        let timings = table.begin((frame_index, generation), decode);
+        let timings = table.begin((frame_index, generation));
         timings.eval_start_at = Some(std::time::Instant::now());
+        if timings.decode_complete_at.is_none() {
+            if let Some(at) = gst_stamp {
+                timings.decode_complete_at = Some(at);
+                timings.source = FrameSource::GstLive;
+            }
+        }
+    }
+}
+
+/// Fetch-path decode completion for one (frame, generation): stamps the
+/// record created at eval start (or creates it). First stamp wins —
+/// a re-decode of the same record never extends the measured wait.
+pub fn note_frame_decode(frame_index: u64, generation: u64, source: FrameSource) {
+    if let Ok(mut table) = timing_table().lock() {
+        let timings = table.upsert((frame_index, generation));
+        if timings.decode_complete_at.is_none() {
+            timings.decode_complete_at = Some(std::time::Instant::now());
+        }
+        timings.source = source;
+    }
+}
+
+/// Tag a record's source without any decode stamp (cache-served frames:
+/// counted by source, never given a fabricated decode latency).
+pub fn note_frame_source(frame_index: u64, generation: u64, source: FrameSource) {
+    if let Ok(mut table) = timing_table().lock() {
+        table.upsert((frame_index, generation)).source = source;
     }
 }
 
@@ -180,15 +313,14 @@ pub fn note_frame_readback_complete(frame_index: u64, generation: u64) {
 }
 
 /// Remove and return the accumulated stamps for a (frame index, generation).
+/// PRA-09 Gate 1: no global-slot backfill — a record carries only stamps
+/// joined under its own identity (keyed decode stamp consumed at eval
+/// start, fetch stamp, or source tag). Missing stamp stays missing.
 pub fn take_frame_timings(frame_index: u64, generation: u64) -> FrameTimings {
-    let mut timings = match timing_table().lock() {
+    match timing_table().lock() {
         Ok(mut table) => table.take((frame_index, generation)),
         Err(_) => FrameTimings::default(),
-    };
-    if timings.decode_complete_at.is_none() {
-        timings.decode_complete_at = decode_slot().lock().ok().and_then(|slot| *slot);
     }
-    timings
 }
 
 const IPC_SAMPLE_SLOTS: usize = 120;
@@ -1586,9 +1718,7 @@ mod tests {
     fn frame_timing_table_is_bounded_and_take_is_one_shot() {
         let mut table = FrameTimingTable::new();
         for index in 0..(FRAME_TIMING_SLOTS as u64 - 1) {
-            table
-                .begin((index, 1), Some(std::time::Instant::now()))
-                .eval_start_at = Some(std::time::Instant::now());
+            table.begin((index, 1)).eval_start_at = Some(std::time::Instant::now());
         }
         // The table is a fixed array: it never allocates, and a taken entry
         // is returned exactly once.
@@ -1602,10 +1732,10 @@ mod tests {
     #[test]
     fn frame_index_reuse_does_not_leak_a_prior_readback_stamp() {
         let mut table = FrameTimingTable::new();
-        table.begin((7, 1), None).eval_start_at = Some(std::time::Instant::now());
+        table.begin((7, 1)).eval_start_at = Some(std::time::Instant::now());
         table.update((7, 1)).unwrap().readback_complete_at = Some(std::time::Instant::now());
         // A superseded render of the same frame index starts a FRESH record.
-        let fresh = table.begin((7, 1), None);
+        let fresh = table.begin((7, 1));
         assert!(fresh.readback_complete_at.is_none());
         assert!(fresh.eval_start_at.is_none());
     }
@@ -1613,12 +1743,12 @@ mod tests {
     #[test]
     fn generation_change_isolates_stale_epoch_stamps() {
         let mut table = FrameTimingTable::new();
-        table.begin((12, 1), None).eval_start_at = Some(std::time::Instant::now());
+        table.begin((12, 1)).eval_start_at = Some(std::time::Instant::now());
         let old = table.take((12, 1));
         assert!(old.eval_start_at.is_some());
         // Same frame index in a new generation must not inherit the old entry.
         assert!(table.take((12, 2)).eval_start_at.is_none());
-        let new = table.begin((12, 2), None);
+        let new = table.begin((12, 2));
         new.eval_start_at = Some(std::time::Instant::now());
         assert!(table.take((12, 2)).eval_start_at.is_some());
     }
@@ -1632,11 +1762,91 @@ mod tests {
         note_frame_readback_complete(99, 1);
     }
 
+    // ── PRA-09 Gate 1: per-frame decode-source attribution ──────────────
+    // Unique frame bases per test (global tables are process-wide).
+
+    #[test]
+    fn gst_stamp_joins_only_its_own_frame() {
+        invalidate_decode_stamps();
+        note_decode_complete_for(910_001, FrameSource::GstLive);
+        // Another frame's eval must NOT inherit the stamp (the old
+        // global-slot defect).
+        note_frame_eval_start(910_002, 1);
+        let other = take_frame_timings(910_002, 1);
+        assert!(other.decode_complete_at.is_none());
+        assert_eq!(other.source, FrameSource::Unknown);
+        // The owning frame joins it.
+        note_frame_eval_start(910_001, 1);
+        let own = take_frame_timings(910_001, 1);
+        assert!(own.decode_complete_at.is_some());
+        assert_eq!(own.source, FrameSource::GstLive);
+    }
+
+    #[test]
+    fn gst_stamp_is_consumed_exactly_once() {
+        invalidate_decode_stamps();
+        note_decode_complete_for(920_011, FrameSource::GstLive);
+        note_frame_eval_start(920_011, 1);
+        assert!(take_frame_timings(920_011, 1).decode_complete_at.is_some());
+        // Second eval of the same frame (new record) must not re-join.
+        note_frame_eval_start(920_011, 1);
+        let again = take_frame_timings(920_011, 1);
+        assert!(again.decode_complete_at.is_none());
+        assert_eq!(again.source, FrameSource::Unknown);
+    }
+
+    #[test]
+    fn invalidation_blocks_stale_generation_consumption() {
+        note_decode_complete_for(930_021, FrameSource::GstLive);
+        invalidate_decode_stamps();
+        note_frame_eval_start(930_021, 2);
+        let t = take_frame_timings(930_021, 2);
+        assert!(t.decode_complete_at.is_none());
+        assert_eq!(t.source, FrameSource::Unknown);
+    }
+
+    #[test]
+    fn out_of_order_decode_completion_joins_by_identity() {
+        invalidate_decode_stamps();
+        note_decode_complete_for(940_052, FrameSource::GstLive);
+        note_decode_complete_for(940_051, FrameSource::GstLive);
+        note_frame_eval_start(940_051, 1);
+        note_frame_eval_start(940_052, 1);
+        assert_eq!(take_frame_timings(940_051, 1).source, FrameSource::GstLive);
+        assert_eq!(take_frame_timings(940_052, 1).source, FrameSource::GstLive);
+    }
+
+    #[test]
+    fn fetch_stamp_is_generation_keyed() {
+        note_frame_eval_start(950_031, 1);
+        note_frame_decode(950_031, 1, FrameSource::Fetch);
+        let t1 = take_frame_timings(950_031, 1);
+        assert!(t1.decode_complete_at.is_some());
+        assert_eq!(t1.source, FrameSource::Fetch);
+        // Generation 2 must not see generation 1's fetch stamp.
+        note_frame_eval_start(950_031, 2);
+        let t2 = take_frame_timings(950_031, 2);
+        assert!(t2.decode_complete_at.is_none());
+        assert_eq!(t2.source, FrameSource::Unknown);
+    }
+
+    #[test]
+    fn cache_source_tag_carries_no_decode_stamp() {
+        note_frame_source(960_041, 1, FrameSource::CacheHit);
+        note_frame_eval_start(960_041, 1);
+        let t = take_frame_timings(960_041, 1);
+        assert_eq!(t.source, FrameSource::CacheHit);
+        assert!(
+            t.decode_complete_at.is_none(),
+            "cache hits fabricate no decode latency"
+        );
+    }
+
     #[test]
     fn capacity_exhaustion_wraps_without_growth() {
         let mut table = FrameTimingTable::new();
         for i in 0..(FRAME_TIMING_SLOTS as u64 * 3) {
-            table.begin((i, 1), None).eval_start_at = Some(std::time::Instant::now());
+            table.begin((i, 1)).eval_start_at = Some(std::time::Instant::now());
         }
         assert_eq!(table.used.iter().filter(|used| **used).count(), FRAME_TIMING_SLOTS);
         assert!(table.cursor < FRAME_TIMING_SLOTS);
@@ -1645,8 +1855,8 @@ mod tests {
     #[test]
     fn out_of_order_updates_do_not_corrupt_other_keys() {
         let mut table = FrameTimingTable::new();
-        table.begin((3, 1), None).eval_start_at = Some(std::time::Instant::now());
-        table.begin((9, 1), None).eval_start_at = Some(std::time::Instant::now());
+        table.begin((3, 1)).eval_start_at = Some(std::time::Instant::now());
+        table.begin((9, 1)).eval_start_at = Some(std::time::Instant::now());
         table.update((3, 1)).unwrap().readback_complete_at = Some(std::time::Instant::now());
         assert!(table.update((9, 1)).unwrap().readback_complete_at.is_none());
         let first = table.take((3, 1));

@@ -25,6 +25,7 @@ import { FONT_CATEGORIES, FONT_DEFINITIONS } from "../../data/font-definitions";
 import { retokenizeCaptionText } from "../utils/caption-text";
 import { useFontLibrary } from "../../store/use-font-library";
 import { loadFonts } from "../../utils/fonts";
+import { engineStore } from "../../engine/engine-core";
 
 interface QuickStyle {
 	label: string;
@@ -62,6 +63,7 @@ interface TextSectionProps {
 }
 
 export const TextSection: React.FC<TextSectionProps> = ({
+	clipId,
 	details,
 	onPropertyChange,
 	showQuickStyles = true,
@@ -191,7 +193,17 @@ export const TextSection: React.FC<TextSectionProps> = ({
 							onChange={(e) => {
 								const newText = e.target.value;
 								const prevWords = (details.words as { word: string; start: number; end: number }[] | undefined) ?? [];
-								const { words, lineBreaks } = retokenizeCaptionText(newText, prevWords);
+								// The clip's own display window anchors timing for
+								// brand-new words; without it they chain after the
+								// last timed word (never NaN — CP-3).
+								const clipDisplay = clipId ? engineStore.getState().clips[clipId]?.display : undefined;
+								const { words, lineBreaks } = retokenizeCaptionText(
+									newText,
+									prevWords,
+									clipDisplay && Number.isFinite(clipDisplay.from) && Number.isFinite(clipDisplay.to)
+										? { from: clipDisplay.from, to: clipDisplay.to }
+										: undefined,
+								);
 								onPropertyChange("text", newText);
 								onPropertyChange("words", words);
 								onPropertyChange("lineBreaks", lineBreaks);

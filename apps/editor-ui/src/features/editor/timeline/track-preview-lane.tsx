@@ -53,7 +53,9 @@ export function NewTrackPreviewLane({
   return (
     <div
       className={cn(
-        "border-2 border-dashed flex items-stretch overflow-hidden select-none relative",
+        // PRA-05 (§3): the strip is a pure visual overlay — it must never
+        // intercept pointer hit-testing for the lane underneath it.
+        "border-2 border-dashed flex items-stretch overflow-hidden select-none relative pointer-events-none",
         laneTone,
         collapsing ? "opacity-60" : "opacity-100",
       )}

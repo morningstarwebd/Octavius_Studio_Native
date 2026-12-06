@@ -82,6 +82,80 @@ pub(crate) fn publish_desired_preview_frame(
 /// decision reads, and a retarget/re-arm that lands mid-wait is observed
 /// instead of slept through. The `req` parameter is the arm-time snapshot used
 /// for correlation only; the loop drives whatever is actually armed.
+/// PRA-08: one playback-clock tick's A/V reconciliation decision.
+///
+/// Pure so the policy is deterministically testable without a device,
+/// a decoder, or sleeps. Inputs are already clock-domain-converted by
+/// the caller: `clock_drift_ms` is (audio consumed position − video
+/// clock position), both in timeline milliseconds; `None` means no
+/// trustworthy audio sample this tick (device not recent / not playing).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DriftAction {
+    /// Small trusted drift at 1×: publish master evidence and trim the
+    /// video anchor toward audio (bounded per tick by the engine).
+    Trim,
+    /// Divergence beyond the bounded window (or a loop wrap the audio
+    /// session did not take): reseek audio to the video position.
+    Reseek,
+    /// No valid audio clock sample while transport plays and the
+    /// session is alive but not consuming: restart audio at the video
+    /// position (rate-limited by the caller).
+    Recover,
+    /// Nothing this tick.
+    None,
+}
+
+/// Drift windows (ms). At 1× the trim band is the historical ±250 ms.
+/// At other rates the audio session consumes at 1× by construction (no
+/// rate concept in the session), so drift grows linearly at
+/// `(rate − 1) × elapsed`; reseeking at ±1000 ms bounds the sawtooth
+/// instead of letting it accumulate without limit.
+pub(crate) const DRIFT_TRIM_WINDOW_MS: f64 = 250.0;
+pub(crate) const DRIFT_RESEEK_WINDOW_MS: f64 = 1000.0;
+
+pub(crate) fn drift_action(
+    rate: f64,
+    looping: bool,
+    loop_span_ms: f64,
+    clock_drift_ms: Option<f64>,
+    audio_active: bool,
+    audio_playing: bool,
+    rate_matched: bool,
+) -> DriftAction {
+    match clock_drift_ms {
+        Some(drift) => {
+            // Loop wrap: video position wrapped by `loop_span_ms` while
+            // audio continued linearly, leaving audio a span ahead.
+            if looping && drift > loop_span_ms * 0.5 {
+                return DriftAction::Reseek;
+            }
+            // PRA-08-FU1 Phase B: when the session's worker conversion rate
+            // matches the transport rate, drift is bounded by construction
+            // (the sawtooth reseek is no longer the mechanism) — the 1×
+            // trim band applies at every matched rate, with reseek kept
+            // only as a gross-divergence safety.
+            if rate == 1.0 || rate_matched {
+                if drift.abs() <= DRIFT_TRIM_WINDOW_MS {
+                    DriftAction::Trim
+                } else {
+                    DriftAction::Reseek
+                }
+            } else if drift.abs() > DRIFT_RESEEK_WINDOW_MS {
+                DriftAction::Reseek
+            } else {
+                DriftAction::None
+            }
+        }
+        None => {
+            if audio_active && !audio_playing {
+                DriftAction::Recover
+            } else {
+                DriftAction::None
+            }
+        }
+    }
+}
+
 pub(crate) fn run_playback_preroll(state: &AppState, req: &PlaybackPreroll) {
     let poll = std::time::Duration::from_millis(8);
     let _corr = preview_diag::Correlation::new(0, 0, req.generation, req.revision, req.time_ms);
@@ -280,6 +354,12 @@ fn playback_clock_main(app: tauri::AppHandle) {
         let mut last_store_write = std::time::Instant::now()
             .checked_sub(std::time::Duration::from_millis(STORE_WRITE_INTERVAL_MS))
             .unwrap_or_else(std::time::Instant::now);
+        // PRA-08: rate limit for invalid-clock audio recovery attempts
+        // (a stalled session whose plan is still building must not be
+        // reseeked every 8 ms tick — recovery is due at most 4×/s).
+        let mut last_audio_recovery = std::time::Instant::now()
+            .checked_sub(std::time::Duration::from_millis(250))
+            .unwrap_or_else(std::time::Instant::now);
 
         loop {
             let state = app.state::<AppState>();
@@ -328,42 +408,75 @@ fn playback_clock_main(app: tauri::AppHandle) {
             let upper = content_upper_ms(state.inner());
             let fps = crate::commands::content_frame_rate(state.inner());
             // P0 deadline integration: publish a REAL audio-master flag and a
-            // REAL A/V drift sample for the presentation decision. This block
-            // only writes two atomics — it never interrupts audio and never
-            // stalls the clock. The existing drift trim / re-seek below stays
-            // the sole audio-side action.
+            // REAL A/V drift sample for the presentation decision. PRA-08
+            // extended the same block from trim-only-at-1x to a unified
+            // reconciliation (see `drift_action`): trim at 1x, bounded
+            // reseek beyond the window at any rate / across loop wraps,
+            // and rate-limited recovery when no valid audio clock sample
+            // exists while transport plays (stalled session). The block
+            // runs under try_lock and never parks the clock.
             let mut audio_master_now = false;
             let mut drift_us_now = 0i64;
             if let Some(_transition) = state.transport_gate.try_lock() {
                 if let Some(session) = state.audio_session.lock().as_mut() {
-                    if let Some(audio_ms) = session.clock_playhead_ms() {
-                        let mut playback = state.playback.lock();
-                        let video_ms = playback.current_playhead_ms(upper);
-                        // Device time is expressed at 1x. Correct small clock
-                        // drift without seeking the video or invalidating frames.
-                        if playback.transport.playing
-                            && playback.transport.playback_rate == 1.0
-                            && !playback.is_looping_within(upper)
-                            && video_ms < upper
-                        {
-                            let drift_ms = audio_ms - video_ms;
-                            if drift_ms.abs() <= 250.0 {
-                                // Small, trusted drift: the device clock is a
-                                // usable master for this tick, so publish the
-                                // measured value (microseconds) with it.
+                    let mut playback = state.playback.lock();
+                    let video_ms = playback.current_playhead_ms(upper);
+                    if playback.transport.playing && video_ms < upper {
+                        let rate = playback.transport.playback_rate;
+                        let looping = playback.is_looping_within(upper);
+                        let loop_span_ms = playback.effective_loop_span_ms(upper);
+                        let clock_drift_ms =
+                            session.clock_playhead_ms().map(|audio_ms| audio_ms - video_ms);
+                        // Phase B: matched when the worker conversion rate
+                        // equals the transport rate (set via set_rate /
+                        // mirror / sync / session play paths).
+                        let rate_matched = (session.playback_rate() - rate).abs() < 0.01;
+                        match drift_action(
+                            rate,
+                            looping,
+                            loop_span_ms,
+                            clock_drift_ms,
+                            session.is_active(),
+                            session.is_playing(),
+                            rate_matched,
+                        ) {
+                            DriftAction::Trim => {
+                                // Small, trusted drift at 1x (incl. inside a
+                                // loop, where the wrapped video position is
+                                // the reference): the device clock is a
+                                // usable master for this tick, so publish
+                                // the measured value (microseconds) with it
+                                // and trim the video anchor toward audio.
+                                let drift_ms = clock_drift_ms.expect("Trim requires a sample");
                                 audio_master_now = true;
                                 drift_us_now = (drift_ms * 1000.0).round() as i64;
                                 playback.trim_audio_drift(drift_ms);
-                            } else {
+                            }
+                            DriftAction::Reseek => {
                                 tracing::debug!(
-                                    target: "native_preview", audio_ms, video_ms, drift_ms,
+                                    target: "native_preview", video_ms, clock_drift_ms, rate, looping,
                                     "audio.clock-realign",
                                 );
+                                trace_counter(state.inner(), "clock.audio-reseek");
                                 // Audio was just re-seeked to video; the
-                                // pre-seek drift is transient and must not be
-                                // advertised as master evidence.
+                                // pre-seek drift is transient and must not
+                                // be advertised as master evidence.
                                 session.play_at(video_ms);
                             }
+                            DriftAction::Recover => {
+                                if last_audio_recovery.elapsed()
+                                    >= std::time::Duration::from_millis(250)
+                                {
+                                    last_audio_recovery = std::time::Instant::now();
+                                    trace_counter(state.inner(), "clock.audio-recovery");
+                                    tracing::debug!(
+                                        target: "native_preview", video_ms,
+                                        "audio.clock-recovery",
+                                    );
+                                    session.play_at(video_ms);
+                                }
+                            }
+                            DriftAction::None => {}
                         }
                     }
                 }

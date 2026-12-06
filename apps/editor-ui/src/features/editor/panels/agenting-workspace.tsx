@@ -91,6 +91,7 @@ import { MediaSearchPanel } from "@/features/media-search/components/MediaSearch
 import { WebSearchPanel } from "../ai/ui/web-search-panel";
 import { parseSlashCommand, SLASH_COMMAND_NAMES } from "../ai/slash-commands";
 import { executeEditorTool, getEditorTool, isToolApprovalRequired } from "../ai/tools/run-tool";
+import { showEditorNotice } from "../editor-notice";
 import { performUndo, performRedo } from "../bridge/native-history-actions";
 
 // ── Aspect Ratio Presets ───────────────────────────────────────────────────
@@ -481,6 +482,12 @@ function AgentXLeftSection() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inputText, setInputText] = useState("");
   const [forceCardsView, setForceCardsView] = useState(false);
+  // AX-3: slash commands that require approval queue here instead of
+  // executing immediately (mirrors the AI panel's SlashApproval flow).
+  const [slashApprovals, setSlashApprovals] = useState<
+    Array<{ id: number; toolName: string; args: Record<string, unknown>; description: string | null }>
+  >([]);
+  const slashSeq = useRef(0);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const isBusy = isAgentBusy({ run: null, status });
@@ -494,6 +501,23 @@ function AgentXLeftSection() {
       bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [hasMessages, legacyMessages, forceCardsView]);
+
+  const resolveSlashApproval = (id: number, approved: boolean) => {
+    const a = slashApprovals.find((x) => x.id === id);
+    setSlashApprovals((list) => list.filter((x) => x.id !== id));
+    if (!a) return;
+    if (!approved) {
+      showEditorNotice(`"${a.toolName}" cancelled.`);
+      return;
+    }
+    executeEditorTool(a.toolName, a.args, { managed: true }).then((res) =>
+      showEditorNotice(
+        res.ok
+          ? `"${a.toolName}" done.`
+          : `"${a.toolName}" failed: ${res.error ?? "unknown error"}`,
+      ),
+    );
+  };
 
   const handleSendPrompt = (textToSend?: string) => {
     const text = (textToSend ?? inputText).trim();
@@ -511,14 +535,42 @@ function AgentXLeftSection() {
     const slash = parseSlashCommand(text);
     if (slash) {
       if (slash.kind === "engine") {
-        if (slash.op === "undo") void performUndo();
-        else void performRedo();
+        if (slash.op === "undo") {
+          void performUndo().then((applied) => {
+            if (!applied) showEditorNotice("Nothing to undo.");
+          });
+        } else {
+          void performRedo().then((applied) => {
+            if (!applied) showEditorNotice("Nothing to redo.");
+          });
+        }
         return;
       }
       if (slash.kind === "tool") {
         const tool = getEditorTool(slash.name);
         if (tool) {
-          void executeEditorTool(slash.name, slash.args, { managed: true });
+          // AX-3: destructive tools require the same approval gate here as
+          // in the AI panel — previously they executed instantly with no
+          // confirmation and no feedback at all.
+          if (isToolApprovalRequired(slash.name)) {
+            setSlashApprovals((list) => [
+              ...list,
+              {
+                id: ++slashSeq.current,
+                toolName: slash.name,
+                args: slash.args,
+                description: describePendingAction(slash.name, slash.args),
+              },
+            ]);
+          } else {
+            executeEditorTool(slash.name, slash.args, { managed: true }).then((res) =>
+              showEditorNotice(
+                res.ok
+                  ? `"${slash.name}" done.`
+                  : `"${slash.name}" failed: ${res.error ?? "unknown error"}`,
+              ),
+            );
+          }
           return;
         }
       }
@@ -776,6 +828,23 @@ function AgentXLeftSection() {
               description={describePendingAction(a.toolName, a.args)}
               onApprove={() => addToolApprovalResponse({ id: a.approvalId, approved: true })}
               onDeny={() => addToolApprovalResponse({ id: a.approvalId, approved: false })}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Slash-command approvals (AX-3): destructive /tools typed here gate
+          exactly like the AI panel's — nothing runs before Approve. */}
+      {slashApprovals.length > 0 && (
+        <div className="p-3 border-t border-border/40 bg-[#10111A] shrink-0 space-y-2">
+          {slashApprovals.map((a) => (
+            <ToolApprovalCard
+              key={a.id}
+              toolName={a.toolName}
+              args={a.args}
+              description={a.description}
+              onApprove={() => resolveSlashApproval(a.id, true)}
+              onDeny={() => resolveSlashApproval(a.id, false)}
             />
           ))}
         </div>

@@ -1,10 +1,10 @@
 //! Deserialization + normalisation of `clip.details.recordly`.
 //!
 //! Mirrors `recordly/schema.ts` (zod) field for field: every field has a
-//! documented default, invalid values are REPLACED (never propagated), and a
-//! malformed sub-object collapses the whole document to the fully-defaulted
-//! form — exactly what `parseRecordlyData` does when `safeParse` fails and then
-//! re-parses `{}`.
+//! documented default, invalid values are REPLACED (never propagated), and
+//! since RC-3 a malformed SECTION falls back to its own defaults while
+//! valid sibling sections survive — exactly the TS per-section `.catch()`
+//! behavior. `collect_recordly_issues` mirrors the TS issue collector.
 
 use serde_json::{Map, Value};
 
@@ -57,11 +57,26 @@ pub(super) fn object_of<'a>(
     parent.get(key).and_then(|v| v.as_object())
 }
 
-/// zod `.default()` only fires for an ABSENT (or `undefined`) key, so a
-/// present-but-invalid sub-object is a schema failure that collapses the whole
-/// document. `null` counts as present for zod.
-fn sub_object_invalid(parent: &Map<String, Value>, key: &str) -> bool {
-    matches!(parent.get(key), Some(v) if !v.is_object())
+fn value_kind(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+fn section_issue(issues: &mut Vec<String>, path: &str, v: Option<&Value>) {
+    if let Some(v) = v {
+        if !v.is_object() {
+            issues.push(format!(
+                "{path}: expected object, got {} — replaced with defaults",
+                value_kind(v)
+            ));
+        }
+    }
 }
 
 /// `^\d+:\d+$` — the custom part of the zod aspect-ratio regex.
@@ -279,88 +294,73 @@ pub fn parse_camera(map: &Map<String, Value>) -> CameraSettings {
     }
 }
 
-/// The zod keys that use `.default(...)` WITHOUT a `.catch(...)`: present but
-/// not an object ⇒ the root `safeParse` fails ⇒ the document re-parses as `{}`.
-///
-/// The nested checks are the same rule one level down: `spring`,
-/// `zoomMotionBlurTuning`, `padding`, `cropRegion`, `captions.settings` and
-/// `webcam.cropRegion` are `.default(...)` sub-schemas, `customAssetRef` is
-/// `string | null | undefined`, `padding.linked` is `boolean | undefined` and
-/// `webcam.visibleRanges` is a bare array of objects. A junk value in any of
-/// them is not repaired — it poisons the whole document in the TS engine, so
-/// it must do the same here or the two engines disagree.
-fn collapses_to_defaults(root: &Map<String, Value>) -> bool {
-    for key in [
-        "capture",
-        "camera",
-        "cursor",
-        "appearance",
-        "captions",
-        "webcam",
-    ] {
-        if sub_object_invalid(root, key) {
-            return true;
-        }
+/// RC-3 issue collection — mirrors TS `collectRecordlyIssues` path for
+/// path. Only PRESENT-but-malformed values are issues; absent sections
+/// are defaults, not errors. The sections Rust actually parses are
+/// camera / cursor / appearance (see `RecordlyClipData`); capture /
+/// captions / webcam are not modelled here and are not reported.
+pub fn collect_recordly_issues(root: &Map<String, Value>) -> Vec<String> {
+    let mut issues = Vec::new();
+    section_issue(&mut issues, "camera", root.get("camera"));
+    if let Some(camera) = object_of(root, "camera") {
+        section_issue(&mut issues, "camera.spring", camera.get("spring"));
+        section_issue(
+            &mut issues,
+            "camera.zoomMotionBlurTuning",
+            camera.get("zoomMotionBlurTuning"),
+        );
     }
-    if let Some(camera) = root.get("camera").and_then(|v| v.as_object()) {
-        if sub_object_invalid(camera, "spring")
-            || sub_object_invalid(camera, "zoomMotionBlurTuning")
-        {
-            return true;
-        }
-    }
-    if let Some(cursor) = root.get("cursor").and_then(|v| v.as_object()) {
-        if sub_object_invalid(cursor, "spring") {
-            return true;
-        }
+    section_issue(&mut issues, "cursor", root.get("cursor"));
+    if let Some(cursor) = object_of(root, "cursor") {
+        section_issue(&mut issues, "cursor.spring", cursor.get("spring"));
         if let Some(value) = cursor.get("customAssetRef") {
             if !value.is_string() && !value.is_null() {
-                return true;
+                issues.push(format!(
+                    "cursor.customAssetRef: expected string or null, got {} — replaced with defaults",
+                    value_kind(value)
+                ));
             }
         }
     }
-    if let Some(appearance) = root.get("appearance").and_then(|v| v.as_object()) {
-        if sub_object_invalid(appearance, "padding") || sub_object_invalid(appearance, "cropRegion")
-        {
-            return true;
-        }
+    section_issue(&mut issues, "appearance", root.get("appearance"));
+    if let Some(appearance) = object_of(root, "appearance") {
+        section_issue(&mut issues, "appearance.padding", appearance.get("padding"));
+        section_issue(
+            &mut issues,
+            "appearance.cropRegion",
+            appearance.get("cropRegion"),
+        );
         if object_of(appearance, "padding")
             .and_then(|p| p.get("linked"))
             .is_some_and(|v| !v.is_boolean())
         {
-            return true;
+            issues.push(
+                "appearance.padding.linked: expected boolean — replaced with defaults"
+                    .to_string(),
+            );
         }
     }
-    if let Some(captions) = root.get("captions").and_then(|v| v.as_object()) {
-        if sub_object_invalid(captions, "settings") {
-            return true;
-        }
-    }
-    if let Some(webcam) = root.get("webcam").and_then(|v| v.as_object()) {
-        if sub_object_invalid(webcam, "cropRegion") {
-            return true;
-        }
-        if webcam.get("visibleRanges").is_some_and(|v| {
-            !v.is_array()
-                || v.as_array()
-                    .is_some_and(|items| items.iter().any(|item| !item.is_object()))
-        }) {
-            return true;
-        }
-    }
-    false
+    issues
 }
 
 /// `parseRecordlyData`: never fails — invalid input degrades to the documented
-/// defaults.
+/// defaults. RC-3: degradation is PER SECTION — a malformed section falls
+/// back to its own defaults while valid sibling sections survive.
 pub fn parse_recordly_data(value: &Value) -> RecordlyClipData {
+    parse_recordly_data_with_issues(value).0
+}
+
+/// `parseRecordlyData` plus the RC-3 issue list (mirrors the TS result).
+pub fn parse_recordly_data_with_issues(value: &Value) -> (RecordlyClipData, Vec<String>) {
     let Some(root) = value.as_object() else {
-        return RecordlyClipData::default();
+        return (
+            RecordlyClipData::default(),
+            vec!["recordly: expected object — replaced with defaults".to_string()],
+        );
     };
-    if collapses_to_defaults(root) {
-        return RecordlyClipData::default();
-    }
-    RecordlyClipData {
+    let issues = collect_recordly_issues(root);
+    (
+        RecordlyClipData {
         // `z.literal(1).catch(1)` — the version is always 1 after parsing.
         version: 1,
         enabled: bool_or(root.get("enabled"), true),
@@ -376,6 +376,23 @@ pub fn parse_recordly_data(value: &Value) -> RecordlyClipData {
             Some(appearance) => parse_appearance(appearance),
             None => AppearanceSettings::default(),
         },
+        },
+        issues,
+    )
+}
+
+/// Warn once per distinct issue: `read_recordly_data` runs on evaluation
+/// paths, so identical corruption must not spam the log every frame.
+fn warn_recordly_issues_once(issues: &[String]) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
+    for issue in issues {
+        let mut guard = seen.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.insert(issue.clone()) {
+            tracing::warn!(target: "recordly", "invalid recordly settings field replaced with defaults: {issue}");
+        }
     }
 }
 
@@ -388,5 +405,7 @@ pub fn read_recordly_data(
     if !raw.is_object() {
         return None;
     }
-    Some(parse_recordly_data(raw))
+    let (data, issues) = parse_recordly_data_with_issues(raw);
+    warn_recordly_issues_once(&issues);
+    Some(data)
 }

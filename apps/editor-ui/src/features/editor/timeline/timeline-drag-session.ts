@@ -42,7 +42,13 @@ import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { resolveDragTargetLane, moveLinkedClips } from "./timeline-drag-manager";
 import { trackPreviewManager } from "./track-preview-manager";
-import { computePushZoneKind } from "./new-track-drop-resolver";
+import {
+	computeNewAudioTrackIdentity,
+	computeNewVideoTrackIdentity,
+	deriveFileTypeGroup,
+	resolveDropDestination,
+} from "./new-track-drop-resolver";
+import { detectTrackFromMousePosition } from "./timeline-drop-helpers";
 
 const EDGE_SCROLL_ZONE_PX = 40;
 const EDGE_SCROLL_STEP_PX = 18;
@@ -80,13 +86,10 @@ export interface TimelineDragApi {
 	beginClipDrag: (e: { clientX: number; clientY: number }, clipId: string) => void;
 }
 
-function pointerOverPreviewLane(pointer: { x: number; y: number } | null): boolean {
-	if (!pointer) return false;
-	const lane = document.querySelector("[data-preview-track]") as HTMLElement | null;
-	if (!lane) return false;
-	const rect = lane.getBoundingClientRect();
-	return pointer.y >= rect.top && pointer.y <= rect.bottom;
-}
+// PRA-05: the internal-drag drop revalidates its destination through the
+// same authoritative resolver as hover (see finalizeDrag) — never through
+// the preview strip's DOM rect. The strip is a pointer-events-none overlay
+// and must not be able to become the commit signal.
 
 /** Mirror the committed gesture to Rust as one undoable batch. */
 function mirrorGestureToNative(commands: EditorCommand[]): void {
@@ -149,34 +152,23 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 			return;
 		}
 
-		// New-track zone — the ask appears ONLY while the pointer is pushed
-		// into the sliver along the stack boundary (the Premiere "shove past
-		// the edge" gesture). Anywhere else: no creation option, no ask.
-		const rect = timelineRef.current?.getBoundingClientRect();
-		const relY = rect
-			? pointer.y - rect.top + (timelineRef.current?.scrollTop ?? 0)
-			: null;
-		const zoneGroup =
-			clip.type === "audio"
-				? "audio"
-				: clip.type === "text" || clip.type === "caption"
-					? null
-					: "video";
-		const zone = zoneGroup
-			? computePushZoneKind({ group: zoneGroup, relativeY: relY, tracks, segmentHeights })
-			: null;
-		if (zone) trackPreviewManager.setAffordance(zone);
-		else trackPreviewManager.clearAffordance();
-
 		const scrollDelta = (timelineRef.current?.scrollLeft ?? 0) - session.startScrollLeft;
 		const desired = Math.max(
 			0,
 			session.startTime + (pointer.x - session.startX + scrollDelta) / pixelsPerMs,
 		);
 
-		const { moveLane } = resolveDragTargetLane(
+		const { moveLane, destination } = resolveDragTargetLane(
 			pointer, clip, tracks, segmentHeights, timelineRef, previewState, pixelsPerMs, desired, displayTracks,
 		);
+
+		// New-track affordance — appears ONLY while the authoritative
+		// destination is the external band beyond a stack edge (PRA-05 D2:
+		// the same resolver the drop commits through). Inside any real
+		// lane — including the top lane's upper region — no ask, no strip.
+		const zone = destination.kind === "new-track" ? destination.group : null;
+		if (zone) trackPreviewManager.setAffordance(zone);
+		else trackPreviewManager.clearAffordance();
 
 		let newStart = desired;
 		if (snapEnabled) {
@@ -319,9 +311,37 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 		// companion creation) so the native batch applies lanes before moves.
 		const commands: EditorCommand[] = [...pendingMirrorCmdsRef.current];
 		let clip = engineStore.getState().clips[session.clipId];
-		if (clip && pointerOverPreviewLane(pointerRef.current) && previewState.identity) {
-			const identity = previewState.identity;
-			const kind = previewState.trackGroup ?? "video";
+		// PRA-05 D2 (§4.6): the commit revalidates the destination at the
+		// release pointer through the same authoritative resolver hover
+		// used — a real-lane hit always wins over the external new-track
+		// band, and the preview strip can never become the commit signal.
+		let createdKind: "video" | "audio" | null = null;
+		if (clip && pointerRef.current && timelineRef.current) {
+			const el = timelineRef.current;
+			const rect = el.getBoundingClientRect();
+			const relY = pointerRef.current.y - rect.top + (el.scrollTop ?? 0);
+			const hitId =
+				detectTrackFromMousePosition(
+					pointerRef.current.y,
+					el,
+					displayTracks ?? tracks,
+					segmentHeights,
+				)?.trackId ?? null;
+			const dest = resolveDropDestination({
+				fileGroup: deriveFileTypeGroup(clip.type),
+				hitTrackId: hitId,
+				relativeY: relY,
+				tracks,
+				segmentHeights,
+			});
+			if (dest.kind === "new-track") createdKind = dest.group;
+		}
+		if (clip && createdKind) {
+			const identity =
+				createdKind === "audio"
+					? computeNewAudioTrackIdentity(tracks)
+					: computeNewVideoTrackIdentity(tracks);
+			const kind = createdKind;
 			const track = createTrack(kind === "audio" ? "audio" : "video", {
 				name: identity.name,
 				order: identity.order,
@@ -394,7 +414,7 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 		if (previewState.active) trackPreviewManager.commit();
 		resetUi();
 		mirrorGestureToNative(commands);
-	}, [previewState.active, previewState.identity, resetUi]);
+	}, [previewState.active, tracks, segmentHeights, displayTracks, timelineRef, resetUi]);
 
 	// Latest-callback refs keep the window listeners bound exactly once per
 	// gesture, while always calling into the current props/closures.
