@@ -146,9 +146,9 @@ pub(crate) async fn octavius_project_save_current(
 }
 
 async fn save_project_to_path_async(state: &AppState, path: PathBuf) -> Result<ProjectIo, String> {
-    let (project, rev) = {
+    let project = {
         let store = state.store.lock();
-        (store.project.clone(), store.revision())
+        store.project.clone()
     };
     let path_for_io = path.clone();
     let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<usize, String> {
@@ -160,9 +160,13 @@ async fn save_project_to_path_async(state: &AppState, path: PathBuf) -> Result<P
     .await
     .map_err(|e| format!("project save task failed: {e}"))??;
 
-    // Only advance saved_revision if no newer save already recorded a higher rev.
+    // A plain file save is NOT a version save: it must never advance
+    // `saved_revision`. That counter means "this exact revision is
+    // committed in VCS" (see `is_dirty` in commands/vcs.rs); advancing it
+    // here would make unversioned edits look committed, and a later
+    // branch switch could then discard them without any warning. Only
+    // real VCS writes (save_version / restore / combine / …) advance it.
     *state.current_project_path.lock() = Some(path.clone());
-    let _ = state.saved_revision.fetch_max(rev, Ordering::SeqCst);
     *state.recovery_first_dirty.lock() = None;
     *state.vcs_engine.lock() = None; // Invalidate cached engine so it resolves to the new project dir
 
@@ -189,6 +193,12 @@ pub(crate) fn octavius_project_load(
         .consume(&token, ProjectIoOperation::Load)?;
     let (mut project, _meta) =
         persistence_ops::load_project_from_file(&path).map_err(|e| format!("{e:#}"))?;
+    // RS-2: File Open is a load path into live state — run the full
+    // publication gate so an invalid project file fails closed instead
+    // of becoming the live (and VCS-clean, below) project. Files that
+    // satisfy current rules load exactly as before.
+    octavius_vcs::VcsOperations::validate_publication_gate(&project)
+        .map_err(|e| format!("{e:#}"))?;
     materialize_loaded_project(&state, &mut project);
     super::media::allow_linked_video_sources(&app, &project);
     let (revision, changed) = {
