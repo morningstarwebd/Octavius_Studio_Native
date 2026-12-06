@@ -64,7 +64,7 @@ import {
   PREVIEW_TRACK_ID,
   computeNewVideoTrackIdentity,
   computeNewAudioTrackIdentity,
-  computePushZoneKind,
+  resolveDropDestination,
   deriveFileTypeGroup,
 } from "./new-track-drop-resolver";
 import { useTimelineDragSession } from "./timeline-drag-session";
@@ -511,15 +511,24 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
       const relY = rect
         ? clientY - rect.top + (timelineRef.current?.scrollTop ?? 0)
         : null;
-      const zone = fileGroup === "video" || fileGroup === "audio"
-        ? computePushZoneKind({ group: fileGroup, relativeY: relY, tracks: trackList, segmentHeights })
-        : null;
+      // PRA-05 D2: hover uses the SAME authoritative resolver as the final
+      // drop (prepareMediaDrop), over real tracks only — the preview strip
+      // is an overlay now and never participates in destination geometry.
+      const destination = resolveDropDestination({
+        fileGroup,
+        hitTrackId: hitTrackId === PREVIEW_TRACK_ID ? null : hitTrackId,
+        relativeY: relY,
+        tracks: trackList,
+        segmentHeights,
+      });
+      const zone = destination.kind === "new-track" ? destination.group : null;
       if (zone) trackPreviewManager.setAffordance(zone);
       else trackPreviewManager.clearAffordance();
-      // The virtual lane reports as PREVIEW_TRACK_ID through both the
-      // pointer-media hit resolver and the geometry walk (displayTracks
-      // includes the strip) — so the strip alone arms the preview.
-      const overVirtualLane = hitTrackId === PREVIEW_TRACK_ID;
+      // The strip is now a pointer-events-none overlay (PRA-05): it can
+      // never be the element hit-test result. "Over the virtual lane"
+      // means the authoritative resolver placed the pointer in the
+      // external new-track band — the same computation the drop commits.
+      const overVirtualLane = destination.kind === "new-track";
 
       const durRaw = payload.durationMs ?? payload.duration;
       const durationMs = typeof durRaw === "number" && Number.isFinite(durRaw) ? durRaw : 5000;
@@ -583,12 +592,14 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
     const timelineElement = timelineRef.current;
     if (!timelineElement) return;
     const serialized = JSON.stringify(payload);
+    const targetElement =
+      typeof document === "undefined" ? null : document.elementFromPoint(hit.x, hit.y);
     const synthetic = {
       preventDefault: () => undefined,
       stopPropagation: () => undefined,
       clientX: hit.x,
       clientY: hit.y,
-      target: typeof document === "undefined" ? null : document.elementFromPoint(hit.x, hit.y),
+      target: targetElement,
       currentTarget: timelineElement,
       dataTransfer: {
         getData: (format: string) =>
@@ -599,14 +610,33 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
     } as unknown as React.DragEvent;
     if (kind === "over") {
       setIsDragOver(true);
-      setHoveredTrackId(hit.trackId === PREVIEW_TRACK_ID ? null : hit.trackId);
-      activateMediaDropPreview(hit.x, hit.y, hit.trackId, payload as unknown as Record<string, any>);
+      // PRA-05 D2: hover hit source = the SAME resolveLiveTrackInfo the
+      // final drop uses (element hit-test, then geometry fallback), so
+      // the previewed destination and the committed destination cannot
+      // diverge — including drops over clip elements, where the raw
+      // element hit misses the lane. The strip is an overlay and never
+      // a hit source.
+      const geoTrackId =
+        resolveLiveTrackInfo(
+          hit.y,
+          targetElement,
+          timelineElement,
+          engineStore.getState().tracks,
+          displayTracks,
+          segmentHeights,
+        )?.trackId ?? null;
+      const effectiveTrackId =
+        hit.trackId && hit.trackId !== PREVIEW_TRACK_ID
+          ? hit.trackId
+          : geoTrackId ?? hit.trackId;
+      setHoveredTrackId(effectiveTrackId === PREVIEW_TRACK_ID ? null : effectiveTrackId);
+      activateMediaDropPreview(hit.x, hit.y, effectiveTrackId, payload as unknown as Record<string, any>);
       return;
     }
     void handleDrop(synthetic);
     setHoveredTrackId(null);
     trackPreviewManager.clearAffordance();
-  }, [handleDrop, activateMediaDropPreview]);
+  }, [handleDrop, activateMediaDropPreview, displayTracks, segmentHeights]);
 
   useEffect(() => pointerMediaDragSession.registerTarget({
     id: "timeline-pointer-media",
