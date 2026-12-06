@@ -49,7 +49,9 @@ export const paddingSchema = z.object({
 	bottom: bounded(0, 250, DEFAULT_PADDING.bottom),
 	left: bounded(0, 250, DEFAULT_PADDING.left),
 	right: bounded(0, 250, DEFAULT_PADDING.right),
-	linked: z.boolean().optional(),
+	// RC-3: field-level isolation (mirrors Rust parse_padding): a junk
+	// `linked` drops only this field, valid padding siblings survive.
+	linked: z.boolean().optional().catch(undefined),
 });
 
 export const cropSchema = z.object({
