@@ -19,11 +19,17 @@ import { nativeHistoryClient } from "./native-history-client";
 import { hydrateFromNativeProject } from "./native-authority-hydrate";
 import { isPreviewModeActive } from "../preview-mode";
 
-async function applyNativeHistory(direction: "undo" | "redo"): Promise<void> {
+/**
+ * AX-5: resolves whether anything was actually undone/redone. Callers that
+ * report an outcome to the user or the model (slash commands, AI tools)
+ * must branch on this — unconditional "Undid last action." over an empty
+ * stack was a fake success.
+ */
+async function applyNativeHistory(direction: "undo" | "redo"): Promise<boolean> {
 	const label = direction === "undo" ? "Undo" : "Redo";
 	if (isPreviewModeActive()) {
 		showEditorNotice(`${label} is disabled during historical preview.`);
-		return;
+		return false;
 	}
 	const applied =
 		direction === "undo"
@@ -31,35 +37,40 @@ async function applyNativeHistory(direction: "undo" | "redo"): Promise<void> {
 			: await nativeHistoryClient.redo();
 
 	if (applied === null) {
+		const hadLocalEntry =
+			direction === "undo" ? engineStore.canUndo : engineStore.canRedo;
 		if (direction === "undo") engineStore.undo();
 		else engineStore.redo();
 		syncStoreTruthToNativeClock();
-		return;
+		return hadLocalEntry;
 	}
-	if (!applied) return; // empty native stack: buttons already reflect it
+	if (!applied) return false; // empty native stack: buttons already reflect it
 
 	const project = await nativePersistenceClient.getProject();
 	if (!project) {
 		showEditorNotice(`${label} applied natively but the project could not be re-read.`);
-		return;
+		return false;
 	}
 	await hydrateFromNativeProject(project);
+	return true;
 }
 
-export async function performUndo(): Promise<void> {
+export async function performUndo(): Promise<boolean> {
 	try {
-		await applyNativeHistory("undo");
+		return await applyNativeHistory("undo");
 	} catch (error) {
 		console.error("[history] native undo failed", error);
 		showEditorNotice(`Undo failed: ${error instanceof Error ? error.message : error}`);
+		return false;
 	}
 }
 
-export async function performRedo(): Promise<void> {
+export async function performRedo(): Promise<boolean> {
 	try {
-		await applyNativeHistory("redo");
+		return await applyNativeHistory("redo");
 	} catch (error) {
 		console.error("[history] native redo failed", error);
 		showEditorNotice(`Redo failed: ${error instanceof Error ? error.message : error}`);
+		return false;
 	}
 }
