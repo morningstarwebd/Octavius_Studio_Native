@@ -41,14 +41,68 @@ export interface NativeSessionStats {
 	rerendersInFlight?: number;
 	/** Active enabled effects across all clips. */
 	activeEffects?: number;
+	/** PRA-08-FU1 Phase A: clips ready / still preparing / failed. */
+	prepReadyClips?: number;
+	prepPendingClips?: number;
+	prepFailedClips?: number;
+	prepTotalClips?: number;
+	/** PRA-08-FU1 Phase A2: window lifecycle aggregates. */
+	windowTotal?: number;
+	windowReady?: number;
+	windowPending?: number;
+	windowEvicted?: number;
+	windowFailed?: number;
+	retainedWindowBytes?: number;
+	windowBudgetBytes?: number;
+	windowEvictions?: number;
+	prepCancellations?: number;
+	lastWindowPrepMs?: number;
+	/** PRA-08-FU1 Phase B: worker conversion rate + cursor counters. */
+	playbackRate?: number;
+	sourceFrames?: number;
+	consumedSourceFrames?: number;
+	generatedFrames?: number;
 }
 
 /** Summary returned by `octavius_audio_session_create`. */
 export interface NativeAudioSessionInfo {
-	/** Audible clips prepared (muted / unresolvable clips are skipped). */
+	/** Audible clip slots registered at install (includes pending slots
+	 *  from incremental preparation; muted/unresolvable are skipped). */
 	clipCount: number;
 	/** Playable timeline length in milliseconds. */
 	durationMs: number;
+	/** PRA-08-FU1 Phase A: clips ready at install time. */
+	readyClips?: number;
+	/** PRA-08-FU1 Phase A: clips still preparing in the background. */
+	pendingClips?: number;
+	/** PRA-08-FU1 Phase A: clips failed at install time. */
+	failedClips?: number;
+}
+
+/** PRA-08-FU1 Phase A: per-clip incremental-preparation state. */
+export type NativeClipPrepState = "pending" | "preparing" | "ready" | "failed";
+
+/** Snapshot returned by `octavius_audio_session_prep_stats`. */
+export interface NativeAudioPrepStats {
+	totalClips: number;
+	readyClips: number;
+	pendingClips: number;
+	failedClips: number;
+	/** Clip currently preparing in the background, if any. */
+	preparingClip: string | null;
+	/** Per-clip states in session order: `[clipId, state]`. */
+	clips: Array<[string, NativeClipPrepState]>;
+	/** PRA-08-FU1 Phase A2: window-level aggregates. */
+	windowTotal?: number;
+	windowReady?: number;
+	windowPending?: number;
+	windowEvicted?: number;
+	windowFailed?: number;
+	retainedWindowBytes?: number;
+	windowBudgetBytes?: number;
+	windowEvictions?: number;
+	prepCancellations?: number;
+	lastWindowPrepMs?: number;
 }
 
 /** `[min, max]` per waveform column. */
@@ -196,6 +250,12 @@ export interface NativeAudioTransport {
 	}): Promise<NativeSessionTap | null>;
 	/** HUD telemetry snapshot of the live session. `null` off-shell. */
 	sessionStats(): Promise<NativeSessionStats | null>;
+	/**
+	 * PRA-08-FU1 Phase A: incremental-preparation readiness of the live
+	 * session. Pending/preparing clips are silent until adopted; failed
+	 * clips stay silent and are reported here. `null` off-shell/no session.
+	 */
+	sessionPrepStats(): Promise<NativeAudioPrepStats | null>;
 	/**
 	 * Pure curve probe for the effect-card graphs (`effect_curve`).
 	 * Single authority for curve math — the UI receives points only.
@@ -433,6 +493,9 @@ export function createNativeAudioTransport(invoke: NativeInvoke): NativeAudioTra
 
 		sessionStats: () =>
 			typed(invoke<NativeSessionStats>("octavius_audio_session_stats")),
+
+		sessionPrepStats: () =>
+			typed(invoke<NativeAudioPrepStats>("octavius_audio_session_prep_stats")),
 
 		effectCurve: (kind, params, xMin, xMax, points) =>
 			typed(
