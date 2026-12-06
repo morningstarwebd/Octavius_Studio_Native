@@ -818,3 +818,239 @@ test("the rAF clock is inert without authority or without an anchor", () => {
 	assert.equal(stepNativePlayheadClock(performance.now()), null);
 	assert.equal(livePlayheadRef.current, 777, "no authority means no write");
 });
+
+// ---------------------------------------------------------------------------
+// PRA-06 — pause during native preroll
+// ---------------------------------------------------------------------------
+//
+// Runtime reproduction (real UI, 2026 PRA-06 pass): pressing the program
+// play/pause button again inside the ≤500 ms preroll window re-issued
+// `play` instead of pausing, because the header branches on store
+// `isPlaying`, which stays false until promotion dispatches SetPlaying.
+// Playback started despite the user's pause press (3/3 trials; preroll
+// promoted via the forced path, abandoned counter stayed 0). The driver
+// already converts toggle→pause while pending; the header surface never
+// sent toggle. These tests pin both halves of the fix.
+
+test("toggle during native preroll routes pause and clears the pending latch", async () => {
+	uninstallNativeTransportDriver();
+	const calls: string[] = [];
+	const callbacks = new Map<number, (data: unknown) => void>();
+	let nextCallbackId = 1;
+	let pendingListen: ((id: number) => void) | null = null;
+	(globalThis as unknown as { window: unknown }).window = {
+		__TAURI_INTERNALS__: {
+			invoke(command: string): Promise<unknown> {
+				calls.push(command);
+				if (command === "plugin:event|listen") {
+					return new Promise<number>((resolve) => {
+						pendingListen = resolve;
+					});
+				}
+				// Preroll-armed response: still paused at the start frame.
+				return Promise.resolve({ ...SAMPLE, sequence: 42, playing: false, playhead_ms: 800 });
+			},
+			transformCallback(callback: (data: unknown) => void): number {
+				const id = nextCallbackId++;
+				callbacks.set(id, callback);
+				return id;
+			},
+			unregisterCallback(id: number): void {
+				callbacks.delete(id);
+			},
+		},
+	};
+	try {
+		installNativeTransportDriver();
+		// TS control-flow narrows the closure-assigned variable to null;
+		// widen explicitly (the listen promise above assigned it).
+		const resolveListen = pendingListen as ((id: number) => void) | null;
+		pendingListen = null;
+		resolveListen?.(1);
+		await flush();
+
+		await driveNativeTransport({ type: "play" });
+		assert.equal(isNativeTransportPlayPending(), true, "preroll window latches pending");
+
+		calls.length = 0;
+		await driveNativeTransport({ type: "toggle", currentlyPlaying: false });
+		assert.deepEqual(
+			calls.filter((c) => c.startsWith("octavius_playback_")),
+			["octavius_playback_pause"],
+			"a second press inside the preroll window must route PAUSE, not a redundant play",
+		);
+		assert.equal(isNativeTransportPlayPending(), false, "pause abandons the pending play");
+	} finally {
+		delete (globalThis as unknown as { window?: unknown }).window;
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
+
+test("header transport surface branches on the pending-aware predicate (button + Space)", () => {
+	const src = readFileSync(join(HERE, "../src/features/editor/timeline/header.tsx"), "utf8");
+	assert.ok(src.includes("isNativeTransportPlayPending"), "header must consult the pending latch");
+	const decisions = src.split("isPlaying || isNativeTransportPlayPending()").length - 1;
+	assert.equal(decisions, 2, "both the button onClick and the Space handler must be pending-aware");
+});
+
+test("timeline-events audio toggle leg is pending-aware", () => {
+	const src = readFileSync(join(HERE, "../src/features/editor/hooks/use-timeline-events.ts"), "utf8");
+	assert.ok(
+		src.includes("isPlaying || isNativeTransportPlayPending()"),
+		"the audio leg of TOGGLE_PLAY must pause (not play) during native preroll",
+	);
+});
+
+// ---------------------------------------------------------------------------
+// PRA-06-FU1 — refused play must not latch nativePlayPending
+// ---------------------------------------------------------------------------
+//
+// Before FU1, `octavius_playback_play` on an empty timeline resolved to a
+// paused snapshot — byte-identical to a preroll-armed response — so the
+// driver latched pending forever (until an unrelated press cleared it).
+// The command now REJECTS refusals explicitly; the driver's existing
+// failure path clears the latch. These tests pin that reconciliation.
+
+function recordingRefusalHost(): {
+	calls: string[];
+	setMode(mode: "refuse" | "armed"): void;
+	deliver(payload: NativePlaybackTransport): void;
+	completeListen(): void;
+	teardown(): void;
+} {
+	const calls: string[] = [];
+	const callbacks = new Map<number, (data: unknown) => void>();
+	let nextCallbackId = 1;
+	let pendingListen: ((id: number) => void) | null = null;
+	let mode: "refuse" | "armed" = "refuse";
+	let seqNow = 10;
+	(globalThis as unknown as { window: unknown }).window = {
+		__TAURI_INTERNALS__: {
+			invoke(command: string, args?: Record<string, unknown>): Promise<unknown> {
+				calls.push(command);
+				if (command === "plugin:event|listen") {
+					return new Promise<number>((resolve) => {
+						pendingListen = resolve;
+					});
+				}
+				if (command === "octavius_playback_play") {
+					if (mode === "refuse") {
+						return Promise.reject(new Error("play-refused-empty-timeline"));
+					}
+					seqNow += 1;
+					return Promise.resolve({ ...SAMPLE, sequence: seqNow, playing: false, playhead_ms: 800 });
+				}
+				if (command === "octavius_playback_pause") {
+					seqNow += 1;
+					return Promise.resolve({ ...SAMPLE, sequence: seqNow, playing: false, playhead_ms: 800 });
+				}
+				if (command === "octavius_playback_seek") {
+					seqNow += 1;
+					return Promise.resolve({ ...SAMPLE, sequence: seqNow, playing: false, playhead_ms: 100 });
+				}
+				seqNow += 1;
+				return Promise.resolve({ ...SAMPLE, sequence: seqNow });
+			},
+			transformCallback(callback: (data: unknown) => void): number {
+				const id = nextCallbackId++;
+				callbacks.set(id, callback);
+				return id;
+			},
+			unregisterCallback(id: number): void {
+				callbacks.delete(id);
+			},
+		},
+	};
+	return {
+		calls,
+		setMode(m) {
+			mode = m;
+		},
+		deliver(payload) {
+			for (const callback of callbacks.values()) {
+				callback({ event: "octavius://playback-tick", payload, id: 1 });
+			}
+		},
+		completeListen() {
+			const resolveListen = pendingListen as ((id: number) => void) | null;
+			pendingListen = null;
+			resolveListen?.(1);
+		},
+		teardown() {
+			delete (globalThis as unknown as { window?: unknown }).window;
+		},
+	};
+}
+
+test("FU1: refused play on an empty timeline leaves no pending latch (repeated)", async () => {
+	uninstallNativeTransportDriver();
+	const host = recordingRefusalHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen();
+		await flush();
+
+		await driveNativeTransport({ type: "play" });
+		assert.equal(isNativeTransportPlayPending(), false, "refusal must not latch pending");
+
+		await driveNativeTransport({ type: "play" });
+		assert.equal(isNativeTransportPlayPending(), false, "repeated refusal stays unlatched");
+		assert.equal(
+			host.calls.filter((c) => c === "octavius_playback_pause").length,
+			0,
+			"no pause may be routed by refused plays",
+		);
+
+		// The next toggle must be interpreted as Play (not inverted pause).
+		host.calls.length = 0;
+		await driveNativeTransport({ type: "toggle", currentlyPlaying: false });
+		assert.deepEqual(
+			host.calls.filter((c) => c.startsWith("octavius_playback_")),
+			["octavius_playback_play"],
+			"after refusal, toggle(False) routes Play again",
+		);
+		assert.equal(isNativeTransportPlayPending(), false);
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
+
+test("FU1: refusal then valid play — preroll latches, promotion/seek/stale events reconcile", async () => {
+	uninstallNativeTransportDriver();
+	const host = recordingRefusalHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen();
+		await flush();
+
+		// Refused first (empty timeline).
+		await driveNativeTransport({ type: "play" });
+		assert.equal(isNativeTransportPlayPending(), false);
+
+		// Media becomes available: play arms preroll (paused response).
+		host.setMode("armed");
+		await driveNativeTransport({ type: "play" });
+		assert.equal(isNativeTransportPlayPending(), true, "armed preroll latches pending");
+
+		// Promotion event clears it.
+		host.deliver({ ...SAMPLE, sequence: 50, playing: true, playhead_ms: 810 });
+		assert.equal(isNativeTransportPlayPending(), false, "promotion clears pending");
+
+		// Re-arm, then seek cancels the pending intent.
+		await driveNativeTransport({ type: "play" });
+		assert.equal(isNativeTransportPlayPending(), true);
+		await driveNativeTransport({ type: "seek", timeMs: 100 });
+		assert.equal(isNativeTransportPlayPending(), false, "seek abandons pending play");
+
+		// Out-of-order stale events must not restore an obsolete pending state.
+		host.deliver({ ...SAMPLE, sequence: 40, playing: false, playhead_ms: 800 });
+		assert.equal(isNativeTransportPlayPending(), false);
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
