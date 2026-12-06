@@ -139,7 +139,12 @@ export function detectTrackFromMousePosition(
 
   const relativeY = clientY - trackAreaTop + scrollTop;
   let cumulativeY = 0;
-  const trackGroupsList = getTrackGroups(displayTracks);
+  // PRA-05 D2: geometry fallback walks REAL tracks only — the preview
+  // strip (when present in displayTracks) must never shift cumulative Y
+  // or become a destination. Hover and drop share this geometry.
+  const trackGroupsList = getTrackGroups(
+    displayTracks.filter((t: any) => t.id !== PREVIEW_TRACK_ID),
+  );
 
   for (let gi = 0; gi < trackGroupsList.length; gi++) {
     const { group, tracks: groupTracks } = trackGroupsList[gi];
