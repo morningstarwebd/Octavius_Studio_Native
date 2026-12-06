@@ -93,7 +93,23 @@ pub fn donor_id(kind: &str) -> String {
         "circle" => "iris_round".to_string(),
         "clockWipe" => "clock_wipe".to_string(),
         "wipe" => "wipe_host".to_string(),
-        other => other.replace('-', "_"),
+        // FX-3: FilmImpact panel kinds dispatch to their donor kernels on
+        // the CPU path. Generic rule below strips `fi-` / `-impact`;
+        // irregular donor names are tabled here. `fi-blur-to-color` has
+        // NO donor equivalent — it falls through to a donor id no module
+        // owns, so the CPU path keeps its loud cross-dissolve degrade
+        // (GPU bespoke shader covers it where a GPU exists). Keep in sync
+        // with `ner_evaluation::types::fi_cpu_spelling`.
+        "fi-mosaic-impact" => "mosaic_transition".to_string(),
+        "fi-glitch-2" => "glitch".to_string(),
+        "fi-3d-roll" => "roll_3d".to_string(),
+        "fi-3d-spin" => "spin_3d".to_string(),
+        "fi-mirror-impact" => "mirror_transition".to_string(),
+        other => {
+            let base = other.strip_prefix("fi-").unwrap_or(other);
+            let base = base.strip_suffix("-impact").unwrap_or(base);
+            base.replace('-', "_")
+        }
     }
 }
 
@@ -113,6 +129,35 @@ pub fn is_frame_level_kind(kind: &str) -> bool {
         || special::KINDS.contains(&id)
         || legacy::KINDS.contains(&id)
         || cards::KINDS.contains(&id)
+}
+
+/// FX-3 param bridge for FilmImpact (`fi-*`) panel kinds reaching donor
+/// kernels on the CPU path. Snapshot params are keyed by TS control names;
+/// donor kernels read donor names. Only ABSENT donor params are filled:
+///   - `blockSize` → `block_size` (mosaic),
+///   - `intensity` (0..100 %, TS default 50) → the donor's magnitude param
+///     (`amount`/`shake`) scaled from its definition default, so the TS
+///     default reproduces the donor default exactly and 100 % doubles it.
+/// Everything else (e.g. `points`, which already matches the donor name)
+/// passes through untouched, as do non-`fi-*` kinds.
+pub fn bridge_fi_params(
+    donor_kind: &str,
+    params: &std::collections::HashMap<String, f64>,
+) -> std::collections::HashMap<String, f64> {
+    let mut out = params.clone();
+    if let Some(v) = params.get("blockSize") {
+        out.entry("block_size".to_string()).or_insert(*v);
+    }
+    if let Some(intensity) = params.get("intensity") {
+        for name in ["amount", "shake"] {
+            if !out.contains_key(name) {
+                if let Some(Default::Num(default)) = donor_default(donor_kind, name) {
+                    out.insert(name.to_string(), default * (intensity / 50.0));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The donor's easing curves (`transitions/mod.rs:251-263`), verbatim.
@@ -968,4 +1013,116 @@ pub fn fbm(x: f32, y: f32, s: u32) -> f32 {
         f *= 2.03;
     }
     v / norm
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn fx3_donor_id_resolves_fi_kinds_to_donor_kernels() {
+        // Generic rule: strip fi- prefix and -impact suffix.
+        assert_eq!(donor_id("fi-chaos"), "chaos");
+        assert_eq!(donor_id("fi-earthquake"), "earthquake");
+        assert_eq!(donor_id("fi-block-motion"), "block_motion");
+        assert_eq!(donor_id("fi-star-wipe-impact"), "star_wipe");
+        assert_eq!(donor_id("fi-stretch-impact"), "stretch");
+        assert_eq!(donor_id("fi-page-peel-impact"), "page_peel");
+        // Irregular names are tabled.
+        assert_eq!(donor_id("fi-mosaic-impact"), "mosaic_transition");
+        assert_eq!(donor_id("fi-glitch-2"), "glitch");
+        assert_eq!(donor_id("fi-3d-roll"), "roll_3d");
+        assert_eq!(donor_id("fi-3d-spin"), "spin_3d");
+        assert_eq!(donor_id("fi-mirror-impact"), "mirror_transition");
+        // No donor equivalent: stays unowned (GPU bespoke only).
+        assert_eq!(donor_id("fi-blur-to-color"), "blur_to_color");
+        // Pre-existing mappings unchanged.
+        assert_eq!(donor_id("circle"), "iris_round");
+        assert_eq!(donor_id("clockWipe"), "clock_wipe");
+        assert_eq!(donor_id("wipe"), "wipe_host");
+        assert_eq!(donor_id("chaos"), "chaos");
+        assert_eq!(donor_id("block-motion"), "block_motion");
+    }
+
+    #[test]
+    fn fx3_fi_kinds_route_to_frame_level_donor_kernels() {
+        for kind in [
+            "fi-chaos",
+            "fi-earthquake",
+            "fi-mosaic-impact",
+            "fi-star-wipe-impact",
+            "fi-block-motion",
+            "fi-burn-chroma",
+        ] {
+            assert!(is_frame_level_kind(kind), "{kind} must be frame-level on CPU");
+        }
+        assert!(
+            !is_frame_level_kind("fi-blur-to-color"),
+            "no donor equivalent: must NOT claim frame-level support"
+        );
+    }
+
+    #[test]
+    fn fx3_bridge_fills_donor_param_names_only_when_absent() {
+        // blockSize (TS) -> block_size (donor), without overwriting.
+        let mut params = HashMap::new();
+        params.insert("blockSize".to_string(), 30.0);
+        let bridged = bridge_fi_params("mosaic_transition", &params);
+        assert_eq!(bridged.get("block_size"), Some(&30.0));
+
+        let mut params = HashMap::new();
+        params.insert("blockSize".to_string(), 30.0);
+        params.insert("block_size".to_string(), 12.0);
+        let bridged = bridge_fi_params("mosaic_transition", &params);
+        assert_eq!(bridged.get("block_size"), Some(&12.0), "explicit donor value wins");
+
+        // intensity scales the donor default: 50% = default, 100% = 2x.
+        let mut params = HashMap::new();
+        params.insert("intensity".to_string(), 100.0);
+        let bridged = bridge_fi_params("chaos", &params);
+        assert_eq!(bridged.get("amount"), Some(&120.0), "chaos default 60 x2");
+
+        let mut params = HashMap::new();
+        params.insert("intensity".to_string(), 50.0);
+        let bridged = bridge_fi_params("earthquake", &params);
+        assert_eq!(bridged.get("shake"), Some(&40.0), "earthquake default 40 x1");
+    }
+
+    #[test]
+    fn fx3_fi_chaos_renders_donor_scatter_not_cross_dissolve() {
+        // End-to-end on the CPU frame path pieces: donor resolution +
+        // Tx defaults must produce chaotic scatter at p=0.5, visibly
+        // different from a uniform cross-dissolve mid-gray.
+        let (w, h) = (16usize, 16usize);
+        let a: Vec<u8> = vec![0; w * h * 4];
+        let mut b: Vec<u8> = vec![0; w * h * 4];
+        for i in (0..b.len()).step_by(4) {
+            b[i] = 255;
+            b[i + 1] = 255;
+            b[i + 2] = 255;
+            b[i + 3] = 255;
+        }
+        let donor = donor_id("fi-chaos");
+        let params: HashMap<String, f64> = HashMap::new();
+        let bridged = bridge_fi_params(&donor, &params);
+        let tx = Tx::new(&donor, 0.5, &bridged, w, h);
+        let ctx = Ctx {
+            tx,
+            a: Frame::new(w, h, &a),
+            b: Frame::new(w, h, &b),
+        };
+        let out = apply_frame(&donor, &ctx).expect("fi-chaos must reach the chaos kernel");
+        let mut min = f32::MAX;
+        let mut max = f32::MIN;
+        for v in out.iter().step_by(4) {
+            min = min.min(*v);
+            max = max.max(*v);
+        }
+        assert!(
+            max - min > 0.05,
+            "chaos scatter must not be a uniform dissolve (range {})",
+            max - min
+        );
+    }
 }
