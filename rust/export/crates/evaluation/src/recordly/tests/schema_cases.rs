@@ -5,7 +5,10 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::recordly::schema::{parse_recordly_data, read_recordly_data};
+use crate::recordly::schema::{
+    parse_recordly_data, parse_recordly_data_with_issues, read_recordly_data,
+};
+use crate::recordly::settings::{AppearanceSettings, CameraSettings, CursorSettings};
 use crate::recordly::types::{RecordlyClipData, ZoomDepth, ZoomEasing};
 
 #[test]
@@ -88,35 +91,73 @@ fn schema_clamps_ranges_and_defaults_each_group() {
 }
 
 #[test]
-fn schema_collapses_the_document_like_zod() {
-    let defaults = RecordlyClipData::default();
-    for key in [
-        "capture",
-        "camera",
-        "cursor",
-        "appearance",
-        "captions",
-        "webcam",
-    ] {
+fn rc3_malformed_camera_preserves_cursor_and_reports_issue() {
+    // The required RC-3 scenario, verbatim.
+    let (data, issues) =
+        parse_recordly_data_with_issues(&json!({ "camera": "x", "cursor": { "size": 9 } }));
+    assert_eq!(data.camera, CameraSettings::default(), "malformed camera gets its defaults");
+    assert_eq!(data.cursor.size, 9.0, "valid cursor section survives");
+    assert!(
+        issues.iter().any(|i| i.starts_with("camera:")),
+        "an issue must identify the malformed camera field: {issues:?}"
+    );
+}
+
+#[test]
+fn schema_isolates_sections_like_zod_catch() {
+    // RC-3 (replaces the old whole-document collapse contract): a junk
+    // section falls back to ITS defaults; sibling sections and scalars
+    // (here `enabled: false`) survive.
+    for key in ["camera", "cursor", "appearance"] {
         let mut junk = serde_json::Map::new();
         junk.insert(key.to_string(), json!(5));
         junk.insert("enabled".into(), json!(false));
-        assert_eq!(
-            parse_recordly_data(&Value::Object(junk)),
-            defaults,
-            "`{key}` present but not an object must collapse"
+        let parsed = parse_recordly_data(&Value::Object(junk));
+        assert!(!parsed.enabled, "`{key}` junk must not reset the document");
+    }
+    let cam_junk = parse_recordly_data(&json!({ "camera": 5, "enabled": false }));
+    assert_eq!(cam_junk.camera, CameraSettings::default());
+    let cursor_junk = parse_recordly_data(&json!({ "cursor": 5, "enabled": false }));
+    assert_eq!(cursor_junk.cursor, CursorSettings::default());
+    let app_junk = parse_recordly_data(&json!({ "appearance": 5, "enabled": false }));
+    assert_eq!(app_junk.appearance, AppearanceSettings::default());
+    // Sections Rust does not model never poison the modelled ones.
+    for key in ["capture", "captions", "webcam"] {
+        let mut junk = serde_json::Map::new();
+        junk.insert(key.to_string(), json!(5));
+        junk.insert("enabled".into(), json!(false));
+        assert!(
+            !parse_recordly_data(&Value::Object(junk)).enabled,
+            "`{key}` junk must not collapse the document"
         );
     }
-    // `.default(...)` sub-objects and un-caught enums poison the root.
+    // Nested junk isolates to its sub-object where the field parsers are
+    // tolerant, and to its section otherwise — never the whole document.
+    let spring_junk = parse_recordly_data(&json!({ "enabled": false, "cursor": { "spring": 5, "size": 7 } }));
+    assert!(!spring_junk.enabled);
+    assert_eq!(spring_junk.cursor.size, 7.0, "valid cursor fields survive a junk spring");
+    assert_eq!(spring_junk.cursor.spring, CursorSettings::default().spring);
+    let blur_junk = parse_recordly_data(&json!({ "enabled": false, "camera": { "zoomMotionBlurTuning": [] } }));
+    assert!(!blur_junk.enabled);
+    assert_eq!(blur_junk.camera.zoom_motion_blur_tuning, CameraSettings::default().zoom_motion_blur_tuning);
+    let linked_junk = parse_recordly_data(&json!({ "enabled": false, "appearance": { "padding": { "linked": "yes" } } }));
+    assert!(!linked_junk.enabled);
+    // Field-level isolation (mirrors TS paddingSchema linked catch): only
+    // the junk `linked` is dropped; the padding defaults otherwise apply.
+    assert_eq!(linked_junk.appearance.padding.linked, None);
+    assert_eq!(
+        linked_junk.appearance.padding.top,
+        AppearanceSettings::default().padding.top
+    );
+    let ref_junk = parse_recordly_data(&json!({ "enabled": false, "cursor": { "customAssetRef": 12, "size": 6 } }));
+    assert!(!ref_junk.enabled);
+    assert_eq!(ref_junk.cursor.custom_asset_ref, None);
+    assert_eq!(ref_junk.cursor.size, 6.0);
     for junk in [
-        json!({ "cursor": { "spring": 5 } }),
-        json!({ "camera": { "zoomMotionBlurTuning": [] } }),
-        json!({ "appearance": { "padding": { "linked": "yes" } } }),
-        json!({ "cursor": { "customAssetRef": 12 } }),
-        json!({ "captions": { "settings": "x" } }),
-        json!({ "webcam": { "visibleRanges": [7] } }),
+        json!({ "enabled": false, "captions": { "settings": "x" } }),
+        json!({ "enabled": false, "webcam": { "visibleRanges": [7] } }),
     ] {
-        assert_eq!(parse_recordly_data(&junk), defaults, "collapses: {junk}");
+        assert!(!parse_recordly_data(&junk).enabled, "no collapse: {junk}");
     }
     // The telemetry array DOES carry `.catch([])`, so a `null` enum inside it
     // empties the array instead of failing the cursor schema — and a present
@@ -133,7 +174,7 @@ fn schema_collapses_the_document_like_zod() {
             .click_effect_color,
         "#FFFFFF"
     );
-    assert_eq!(defaults.cursor.click_effect_color, "#2563EB");
+    assert_eq!(CursorSettings::default().click_effect_color, "#2563EB");
     // `customAssetRef: null` is legal (`nullable()`), unlike a number.
     assert_eq!(
         parse_recordly_data(&json!({ "cursor": { "customAssetRef": null } }))
