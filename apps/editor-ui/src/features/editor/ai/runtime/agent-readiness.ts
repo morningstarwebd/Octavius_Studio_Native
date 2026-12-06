@@ -25,6 +25,7 @@ export type AgentReadiness =
 export async function resolveAgentReadiness(
 	cfg: AIConnectionConfig | null,
 	deps: AgentPathProbeDeps = {},
+	signal?: AbortSignal,
 ): Promise<AgentReadiness> {
 	if (!cfg) return { ready: false, toolSupport: null, error: "No provider connected." };
 
@@ -35,7 +36,7 @@ export async function resolveAgentReadiness(
 	}
 
 	try {
-		const supported = await ensureAgentPathProbed(cfg, deps);
+		const supported = await ensureAgentPathProbed(cfg, deps, signal);
 		return { ready: true, toolSupport: supported };
 	} catch (err) {
 		// A transport/stream failure says nothing about tool support: do not
