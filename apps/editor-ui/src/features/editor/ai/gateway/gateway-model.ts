@@ -548,6 +548,26 @@ function mapMessageToContent(
 }
 
 /**
+ * Map an SDK V3 toolChoice onto the OpenAI wire shape (P0-4). Resume turns
+ * force the clarified tool via `{type:"tool", toolName}`; without this
+ * mapping the choice was dropped before the provider and resumed turns
+ * free-associated instead of executing the intended tool.
+ */
+function mapOpenAiToolChoice(
+	choice: LanguageModelV3CallOptions["toolChoice"],
+): unknown {
+	if (!choice) return undefined;
+	switch (choice.type) {
+		case "tool":
+			return { type: "function", function: { name: choice.toolName } };
+		case "auto":
+		case "none":
+		case "required":
+			return choice.type;
+	}
+}
+
+/**
  * Create the gateway-backed model. `transport` defaults to native Tauri IPC;
  * conformance tests inject a stub — no live key required.
  */
@@ -569,6 +589,7 @@ export function createGatewayModel(
 			typeof crypto !== "undefined" && "randomUUID" in crypto
 				? crypto.randomUUID().slice(0, 8)
 				: `r${Date.now().toString(36)}`;
+		const toolChoice = mapOpenAiToolChoice(options.toolChoice);
 		return {
 			body: {
 				providerId: config.providerId,
@@ -579,6 +600,7 @@ export function createGatewayModel(
 				tools,
 				max_tokens: options.maxOutputTokens,
 				temperature: options.temperature,
+				...(toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
 				runId: tele?.runId ?? null,
 				requestId,
 				generation: tele?.generation ?? null,
