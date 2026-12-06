@@ -292,10 +292,11 @@ const TintPanel: React.FC<TintPanelProps> = ({ effect, clipId, onRemove }) => {
 
   // --- Preset apply ---
   const handleApplyPreset = useCallback(
-    (params: Record<string, number | string | boolean>) => {
+    (params: Record<string, unknown>) => {
       engineDispatch({
         type: "UPDATE_EFFECT",
-        payload: { clipId, effectId: effect.id, params: { ...params } },
+        // Deep-clone: nested-section presets (FX-2) must not share identity.
+        payload: { clipId, effectId: effect.id, params: JSON.parse(JSON.stringify(params)) },
       });
     },
     [clipId, effect, engineDispatch]
