@@ -117,12 +117,13 @@ export const autoCaptionSchema = z.object({
 export const webcamSchema = z.object({
 	visibleRanges: z
 		.array(z.object({ startMs: finite(0), endMs: finite(0) }))
-		.optional(),
+		.optional()
+		.catch(undefined),
 	enabled: z.boolean().catch(false),
 	sourcePath: z.string().nullable().catch(null),
 	timeOffsetMs: finite(0),
 	mirror: z.boolean().catch(true),
-	cropRegion: cropSchema.default(DEFAULT_CROP_REGION),
+	cropRegion: cropSchema.catch(DEFAULT_CROP_REGION),
 	corner: z
 		.enum(["top-left", "top-right", "bottom-left", "bottom-right"])
 		.catch("bottom-right"),
