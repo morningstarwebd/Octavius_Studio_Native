@@ -214,8 +214,11 @@ impl ConflictResolver {
             ));
         }
 
-        // Validate relationship closure
-        crate::relationships::validate_project_relationships(resolved_project)
+        // RS-2: full publication gate (relationship closure + adapter
+        // validation), replacing the relationships-only check. The
+        // resolved project is user-supplied — it must meet the same
+        // rules as any other publication before it can go live.
+        crate::VcsOperations::validate_publication_gate(resolved_project)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("Invalid resolution: {}", e)))?;
 
         let (canonical_bytes, snap_hash) = canonicalize_project(resolved_project)
