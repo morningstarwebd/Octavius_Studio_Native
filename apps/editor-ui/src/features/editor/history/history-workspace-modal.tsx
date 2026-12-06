@@ -70,7 +70,7 @@ export default function HistoryWorkspaceModal({
   open,
   onClose,
   onVersionSaved,
-  projectName = "cartesia_audio_2026-03-23",
+  projectName = "Untitled project",
 }: HistoryWorkspaceModalProps) {
   const [activeTab, setActiveTab] = useState<HistoryNavTab>("history");
   const [isMaximized, setIsMaximized] = useState(false);
@@ -78,6 +78,7 @@ export default function HistoryWorkspaceModal({
   const [graphData, setGraphData] = useState<GraphView | null>(null);
   const [versionsList, setVersionsList] = useState<CommitSummary[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCommitId, setSelectedCommitId] = useState<string | null>(null);
 
   // Dialog states
@@ -106,6 +107,7 @@ export default function HistoryWorkspaceModal({
 
   const refreshData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [state, graph, versions] = await Promise.all([
         nativeVcsClient.getCurrentState(),
@@ -122,6 +124,9 @@ export default function HistoryWorkspaceModal({
       });
     } catch (err) {
       console.error("[History] Failed to refresh VCS data:", err);
+      // Surfaced in the modal body: a failed load must never masquerade
+      // as "No saved versions in this project yet."
+      setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -207,6 +212,8 @@ export default function HistoryWorkspaceModal({
         showEditorNotice("Project restored to selected version.");
         await refreshData();
         if (onVersionSaved) onVersionSaved();
+      } else {
+        showEditorNotice("Restore is unavailable outside the desktop app.");
       }
     } catch (err) {
       console.error("[History] Restore failed:", err);
@@ -233,10 +240,40 @@ export default function HistoryWorkspaceModal({
         showEditorNotice(`Branch rolled back to ${selectedCommitId.slice(0, 8)}.`);
         await refreshData();
         if (onVersionSaved) onVersionSaved();
+      } else {
+        showEditorNotice("Rollback is unavailable outside the desktop app.");
       }
     } catch (err) {
       console.error("[History] Rollback failed:", err);
       showEditorNotice(`Rollback failed: ${err instanceof Error ? err.message : err}`);
+    }
+  };
+
+  // Cherry-pick action — wired to the native delta path. On Published
+  // the shell has already persisted + hydrated; on Conflict nothing was
+  // published. (Previously this only showed a notice describing itself.)
+  const handleCherryPick = async () => {
+    if (!selectedCommitId) return;
+    if (isHistoricalPreviewActive()) await exitHistoricalPreview();
+    try {
+      const result = await nativeVcsClient.cherryPick(selectedCommitId);
+      if (!result) {
+        showEditorNotice("Cherry-pick is unavailable outside the desktop app.");
+        return;
+      }
+      if (result.type === "Published") {
+        showEditorNotice(`Cherry-picked ${selectedCommitId.slice(0, 8)} onto the active branch.`);
+        await refreshData();
+        if (onVersionSaved) onVersionSaved();
+      } else {
+        showEditorNotice(
+          `Cherry-pick has ${result.conflicts.length} conflict(s) — nothing was published.`,
+        );
+        await refreshData();
+      }
+    } catch (err) {
+      console.error("[History] Cherry-pick failed:", err);
+      showEditorNotice(`Cherry-pick failed: ${err instanceof Error ? err.message : err}`);
     }
   };
 
@@ -272,6 +309,8 @@ export default function HistoryWorkspaceModal({
         setMilestoneName("");
         setMilestonePromptOpen(false);
         await refreshData();
+      } else {
+        showEditorNotice("Milestone creation is unavailable outside the desktop app.");
       }
     } catch (err) {
       showEditorNotice(`Milestone creation failed: ${err instanceof Error ? err.message : err}`);
@@ -289,6 +328,8 @@ export default function HistoryWorkspaceModal({
         showEditorNotice("Switched branch successfully.");
         await refreshData();
         if (onVersionSaved) onVersionSaved();
+      } else {
+        showEditorNotice("Branch switching is unavailable outside the desktop app.");
       }
     } catch (err) {
       console.error("[History] Branch switch failed:", err);
@@ -361,6 +402,15 @@ export default function HistoryWorkspaceModal({
             </button>
           </div>
         </div>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="mx-6 mt-3 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+          >
+            Could not load version history: {loadError}
+          </div>
+        )}
 
         {/* ========================================================================= */}
         {/* NAVIGATION & ACTION TOOLBAR STRIP                                         */}
@@ -727,14 +777,19 @@ export default function HistoryWorkspaceModal({
                   </div>
                 )}
 
-                {/* Horizontal Time Axis Line & Labels */}
+                {/* Horizontal Time Axis Line & Labels — derived from the
+                    oldest node's real timestamp, never invented offsets. */}
                 <div className="w-full border-t border-[#262235] pt-2 flex items-center justify-between text-[11px] text-gray-500 font-medium px-2">
-                  <span>2h ago</span>
-                  <span>1h 30m ago</span>
-                  <span>1h ago</span>
-                  <span>45m ago</span>
-                  <span>30m ago</span>
-                  <span>10m ago</span>
+                  <span>
+                    {sortedNodes.length > 0
+                      ? new Date(sortedNodes[0].created_at).toLocaleString([], {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : ""}
+                  </span>
                   <span>Now</span>
                 </div>
               </div>
@@ -748,7 +803,7 @@ export default function HistoryWorkspaceModal({
                       <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-t from-black/80 via-black/20 to-transparent p-1 text-center">
                         <Sparkles className="h-4 w-4 text-[#A78BFA] mb-1" />
                         <span className="text-[10px] font-bold text-white tracking-wider">
-                          CAPTION MEIN
+                          No thumbnail
                         </span>
                       </div>
                     </div>
@@ -772,7 +827,7 @@ export default function HistoryWorkspaceModal({
                                 hour: "2-digit",
                                 minute: "2-digit",
                               })
-                            : "Mar 23, 2026, 3:20 PM"}
+                            : "Unknown date"}
                         </span>
                       </div>
                     </div>
@@ -781,7 +836,7 @@ export default function HistoryWorkspaceModal({
                   {/* Description Paragraph */}
                   <p className="text-xs text-gray-400 leading-relaxed mb-3">
                     {selectedVersion?.diff_summary?.descriptions?.[0] ||
-                      "Applied color grade, adjusted contrast and saturation, and fine-tuned overall look."}
+                      "No description recorded for this version."}
                   </p>
 
                   {/* 7 Change Category Badges */}
@@ -790,39 +845,40 @@ export default function HistoryWorkspaceModal({
                       <Film className="h-3 w-3 text-cyan-400" />
                       <span>
                         Clips{" "}
-                        {(selectedVersion?.diff_summary?.clips_modified || 0) +
-                          (selectedVersion?.diff_summary?.clips_added || 0) || 3}
+                        {(selectedVersion?.diff_summary?.clips_modified ?? 0) +
+                          (selectedVersion?.diff_summary?.clips_added ?? 0)}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
                       <Wand2 className="h-3 w-3 text-purple-400" />
                       <span>
-                        Effects {selectedVersion?.diff_summary?.effects_changed || 2}
+                        Effects {selectedVersion?.diff_summary?.effects_changed ?? 0}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
                       <Diamond className="h-3 w-3 text-amber-400" />
                       <span>
-                        Keyframes {selectedVersion?.diff_summary?.keyframes_changed || 4}
+                        Keyframes {selectedVersion?.diff_summary?.keyframes_changed ?? 0}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
                       <MessageSquare className="h-3 w-3 text-emerald-400" />
                       <span>
-                        Captions {selectedVersion?.diff_summary?.captions_changed || 1}
+                        Captions {selectedVersion?.diff_summary?.captions_changed ?? 0}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
                       <Volume2 className="h-3 w-3 text-pink-400" />
-                      <span>Audio 1</span>
+                      {/* DiffSummary has no audio counter — honest unknown. */}
+                      <span>Audio —</span>
                     </div>
                     <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
                       <PenTool className="h-3 w-3 text-indigo-400" />
-                      <span>Masks 1</span>
+                      <span>Masks —</span>
                     </div>
                     <div className="col-span-3 flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
                       <Folder className="h-3 w-3 text-blue-400" />
-                      <span>Media 3</span>
+                      <span>Media —</span>
                     </div>
                   </div>
                 </div>
@@ -899,11 +955,14 @@ export default function HistoryWorkspaceModal({
                                 minute: "2-digit",
                               })}
                             </span>
-                            <span className="text-gray-500">â€¢</span>
-                            <span className="text-[11px] text-gray-300">
-                              {ver.diff_summary?.descriptions?.[0] ||
-                                "Incremental project snapshot."}
-                            </span>
+                            {ver.diff_summary?.descriptions?.[0] ? (
+                              <>
+                                <span className="text-gray-500">â€¢</span>
+                                <span className="text-[11px] text-gray-300">
+                                  {ver.diff_summary.descriptions[0]}
+                                </span>
+                              </>
+                            ) : null}
                           </div>
                         </div>
                       </div>
@@ -911,12 +970,19 @@ export default function HistoryWorkspaceModal({
                       <div className="flex items-center gap-3">
                         <span className="flex items-center gap-1 rounded-full border border-[#A78BFA]/40 bg-[#A78BFA]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#C4B5FD]">
                           <GitBranch className="h-3 w-3" />
-                          {branchesList.find((b) => b.id === ver.branch_id)?.name || "Main"}
+                          {branchesList.find((b) => b.id === ver.branch_id)?.name || ver.branch_id || "—"}
                         </span>
                         <span className="text-xs text-gray-300 font-medium">
                           {totalChanges} changes
                         </span>
-                        <button className="text-gray-400 hover:text-white p-1">
+                        <button
+                          className="text-gray-400 hover:text-white p-1"
+                          title="Select version"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedCommitId(ver.commit_id);
+                          }}
+                        >
                           <MoreVertical className="h-4 w-4" />
                         </button>
                       </div>
@@ -938,16 +1004,14 @@ export default function HistoryWorkspaceModal({
                   className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5 text-gray-400" />
-                  Revert
+                  Restore
                 </Button>
 
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={!selectedVersion}
-                  onClick={() => {
-                    showEditorNotice("Cherry-pick applies selected commit onto active branch.");
-                  }}
+                  onClick={() => void handleCherryPick()}
                   className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <GitBranch className="h-3.5 w-3.5 text-gray-400" />
@@ -989,11 +1053,9 @@ export default function HistoryWorkspaceModal({
 
               {/* Red Trash Delete Button */}
               <button
-                onClick={() => {
-                  showEditorNotice("Branch deletion requires selecting an unreferenced branch.");
-                }}
-                className="h-8 w-8 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center transition-colors"
-                title="Delete"
+                disabled
+                className="h-8 w-8 rounded-lg border border-red-500/40 bg-red-500/10 text-red-400/40 flex items-center justify-center transition-colors cursor-not-allowed"
+                title="Branch deletion is not available yet"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
