@@ -67,6 +67,9 @@ pub(crate) fn chat_body(request: &LlmRequest, stream: bool) -> serde_json::Value
     if let Some(tools) = &request.tools {
         body["tools"] = tools.clone();
     }
+    if let Some(tool_choice) = &request.tool_choice {
+        body["tool_choice"] = tool_choice.clone();
+    }
     if let Some(max_tokens) = request.max_tokens {
         body["max_tokens"] = max_tokens.into();
     }
@@ -86,7 +89,11 @@ pub(crate) fn categorize(status: u16, _message: &str) -> (bool, String, bool) {
     match status {
         401 | 403 => (false, "auth".into(), false),
         404 => (false, "model".into(), false),
-        429 | 502 | 503 | 529 => (true, "ratelimit".into(), true),
+        429 => (true, "ratelimit".into(), true),
+        // P2-14: a provider outage (502/503/529) is NOT a rate limit — the
+        // frontend contract forbids presenting it as a cooldown retry.
+        // Still retryable (retry_decision governs the actual policy).
+        502 | 503 | 529 => (true, "provider".into(), true),
         _ => (false, "provider".into(), false),
     }
 }
