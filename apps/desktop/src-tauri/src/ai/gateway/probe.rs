@@ -211,6 +211,7 @@ pub async fn octavius_ai_stream_probe(
         run_id: None,
         request_id: None,
         generation: None,
+        tool_choice: None,
     };
     validate_request(&turn1)?;
     let sid1 = uuid::Uuid::new_v4().to_string();
@@ -284,6 +285,7 @@ pub async fn octavius_ai_stream_probe(
         run_id: None,
         request_id: None,
         generation: None,
+        tool_choice: None,
     };
     validate_request(&turn2)?;
     let sid2 = uuid::Uuid::new_v4().to_string();
