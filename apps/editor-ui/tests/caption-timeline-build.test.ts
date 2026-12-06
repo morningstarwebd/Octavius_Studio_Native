@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
 	buildCaptionClips,
+	captionPlacementFromClip,
 	resolveNonOverlappingRanges,
 	splitLayerIntoLines,
 	type CaptionLayerInput,
@@ -157,6 +158,85 @@ test("a short second range cannot steal the first range's tail (regression)", ()
 		makeId,
 	});
 	assertNoOverlap(clips);
+});
+
+test("resolveNonOverlappingRanges preserves index alignment across a non-finite entry (CP-3)", () => {
+	const out = resolveNonOverlappingRanges([
+		{ from: 0, to: 1000 },
+		{ from: Number.NaN, to: Number.NaN },
+		{ from: 2000, to: 3000 },
+	]);
+	assert.equal(out.length, 3, "output length must equal input length");
+	assert.equal(out[1].placeholder, true);
+	// The third range keeps its own window — it must not slide onto the
+	// second entry's (nonexistent) slot or the first caption's tail.
+	assert.equal(out[2].from, 2000);
+	assert.equal(out[2].to, 3000);
+	assert.equal(out[2].shift, 0);
+});
+
+test("buildCaptionClips maps source times through parent trim and speed (CP-4)", () => {
+	// Parent clip plays source [1000, 5000] at 2x starting at timeline 10000.
+	// Source word [2000, 3000] therefore lands at 10000 + (2000-1000)/2 = 10500.
+	const placement = captionPlacementFromClip({
+		display: { from: 10_000, to: 12_000 },
+		trim: { from: 1000, to: 5000 },
+		details: { playbackRate: 2 },
+	});
+	const clips = buildCaptionClips({
+		layers: [layer([["spoken", 2000, 3000]])],
+		wordsPerLine: 3,
+		timelineOffsetMs: placement.timelineOffsetMs,
+		sourceMapping: placement.sourceMapping,
+		makeId,
+	});
+	assert.equal(clips.length, 1);
+	assert.equal(clips[0].from, 10_500);
+	assert.equal(clips[0].to, 11_000);
+	assertNoOverlap(clips);
+});
+
+test("buildCaptionClips excludes speech outside the parent trim window (CP-4)", () => {
+	const placement = captionPlacementFromClip({
+		display: { from: 0, to: 4000 },
+		trim: { from: 1000, to: 5000 },
+		details: {},
+	});
+	const clips = buildCaptionClips({
+		layers: [
+			layer([["before", 0, 500], ["inside", 1500, 2500]]),
+			layer([["after", 6000, 7000]]),
+		],
+		wordsPerLine: 4,
+		timelineOffsetMs: placement.timelineOffsetMs,
+		sourceMapping: placement.sourceMapping,
+		makeId,
+	});
+	assert.deepEqual(clips.map((c) => c.text), ["inside"]);
+	assert.equal(clips[0].from, 500);
+});
+
+test("buildCaptionClips rejects a non-finite timeline offset instead of placing at zero (CP-3)", () => {
+	assert.throws(
+		() => buildCaptionClips({
+			layers: [layer([["hi", 0, 200]])],
+			wordsPerLine: 3,
+			timelineOffsetMs: Number.NaN,
+			makeId,
+		}),
+		/invalid caption timeline offset/i,
+	);
+});
+
+test("captionPlacementFromClip rejects non-finite persisted speed (CP-3)", () => {
+	assert.throws(
+		() => captionPlacementFromClip({
+			display: { from: 0, to: 1000 },
+			trim: { from: 0, to: 1000 },
+			details: { playbackRate: Number.NaN },
+		}),
+		/playbackRate/i,
+	);
 });
 
 test("splitLayerIntoLines honours both width and pause", () => {
