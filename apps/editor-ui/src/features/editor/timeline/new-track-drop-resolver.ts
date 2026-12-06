@@ -211,19 +211,26 @@ export function shouldActivateNewTrackPreviewAudio(params: {
   return params.relativeY >= params.bottomAudioBottomY;
 }
 
-/** Half-width of the "push towards a new track" hug zone, centered on a stack
- *  boundary — dragging a clip within this sliver of the stack's edge is an
- *  explicit request to create the track. Elsewhere the app offers nothing. */
+/** Width of the external "push towards a new track" band beyond a stack
+ *  edge. The band is strictly OUTSIDE the lane stack (PRA-05 D1): it never
+ *  overlaps an existing lane's interior, so aiming at any part of an
+ *  existing lane can never arm new-track creation. */
 export const PUSH_ZONE_HALF_PX = 28;
 
 /**
  * The "push towards a new track" zone — the ONLY place the new-track
- * affordance/ask appears during a drag:
- *   video — within `PUSH_ZONE_HALF_PX` of the top edge of the video stack
- *   audio — within `PUSH_ZONE_HALF_PX` of the bottom edge of the audio stack,
- *           or anywhere below it (the blank spill area)
- * Everything else: no creation option, no ask — even when hovering a real
- * lane (a drop there simply moves the clip into that lane).
+ * affordance/ask appears during a drag. Strictly external geometry:
+ *   video — the `PUSH_ZONE_HALF_PX` band ABOVE the top video lane
+ *           (`relativeY ∈ [top − 28, top)`); when video is the topmost
+ *           group (top === 0) no such external band is reachable inside
+ *           the lane stack, so the zone is inert rather than overlapping
+ *           V1 — by design, per PRA-05 §2 (insufficient external space
+ *           must not be compensated by overlapping a lane).
+ *   audio — the `PUSH_ZONE_HALF_PX` band BELOW the bottom audio lane
+ *           (`relativeY ∈ [bottom, bottom + 28)`), in the spill area
+ *           under the stack.
+ * Everything else: no creation option, no ask — a drop there simply
+ * moves the clip into the lane under the pointer.
  */
 export function computePushZoneKind(params: {
   /** Group of the dragged item: "video" | "audio" (other groups get no zone). */
@@ -235,17 +242,67 @@ export function computePushZoneKind(params: {
 }): "video" | "audio" | null {
   if (params.relativeY == null) return null;
   const { group, relativeY } = params;
+  const realTracks = params.tracks.filter((t) => t.id !== PREVIEW_TRACK_ID);
   if (group === "video") {
-    const top = getTopVideoLaneTopY(params.tracks, params.segmentHeights);
+    const top = getTopVideoLaneTopY(realTracks, params.segmentHeights);
     if (top == null) return null; // no video stack — nothing to push against
-    return Math.abs(relativeY - top) <= PUSH_ZONE_HALF_PX ? "video" : null;
+    return relativeY < top && relativeY >= top - PUSH_ZONE_HALF_PX ? "video" : null;
   }
   if (group === "audio") {
-    const bottom = getBottomAudioLaneBottomY(params.tracks, params.segmentHeights);
+    const bottom = getBottomAudioLaneBottomY(realTracks, params.segmentHeights);
     if (bottom == null) return null; // no audio stack — nothing to push against
-    return relativeY >= bottom - PUSH_ZONE_HALF_PX ? "audio" : null;
+    return relativeY >= bottom && relativeY < bottom + PUSH_ZONE_HALF_PX ? "audio" : null;
   }
   return null;
+}
+
+/** The one authoritative drag-destination contract (PRA-05 D2). */
+export type DropDestination =
+  | { kind: "lane"; trackId: string; trackGroup: string }
+  | { kind: "new-track"; group: "video" | "audio" }
+  | { kind: "none" };
+
+/**
+ * Resolve a drag's destination from ONE geometry interpretation, shared by
+ * hover preview and final drop so they cannot disagree:
+ *   1. A real lane under the pointer (element hit-test) always wins.
+ *   2. Otherwise the external push band (see `computePushZoneKind`)
+ *      requests a new track.
+ *   3. Otherwise no destination (caller's deterministic fallback applies).
+ * Preview-only elements never appear here: the preview strip is filtered
+ * from `tracks` and a `PREVIEW_TRACK_ID` hit is treated as no hit, so the
+ * strip itself can never become an accidental destination.
+ */
+export function resolveDropDestination(params: {
+  fileGroup: string | null;
+  /** Real lane id under the pointer, or null. PREVIEW_TRACK_ID is ignored. */
+  hitTrackId: string | null;
+  /** Content-relative Y of the pointer (0 = top of the lane stack). */
+  relativeY: number | null;
+  /** REAL tracks only (preview strip entries are filtered defensively). */
+  tracks: MinimalTrack[];
+  segmentHeights: Record<string, number>;
+}): DropDestination {
+  const realTracks = params.tracks.filter((t) => t.id !== PREVIEW_TRACK_ID);
+  const hit =
+    params.hitTrackId && params.hitTrackId !== PREVIEW_TRACK_ID
+      ? params.hitTrackId
+      : null;
+  if (hit) {
+    const track = realTracks.find((t) => t.id === hit);
+    if (track) {
+      return { kind: "lane", trackId: track.id, trackGroup: getGroup(track) };
+    }
+    // Stale hit id (track removed mid-drag): fall through to geometry.
+  }
+  const zone = computePushZoneKind({
+    group: params.fileGroup,
+    relativeY: params.relativeY,
+    tracks: realTracks,
+    segmentHeights: params.segmentHeights,
+  });
+  if (zone) return { kind: "new-track", group: zone };
+  return { kind: "none" };
 }
 
 export function makeVirtualPreviewTrack(
