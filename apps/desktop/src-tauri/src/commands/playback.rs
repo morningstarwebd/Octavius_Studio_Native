@@ -132,10 +132,23 @@ pub(crate) fn content_frame_rate(state: &AppState) -> octavius_core::time::Frame
 }
 
 /// Play. Restarts from 0 when parked at/past the end (TS play-after-end).
+///
+/// PRA-06-FU1/FU1.1: a refused play (empty timeline) is an explicit IPC
+/// error, not a paused snapshot. The TS driver latches
+/// `nativePlayPending` on every accepted play (preroll-armed plays also
+/// return `playing=false`), so refusal must be distinguishable on the
+/// wire — otherwise the latch stuck until an unrelated press. The
+/// refusal is decided INSIDE `transport_play_checked` under
+/// `transport_gate` (no command-boundary pre-check, hence no
+/// check-then-act race with concurrent media changes). Accepted plays
+/// (playing now, or preroll armed) keep the historical snapshot response.
 #[tauri::command]
-pub(crate) fn octavius_playback_play(state: State<'_, AppState>) -> PlaybackTransport {
-    if let Some(t) = live_transport_during_preview(&state) { return t; }
-    PlaybackTransport::from(state.transport_play())
+pub(crate) fn octavius_playback_play(state: State<'_, AppState>) -> Result<PlaybackTransport, String> {
+    if let Some(t) = live_transport_during_preview(&state) { return Ok(t); }
+    match state.transport_play_checked() {
+        Ok(t) => Ok(PlaybackTransport::from(t)),
+        Err(reason) => Err(reason.to_string()),
+    }
 }
 
 /// Pause (transport truth).
