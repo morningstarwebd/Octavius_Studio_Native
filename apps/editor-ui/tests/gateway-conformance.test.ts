@@ -742,3 +742,46 @@ test("the grace waits while events are still landing, then closes", async () => 
 		__setGraceTimingsForTests(2000, 10_000);
 	}
 });
+
+test("P0-4: toolChoice is forwarded to the gateway request as OpenAI tool_choice", async () => {
+	const { calls, transport } = makeStub();
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(
+			command: string,
+			args?: Record<string, unknown>,
+		): Promise<T> | null {
+			calls.push({ command, args });
+			return Promise.resolve({
+				message: { content: "done" },
+				finish_reason: "stop",
+			} as T);
+		},
+	};
+	const model = createGatewayModel({
+		providerId: "openai",
+		model: "gpt-x",
+		transport: stubTransport,
+	});
+
+	await model.doGenerate({
+		prompt: [{ role: "user", content: [{ type: "text", text: "aggressive" }] }],
+		toolChoice: { type: "tool", toolName: "remove_silence" },
+	});
+	const gen = calls.find((c) => c.command === "octavius_ai_generate");
+	assert.ok(gen, "generate invoke captured");
+	const request = gen.args?.request as Record<string, unknown>;
+	assert.deepEqual(request.tool_choice, {
+		type: "function",
+		function: { name: "remove_silence" },
+	});
+
+	// Without a toolChoice the field is absent entirely (provider default).
+	calls.length = 0;
+	await model.doGenerate({
+		prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+	});
+	const gen2 = calls.find((c) => c.command === "octavius_ai_generate");
+	const request2 = gen2?.args?.request as Record<string, unknown>;
+	assert.equal("tool_choice" in request2, false);
+});
