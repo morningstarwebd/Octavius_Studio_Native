@@ -55,6 +55,56 @@ test("real text still wins over reasoning for the bubble content", () => {
 	assert.equal(out[0].content, "The actual answer.");
 });
 
+test("P2-15: a denied approval maps to a cancelled result, not done", () => {
+	const out = toLegacyMessages([
+		{
+			id: "m1",
+			role: "assistant",
+			parts: [
+				{
+					type: "tool-remove_silence",
+					state: "approval-responded",
+					toolCallId: "c1",
+					toolName: "remove_silence",
+					input: { clipId: "clip-1" },
+					approval: { id: "a1", approved: false },
+				},
+			],
+		} as never,
+	]);
+	const part = out[0]?.parts?.find((p) => p.type === "tool-invocation");
+	const invocation = (part as { toolInvocation?: { result?: Record<string, unknown> } }).toolInvocation;
+	assert.equal(invocation?.result?.approved, false);
+	assert.equal(
+		invocation?.result?.__cancelled,
+		true,
+		"denied approvals must carry __cancelled so ToolActivity renders the red X, not the green check",
+	);
+});
+
+test("P2-15: an approved approval maps to a plain approved result (no cancelled flag)", () => {
+	const out = toLegacyMessages([
+		{
+			id: "m1",
+			role: "assistant",
+			parts: [
+				{
+					type: "tool-remove_silence",
+					state: "approval-responded",
+					toolCallId: "c1",
+					toolName: "remove_silence",
+					input: { clipId: "clip-1" },
+					approval: { id: "a1", approved: true },
+				},
+			],
+		} as never,
+	]);
+	const part = out[0]?.parts?.find((p) => p.type === "tool-invocation");
+	const invocation = (part as { toolInvocation?: { result?: Record<string, unknown> } }).toolInvocation;
+	assert.equal(invocation?.result?.approved, true);
+	assert.equal(invocation?.result?.__cancelled, undefined);
+});
+
 test("the legacy v5 reasoning field is still accepted", () => {
 	const out = toLegacyMessages([
 		{
