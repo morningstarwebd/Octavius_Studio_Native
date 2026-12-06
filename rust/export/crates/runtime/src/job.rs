@@ -614,6 +614,42 @@ pub(crate) async fn run_export_pipeline(
         drop(writer);
         match stats {
             Ok(st) => {
+                // AU-3: same contract as the pipeline path — audio-only
+                // render failures fail the job by name; video-embedded
+                // gaps are named warnings; zero frames with audio clips
+                // present is an explicit failure, never silent success.
+                if !st.failures.is_empty() {
+                    let _ = std::fs::remove_file(&audio_raw_path);
+                    let names = st
+                        .failures
+                        .iter()
+                        .map(|f| f.describe())
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    let msg = format!("Audio clips failed to render: {names}");
+                    send_log(&log_tx, &job_id, None, "audio", LogLevel::Error, &msg).await;
+                    anyhow::bail!("{msg}");
+                }
+                for w in &st.warnings {
+                    send_log(
+                        &log_tx,
+                        &job_id,
+                        None,
+                        "audio",
+                        LogLevel::Warning,
+                        &format!("Audio warning: {}", w.describe()),
+                    )
+                    .await;
+                }
+                if st.frames_written == 0
+                    && snapshot.clips.iter().any(|c| c.clip_type == "audio")
+                {
+                    let _ = std::fs::remove_file(&audio_raw_path);
+                    let msg =
+                        "Audio mix produced zero frames although the timeline has audio clips";
+                    send_log(&log_tx, &job_id, None, "audio", LogLevel::Error, msg).await;
+                    anyhow::bail!("{msg}");
+                }
                 audio_sample_count = st.frames_written as usize;
                 if st.frames_written > 0 {
                     audio_temp = Some(TempAudioFile(audio_raw_path.clone()));
@@ -910,7 +946,7 @@ pub(crate) async fn run_export_pipeline(
             .transitions
             .iter()
             .filter(|t| {
-                !ner_evaluation::types::CPU_IMPLEMENTED_TRANSITION_KINDS.contains(&t.kind.as_str())
+                !ner_evaluation::types::is_cpu_implemented_transition_kind(&t.kind)
                     && ner_evaluation::types::is_rendered_transition_kind(&t.kind)
             })
             .map(|t| format!("{} ({})", t.kind, t.id))
