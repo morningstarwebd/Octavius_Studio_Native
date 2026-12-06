@@ -78,6 +78,7 @@ pub async fn octavius_ai_test(
         run_id: None,
         request_id: None,
         generation: None,
+        tool_choice: None,
     };
     validate_request(&request)?;
     let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
