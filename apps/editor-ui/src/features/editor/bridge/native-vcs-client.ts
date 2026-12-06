@@ -202,6 +202,11 @@ export type CombineResponse =
   | { type: "Success"; commit_id: string; project: Record<string, unknown> }
   | { type: "Conflict"; conflicts: MergeConflict[]; partial_project: Record<string, unknown> };
 
+/** Mirrors Rust `VcsDeltaResponse` (revert/cherry-pick outcomes). */
+export type VcsDeltaResponse =
+  | { type: "Published"; commit_id: string; message: string; project: Record<string, unknown> }
+  | { type: "Conflict"; conflicts: MergeConflict[]; partial_project: Record<string, unknown> };
+
 export interface VcsStateReport {
   current_branch: BranchRef;
   head_commit: CommitSummary | null;
@@ -393,6 +398,21 @@ export class NativeVcsClient {
     expectedHeadCommitId?: string
   ): Promise<CombineResponse | null> {
     const res = invokeVcs<CombineResponse>("octavius_vcs_combine_branches", {
+      sourceCommitId,
+      resolutions: resolutions ? { choices: resolutions } : null,
+      expectedHeadCommitId: expectedHeadCommitId ?? null,
+    });
+    const result = res ? await res : null;
+    if (result) notifyVcsChanged();
+    return result;
+  }
+
+  async cherryPick(
+    sourceCommitId: string,
+    resolutions?: Record<string, "ours" | "theirs">,
+    expectedHeadCommitId?: string
+  ): Promise<VcsDeltaResponse | null> {
+    const res = invokeVcs<VcsDeltaResponse>("octavius_vcs_cherry_pick", {
       sourceCommitId,
       resolutions: resolutions ? { choices: resolutions } : null,
       expectedHeadCommitId: expectedHeadCommitId ?? null,
