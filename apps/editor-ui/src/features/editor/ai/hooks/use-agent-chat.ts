@@ -34,16 +34,16 @@ import {
 	type QueuedVisionFrame,
 	useVisionQueue,
 } from "../runtime/frame-capture";
-import { clearPendingForRun } from "../runtime/pending-tasks";
 import {
 	type PendingTask,
 	consumePending,
-	getPendingForRun,
+	getLatestPending,
 	resolvePendingAnswer,
 } from "../runtime/pending-tasks";
 import {
 	answerOpenIntent,
 	applyReply,
+	closeResearchIntent,
 	getOpenResearchIntent,
 	isResolved,
 	looksLikeConstraintAnswer,
@@ -178,6 +178,9 @@ export function useAgentChat() {
 	// at STEP time (not memo time), so a superseded or cancelled run aborts
 	// instead of transmitting another provider request.
 	const activeGeneration = useRef<number | null>(null);
+	// AX-8: abort handle for a readiness probe currently awaited inside
+	// prepareStep, so Stop interrupts the wait instead of hanging on it.
+	const probeAbort = useRef<AbortController | null>(null);
 
 	// Agent X is always an agent. The tool registry is built unconditionally:
 	// there is no user-facing switch that can turn the agent into a plain chat
@@ -261,16 +264,32 @@ export function useAgentChat() {
 						// nothing to say.
 						const openIntent = getOpenResearchIntent();
 						const userReply = latestUserText(messages);
+						const liveRun = getRunTelemetry();
+						// P0-3: a live clarification pending is answered by the
+						// NEXT user message, which arrives as a new run with a
+						// new id — per-run lookup could never find it. The
+						// conversation's latest pending outranks the research
+						// intent: the reply answers the agent's visible
+						// question, not an older research constraint.
+						const pending = getLatestPending();
 						const intentContinuation =
+							!pending &&
 							openIntent &&
 							openIntent.missing.length > 0 &&
 							looksLikeConstraintAnswer(userReply, openIntent)
 								? answerOpenIntent(userReply)
 								: null;
-						const liveRun = getRunTelemetry();
-						const pending = getPendingForRun(liveRun?.runId ?? null);
-						const intent = intentContinuation?.intent ?? openIntent;
-						if (intent) {
+						// AX-4: a RESOLVED intent captures the conversation only
+						// on the turn that answered it (intentContinuation).
+						// After that it must not force research_only tools on
+						// every later turn — "trim the selected clip" after a
+						// footage search previously got NO editor tools until
+						// restart. Unresolved intents still capture (that is
+						// the clarification turn this machinery exists for).
+						const intent =
+							intentContinuation?.intent ??
+							(openIntent && !isResolved(openIntent) ? openIntent : null);
+						if (intent && !pending) {
 							// INVARIANT (durable intent): the task's required
 							// capability survives the clarification turn. The grant is
 							// *seeded* from the intent, not re-derived from the answer
@@ -379,10 +398,11 @@ export function useAgentChat() {
 							// INVARIANT C+D probe. This is TWO full provider
 							// round-trips (`octavius_ai_stream_probe`), awaited
 							// HERE — before the user's own request is sent and
-							// before a single token can stream. Nothing on this
-							// side bounds it. A query that is "stuck thinking
-							// with no output" spends its time right here, so the
-							// duration is measured and recorded on every call.
+							// before a single token can stream. AX-8: the wait
+							// is raced against the run's AbortSignal (stopRun
+							// aborts it) and the generation re-checked after,
+							// so Stop interrupts it instead of hanging on
+							// "Thinking…". Duration is still measured/logged.
 							const probeAt = Date.now();
 							aiTrace(
 								"probe-begin",
@@ -395,7 +415,27 @@ export function useAgentChat() {
 									note: "2 upstream round-trips before any visible output",
 								}),
 							);
-							const readiness = await resolveAgentReadiness(liveCfg);
+							const probeController = new AbortController();
+							probeAbort.current = probeController;
+							let readiness: Awaited<
+								ReturnType<typeof resolveAgentReadiness>
+							>;
+							try {
+								readiness = await resolveAgentReadiness(
+									liveCfg,
+									{},
+									probeController.signal,
+								);
+							} finally {
+								if (probeAbort.current === probeController)
+									probeAbort.current = null;
+							}
+							// AX-8: a Stop that landed during the probe must
+							// not proceed to send the user's request on a
+							// stale verdict.
+							if (!isCurrentRun(gen)) {
+								throw new DOMException("Aborted", "AbortError");
+							}
 							aiTrace(
 								"probe-end",
 								kv({
@@ -493,7 +533,12 @@ export function useAgentChat() {
 						instructions,
 						activeTools,
 						...(pendingResume
-							? { toolChoice: pendingResume.tool as never }
+							? {
+									toolChoice: {
+										type: "tool",
+										toolName: pendingResume.tool,
+									} as const,
+								}
 							: {}),
 					};
 				},
@@ -584,7 +629,10 @@ export function useAgentChat() {
 				// INVARIANT G: the grant is scoped to one run. Release it so the
 				// NEXT task re-plans from its own text.
 				releaseRunGrant(telemetry.runId);
-				clearPendingForRun(telemetry.runId);
+				// P0-3: a live PendingTask deliberately SURVIVES this run —
+				// the user's answer arrives as the next turn's message and
+				// must still find its question. It is consumed on resolve
+				// or superseded by the next ask, never cleared here.
 				onTransition(telemetry.runId, "done");
 			}
 			activeGeneration.current = null;
@@ -612,7 +660,7 @@ export function useAgentChat() {
 			const telemetry = getRunTelemetry();
 			if (telemetry) {
 				releaseRunGrant(telemetry.runId);
-				clearPendingForRun(telemetry.runId);
+				// pending survives run end (P0-3) — next turn answers it.
 				onTransition(telemetry.runId, "done");
 			}
 			activeGeneration.current = null;
@@ -716,6 +764,12 @@ export function useAgentChat() {
 			!seededPlan.profiles.includes("media_library");
 		if (opensResearch) {
 			const { values } = resolveConstraints(params.text);
+			// AX-4: a resolved intent whose research already started must
+			// not block a NEW retrieval intent (or linger as "open").
+			const settledIntent = getOpenResearchIntent();
+			if (settledIntent && isResolved(settledIntent)) {
+				closeResearchIntent(settledIntent.id);
+			}
 			const existing = getOpenResearchIntent();
 			// Do NOT reopen over an intent that is still waiting on an answer: the
 			// clarification turn re-enters this function with the ANSWER, and
@@ -762,7 +816,7 @@ export function useAgentChat() {
 			const telemetry = getRunTelemetry();
 			if (!telemetry) return;
 			releaseRunGrant(telemetry.runId);
-			clearPendingForRun(telemetry.runId);
+			// pending survives run end (P0-3) — next turn answers it.
 			endAgentRun("error");
 			onTransition(telemetry.runId, "done");
 			activeGeneration.current = null;
@@ -827,6 +881,8 @@ export function useAgentChat() {
 			// Off-shell there is no native browser; a Stop must never depend
 			// on one. The run teardown below is what always runs.
 		}
+		// AX-8: interrupt a readiness probe currently awaited in prepareStep.
+		probeAbort.current?.abort();
 		cancelRun("user-stop");
 		try {
 			chat.setMessages((current) => inertCancelledParts(current));
