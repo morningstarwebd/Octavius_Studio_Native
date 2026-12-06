@@ -269,6 +269,7 @@ mod request_size_tests {
         run_id: None,
         request_id: None,
         generation: None,
+        tool_choice: None,
     }
     }
 
@@ -287,6 +288,7 @@ mod request_size_tests {
         run_id: None,
         request_id: None,
         generation: None,
+        tool_choice: None,
     };
         // Non-streaming bodies never carry stream_options.
         assert!(chat_body(&base, false).get("stream_options").is_none());
@@ -307,6 +309,40 @@ mod request_size_tests {
             );
             assert_eq!(body.get("stream"), Some(&serde_json::Value::Bool(true)));
         }
+    }
+
+    #[test]
+    fn tool_choice_is_forwarded_to_provider_body() {
+        // P0-4: clarification resume must force the intended tool at the
+        // provider. Absent by default; forwarded verbatim when present.
+        let mut request = request_with_tools("[]");
+        assert!(chat_body(&request, true).get("tool_choice").is_none());
+        request.tool_choice = Some(serde_json::json!({
+            "type": "function",
+            "function": { "name": "remove_silence" },
+        }));
+        let body = chat_body(&request, true);
+        assert_eq!(
+            body.get("tool_choice"),
+            Some(&serde_json::json!({
+                "type": "function",
+                "function": { "name": "remove_silence" },
+            }))
+        );
+    }
+
+    #[test]
+    fn categorize_only_429_is_ratelimit() {
+        // P2-14: 502/503/529 are provider outages, never "rate limited" —
+        // the frontend must not show a cooldown for an upstream failure.
+        assert_eq!(categorize(429, "").1, "ratelimit");
+        for status in [502u16, 503, 529] {
+            let (retryable, category, _) = categorize(status, "");
+            assert_eq!(category, "provider", "status {status} must not be ratelimit");
+            assert!(retryable, "status {status} stays retryable");
+        }
+        assert_eq!(categorize(401, "").1, "auth");
+        assert_eq!(categorize(404, "").1, "model");
     }
 
     #[test]
@@ -333,6 +369,7 @@ mod request_size_tests {
         run_id: None,
         request_id: None,
         generation: None,
+        tool_choice: None,
     };
         let err = validate_request(&request).unwrap_err();
         assert!(err.starts_with("AI_REQUEST_TOO_LARGE"), "{err}");
