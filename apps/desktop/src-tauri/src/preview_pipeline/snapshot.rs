@@ -285,6 +285,87 @@ impl Default for SnapshotCache {
     }
 }
 
+/// Whether serving `snapshot` would serve pixels that no longer describe the
+/// current revision (or an incomplete media set).
+///
+/// This is the exact predicate the render loop reports as
+/// `render-loop.snapshot-stale-serve`. It lives here, next to the cache it
+/// reasons about, so the reuse slot can be tested against the SAME condition
+/// the loop uses instead of a copy that can drift.
+pub fn snapshot_is_stale(snapshot: &RenderSnapshot, current_revision: u64) -> bool {
+    snapshot.revision != current_revision || !snapshot.complete
+}
+
+/// Identity of one render-loop iteration's snapshot era.
+///
+/// `generation` is the preview generation (bumped by every explicit
+/// transition: seek, play/pause, content-edit supersede) and `revision` is
+/// the snapshot revision (bumped only by render-relevant content changes).
+/// Both are monotonic. A snapshot is reusable ONLY under the exact pair it
+/// was validated against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SnapshotEpoch {
+    /// Preview generation of the iteration reading the snapshot.
+    pub generation: u64,
+    /// Snapshot revision of the iteration reading the snapshot.
+    pub revision: u64,
+}
+
+/// Single-entry reuse slot for the render worker's snapshot reads.
+///
+/// The worker reads the snapshot several times per iteration (geometry, skip
+/// list, the serve itself). Each read through [`SnapshotCache::current`]
+/// takes the cache mutex and clones the `Arc`; this slot turns repeated reads
+/// of one era into a key compare with at most one clone on change.
+///
+/// Correctness rule: reuse requires BOTH the generation and the revision to
+/// match exactly. A generation move (seek/transport), a revision move
+/// (content edit) or an explicit [`SnapshotReuse::invalidate`] is a miss, and
+/// a miss falls back to the authoritative cache. The slot never serves a
+/// snapshot under an identity it was not validated against, and it records
+/// the SNAPSHOT's own revision, so a stale-while-revalidate serve is never
+/// re-labelled as a newer era.
+#[derive(Default)]
+pub struct SnapshotReuse {
+    entry: Option<(SnapshotEpoch, Arc<RenderSnapshot>)>,
+}
+
+impl SnapshotReuse {
+    /// An empty reuse slot.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The snapshot stored for exactly this era, if any.
+    pub fn get(&self, epoch: SnapshotEpoch) -> Option<Arc<RenderSnapshot>> {
+        match &self.entry {
+            Some((stored, snapshot)) if *stored == epoch => Some(Arc::clone(snapshot)),
+            _ => None,
+        }
+    }
+
+    /// Remember `snapshot` for `epoch`.
+    ///
+    /// The recorded revision is the snapshot's OWN revision: an iteration
+    /// whose epoch is newer than the snapshot it was served (stale-while-
+    /// revalidate) must not make those pixels look current on a later read.
+    pub fn store(&mut self, epoch: SnapshotEpoch, snapshot: Arc<RenderSnapshot>) {
+        self.entry = Some((
+            SnapshotEpoch {
+                generation: epoch.generation,
+                revision: snapshot.revision,
+            },
+            snapshot,
+        ));
+    }
+
+    /// Drop the entry. For callers that cannot express an invalidation as a
+    /// key change; the next read re-enters through the authoritative cache.
+    pub fn invalidate(&mut self) {
+        self.entry = None;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Build the snapshot from a project
 // ---------------------------------------------------------------------------
