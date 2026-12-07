@@ -6,11 +6,15 @@ export function framesToMs(frames, fps) {
     return (frames / fps) * 1000;
 }
 export function formatSrtTime(ms) {
-    const totalSec = Math.max(0, ms) / 1000;
+    // Round to whole milliseconds once, then decompose. Rounding the fractional
+    // second independently could yield ",1000" without carrying into seconds
+    // (e.g. 999.7 ms), which is not a valid SRT timestamp.
+    const totalMs = Math.round(Math.max(0, ms));
+    const millis = totalMs % 1000;
+    const totalSec = Math.floor(totalMs / 1000);
     const hours = Math.floor(totalSec / 3600);
     const minutes = Math.floor((totalSec % 3600) / 60);
-    const seconds = Math.floor(totalSec % 60);
-    const millis = Math.round((totalSec - Math.floor(totalSec)) * 1000);
+    const seconds = totalSec % 60;
     const pad = (n, w) => String(n).padStart(w, "0");
     return `${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)},${pad(millis, 3)}`;
 }
