@@ -55,7 +55,7 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	// freshly loaded project from the (still stale) native store. The native
 	// side is reached through the persistence hydrate instead.
 	"engine/legacy-state-adapter.ts": 1, // persistence round-trip's project replace
-	"ai/runtime/agent-tasks.ts": 2, // agent task-level undo/redo snapshot replay
+	"ai/runtime/agent-tasks.ts": 1, // agent task-level undo/redo snapshot replay (web/off-shell path only)
 	"editor.tsx": 1, // boot-time project load (native hydrate owns the copy)
 	// The paste fallback is the LOCAL half of a hand-rolled native batch
 	// mirror (one native undo entry). Mirroring it through the facade would
@@ -77,8 +77,14 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	"player/native-transport-driver.ts": 1,
 	"scene/preview-transport.tsx": 1,
 	// Not yet migrated (other work packages own these paths).
-	"menu-item/captions.tsx": 2,
+	"menu-item/captions.tsx": 1,
 	"timeline/auto-cut-silence-panel.tsx": 1,
+	// The keyframe store's per-key ops are a hand-rolled native mirror too
+	// (octavius_keyframe_* endpoints). The local half applies the whole-track
+	// SET_KEYFRAME_TRACK projection; sending it through the facade as well
+	// would write the native store twice and cost two undo entries per edit
+	// (K1). Only the local leg is direct; the native leg is the per-key router.
+	"store/use-keyframe-store.ts": 1,
 	// Audio workspace operations (audio range clipboard, range ops, track ops)
 	"engine/atomic-commands.ts": 1,
 	"engine/audio-range-clipboard.ts": 5,
