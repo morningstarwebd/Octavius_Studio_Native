@@ -18,6 +18,47 @@ fn cas_guard(repo_root: &Path) -> Arc<Mutex<()>> {
 
 pub const REFS_MANIFEST_FILE: &str = "refs.json";
 
+/// Maximum length of one ref id path component.
+const MAX_REF_ID_BYTES: usize = 255;
+
+/// Branch, milestone and safety ids each become ONE filesystem path component
+/// under `refs/`. `refs.json` is persisted data and therefore adversarial:
+/// anything that could change which directory the path resolves to is rejected
+/// here, at the library boundary, not only at the current desktop caller.
+fn validate_ref_id(kind: &str, id: &str) -> io::Result<()> {
+    // Windows device names are reserved with any extension, so check the stem.
+    let stem = id
+        .split('.')
+        .next()
+        .unwrap_or(id)
+        .trim_end()
+        .to_ascii_uppercase();
+    let windows_reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0');
+
+    let invalid = id.is_empty()
+        || id.len() > MAX_REF_ID_BYTES
+        || id == "."
+        || id == ".."
+        || id.contains('/')
+        || id.contains('\\')
+        || id.contains(':')
+        || id.ends_with('.')
+        || id.ends_with(' ')
+        || id.chars().any(|c| c.is_control())
+        || windows_reserved;
+    if invalid {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Invalid {kind} id {id:?}: must be one safe path component"),
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HeadRef {
     pub branch: Option<String>,
@@ -256,7 +297,7 @@ impl RefsManifest {
                 format!("RefsManifestCorrupt: {}", e),
             )
         })?;
-        manifest.validate_head_ref()?;
+        manifest.validate()?;
         Ok(manifest)
     }
 
@@ -298,12 +339,38 @@ impl RefsManifest {
         Ok(())
     }
 
+    /// Full manifest validation: HEAD consistency plus every persisted id that
+    /// is used as a filesystem path component. Must run before any projection
+    /// write and on every load/save.
+    pub fn validate(&self) -> io::Result<()> {
+        self.validate_head_ref()?;
+        if let Some(b) = &self.head.branch {
+            validate_ref_id("HEAD branch", b)?;
+        }
+        for id in self.branches.keys() {
+            validate_ref_id("branch", id)?;
+        }
+        for id in self.branch_meta.keys() {
+            validate_ref_id("branch metadata", id)?;
+        }
+        for id in self.milestones.keys() {
+            validate_ref_id("milestone", id)?;
+        }
+        for id in self.milestone_meta.keys() {
+            validate_ref_id("milestone metadata", id)?;
+        }
+        for id in self.safety.keys() {
+            validate_ref_id("safety reference", id)?;
+        }
+        Ok(())
+    }
+
     /// Shared persistence tail: validates, atomically replaces `refs.json`,
     /// then rewrites the projections. The manifest is DURABLE the moment
     /// `atomic_write` returns; a subsequent projection failure is a distinct,
     /// marked failure class that must never route into compensation.
     fn persist_locked(&mut self, repo_root: &Path) -> io::Result<()> {
-        self.validate_head_ref()?;
+        self.validate()?;
         let bytes = serde_json::to_vec_pretty(&self)?;
         atomic_write(&repo_root.join(REFS_MANIFEST_FILE), &bytes)?;
         if let Err(sync_err) = self.sync_projections(repo_root) {
@@ -407,6 +474,9 @@ impl RefsManifest {
     }
 
     pub fn sync_projections(&self, repo_root: &Path) -> io::Result<()> {
+        // Defense in depth: never derive a filesystem path from an id that has
+        // not been validated, even when the manifest was built in memory.
+        self.validate()?;
         #[cfg(test)]
         {
             if crate::repository::refs_manifest::projection_sync_fails_take(repo_root) {
