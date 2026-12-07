@@ -25,7 +25,7 @@ pub use conflict::ConflictResolver;
 pub use event::{TransactionEvent, TransactionEventKind};
 pub use intent::TransactionIntent;
 pub use lock::RepoLock;
-pub use manager::{TransactionManager, TransactionRecord};
+pub use manager::{TransactionCorruption, TransactionInventory, TransactionManager, TransactionRecord};
 pub use recovery::RecoveryEngine;
 pub(crate) use refs_publication::{
     classify_refs_publication, refs_transition_id, read_before_evidence, read_prepared_payload, is_breadcrumb_lost,
