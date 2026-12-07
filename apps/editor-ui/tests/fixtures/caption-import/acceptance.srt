@@ -1,0 +1,20 @@
+1
+00:00:01,000 --> 00:00:03,200
+Welcome to Octavius Studio.
+
+2
+00:00:03,400 --> 00:00:05,000
+This line spans
+two rows.
+
+3
+00:00:05,100 --> 00:00:05,150
+Blink.
+
+4
+00:00:06,000 --> 00:00:08,500
+Café déjà vu — “quoted”, naïve façade.
+
+5
+00:00:08,000 --> 00:00:09,000
+Overlapping cue keeps its authored start.
