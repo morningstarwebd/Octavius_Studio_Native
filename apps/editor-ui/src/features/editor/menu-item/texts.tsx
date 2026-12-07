@@ -22,7 +22,7 @@ async function insertClipToEngine(
   const state = engineStore.getState();
   const clipType = clipPartial.type as Clip["type"];
 
-  const trackGroup = (clipType === "audio") ? "audio" : (clipType === "text" || clipType === "caption") ? "text" : "video";
+  const trackGroup = (clipType === "audio") ? "audio" : (clipType === "text") ? "text" : (clipType === "caption") ? "subtitle" : "video";
 
   // Resolve the target track. For text clips, honor the
   // "Send behind rotoscoped subject" toggle: when the toggle is on
@@ -58,7 +58,7 @@ async function insertClipToEngine(
     const textTracks = selectTracksByGroup(trackGroup)(state);
     track = textTracks[0] ?? null;
     if (!track) {
-      track = createTrack(clipType === "audio" ? "audio" : clipType === "text" ? "text" : "video", { order: 0 });
+      track = createTrack(clipType === "audio" ? "audio" : clipType === "caption" ? "caption" : clipType === "text" ? "text" : "video", { order: 0 });
       await dispatchEditorCommand(addTrack(track));
     }
   }
