@@ -192,7 +192,7 @@ export const FILMCRAFT_DISTORTION: AudioEffectDef = {
 export const GUITAR_SUITE: AudioEffectDef = {
   id: "audio-guitar-suite",
   kind: "guitar-suite",
-  name: "GuitarSuite",
+  name: "Guitar Processing",
   category: "creative",
   description: "Filmcraft-adopted guitar chain: compressor, amp voicing with cabinet simulation, fuzz-type distortion and filter.",
   implementation: "native-rust",
