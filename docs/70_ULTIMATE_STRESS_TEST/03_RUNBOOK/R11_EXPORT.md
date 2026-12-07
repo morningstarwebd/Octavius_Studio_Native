@@ -30,9 +30,8 @@ if absent (in Tauri lane a refusal is a finding, in web lane `Env`).
 
 ## Connector export (Premiere / DaVinci)
 
-- File→Export menu: `Media… (Ctrl+M)`, disabled `Send to Adobe Media Encoder`,
-  `Captions`, `EDL`, `OMF`, `AAF`, `Final Cut Pro XML`, enabled
-  `Octavius → Premiere Pro…`, `Octavius → DaVinci Resolve…` (`menu-bar.tsx:344-355`).
+- File→Export menu: `Media… (Ctrl+M)`, disabled `Captions`, `EDL`, `OMF`, `AAF`, `Final Cut Pro XML`, enabled
+  `Octavius → Premiere Pro…`, `Octavius → DaVinci Resolve…` (`menu-bar.tsx`).
 - Modal `connector-export-modal.tsx:87-153`: `Export for {Premiere Pro|DaVinci Resolve}`,
   `Package ready`, `Export failed`, `Download ZIP`, `Close`, `Retry`; runtime path
   `connector_package_submit` / bake over WS.
