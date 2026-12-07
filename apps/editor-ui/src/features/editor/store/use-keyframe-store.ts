@@ -38,9 +38,10 @@ import {
   type EasingPresetRef,
 } from "../engine/keyframe-engine";
 import { engineStore } from "../engine";
-import { setKeyframeTrack, removeKeyframeTrack, clearKeyframesForClip } from "../engine/commands";
+import { setKeyframeTrack, removeKeyframeTrack, removeKeyframeTracks, clearKeyframesForClip } from "../engine/commands";
 import { nativeContentRouter } from "../bridge/native-content-driver";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
+import { isNativeAuthority } from "../bridge/native-authority";
 import { syncAudioClipKeyframes } from "../bridge/audio-param-sync";
 import {
   BUILTIN_PROPERTIES,
@@ -274,13 +275,23 @@ function mirrorKeyframeOp(
 }
 
 /** Dispatch the updated track to the engine store (immediate, no closure issues) */
-function syncToEngine(clipId: string, property: PropertyId) {
+function syncToEngine(clipId: string, property: PropertyId, localOnly = false) {
   const track = _keyframesByClip[clipId]?.[property];
   if (track) {
-    // Facade-routed: the local leg applies synchronously and the SAME
-    // command crosses into the native store, so the native keyframe
-    // track can never lag behind the editor's.
-    void dispatchEditorCommand(setKeyframeTrack(clipId, property, track));
+    const command = setKeyframeTrack(clipId, property, track);
+    if (localOnly) {
+      // Per-key edits already mirror natively through the per-key endpoints.
+      // Crossing the whole track too would write the native store twice and
+      // cost two undo entries for one edit (K1). Local leg only; under native
+      // authority it is the same non-undoable optimistic preview the facade
+      // would apply.
+      engineStore.dispatch(command, { skipHistory: isNativeAuthority() });
+    } else {
+      // Facade-routed: the local leg applies synchronously and the SAME
+      // command crosses into the native store, so the native keyframe
+      // track can never lag behind the editor's.
+      void dispatchEditorCommand(command);
+    }
     // Capture AFTER dispatch: the reducer produces a new keyframesByClip
     // object; marking THAT as our last-pushed reference is what tells the
     // hydration subscriber "this external-looking change was ours".
@@ -473,12 +484,34 @@ export function removeEffectParamTracks(clipId: string, effectId?: string): void
   for (const p of doomed) delete rest[p];
   _keyframesByClip = { ..._keyframesByClip, [clipId]: rest };
   emitChange();
-  for (const p of doomed) {
-    void dispatchEditorCommand(removeKeyframeTrack(clipId, p));
-  }
+  // One atomic command for the whole effect: N tracks must cost ONE undo entry.
+  void dispatchEditorCommand(removeKeyframeTracks(clipId, doomed));
   const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
   markOurs(s.keyframesByClip);
   syncAudioClipKeyframes(clipId, (s.keyframesByClip?.[clipId] ?? {}) as Record<string, unknown>);
+}
+
+/**
+ * Mark a property as animated in the singleton.
+ *
+ * An empty track is UI state only: persisting it would put a keyframeless
+ * track into the project and VCS (K5). The first keyframe syncs the track.
+ */
+export function enableKeyframeProperty(clipId: string, property: PropertyId): void {
+  const clipKFs = _keyframesByClip[clipId] ?? {};
+  if (clipKFs[property]) return;
+  _keyframesByClip = {
+    ..._keyframesByClip,
+    [clipId]: {
+      ...clipKFs,
+      [property]: {
+        property,
+        keyframes: [],
+        defaultValue: getDefaultValue(property),
+      },
+    },
+  };
+  emitChange();
 }
 
 export function useKeyframeStore() {
@@ -500,7 +533,7 @@ export function useKeyframeStore() {
       [clipId]: { ...clipKFs, [property]: updated },
     };
     emitChange();
-    syncToEngine(clipId, property);
+    syncToEngine(clipId, property, true);
     // Per-key native leg (same-time replace: read the winning key back).
     const created = updated.keyframes.find((k) => k.time === timeMs);
     if (created) {
@@ -528,7 +561,7 @@ export function useKeyframeStore() {
       [clipId]: { ...clipKFs, [property]: updated },
     };
     emitChange();
-    syncToEngine(clipId, property);
+    syncToEngine(clipId, property, true);
     mirrorKeyframeOp("remove", clipId, property, {
       id: keyframeId,
       time: 0,
@@ -553,7 +586,7 @@ export function useKeyframeStore() {
       [clipId]: { ...clipKFs, [property]: updated },
     };
     emitChange();
-    syncToEngine(clipId, property);
+    syncToEngine(clipId, property, true);
     const moved = trackKey(updated, keyframeId);
     if (moved) {
       mirrorKeyframeOp("move", clipId, property, {
@@ -581,7 +614,7 @@ export function useKeyframeStore() {
       [clipId]: { ...clipKFs, [property]: updated },
     };
     emitChange();
-    syncToEngine(clipId, property);
+    syncToEngine(clipId, property, true);
     const edited = trackKey(updated, keyframeId);
     if (edited) {
       mirrorKeyframeOp("update", clipId, property, {
@@ -609,7 +642,7 @@ export function useKeyframeStore() {
       [clipId]: { ...clipKFs, [property]: updated },
     };
     emitChange();
-    syncToEngine(clipId, property);
+    syncToEngine(clipId, property, true);
     const edited = trackKey(updated, keyframeId);
     if (edited) {
       mirrorKeyframeOp("update", clipId, property, {
@@ -697,21 +730,7 @@ export function useKeyframeStore() {
   }, []);
 
   const enableProperty = useCallback((clipId: string, property: PropertyId) => {
-    const clipKFs = _keyframesByClip[clipId] ?? {};
-    if (clipKFs[property]) return;
-    _keyframesByClip = {
-      ..._keyframesByClip,
-      [clipId]: {
-        ...clipKFs,
-        [property]: {
-          property,
-          keyframes: [],
-          defaultValue: getDefaultValue(property),
-        },
-      },
-    };
-    emitChange();
-    syncToEngine(clipId, property);
+    enableKeyframeProperty(clipId, property);
   }, []);
 
   /**
@@ -732,11 +751,21 @@ export function useKeyframeStore() {
       [clipId]: rest,
     };
     emitChange();
-    // Facade-routed: the whole-track removal crosses into the native store
-    // with the same command, so no separate native mirror is needed.
-    void dispatchEditorCommand(removeKeyframeTrack(clipId, property));
-    const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
-    markOurs(s.keyframesByClip);
+    // An empty track was never persisted (K5), so only remove a track that
+    // actually exists natively. Otherwise the command would be a declined
+    // no-op reported as divergence.
+    const persisted = (
+      engineStore.getState() as unknown as {
+        keyframesByClip?: Record<string, Record<string, unknown>>;
+      }
+    ).keyframesByClip?.[clipId]?.[property];
+    if (persisted) {
+      // Facade-routed: the whole-track removal crosses into the native store
+      // with the same command, so no separate native mirror is needed.
+      void dispatchEditorCommand(removeKeyframeTrack(clipId, property));
+      const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
+      markOurs(s.keyframesByClip);
+    }
   }, []);
 
   /** Delete ALL keyframe data for a clip (used when clips are removed/split-cleanup). */
