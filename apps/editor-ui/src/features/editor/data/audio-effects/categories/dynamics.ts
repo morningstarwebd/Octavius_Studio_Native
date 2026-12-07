@@ -238,7 +238,7 @@ export const MULTIBAND_COMPRESSOR: AudioEffectDef = {
 
 /**
  * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/multiband.rs)
- * â€” Premiere-style Dynamics: Auto Gate, Expander, Compressor, Limiter in
+ * â€” Dynamics: Auto Gate, Expander, Compressor, Limiter in
  * series (stereo-linked) + soft clip + output gain. 2026-11-12.
  * The native rack is the execution authority (`ner-audio`).
  */
