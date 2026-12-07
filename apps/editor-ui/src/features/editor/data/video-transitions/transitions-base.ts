@@ -122,7 +122,7 @@ export const ADDITIVE_DISSOLVE: VideoTransitionDef = {
   kind: "additive-dissolve",
   name: "Additive Dissolve",
   category: "dissolve",
-  description: "Premiere Pro-accurate additive dissolve: incoming clip pixels accumulate on top of outgoing (A + B*progress). Highlights bloom and clip during overlap.",
+  description: "Additive dissolve: incoming clip pixels accumulate on top of outgoing (A + B*progress). Highlights bloom and clip during overlap.",
   defaultDuration: 0.5,
   controls: [durationControl],
 };
