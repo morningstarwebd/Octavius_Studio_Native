@@ -1287,8 +1287,7 @@ A scenario lists the dimensions that discriminate a correct port; "all six" mean
 ### S088 — File ▸ Export submenu
 - **Context:** File menu open, hover `Export ▸`.
 - **Click path:** hover the `Export` row.
-- **Expected state / strings:** `Media… Ctrl+M` (onExport), `Send to Adobe Media Encoder`,
-  `Captions`, `EDL`, `OMF`, `AAF`, `Final Cut Pro XML` (disabled), separator,
+- **Expected state / strings:** `Media… Ctrl+M` (onExport), `Captions`, `EDL`, `OMF`, `AAF`, `Final Cut Pro XML` (disabled), separator,
   `Octavius → Premiere Pro…`, `Octavius → DaVinci Resolve…` (connector export modal).
 - **Screenshots:** `react/S088_file_export_submenu.png` · `gpui/S088_file_export_submenu.png`
 - **GPUI hook:** `menu`
