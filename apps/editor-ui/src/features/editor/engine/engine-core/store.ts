@@ -17,6 +17,12 @@ import { isBlockedDuringPreview, isPreviewModeActive } from "../../preview-mode"
 interface SnapshotHistoryEntry {
   kind?: "snapshot";
   before: Project;
+  /**
+   * Recorded result of the command. Redo restores this snapshot instead of
+   * re-executing the command, so history can never diverge from what the user
+   * actually saw (F2).
+   */
+  after: Project;
   command: EditorCommand;
   description?: string;
 }
@@ -204,12 +210,14 @@ type StoreListener = (state: Project, command: EditorCommand | null) => void;
 
 interface ListenerEntry {
 	name: string;
+	/** Number of live subscriptions for this listener function (F11). */
+	count: number;
 }
 
 export class EngineStore {
   private state: Project;
   private past: HistoryEntry[] = [];
-  private future: EditorCommand[] = [];
+  private future: HistoryEntry[] = [];
   /**
    * Listeners keyed by function identity (a Set's uniqueness) with the
    * attribution metadata as the value. A `Map` rather than a `Set` purely so
@@ -230,10 +238,22 @@ export class EngineStore {
     listener: StoreListener,
     opts?: SubscribeOptions,
   ): () => void {
-    this.listeners.set(listener, { name: opts?.name ?? "anonymous" });
+    // Reference-counted by function identity: subscribing the same function
+    // twice and unsubscribing once must leave the other subscription live
+    // (F11).
+    const existing = this.listeners.get(listener);
+    this.listeners.set(listener, {
+      name: opts?.name ?? existing?.name ?? "anonymous",
+      count: (existing?.count ?? 0) + 1,
+    });
     if (opts?.skipPlayhead) this.playheadSkip.add(listener);
     _storePerf.listeners = this.listeners.size;
     return () => {
+      const entry = this.listeners.get(listener);
+      if (entry && entry.count > 1) {
+        this.listeners.set(listener, { ...entry, count: entry.count - 1 });
+        return;
+      }
       this.listeners.delete(listener);
       this.playheadSkip.delete(listener);
       _storePerf.listeners = this.listeners.size;
@@ -302,7 +322,7 @@ export class EngineStore {
           command,
         });
       } else {
-        this.past.push({ before, command });
+        this.past.push({ before, after: next, command });
       }
       if (this.past.length > MAX_HISTORY) this.past.shift();
       this.future = [];
@@ -416,6 +436,7 @@ export class EngineStore {
       this.past.push(
         diffEntry ?? {
           before: this.batchBefore,
+          after: this.state,
           command: { type: "LOAD_PROJECT", payload: { project: this.state } },
           description,
         }
@@ -435,9 +456,11 @@ export class EngineStore {
    */
   cancelBatch(restore?: Project): void {
     if (this.batchDepth <= 0) return;
+    // Decrement, never zero: an inner gesture cancel must not close the outer
+    // batch (timeline drag, AI task) that is still recording (F4).
+    this.batchDepth--;
     if (restore) this.state = restore;
-    this.batchDepth = 0;
-    this.batchBefore = null;
+    if (this.batchDepth === 0) this.batchBefore = null;
     if (restore) {
       this.notify(null);
     }
@@ -495,8 +518,8 @@ export class EngineStore {
     if (!this.past.length) return;
     const entry = this.past[this.past.length - 1];
     this.past.pop();
+    this.future.unshift(entry);
     if (entry.kind === "param_diff") {
-      this.future.unshift(entry.command);
       this.state = reducer(this.state, {
         type: "UPDATE_EFFECT",
         payload: {
@@ -506,7 +529,6 @@ export class EngineStore {
         },
       });
     } else {
-      this.future.unshift(entry.command);
       this.state = entry.before;
     }
     this.notify(null);
@@ -515,36 +537,31 @@ export class EngineStore {
   redo(): void {
     if (isPreviewModeActive()) return;
     if (!this.future.length) return;
-    const command = this.future[0];
+    const entry = this.future[0];
     this.future.shift();
-    const before = this.state;
-    let effectBeforeParams: Record<string, unknown> | null = null;
-    if (command.type === "UPDATE_EFFECT") {
-      const clip = before.clips?.[command.payload.clipId];
-      const eff = clip?.appliedEffects?.find((e: AppliedEffect) => e.id === command.payload.effectId);
-      if (eff?.params) {
-        effectBeforeParams = { ...(eff.params as Record<string, unknown>) };
-      }
-    }
-    const next = reducer(this.state, command);
-    if (command.type === "UPDATE_EFFECT" && effectBeforeParams) {
-      const nextClip = next.clips?.[command.payload.clipId];
-      const nextEff = nextClip?.appliedEffects?.find((e: AppliedEffect) => e.id === command.payload.effectId);
-      const afterParams = nextEff?.params ? { ...(nextEff.params as Record<string, unknown>) } : {};
-      this.past.push({
-        kind: "param_diff",
-        clipId: command.payload.clipId,
-        effectId: command.payload.effectId,
-        beforeParams: effectBeforeParams,
-        afterParams,
-        command,
+    if (entry.kind === "param_diff") {
+      const next = reducer(this.state, {
+        type: "UPDATE_EFFECT",
+        payload: {
+          clipId: entry.clipId,
+          effectId: entry.effectId,
+          params: entry.afterParams,
+        },
       });
+      // Declined (e.g. the effect no longer exists): consume the redo but do
+      // not push a phantom undo entry (F3).
+      if (next === this.state) {
+        this.notify(null);
+        return;
+      }
+      this.past.push(entry);
+      this.state = next;
     } else {
-      this.past.push({ before, command });
+      this.past.push(entry);
+      this.state = entry.after;
     }
     if (this.past.length > MAX_HISTORY) this.past.shift();
-    this.state = next;
-    this.notify(command);
+    this.notify(entry.command);
   }
 }
 
