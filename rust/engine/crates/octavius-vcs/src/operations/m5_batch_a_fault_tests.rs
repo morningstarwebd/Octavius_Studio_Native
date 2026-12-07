@@ -1053,7 +1053,7 @@ fn m5_bf1_bypassed_operations_route_commit_failure_through_refs_published_commit
 }
 
 #[test]
-fn m5_bf4_linked_compensation_on_disk_fails_closed_when_scan_all_views_fails() {
+fn m5_bf4_ambiguous_corrupt_compensation_fails_closed_instead_of_forking() {
     let dir = tempdir().unwrap();
     let proj_dir = dir.path();
     let proj_id = "m5-bf4-scan";
@@ -1092,10 +1092,15 @@ fn m5_bf4_linked_compensation_on_disk_fails_closed_when_scan_all_views_fails() {
     .unwrap();
     let orig_view = TransactionManager::load_view(repo_root, orig_id).expect("orig view");
 
-    // Add a malformed sibling transaction on disk so scan_all_views inside
-    // linked_compensation_on_disk fails closed. (scan_all_views iterates *.json intents.)
+    // Add a malformed sibling transaction on disk whose readable intent claims
+    // to be a compensation for the original. Its journal is unreadable, so
+    // recovery cannot prove it is safe to ignore: it must fail closed instead
+    // of forking a second compensation. (Unrelated corruption is tolerated and
+    // covered by the transaction lifecycle isolation test.)
     let bad_intent = TransactionIntent {
         id: "tx-bf4-corrupt".to_string(),
+        kind: TransactionKind::CompensatingRollback,
+        compensates_txn_id: Some(orig_id.to_string()),
         ..intent.clone()
     };
     bad_intent.write_once(repo_root).unwrap();
