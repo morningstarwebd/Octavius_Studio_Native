@@ -265,3 +265,56 @@ fn shutdown_is_bounded() {
         start.elapsed()
     );
 }
+
+/// EOS is a hold, not a death: a flushing seek on the SAME pipeline must
+/// resume production without recycling the window. This is the lifecycle
+/// prerequisite for reusing ended windows instead of reconstructing them.
+#[test]
+fn an_ended_window_resumes_after_a_seek_without_a_rebuild() {
+    if !enabled() {
+        return;
+    }
+    let provider = open();
+    provider.prime_for_consumer("resume-a", 1800.0);
+    // The first frames after a seek can be keyframe pre-roll; wait until the
+    // window has actually served near the end of the clip.
+    let mut late = None;
+    let mut seen_max = f64::NEG_INFINITY;
+    let tail_deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < tail_deadline {
+        if let Some(frame) = provider.try_get_frame_for("resume-a", 1800.0) {
+            seen_max = seen_max.max(frame.pts_ms);
+            if frame.pts_ms > 1600.0 {
+                late = Some(frame);
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let late = late.unwrap_or_else(|| {
+        panic!(
+            "frame near the end of the clip (max pts seen {seen_max}): {:?}",
+            provider.stream_diagnostics()
+        )
+    });
+    // Let the 2 s source reach EOS so the reader is parked.
+    std::thread::sleep(Duration::from_millis(1200));
+    let before = provider.stream_diagnostics().expect("diagnostics before seek");
+    // Backwards beyond one frame: ensure_window must seek (revive), not rebuild.
+    provider.prime_for_consumer("resume-a", 0.0);
+    let first = wait_for_frame(&provider, "resume-a", 0.0, Duration::from_secs(10))
+        .expect("frame after resuming an ended window");
+    let after = provider.stream_diagnostics().expect("diagnostics after seek");
+    assert!(
+        first.pts_ms < late.pts_ms && first.pts_ms < 200.0,
+        "resumed frame {} must be at the start, after the tail {}",
+        first.pts_ms,
+        late.pts_ms
+    );
+    assert_eq!(after.live_windows, 1, "the same window must be reused");
+    assert_eq!(
+        after.recycled_windows, before.recycled_windows,
+        "no window may be destroyed to resume after EOS"
+    );
+    assert_eq!(after.window_error, "", "resume must not leave a pipeline error");
+}
