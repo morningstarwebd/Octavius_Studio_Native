@@ -12,27 +12,39 @@ import { dispatchEditorCommands } from "../../bridge/dispatch-facade";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
 import { useEngineSelector } from "../../engine/engine-provider";
-import { selectActiveClip, selectCanvasSize } from "../../engine/selectors";
+import { selectCanvasSize, selectClipsMap } from "../../engine/selectors";
 import useStore from "../../store/use-store";
 
 const AnimationCaption = () => {
   const { setFloatingControl, trackItem } = useLayoutStore();
-  const activeClip = useEngineSelector(selectActiveClip);
-  const trackItemsMap: Record<string, any> = activeClip ? { [activeClip.id]: activeClip } : {};
+  const allClips = useEngineSelector(selectClipsMap);
+  // Group over EVERY caption clip, not only the active one: the previous map
+  // held just the active clip, so the active-animation check could never see
+  // its siblings and always reported "not active".
+  const captionItemsMap = React.useMemo(() => {
+    const map: Record<string, any> = {};
+    for (const [id, clip] of Object.entries(allClips ?? {})) {
+      if ((clip as any)?.type === "caption") map[id] = clip;
+    }
+    return map;
+  }, [allClips]);
   const [captionItemIds, setCaptionItemIds] = useState<string[]>([]);
 
   useEffect(() => {
-    const groupedCaptions = groupCaptionItems(trackItemsMap);
+    const groupedCaptions = groupCaptionItems(captionItemsMap);
 
-    const currentGroupItems = groupedCaptions[trackItem?.metadata.sourceUrl];
-    const captionItemIds = currentGroupItems?.map((item) => item.id);
-    setCaptionItemIds(captionItemIds);
-  }, [trackItemsMap, trackItem]);
+    const currentGroupItems = groupedCaptions[trackItem?.metadata?.sourceUrl];
+    // A caption whose sourceUrl has no group yet must leave an empty list,
+    // never `undefined` (the animation check below calls `.some`).
+    setCaptionItemIds((currentGroupItems ?? []).map((item) => item.id));
+  }, [captionItemsMap, trackItem]);
 
   const isAnimationActive = (presetName: PresetName, type: "in" | "out") => {
     return captionItemIds.some((id) => {
-      const item = trackItemsMap[id];
-      return item?.animations?.[type]?.name === presetName;
+      const item = captionItemsMap[id];
+      // Animations are persisted under `details.animations`, not on the clip
+      // root: reading the root made every preset look inactive.
+      return item?.details?.animations?.[type]?.name === presetName;
     });
   };
 
@@ -52,9 +64,15 @@ const AnimationCaption = () => {
 
     // Each clip carries the animation under `details`; send the group as one
     // ordered native batch so Rust and the optimistic UI stay in sync.
-    void dispatchEditorCommands(captionItemIds.map((id) => updateDetails(id, {
-      animations: { [type]: { name: presetName, composition } },
-    })));
+    // `animations` is merged per clip: the details bag is shallow-merged, so
+    // writing `{ [type]: … }` alone erased the other direction (in vs out).
+    void dispatchEditorCommands(captionItemIds.map((id) => {
+      const existing =
+        (captionItemsMap[id]?.details?.animations as Record<string, unknown>) ?? {};
+      return updateDetails(id, {
+        animations: { ...existing, [type]: { name: presetName, composition } },
+      });
+    }));
   };
 
   const createPresetButtons = (
@@ -66,17 +84,16 @@ const AnimationCaption = () => {
       .map((presetKey) => {
         const preset = presets[presetKey as "scaleIn"];
         const isActive = isAnimationActive(presetKey as PresetName, type);
-        const style = React.useMemo(
-          () => ({
-            backgroundImage: `url(${preset.previewUrl})`,
-            backgroundSize: "cover",
-            width: "50px",
-            height: "50px",
-            borderRadius: "8px",
-            border: isActive ? "2px solid #3b82f6" : "2px solid transparent"
-          }),
-          [preset.previewUrl, isActive]
-        );
+        // Plain object: this runs inside `.map`, so a hook here violates the
+        // rules of hooks (the render crashed once the list length changed).
+        const style = {
+          backgroundImage: `url(${preset.previewUrl})`,
+          backgroundSize: "cover",
+          width: "50px",
+          height: "50px",
+          borderRadius: "8px",
+          border: isActive ? "2px solid #3b82f6" : "2px solid transparent"
+        };
         if (
           preset.property?.toLowerCase().includes("text") ||
           preset.property?.toLowerCase().includes("shake")
