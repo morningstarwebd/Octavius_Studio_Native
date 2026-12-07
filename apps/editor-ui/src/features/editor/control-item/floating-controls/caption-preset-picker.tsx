@@ -8,6 +8,9 @@ import { useEffect, useRef, useState, useMemo } from "react";
 import useClickOutside from "../../hooks/useClickOutside";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectCanvasSize } from "../../engine/selectors";
+import { updateDetails } from "../../engine/commands";
+import { dispatchEditorCommands } from "../../bridge/dispatch-facade";
+import { planPresetApplication } from "./caption-preset-plan";
 import useStore from "../../store/use-store";
 import { groupBy } from "lodash";
 import { loadFonts } from "../../utils/fonts";
@@ -62,10 +65,15 @@ export const getTextShadow = (boxShadow?: IBoxShadow): string | undefined => {
 	}`;
 };
 export const applyPreset = async (
-	preset: any,
+	presetInput: any,
 	captionItemIds: string[],
-	captionsData: any[],
+	captionsDataInput: any[],
 ) => {
+	// Never mutate the preset object: STYLE_CAPTION_PRESETS entries are shared
+	// module constants, so writing defaults into them leaked state between
+	// clicks and across pickers.
+	const preset = { ...presetInput };
+	const captionsData = captionsDataInput ?? [];
 	if (preset.boxShadow === undefined) {
 		preset.boxShadow = { color: "transparent", x: 0, y: 0, blur: 0 };
 	}
@@ -177,6 +185,18 @@ export const applyPreset = async (
 	sp.borderColor = "transparent";
 	sp.boxShadow = undefined;
 
+	const plan = planPresetApplication(
+		captionsData,
+		newData ?? [],
+		sanitizedPreset as Record<string, any>,
+	);
+	if (plan.kind === "in-place") {
+		void dispatchEditorCommands(
+			plan.patches.map((patch) => updateDetails(patch.id, patch.details)),
+		);
+		return;
+	}
+
 	dispatch(LAYER_DELETE, {
 		payload: {
 			trackItemIds: captionsData.map((item) => item.id),
@@ -241,9 +261,8 @@ export default function CaptionPresetPicker({
 		}
 
 		const currentGroupItems = groupedCaptions[sourceUrl];
-		const captionItemIds = currentGroupItems?.map((item) => item.id);
-		setCaptionItemIds(captionItemIds);
-		setCaptionsData(currentGroupItems);
+		setCaptionItemIds((currentGroupItems ?? []).map((item) => item.id));
+		setCaptionsData(currentGroupItems ?? []);
 	}, [allClips, trackItem]);
 
 	const handlePresetClick = (
