@@ -346,11 +346,44 @@ pub fn scan_recovery_candidates(
     candidates
 }
 
+/// A recovery session id is exactly one directory name under
+/// `<base_dir>/Recovery`. Persisted ids are untrusted input; this is the
+/// library boundary, not the desktop caller.
+fn validate_session_id(session_id: &str) -> io::Result<()> {
+    let invalid = session_id.is_empty()
+        || session_id.len() > 255
+        || session_id == "."
+        || session_id == ".."
+        || session_id.contains('/')
+        || session_id.contains('\\')
+        || session_id.contains(':')
+        || session_id.chars().any(|c| c.is_control());
+    if invalid {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Invalid recovery session id {session_id:?}: must be one safe path component"),
+        ));
+    }
+    Ok(())
+}
+
 /// Discards a recovered or rejected recovery candidate directory.
 pub fn discard_candidate(base_dir: &Path, session_id: &str) -> io::Result<()> {
-    let dir = recovery_root(base_dir).join(session_id);
+    validate_session_id(session_id)?;
+    let root = recovery_root(base_dir);
+    let dir = root.join(session_id);
     if dir.exists() {
-        fs::remove_dir_all(dir)?;
+        // Defense in depth: even a valid-looking id must resolve inside the
+        // recovery root. A pre-existing symlink must never redirect a delete.
+        let canonical_root = root.canonicalize()?;
+        let canonical_dir = dir.canonicalize()?;
+        if !canonical_dir.starts_with(&canonical_root) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("Recovery candidate {dir:?} escapes recovery root {root:?}"),
+            ));
+        }
+        fs::remove_dir_all(&canonical_dir)?;
     }
     Ok(())
 }
