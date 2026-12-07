@@ -116,8 +116,13 @@ class AudioEditorStore {
   getState = (): AudioEditorState => this.state;
 
   private set(patch: Partial<AudioEditorState>): void {
-    const next = { ...this.state, ...patch };
-    this.state = next;
+    // Drag ticks call the setters continuously: waking every listener when
+    // nothing actually changed is pure render churn (U4).
+    const changed = (Object.keys(patch) as (keyof AudioEditorState)[]).some(
+      (key) => !Object.is(this.state[key], patch[key]),
+    );
+    if (!changed) return;
+    this.state = { ...this.state, ...patch };
     for (const l of this.listeners) l();
   }
 
