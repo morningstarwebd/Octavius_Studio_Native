@@ -56,7 +56,7 @@ function cloneClip(clip: Clip): Clip {
   };
 }
 
-function buildProjectFromLegacyPayload(payload: Record<string, unknown>): Project {
+export function buildProjectFromLegacyPayload(payload: Record<string, unknown>): Project {
   const current = engineStore.getState();
   const emptyProject = createEmptyProject();
   const rootSequence = current.sequences[current.rootSequenceId] ?? emptyProject.sequences[emptyProject.rootSequenceId];
@@ -129,12 +129,34 @@ function buildProjectFromLegacyPayload(payload: Record<string, unknown>): Projec
     .sort((a, b) => a.order - b.order)
     .map((t) => t.id);
 
+  // The maps above are the legacy runtime's full projection, but everything
+  // else is kept from `current`: drop the entries that would now reference
+  // removed clips/tracks instead of leaving dangling state (U3).
+  const survivingClipIds = new Set(Object.keys(clips));
+  const keyframesByClip = Object.fromEntries(
+    Object.entries(current.keyframesByClip).filter(([clipId]) => survivingClipIds.has(clipId)),
+  );
+  const transitions = Object.fromEntries(
+    Object.entries(current.transitions).filter(([, transition]) => {
+      const t = transition as { outgoingClipId?: string; incomingClipId?: string | null };
+      return (
+        (!t.outgoingClipId || survivingClipIds.has(t.outgoingClipId)) &&
+        (!t.incomingClipId || survivingClipIds.has(t.incomingClipId))
+      );
+    }),
+  );
+  const payloadSelection = Array.isArray(payload.activeIds)
+    ? (payload.activeIds as string[]).filter((id) => typeof id === "string" && survivingClipIds.has(id))
+    : current.ui.selection.filter((id) => survivingClipIds.has(id));
+
   const rawPlayhead = typeof payload.playheadTime === "number" ? payload.playheadTime : current.ui.playheadTime;
 
   const project: Project = {
     ...current,
     tracks,
     clips,
+    keyframesByClip,
+    transitions,
     sequences: {
       ...current.sequences,
       [current.rootSequenceId]: {
@@ -152,9 +174,7 @@ function buildProjectFromLegacyPayload(payload: Record<string, unknown>): Projec
       zoom: typeof payload.zoom === "number" ? payload.zoom : current.ui.zoom,
       scrollX: typeof payload.scrollX === "number" ? payload.scrollX : current.ui.scrollX,
       scrollY: typeof payload.scrollY === "number" ? payload.scrollY : current.ui.scrollY,
-      selection: Array.isArray(payload.activeIds)
-        ? (payload.activeIds as string[]).filter((id) => typeof id === "string")
-        : current.ui.selection,
+      selection: payloadSelection,
     },
   };
 
@@ -192,6 +212,9 @@ type CallbackSubscription = { unsubscribe: () => void };
 function makeSubscription(fn: () => void): CallbackSubscription {
   return { unsubscribe: fn };
 }
+
+/** Unknown subscription names are masked by a full snapshot; say so once. */
+const warnedSubscriptionNames = new Set<string>();
 
 function snapshotForSubscribe(name: string, snapshot: LegacySnapshot): unknown {
   switch (name) {
@@ -238,6 +261,14 @@ function snapshotForSubscribe(name: string, snapshot: LegacySnapshot): unknown {
     case "subscribeToTrackItemCache":
       return undefined;
     default:
+      // Masking an unknown subscription is intentional compatibility, but it
+      // must be visible rather than silent (U3).
+      if (!warnedSubscriptionNames.has(name)) {
+        warnedSubscriptionNames.add(name);
+        console.warn(
+          `[LegacyStateAdapter] unknown subscription "${name}"; delivering the full snapshot`,
+        );
+      }
       return snapshot;
   }
 }
@@ -255,8 +286,10 @@ export class LegacyStateAdapter {
       for (const listener of this.listeners) {
         try {
           listener(snapshot);
-        } catch {
-          // ignore subscriber failures
+        } catch (error) {
+          // Explicit degradation: a broken legacy subscriber must not stop
+          // the others, but it must not disappear either (U3).
+          console.error("[LegacyStateAdapter] listener failed", error);
         }
       }
     });
@@ -276,8 +309,8 @@ export class LegacyStateAdapter {
     this.listeners.add(listener);
     try {
       listener(this.getState());
-    } catch {
-      // ignore initial emit failures
+    } catch (error) {
+      console.error("[LegacyStateAdapter] initial emit failed", error);
     }
     return () => this.listeners.delete(listener);
   }
@@ -312,16 +345,16 @@ export class LegacyStateAdapter {
             } else {
               callback(value);
             }
-          } catch {
-            // ignore per-listener callback failures
+          } catch (error) {
+            console.error(`[LegacyStateAdapter] ${methodName} callback failed`, error);
           }
         };
 
         self.listeners.add(listener);
         try {
           listener();
-        } catch {
-          // ignore initial emit failures
+        } catch (error) {
+          console.error(`[LegacyStateAdapter] ${methodName} initial callback failed`, error);
         }
 
         return makeSubscription(() => self.listeners.delete(listener));
@@ -383,8 +416,6 @@ export class LegacyStateAdapter {
   ): void {
     if (!patch || typeof patch !== "object") return;
 
-    const state = engineStore.getState();
-
     if (Array.isArray((patch as any).activeIds)) {
       // Facade-routed: the view-state translation also reaches the native
       // store, so the shell's selection cannot drift from the editor's.
@@ -404,12 +435,14 @@ export class LegacyStateAdapter {
     }
 
     if (typeof (patch as any).scrollX === "number" || typeof (patch as any).scrollY === "number") {
+      // Read fresh: the dispatches above already changed the store (U3).
+      const ui = engineStore.getState().ui;
       void dispatchEditorCommand(
         {
           type: "SET_SCROLL",
           payload: {
-            scrollX: typeof (patch as any).scrollX === "number" ? (patch as any).scrollX : state.ui.scrollX,
-            scrollY: typeof (patch as any).scrollY === "number" ? (patch as any).scrollY : state.ui.scrollY,
+            scrollX: typeof (patch as any).scrollX === "number" ? (patch as any).scrollX : ui.scrollX,
+            scrollY: typeof (patch as any).scrollY === "number" ? (patch as any).scrollY : ui.scrollY,
           },
         },
         { skipHistory: !!opts?.skipHistory }
@@ -439,6 +472,10 @@ export class LegacyStateAdapter {
       (patch as any).background != null ||
       (patch as any).trackItemIds != null
     ) {
+      // Read fresh, right before building: earlier dispatches in this same
+      // call may have changed the store, and mixing a stale entry state with
+      // the builder's fresh read can half-adopt a concurrent update (U3).
+      const state = engineStore.getState();
       const next = buildProjectFromLegacyPayload({
         trackItemsMap: (patch as any).trackItemsMap ?? selectLegacyTrackItemsMap(state),
         tracks: (patch as any).tracks ?? Object.values(state.tracks),
