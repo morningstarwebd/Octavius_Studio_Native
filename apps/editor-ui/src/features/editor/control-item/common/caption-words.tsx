@@ -14,7 +14,8 @@ import { useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectCanvasSize } from "../../engine/selectors";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
-import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
+import { dispatchEditorCommand, dispatchEditorCommands } from "../../bridge/dispatch-facade";
+import { planCaptionWordsEdit } from "./caption-words-edit";
 import { engineStore } from "../../engine/engine-core";
 import useStore from "../../store/use-store";
 import { groupCaptionItems } from "../floating-controls/caption-preset-picker";
@@ -45,14 +46,15 @@ export function regroupCaptions(
   if (allWords.length === 0) return [];
 
   const base = captions[0];
+  if (!base) return [];
   const fontFamily = base.details.fontFamily || "Arial";
   const fontSize = base.details.fontSize || 16;
-
+  const width = Number(base.details?.width);
+  const maxWidth = Number.isFinite(width) && width > 0 ? width - 80 : 720;
   const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return captions;
   ctx.font = `${fontSize}px ${fontFamily}`;
-
-  const maxWidth = base.details.width - 80;
 
   const newCaptions: ICaption[] = [];
   let buffer: typeof allWords = [];
@@ -350,10 +352,9 @@ const CaptionWords = ({
     }
     const groupedCaptions = groupCaptionItems(trackItemsMap);
 
-    const currentGroupItems = groupedCaptions[trackItem.metadata.sourceUrl];
-    const captionItemIds = currentGroupItems?.map((item) => item.id);
-    setCaptionItemIds(captionItemIds);
-    setCaptionsData(currentGroupItems);
+    const currentGroupItems = groupedCaptions[trackItem?.metadata?.sourceUrl];
+    setCaptionItemIds((currentGroupItems ?? []).map((item) => item.id));
+    setCaptionsData(currentGroupItems ?? []);
   }, [allClips, trackItem]);
 
   useEffect(() => {
@@ -374,25 +375,31 @@ const CaptionWords = ({
   }, []);
 
   const onChange = ({ type, value }: { type: string; value: any }) => {
-    let newData;
+    const plan = planCaptionWordsEdit(type, value, captionsData);
+    if (plan.kind === "noop") return;
+    // Local UI mirrors only edits that actually have a plan: an unknown type
+    // must not change the displayed value while dispatching nothing.
     setData({ ...data, [type]: value });
-    if (type === "linesPerCaption") {
-      newData = regroupCaptions(captionsData, value);
-    } else if (type === "wordsPerLine") {
-      newData = transformCaptions(captionsData, value);
-    } else if (type === "showObject") {
-      newData = captionsData.map((item) => ({
-        ...item,
-        details: { ...item.details, showObject: value }
-      }));
+    // A plain detail edit on every existing caption stays in place: the old
+    // delete-and-re-add destroyed clip identity, effects and undo.
+    if (plan.kind === "in-place") {
+      void dispatchEditorCommands(
+        plan.patches.map((patch) => updateDetails(patch.id, patch.details)),
+      );
+      return;
     }
+    const newData =
+      plan.type === "linesPerCaption"
+        ? regroupCaptions(captionsData, plan.linesPerCaption)
+        : transformCaptions(captionsData, plan.wordsPerLine);
+
+    if (!newData || newData.length === 0) return;
 
     dispatch(LAYER_DELETE, {
       payload: {
         trackItemIds: captionsData.map((t) => t.id)
       }
     });
-    console.log(newData);
     dispatch(ADD_ITEMS, {
       payload: {
         trackItems: newData,
@@ -493,7 +500,6 @@ const CaptionWords = ({
   }
 
   const selectAnimation = (animation: string) => {
-    console.log("animation", animation);
     const payload = captionItemIds.reduce((acc, id) => {
       return {
         ...acc,
