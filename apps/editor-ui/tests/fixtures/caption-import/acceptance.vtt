@@ -1,0 +1,11 @@
+WEBVTT
+
+NOTE This file exercises the import path.
+
+cue-1
+00:00:01.000 --> 00:00:03.000 align:start line:90%
+First VTT caption.
+
+00:00:03.500 --> 00:00:05.500
+Second <i>styled</i> caption
+with two lines.
