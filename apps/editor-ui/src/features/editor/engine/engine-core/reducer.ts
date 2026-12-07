@@ -28,6 +28,21 @@ import { planOverwriteCommands } from "../../timeline/timeline-overwrite";
 // Every case in EditorCommand must appear here. TypeScript's never check
 // at the bottom enforces exhaustiveness.
 
+/** Structural equality for JSON-shaped effect params (F5 no-op detection). */
+function deepEqualValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((v, i) => deepEqualValue(v, b[i]));
+  }
+  const ar = a as Record<string, unknown>;
+  const br = b as Record<string, unknown>;
+  const keys = Object.keys(ar);
+  if (keys.length !== Object.keys(br).length) return false;
+  return keys.every((k) => k in br && deepEqualValue(ar[k], br[k]));
+}
+
 /**
  * Keyframe policy for clones (spec §13): duplicate ALL tracks under the new
  * clip id. Times are clip-local and the clone has an identical display span,
@@ -866,8 +881,11 @@ export function reducer(state: Project, command: EditorCommand): Project {
       const clip = state.clips[clipId];
       if (!clip) return state;
 
-      const newDetails = details ? { ...clip.details, ...details } : clip.details;
+      // Never mutate the previous state's details object: undo snapshots share
+      // it (F1). Copy before stripping the misplaced key.
+      let newDetails = details ? { ...clip.details, ...details } : clip.details;
       if (newDetails && "appliedEffects" in newDetails) {
+        newDetails = { ...newDetails };
         delete newDetails.appliedEffects;
       }
 
@@ -966,6 +984,8 @@ export function reducer(state: Project, command: EditorCommand): Project {
       const { clipId, effectId } = command.payload;
       const clip = state.clips[clipId];
       if (!clip) return state;
+      // Missing instance: no new state, so no undo entry (F5). Rust declines too.
+      if (!clip.appliedEffects.some((e) => e.id === effectId)) return state;
       const newAppliedEffects = clip.appliedEffects.filter((e) => e.id !== effectId);
       return {
         ...state,
@@ -1000,6 +1020,9 @@ export function reducer(state: Project, command: EditorCommand): Project {
       const updatedAppliedEffects = clip.appliedEffects.map((e) =>
         e.id === effectId ? { ...e, params: deepMerge(e.params || {}, params) } : e
       );
+      // Missing instance or unchanged params: no new state, no undo entry (F5).
+      const target = clip.appliedEffects.find((e) => e.id === effectId);
+      if (!target || deepEqualValue(updatedAppliedEffects, clip.appliedEffects)) return state;
       return {
         ...state,
         clips: {
@@ -1016,6 +1039,9 @@ export function reducer(state: Project, command: EditorCommand): Project {
       const { clipId, effectId, enabled } = command.payload;
       const clip = state.clips[clipId];
       if (!clip) return state;
+      const target = clip.appliedEffects.find((e) => e.id === effectId);
+      // Missing instance or already in the requested state: no undo entry (F5).
+      if (!target || target.enabled === enabled) return state;
       const updatedAppliedEffects = clip.appliedEffects.map((e) =>
         e.id === effectId ? { ...e, enabled } : e
       );

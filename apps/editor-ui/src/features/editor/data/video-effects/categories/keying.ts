@@ -4,7 +4,7 @@ import { EXECUTION_PROFILES, getExecutionProfile, p, cssNum } from "../profiles"
 export const ULTRA_KEY: VideoEffectDef = {
   id: "key-ultra",
   kind: "ultra-key",
-  name: "Ultra Key",
+  name: "Chroma Key",
   category: "keying",
   description: "Chroma key with tolerance, spill suppression and matte output modes.",
   controls: [
@@ -34,7 +34,7 @@ export const ULTRA_KEY: VideoEffectDef = {
 export const COLOR_KEY: VideoEffectDef = {
   id: "key-color",
   kind: "color-key",
-  name: "Color Key",
+  name: "Simple Color Key",
   category: "keying",
   description: "Keys out a single color with tolerance and edge feather.",
   controls: [

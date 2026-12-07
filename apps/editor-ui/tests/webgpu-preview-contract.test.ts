@@ -297,10 +297,13 @@ test("the canvas wires all three preview-stream bridge commands with their argum
 		"ack must follow a successful upload",
 	);
 
-	// Detach is installed as the cleanup handler for the same stream.
+	// Detach is installed as the cleanup handler for the same stream, and is
+	// scoped to this canvas's context so unmounting cannot detach another
+	// canvas's live stream (R12: octavius_preview_detach_stream takes an
+	// optional context_id).
 	assert.match(
 		src,
-		/detachHandler\.current\s*=\s*\(\)\s*=>\s*\{\s*void internals\.invoke\("octavius_preview_detach_stream",\s*\{\}\);/,
-		"detach must be the cleanup handler and send an empty payload",
+		/detachHandler\.current\s*=\s*\(\)\s*=>\s*\{\s*void internals\.invoke\("octavius_preview_detach_stream",\s*\{\s*contextId:\s*boundContextId\.current\s*\?\?\s*undefined,\s*\}\s*\)\s*;\s*\};/,
+		"detach must be the cleanup handler and scope teardown to its own context",
 	);
 });

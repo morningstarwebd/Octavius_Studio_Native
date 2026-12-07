@@ -233,9 +233,9 @@ export const VIGNETTE: VideoEffectDef = {
 export const CINEON_CONVERTER: VideoEffectDef = {
   id: "utility-cineon",
   kind: "cineon-converter",
-  name: "Cineon Converter",
+  name: "Log Density Conversion",
   category: "utility",
-  description: "Kodak Cineon printing-density conversion between Log and Linear.",
+  description: "Cineon-style printing-density log/linear conversion (10-bit black/white points, internal levels, gamma, highlight rolloff). Not a general camera-log converter.",
   controls: [
     {
       key: "conversion",

@@ -6,6 +6,8 @@ import { normalizeAdjustmentEffects } from "../engine/adjustment-effects";
 import { normalizePersistedFonts } from "../utils/fonts";
 
 export const PROJECT_STORAGE_KEY = "acs_project_v1";
+/** Kept when the stored project cannot be read, so the next save cannot destroy it. */
+export const PROJECT_STORAGE_BACKUP_KEY = "acs_project_v1_recovery";
 export const PROJECT_SAVE_DEBOUNCE_MS = 800;
 
 export function validateProjectLumetri(project: Project): Project {
@@ -31,11 +33,68 @@ export function validateProjectLumetri(project: Project): Project {
 	return hasChanges ? { ...project, clips: validatedClips } : project;
 }
 
-export function saveProjectToStorage(project: Project): void {
+export type ProjectSaveResult = { ok: true } | { ok: false; error: unknown };
+
+/**
+ * Set when unreadable stored data could not be copied aside (e.g. quota is
+ * already exhausted). From then on the original bytes are the only copy, so
+ * autosave must refuse to overwrite them.
+ */
+let storedProjectIsUnrecoverable = false;
+
+/**
+ * Persist the project. A failed write (quota exceeded, storage unavailable) is
+ * REPORTED, never swallowed: the caller must not believe it autosaved.
+ */
+export function saveProjectToStorage(project: Project): ProjectSaveResult {
+	if (storedProjectIsUnrecoverable) {
+		const error = new Error(
+			"The stored project could not be preserved; refusing to overwrite it",
+		);
+		console.error("[Editor] Project autosave refused:", error.message);
+		return { ok: false, error };
+	}
 	try {
 		localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(project));
-	} catch {
-		// storage unavailable / quota exceeded
+		return { ok: true };
+	} catch (error) {
+		console.error("[Editor] Project autosave failed:", error);
+		return { ok: false, error };
+	}
+}
+
+/**
+ * Keep an edit pending until it is actually persisted: a failed save must not
+ * clear it, or the retry (next change, idle flush, pagehide) would save nothing.
+ */
+export function commitPendingSave<T>(
+	pending: T | null,
+	save: (value: T) => ProjectSaveResult,
+): T | null {
+	if (!pending) return null;
+	return save(pending).ok ? null : pending;
+}
+
+/**
+ * Preserve unreadable stored data under a recovery key before the caller can
+ * fall back to an empty project (which the next autosave would overwrite).
+ * Never overwrites an existing recovery copy. If the copy cannot be written,
+ * autosave is disabled for the session so the original stays intact.
+ */
+function preserveUnreadableProject(): void {
+	try {
+		const raw = localStorage.getItem(PROJECT_STORAGE_KEY);
+		if (!raw) return;
+		if (!localStorage.getItem(PROJECT_STORAGE_BACKUP_KEY)) {
+			localStorage.setItem(PROJECT_STORAGE_BACKUP_KEY, raw);
+			console.error("[Editor] Unreadable project preserved at", PROJECT_STORAGE_BACKUP_KEY);
+		}
+	} catch (error) {
+		storedProjectIsUnrecoverable = true;
+		console.error(
+			"[Editor] Could not preserve the unreadable project; autosave will not overwrite it",
+			error,
+		);
 	}
 }
 
@@ -58,51 +117,53 @@ export function loadProjectFromStorage(): Project {
 
 			if (!rootSeqId || !seq) {
 				console.log("Invalid project in storage, creating empty");
+				preserveUnreadableProject();
 				return createEmptyProject();
 			}
 
-			const validUploads = (parsed.uploads || []).filter((upload) => {
-				if (!upload.objectUrl) return false;
-				if (upload.type === "adjustment" || upload.type === "colormatte") return false;
-				if (upload.nativePath) return true;
-				return !upload.objectUrl.startsWith("blob:");
-			});
+			// Keep every uploaded asset. A missing object URL or a virtual
+			// adjustment asset is still project data; the native load path keeps
+			// it too, and deleting it here loses the user's edit. Blob URLs that
+			// have a native path are resolved in place.
+			const uploads = (parsed.uploads || [])
+				.filter(Boolean)
+				.map((upload) => {
+					if (
+						upload.nativePath &&
+						typeof upload.objectUrl === "string" &&
+						upload.objectUrl.startsWith("blob:")
+					) {
+						return { ...upload, objectUrl: nativeFileUrl(upload.nativePath) };
+					}
+					return upload;
+				});
 
 			const nativePathByAssetId = new Map<string, string>();
-			for (const upload of validUploads) {
+			for (const upload of uploads) {
 				if (upload.nativePath) nativePathByAssetId.set(upload.id, upload.nativePath);
 			}
 
-			const validClipIds = new Set<string>();
 			const validClips = { ...parsed.clips };
 			for (const [clipId, clip] of Object.entries(validClips)) {
-				const clipAny = clip as any;
-				if (clipAny?.type === "adjustment" || clipAny?.type === "colormatte") {
+				if (!clip) {
 					delete validClips[clipId];
 					continue;
 				}
+				const clipAny = clip as any;
 				const src = clipAny?.details?.src || clipAny?.metadata?.previewUrl;
 				const nativePath = clipAny?.assetId ? nativePathByAssetId.get(clipAny.assetId) : undefined;
 				if (nativePath && typeof src === "string" && src.startsWith("blob:")) {
 					const resolved = nativeFileUrl(nativePath);
 					clipAny.details = { ...clipAny.details, src: resolved };
 					clipAny.metadata = { ...clipAny.metadata, previewUrl: resolved };
-					validClipIds.add(clipId);
-				} else if (src && !src.startsWith("blob:")) {
-					validClipIds.add(clipId);
-				} else {
-					delete validClips[clipId];
 				}
+				// No deletion: a dead blob source is a visible media failure, not a
+				// reason to destroy the clip. Adjustment/colormatte clips are valid
+				// project data and are kept, matching the native loader.
 			}
 
-			const validMediaAssets = (parsed.mediaAssets || []).filter(
-				(asset: any) => {
-					if (!asset) return false;
-					const identity = asset.nativePath || asset.sourceUrl;
-					if (!identity) return false;
-					return !String(identity).startsWith("blob:");
-				},
-			);
+			// Keep every media asset; only null entries are meaningless.
+			const validMediaAssets = (parsed.mediaAssets || []).filter(Boolean);
 
 			for (const [clipId, clip] of Object.entries(validClips)) {
 				if (clip) validClips[clipId] = normalizeAdjustmentEffects(clip as Clip);
@@ -172,7 +233,7 @@ export function loadProjectFromStorage(): Project {
 					parsed.fonts as Array<Partial<FontData> & { family?: string }>
 				),
 				rootSequenceId: rootSeqId,
-				uploads: validUploads,
+				uploads,
 				clips: validClips,
 				mediaAssets: validMediaAssets,
 				ui: { ...defaultUi, ...(parsedUi as object), guides: mergedGuides },
@@ -181,9 +242,14 @@ export function loadProjectFromStorage(): Project {
 				compactFonts: undefined,
 			} as Project;
 		}
-		return createEmptyProject();
+		return (() => {
+			console.error("[Editor] Stored project has an unexpected shape; keeping it untouched and starting empty");
+			preserveUnreadableProject();
+			return createEmptyProject();
+		})();
 	} catch (e) {
-		console.log("Failed to load project, creating empty");
+		console.error("[Editor] Failed to load project; stored data is preserved", e);
+		preserveUnreadableProject();
 		return createEmptyProject();
 	}
 }

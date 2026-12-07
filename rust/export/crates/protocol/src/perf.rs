@@ -287,7 +287,13 @@ pub fn note_frame_eval_start(frame_index: u64, generation: u64) {
 pub fn note_frame_decode(frame_index: u64, generation: u64, source: FrameSource) {
     if let Ok(mut table) = timing_table().lock() {
         let timings = table.upsert((frame_index, generation));
-        if timings.decode_complete_at.is_none() {
+        // A stamp joined from the GStreamer producer at eval start belongs to
+        // the queue-residency clock, not to this decode. If the fast path then
+        // fell back to the generic render, the fetch decode that just finished
+        // must own the measurement or fetch_wait reads 0 (decode < eval start).
+        // A repeated Fetch stamp keeps the first one: a re-decode never
+        // extends the measured wait.
+        if timings.decode_complete_at.is_none() || timings.source != FrameSource::Fetch {
             timings.decode_complete_at = Some(std::time::Instant::now());
         }
         timings.source = source;
@@ -1803,6 +1809,29 @@ mod tests {
         let t = take_frame_timings(930_021, 2);
         assert!(t.decode_complete_at.is_none());
         assert_eq!(t.source, FrameSource::Unknown);
+    }
+
+    #[test]
+    fn fetch_decode_replaces_an_earlier_gst_stamp_for_the_same_frame() {
+        // Fast path consumed a GStreamer stamp at eval start, then fell back
+        // to the generic render: the fetch decode must own the measurement,
+        // otherwise fetch_wait = decode − eval_start underflows to 0.
+        invalidate_decode_stamps();
+        note_decode_complete_for(950_001, FrameSource::GstLive);
+        note_frame_eval_start(950_001, 1);
+        note_frame_decode(950_001, 1, FrameSource::Fetch);
+        let t = take_frame_timings(950_001, 1);
+        let dec = t.decode_complete_at.expect("fetch stamp");
+        let ev = t.eval_start_at.expect("eval stamp");
+        assert!(dec >= ev, "fetch decode stamp must not predate eval start");
+        assert_eq!(t.source, FrameSource::Fetch);
+        // Consume-once: the taken record is gone; a later take is empty.
+        note_frame_eval_start(950_002, 1);
+        note_frame_decode(950_002, 1, FrameSource::Fetch);
+        let first = take_frame_timings(950_002, 1).decode_complete_at;
+        assert!(first.is_some());
+        let second = take_frame_timings(950_002, 1).decode_complete_at;
+        assert!(second.is_none(), "take consumes the record");
     }
 
     #[test]

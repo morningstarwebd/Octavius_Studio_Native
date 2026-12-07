@@ -19,6 +19,7 @@ pub mod presence;
 pub mod resolution;
 pub mod transform;
 pub mod transitions;
+pub mod track;
 
 use std::collections::HashMap;
 use octavius_core::model::{Clip, Project, Sequence, Track};
@@ -100,6 +101,15 @@ pub fn three_way_merge_accumulate(
         "project.root_sequence_id", "project", &ours.id,
         Some(&base.root_sequence_id), &ours.root_sequence_id, &theirs.root_sequence_id, &mut conflicts,
     );
+    // RS-5: content-bearing root scalars must be merged, not left as ours.
+    merged.master_volume = entity::merge_scalar(
+        "project.master_volume", "project", &ours.id,
+        Some(&base.master_volume), &ours.master_volume, &theirs.master_volume, &mut conflicts,
+    );
+    merged.view_timeline = entity::merge_scalar(
+        "project.view_timeline", "project", &ours.id,
+        Some(&base.view_timeline), &ours.view_timeline, &theirs.view_timeline, &mut conflicts,
+    );
 
     // 2. Merge Sequences
     let seq_merge = presence::merge_membership(
@@ -132,6 +142,11 @@ pub fn three_way_merge_accumulate(
                 "sequence.timebase", "sequence", &o.id,
                 b_opt.map(|b| &b.timebase), &o.timebase, &t.timebase, &mut seq_conflicts,
             );
+            // RS-5: persisting pixel aspect was silently taking ours.
+            s.pixel_aspect = entity::merge_scalar(
+                "sequence.pixel_aspect", "sequence", &o.id,
+                b_opt.map(|b| &b.pixel_aspect), &o.pixel_aspect, &t.pixel_aspect, &mut seq_conflicts,
+            );
             (s, seq_conflicts)
         },
     );
@@ -156,7 +171,7 @@ pub fn three_way_merge_accumulate(
     let track_merge = presence::merge_membership(
         &base.tracks, &ours.tracks, &theirs.tracks, "track",
         |a: &Track, b: &Track| a == b,
-        |_id, b_opt, o, t| entity::merge_track_fields(b_opt, o, t),
+        |_id, b_opt, o, t| track::merge_track_fields(b_opt, o, t),
     );
     merged.tracks = track_merge.entities;
     conflicts.extend(track_merge.conflicts);

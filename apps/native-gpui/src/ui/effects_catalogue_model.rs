@@ -10,8 +10,8 @@ pub const FOOTER_HINT: &str = "Double-click to apply · Drag to clip";
 
 pub const GROUP_LABELS: [&str; 21] = [
     "Adjust", "Blur & Sharpen", "Color Correction", "Channel", "Distort",
-    "Film Impact Essential FX", "Film Impact Lights & Blurs FX", "Film Impact Motion FX",
-    "Film Impact Tools FX", "Stylize", "Transform", "Perspective", "Time", "Generate",
+    "Essentials", "Light & Focus", "Motion",
+    "Utilities", "Stylize", "Transform", "Perspective", "Time", "Generate",
     "Keying", "Lights & Glows", "Noise & Grain", "Image Control", "Immersive Video",
     "Transition Effect", "Utility",
 ];

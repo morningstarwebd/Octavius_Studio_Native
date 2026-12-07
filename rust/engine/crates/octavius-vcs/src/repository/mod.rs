@@ -25,6 +25,24 @@ pub const HEAD_FILE: &str = "HEAD";
 pub const DEFAULT_BRANCH_NAME: &str = "Main";
 pub const DEFAULT_BRANCH_COLOR: &str = "#4ECDC4";
 
+/// Commit ids that may address content-addressed files: exactly 64 lowercase
+/// hex characters. Rejecting anything else before it becomes a path component
+/// keeps public file APIs (thumbnails and friends) inside the repository.
+fn validate_commit_id_component(commit_id: &str) -> io::Result<()> {
+    if commit_id.len() == 64
+        && commit_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Invalid commit id {commit_id:?}: expected 64 lowercase hex characters"),
+        ))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RepoMetadata {
     pub project_id: String,
@@ -595,12 +613,16 @@ impl Repository {
     }
 
     pub fn write_thumbnail(&self, commit_id: &str, bytes: &[u8]) -> io::Result<()> {
-        let path = self.root.join(format!("thumbnails/{commit_id}.jpg"));
+        validate_commit_id_component(commit_id)?;
+        let path = self.root.join("thumbnails").join(format!("{commit_id}.jpg"));
         atomic_write(&path, bytes)
     }
 
     pub fn read_thumbnail(&self, commit_id: &str) -> Option<Vec<u8>> {
-        let path = self.root.join(format!("thumbnails/{commit_id}.jpg"));
+        if validate_commit_id_component(commit_id).is_err() {
+            return None;
+        }
+        let path = self.root.join("thumbnails").join(format!("{commit_id}.jpg"));
         fs::read(path).ok()
     }
 }

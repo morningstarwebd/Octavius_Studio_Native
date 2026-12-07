@@ -3,11 +3,11 @@
  * No Zustand - uses useState only
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import type { Moveable } from "@interactify/toolkit";
 import { useBackground, useViewTimeline } from "../engine";
 import { setBackground as setBackgroundCmd, setViewTimeline as setViewTimelineCmd } from "../engine/commands";
-import { useEngineZoom } from "../engine/engine-provider";
+import { useEngineZoom, useEngineSelector } from "../engine/engine-provider";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 export const EDIT_OBJECT   = "EDIT_OBJECT";
@@ -50,6 +50,15 @@ export function useStore() {
   // The scene Moveable ref survives — it is UI geometry, not a time source.
   const [sceneMoveableRef, setSceneMoveableRef] = useState<React.RefObject<Moveable> | null>(null);
   const [scroll, setScroll] = useState<IScrollState>(defaultScroll);
+
+  // The project owns ui.scrollX/Y; the local copy is only a fast pan buffer.
+  // Hydrate it when the engine value changes so the two can never disagree
+  // (U2).
+  const engineScrollX = useEngineSelector((s) => s.ui?.scrollX ?? 0);
+  const engineScrollY = useEngineSelector((s) => s.ui?.scrollY ?? 0);
+  useEffect(() => {
+    setScroll({ left: engineScrollX, top: engineScrollY });
+  }, [engineScrollX, engineScrollY]);
   
   const background = useBackground();
   const viewTimeline = useViewTimeline();

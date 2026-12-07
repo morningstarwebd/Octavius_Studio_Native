@@ -20,6 +20,43 @@ fn default_pending_status() -> TransactionStatus {
     TransactionStatus::Pending
 }
 
+/// Serialises the "no unresolved transaction" check with intent creation in
+/// this process. Cross-process exclusion remains the caller-held OS repository
+/// lock (`RepoLock` is deliberately non-reentrant and is not acquired here).
+static BEGIN_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Journal failure AFTER a durable refs publication: the publication is the
+/// committed state, so this error class must never route into compensation.
+fn refs_published_commit_lost(tx_id: &str, what: &str, error: &dyn std::fmt::Display) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Other,
+        format!(
+            "RefsPublishedCommitLost: refs were durably published but the {what} for transaction '{tx_id}': {error}. \
+             Recovery must reconcile from the durable publication evidence; do not roll back."
+        ),
+    )
+}
+
+/// One transaction entry that could not be read or folded.
+#[derive(Debug, Clone)]
+pub struct TransactionCorruption {
+    pub file: String,
+    pub reason: String,
+    /// The intent, when it was readable even though the journal was not. Lets
+    /// recovery prove whether a corrupt entry is a compensation for a specific
+    /// transaction instead of guessing.
+    pub intent: Option<TransactionIntent>,
+}
+
+/// Complete transaction inventory: every foldable transaction plus every
+/// unreadable one. Recovery uses this so one corrupt entry cannot hide
+/// unrelated healthy transactions.
+#[derive(Debug, Clone, Default)]
+pub struct TransactionInventory {
+    pub views: Vec<TransactionView>,
+    pub corrupt: Vec<TransactionCorruption>,
+}
+
 /// Backwards-compatible handle / record for existing operation call-sites.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TransactionRecord {
@@ -59,21 +96,17 @@ impl TransactionManager {
         TransactionView::fold(&events, &intent)
     }
 
-    /// Scans all transactions and derives their views by folding events over intent.
-    ///
-    /// Fail-closed: any `.json` intent that cannot be loaded, or whose journal
-    /// cannot be read or folded, aborts the scan with a diagnostic identifying the
-    /// transaction. No interrupted or corrupt transaction may disappear from the
-    /// recovery inventory (`scan_all_views` is the inventory for recovery, the
-    /// mutation-block check and GC root pinning).
-    pub fn scan_all_views<P: AsRef<Path>>(repo: P) -> io::Result<Vec<TransactionView>> {
+    /// Scans all transactions once and separates foldable views from unreadable
+    /// entries. This is the inventory for recovery: one corrupt journal must
+    /// not hide unrelated healthy transactions.
+    pub fn scan_inventory<P: AsRef<Path>>(repo: P) -> io::Result<TransactionInventory> {
         let repo_root = repo.as_ref();
         let dir = Self::transactions_dir(repo_root);
+        let mut inventory = TransactionInventory::default();
         if !dir.exists() {
-            return Ok(Vec::new());
+            return Ok(inventory);
         }
 
-        let mut views = Vec::new();
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             let path = entry.path();
@@ -85,22 +118,47 @@ impl TransactionManager {
                 .and_then(|s| s.to_str())
                 .unwrap_or("<unreadable file name>")
                 .to_string();
-            let stem = path.file_stem().and_then(|s| s.to_str()).ok_or_else(|| {
-                Self::corrupt_transaction_error(&file_name, "unreadable file name/stem")
-            })?;
-            let intent = TransactionIntent::load(repo_root, stem).map_err(|e| {
-                Self::corrupt_transaction_error(&file_name, &format!("intent unreadable: {e}"))
-            })?;
-            let events = TransactionEvent::read_journal(repo_root, stem).map_err(|e| {
-                Self::corrupt_transaction_error(&file_name, &format!("journal unreadable: {e}"))
-            })?;
-            let view = TransactionView::fold(&events, &intent).map_err(|e| {
-                Self::corrupt_transaction_error(&file_name, &format!("journal cannot be folded: {e}"))
-            })?;
-            views.push(view);
+            let mut readable_intent: Option<TransactionIntent> = None;
+            let loaded = (|| -> io::Result<TransactionView> {
+                let stem = path.file_stem().and_then(|s| s.to_str()).ok_or_else(|| {
+                    Self::corrupt_transaction_error(&file_name, "unreadable file name/stem")
+                })?;
+                let intent = TransactionIntent::load(repo_root, stem).map_err(|e| {
+                    Self::corrupt_transaction_error(&file_name, &format!("intent unreadable: {e}"))
+                })?;
+                readable_intent = Some(intent.clone());
+                let events = TransactionEvent::read_journal(repo_root, stem).map_err(|e| {
+                    Self::corrupt_transaction_error(&file_name, &format!("journal unreadable: {e}"))
+                })?;
+                TransactionView::fold(&events, &intent).map_err(|e| {
+                    Self::corrupt_transaction_error(&file_name, &format!("journal cannot be folded: {e}"))
+                })
+            })();
+            match loaded {
+                Ok(view) => inventory.views.push(view),
+                Err(e) => inventory.corrupt.push(TransactionCorruption {
+                    file: file_name,
+                    reason: e.to_string(),
+                    intent: readable_intent,
+                }),
+            }
         }
 
-        Ok(views)
+        Ok(inventory)
+    }
+
+    /// Fail-closed view of the inventory: refuses when ANY entry is unreadable.
+    /// Mutation gates and GC roots use this; recovery uses `scan_inventory` so
+    /// healthy transactions can still be reconciled first.
+    pub fn scan_all_views<P: AsRef<Path>>(repo: P) -> io::Result<Vec<TransactionView>> {
+        let inventory = Self::scan_inventory(repo)?;
+        if let Some(corrupt) = inventory.corrupt.first() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                corrupt.reason.clone(),
+            ));
+        }
+        Ok(inventory.views)
     }
 
     /// Diagnostic for unreadable transaction state. Blocks callers that use it
@@ -125,17 +183,40 @@ impl TransactionManager {
             .collect())
     }
 
-    /// Checks if any transaction is in `RecoveryRequired` or `Conflict` state,
-    /// blocking mutating commands (§10.8, §15.12).
+    /// Checks that no transaction is in `RecoveryRequired` or `Conflict` state,
+    /// blocking mutating commands (§10.8, §15.12). Used where a pending
+    /// transaction is legitimate (e.g. GC, which must still run and pin it).
+    /// Corrupt entries also block, via the strict inventory.
     pub fn check_recovery_required<P: AsRef<Path>>(repo: P) -> io::Result<()> {
-        let active = Self::scan_active_views(repo)?;
-        for v in active {
-            if v.status.blocks_mutations() {
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
-                    format!("{:?}: transaction '{}' blocks state mutations", v.status, v.intent.id),
-                ));
-            }
+        let views = Self::scan_all_views(repo)?;
+        if let Some(v) = views.into_iter().find(|v| v.status.blocks_mutations()) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                format!(
+                    "{:?}: transaction '{}' blocks state mutations",
+                    v.status, v.intent.id
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks that NO transaction is unresolved, including `Pending`.
+    ///
+    /// New mutations use this: a crashed or abandoned pending transaction can
+    /// have partially published refs, so proceeding would let two transactions
+    /// interleave on the same generation. Corrupt entries also block, via the
+    /// strict inventory.
+    pub fn check_no_unresolved_transaction<P: AsRef<Path>>(repo: P) -> io::Result<()> {
+        let views = Self::scan_all_views(repo)?;
+        if let Some(v) = views.into_iter().find(|v| !v.status.is_terminal()) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                format!(
+                    "{:?}: transaction '{}' blocks state mutations (unresolved; recover or resolve it first)",
+                    v.status, v.intent.id
+                ),
+            ));
         }
         Ok(())
     }
@@ -152,7 +233,8 @@ impl TransactionManager {
         metadata: serde_json::Value,
         target_project_hash: Option<String>,
     ) -> io::Result<TransactionRecord> {
-        Self::check_recovery_required(&repo.root)?;
+        let _begin_guard = BEGIN_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        Self::check_no_unresolved_transaction(&repo.root)?;
 
         let tx_id = uuid::Uuid::new_v4().to_string();
         let now_ms = SystemTime::now()
@@ -279,16 +361,24 @@ impl TransactionManager {
             .unwrap_or_default()
             .as_millis() as i64;
 
-        let events = TransactionEvent::read_journal(&repo.root, &record.tx_id).map_err(|e| {
-            io::Error::new(
-                io::ErrorKind::Other,
-                format!(
-                    "RefsPublishedCommitLost: refs were durably published but journal could not be read to append Committed for transaction '{}': {e}. \
-                     Recovery must reconcile from the durable publication evidence; do not roll back.",
-                    record.tx_id
-                ),
-            )
+        let intent = TransactionIntent::load(&repo.root, &record.tx_id).map_err(|e| {
+            refs_published_commit_lost(&record.tx_id, "intent could not be read to append Committed", &e)
         })?;
+        let events = TransactionEvent::read_journal(&repo.root, &record.tx_id).map_err(|e| {
+            refs_published_commit_lost(&record.tx_id, "journal could not be read to append Committed", &e)
+        })?;
+        let view = TransactionView::fold(&events, &intent).map_err(|e| {
+            refs_published_commit_lost(&record.tx_id, "journal could not be folded to append Committed", &e)
+        })?;
+        if view.status.is_terminal() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "Transaction '{}' is already {:?}; refusing to append Committed",
+                    record.tx_id, view.status
+                ),
+            ));
+        }
         let next_seq = events.last().map(|e| e.seq + 1).unwrap_or(2);
         let event = TransactionEvent::new(next_seq, &record.tx_id, TransactionEventKind::Committed, None, None, None);
         // The publication already landed durably inside the publishing path.
@@ -330,6 +420,17 @@ impl TransactionManager {
         // Deliberately NO reference publication here (compensation restores them
         // explicitly). Fail-closed on journal failure, never swallow.
         let events = TransactionEvent::read_journal(&repo.root, &record.tx_id)?;
+        let intent = TransactionIntent::load(&repo.root, &record.tx_id)?;
+        let view = TransactionView::fold(&events, &intent)?;
+        if view.status.is_terminal() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "Transaction '{}' is already {:?}; refusing to append RolledBack",
+                    record.tx_id, view.status
+                ),
+            ));
+        }
         let next_seq = events.last().map(|e| e.seq + 1).unwrap_or(2);
         let event = TransactionEvent::new(
             next_seq,
@@ -451,18 +552,23 @@ impl TransactionManager {
     }
 
     /// Scans for uncommitted/pending transactions on startup and recovers repository state.
+    ///
+    /// Healthy transactions are recovered even when another entry is corrupt;
+    /// the corrupt entries are then reported as a blocking error. One damaged
+    /// journal must not prevent unrelated valid transactions from converging.
     pub fn recover_interrupted_transactions(repo: &Repository) -> io::Result<usize> {
         let working_path = repo.project_dir.join(format!("{}.octavius", repo.meta.project_id));
-        let all_views = Self::scan_all_views(&repo.root)?;
+        let inventory = Self::scan_inventory(&repo.root)?;
+        let all_views = &inventory.views;
         let mut recovered_count = 0;
 
-        for view in &all_views {
+        for view in all_views {
             if !view.status.is_terminal() {
                 let status = RecoveryEngine::recover_transaction(
                     &repo.root,
                     &working_path,
                     view,
-                    &all_views,
+                    all_views,
                 )?;
                 if status.is_terminal() {
                     recovered_count += 1;
@@ -470,6 +576,19 @@ impl TransactionManager {
             } else {
                 StagingManager::clean_staging(&repo.root, &view.intent.id);
             }
+        }
+
+        if let Some(corrupt) = inventory.corrupt.first() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "{} (and {} other unreadable transaction entries); healthy transactions were \
+                     recovered first, but the repository remains blocked until the unreadable \
+                     entries are repaired",
+                    corrupt.reason,
+                    inventory.corrupt.len().saturating_sub(1)
+                ),
+            ));
         }
 
         Ok(recovered_count)

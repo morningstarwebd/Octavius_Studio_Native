@@ -5,6 +5,7 @@
 pub mod branch;
 pub mod combine;
 pub mod delta_apply;
+mod finite_gate;
 pub mod history;
 pub mod render_manifest;
 pub mod save;
@@ -371,6 +372,10 @@ impl VcsOperations {
 /// 2. Validates all registered subsystem adapters (`create_core_subsystem_registry().validate_all`).
 /// 3. Severity policy: `Error` and `Fatal` block publication; `Warning` and `Info` are permitted.
 pub fn validate_publication_gate(project: &Project) -> io::Result<()> {
+    // RS-9: NaN/±inf would serialize to `null` and make the published HEAD
+    // permanently undecodable; comparison-based validators never see it.
+    finite_gate::validate_finite(project)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
     crate::relationships::validate_project_relationships(project)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("Relationship closure violation: {}", e)))?;
     let registry = crate::adapter::create_core_subsystem_registry();

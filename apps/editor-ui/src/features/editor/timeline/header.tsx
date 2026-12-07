@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { LAYER_DELETE, ACTIVE_SPLIT, LAYER_CLONE, PLAYER_PAUSE, PLAYER_PLAY } from "../constants/events";
 import { getCurrentTime, formatTimecode } from "../utils/time";
-import { Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle, Scissors, Copy, Captions } from "lucide-react";
+import { Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle, Scissors, Copy, Captions, Upload } from "lucide-react";
 import { getNextZoomLevel, getPreviousZoomLevel } from "../utils/timeline";
 import { fitZoom, ZOOM_MAX, ZOOM_MIN } from "../engine/time-scale";
 import { useEffect, useState, useCallback, useRef } from "react";
@@ -37,6 +37,8 @@ import {
 } from "../bridge/native-captions-client";
 import { usePanelSelection } from "../layout/editor-context";
 import { canHandleSurfaceShortcut } from "../hooks/surface-shortcut-guard";
+import { useCaptionImport } from "../hooks/use-caption-import";
+import CaptionImportDialog from "./caption-import-dialog";
 
 const IconPlayerPlayFilled = ({ size }: { size: number }) => (
   <svg
@@ -142,6 +144,15 @@ const Header = () => {
   const [notice, setNotice] = useState("");
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingCaptionConfigRef = useRef<AutoCaptionConfig | null>(null);
+  const captionImportInputRef = useRef<HTMLInputElement | null>(null);
+  const {
+    pending: pendingCaptionImport,
+    isImporting: isImportingCaptions,
+    error: captionImportError,
+    prepareImport,
+    applyImport,
+    cancelImport,
+  } = useCaptionImport();
 
   const showNotice = useCallback((message: string) => {
     setNotice(message);
@@ -704,6 +715,33 @@ return (
               <Captions size={12} />
               <span className="hidden @[1100px]:inline">Generate Captions</span>
             </Button>
+
+            <input
+              ref={captionImportInputRef}
+              type="file"
+              accept=".srt,.vtt,text/plain,text/vtt"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.currentTarget.value = "";
+                if (file) {
+                  void prepareImport(file).then((failure) => {
+                    if (failure) showNotice(failure);
+                  });
+                }
+              }}
+            />
+            <Button
+              onClick={() => captionImportInputRef.current?.click()}
+              variant={"outline"}
+              size={"sm"}
+              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-[#34343E] bg-[#202027] hover:bg-[#292932] hover:border-[#3F3F4B] transition-colors"
+              title="Import Subtitles (SRT / WebVTT)"
+              aria-label="Import Subtitles"
+            >
+              <Upload size={12} />
+              <span className="hidden @[1100px]:inline">Import Subtitles</span>
+            </Button>
           </div>
           <div className="flex items-center justify-center flex-1 min-w-0 gap-0.5">
             <div className="flex items-center gap-1">
@@ -828,6 +866,16 @@ return (
               });
             }
           }}
+        />
+      )}
+
+      {pendingCaptionImport && (
+        <CaptionImportDialog
+          pending={pendingCaptionImport}
+          isImporting={isImportingCaptions}
+          error={captionImportError}
+          onApply={() => void applyImport()}
+          onCancel={cancelImport}
         />
       )}
 

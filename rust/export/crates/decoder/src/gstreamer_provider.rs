@@ -141,6 +141,63 @@ fn in_loop_range(range: Option<(f64, f64)>, time_ms: f64) -> bool {
     }
 }
 
+/// A backward jump larger than this is a replay of an earlier source range
+/// (clip replay, loop wrap, scrub back), not one consumer reading a slightly
+/// different position than another. Retention is worthwhile only in the
+/// former case.
+const REPLAY_JUMP_MS: f64 = 250.0;
+
+/// Whether `current_ms` is far enough BEHIND `previous_ms` to be a replay.
+///
+/// Free function so the threshold policy is pinned without a live pipeline.
+fn is_replay_jump(previous_ms: f64, current_ms: f64) -> bool {
+    current_ms + REPLAY_JUMP_MS < previous_ms
+}
+
+/// Recycle priority for a live window when the provider is at capacity.
+///
+/// An ENDED window (its reader reached EOS and exited) can never produce
+/// another frame, and a DEAD one has already failed, so both are evicted
+/// before a window that has simply not served anything yet. A window that has
+/// served frames is still working for its consumer and is never stolen.
+/// `None` means "keep": the request is deferred instead. Free function so the
+/// policy is pinned without a live pipeline.
+fn recycle_rank(ended: bool, dead: bool, served: u64) -> Option<u8> {
+    if ended || dead {
+        Some(0)
+    } else if served == 0 {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// Index of the window to recycle at capacity, or `None` to defer.
+///
+/// Ended/dead windows first (they cannot produce again), then never-served
+/// ones. Ties keep the earliest index so the choice is deterministic.
+fn choose_window_victim(windows: &[(bool, bool, u64)]) -> Option<usize> {
+    windows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &(ended, dead, served))| {
+            recycle_rank(ended, dead, served).map(|rank| (rank, index))
+        })
+        .min_by_key(|&(rank, index)| (rank, index))
+        .map(|(_, index)| index)
+}
+
+/// Whether an existing window may keep serving instead of being repositioned.
+///
+/// `covers` is the queue's range check, which deliberately treats an EMPTY
+/// buffer as covered: a just-seeked live window must not trigger a restart
+/// storm. An ENDED window is different — its reader exited, so an empty queue
+/// can never refill and treating it as covering starves the request until the
+/// target happens to move backwards. Its buffered tail still covers normally.
+fn window_covers_request(ended: bool, buffer_empty: bool, covers: bool) -> bool {
+    covers && !(ended && buffer_empty)
+}
+
 struct WindowQueue {
     buf: Mutex<VecDeque<GstFrameEnvelope>>,
     free: Mutex<Vec<Vec<u8>>>,
@@ -166,6 +223,9 @@ struct WindowQueue {
     last_produced_at: Mutex<Option<Instant>>,
     /// Exact reason the most recent `take_for` could not serve a frame.
     last_miss_detail: Mutex<String>,
+    /// When this queue's window build started: the baseline for the
+    /// first-frame latency recorded by [`Self::push`] (measurement only).
+    created_at: Instant,
 }
 
 impl WindowQueue {
@@ -189,6 +249,7 @@ impl WindowQueue {
             last_produced_ms: Mutex::new(None),
             last_produced_at: Mutex::new(None),
             last_miss_detail: Mutex::new(String::new()),
+            created_at: Instant::now(),
         }
     }
 
@@ -208,12 +269,24 @@ impl WindowQueue {
             return false;
         }
         self.high_watermark.fetch_max(buf.len() + 1, Ordering::Relaxed);
-        self.produced.fetch_add(1, Ordering::Relaxed);
+        let produced = self.produced.fetch_add(1, Ordering::Relaxed);
+        let pushed_pts_ms = envelope.source_ms;
         *self.last_produced_ms.lock().unwrap() = Some((envelope.source_ms) as i64);
         *self.last_produced_at.lock().unwrap() = Some(Instant::now());
         buf.push_back(envelope);
         drop(buf);
         self.cvar.notify_one();
+        if produced == 0 {
+            // Measurement only: latency from window build to the first decoded
+            // frame. Paired with the `window.rebuild` line it separates
+            // pipeline construction cost from decode startup.
+            tracing::info!(
+                target: "ner_decoder",
+                first_frame_ms = self.created_at.elapsed().as_millis() as u64,
+                pts_ms = pushed_pts_ms,
+                "window.first-frame",
+            );
+        }
         true
     }
 
@@ -480,7 +553,8 @@ fn output_is_insufficient(have_w: u32, have_h: u32, want_w: u32, want_h: u32) ->
     want_w > have_w || want_h > have_h
 }
 
-struct GstWindow {    consumer: String,
+struct GstWindow {
+    consumer: String,
     pipeline: Pipeline,
     decodebin: Element,
     pad_handler: Mutex<Option<gstreamer::glib::SignalHandlerId>>,
@@ -502,6 +576,11 @@ struct GstWindow {    consumer: String,
     /// ended up decoding 486×272 for the life of the session.
     width: u32,
     height: u32,
+    /// EOS hold: the reader parks here when the pipeline reaches EOS instead
+    /// of exiting, so a flushing seek can resume the SAME pipeline. The mutex
+    /// is the wake gate (seek/close notify under it, the reader waits on it),
+    /// which is what makes the revive race-free.
+    resume: Arc<(Mutex<()>, Condvar)>,
 }
 
 impl GstWindow {
@@ -529,12 +608,25 @@ impl GstWindow {
         self.epoch.store(epoch, Ordering::Release);
         *self.first_ms.lock().unwrap() = target_ms;
         self.queue.reset_for_seek(target_ms, epoch);
+        // Revive a reader parked at EOS: the flushing seek above resets the
+        // pipeline, so the same pipeline can produce again. Under the gate
+        // mutex so a reader about to wait cannot miss the wake.
+        {
+            let _gate = self.resume.0.lock().unwrap();
+            self.ended.store(false, Ordering::Release);
+            self.resume.1.notify_all();
+        }
         Ok(())
     }
 
     fn close(&self) {
         self.shutdown.store(true, Ordering::Release);
         self.queue.shutdown();
+        // Wake a reader parked at EOS so it observes shutdown and joins.
+        {
+            let _gate = self.resume.0.lock().unwrap();
+            self.resume.1.notify_all();
+        }
         // Join the reader BEFORE tearing the pipeline down: it may still be in
         // `try_pull_sample` and holds Appsink/Pad references. The pull is bounded,
         // so this cannot hang. Disconnect the pad-added handler before Null as
@@ -785,6 +877,8 @@ fn build_window_path(
     let reader_counters = ReaderCounters {
         observed_interval_ms: Arc::clone(&queue.observed_interval_ms),
     };
+    let resume = Arc::new((Mutex::new(()), Condvar::new()));
+    let reader_resume = Arc::clone(&resume);
 
     let reader = thread::Builder::new()
         .name(format!("gst-reader-{consumer}"))
@@ -800,6 +894,7 @@ fn build_window_path(
                 reader_epoch,
                 reader_consumer,
                 reader_counters,
+                reader_resume,
                 (width, height),
                 fps,
             );
@@ -820,6 +915,7 @@ fn build_window_path(
         first_ms: Mutex::new(start_ms),
         width,
         height,
+        resume,
     })
 }
 
@@ -835,6 +931,7 @@ fn preview_reader_loop(
     window_epoch: Arc<AtomicU64>,
     consumer: String,
     counters: ReaderCounters,
+    resume: Arc<(Mutex<()>, Condvar)>,
     requested: (u32, u32),
     fps: f64,
 ) {
@@ -859,9 +956,11 @@ fn preview_reader_loop(
                         queue.shutdown();
                         return;
                     }
-                    MessageType::Eos => {
-                        ended.store(true, Ordering::Release);
-                    }
+                    // EOS is observed at the appsink pull below, where
+                    // `sink.is_eos()` is authoritative for the CURRENT
+                    // position. Handling the bus message here would let a
+                    // stale EOS (posted before a flushing seek) mark a
+                    // resumed pipeline ended again.
                     _ => {}
                 }
             }
@@ -878,8 +977,20 @@ fn preview_reader_loop(
                 break;
             }
             if sink.is_eos() {
+                // Hold instead of exiting: a flushing seek on this same
+                // pipeline can resume production. Park on the revive gate
+                // until `seek` clears `ended` (or the window closes), so an
+                // ended window is reusable rather than permanently dead.
                 ended.store(true, Ordering::Release);
-                break;
+                let mut gate = resume.0.lock().unwrap();
+                while ended.load(Ordering::Acquire)
+                    && !shutdown.load(Ordering::Acquire)
+                    && !dead.load(Ordering::Acquire)
+                {
+                    let (next, _) = resume.1.wait_timeout(gate, PULL_TIMEOUT).unwrap();
+                    gate = next;
+                }
+                drop(gate);
             }
             continue;
         };
@@ -1068,6 +1179,12 @@ pub struct GStreamerVideoProvider {
     frame_index: AtomicU64,
     live_tick: AtomicU64,
     restarts: AtomicU64,
+    /// Last source time this provider was asked for (any consumer): the
+    /// baseline for detecting a replay jump (measurement-free heuristic).
+    last_peek_ms: Mutex<f64>,
+    /// Sticky: a replay jump was observed, so served frames are retained in
+    /// the bounded memo even without an armed loop range.
+    retain_repeats: AtomicBool,
 }
 
 impl GStreamerVideoProvider {
@@ -1100,6 +1217,8 @@ impl GStreamerVideoProvider {
             frame_index: AtomicU64::new(0),
             live_tick: AtomicU64::new(0),
             restarts: AtomicU64::new(0),
+            last_peek_ms: Mutex::new(f64::NEG_INFINITY),
+            retain_repeats: AtomicBool::new(false),
         })
     }
 
@@ -1139,11 +1258,35 @@ impl GStreamerVideoProvider {
 
     /// True when a peek-served frame at `time_ms` belongs to the armed loop
     /// and is therefore guaranteed to be requested again after the wrap.
+    /// True when a peek-served frame should be retained in the bounded memo.
+    ///
+    /// Retention used to require an armed loop range because only a loop
+    /// guaranteed the frame would be requested again. A backward jump is the
+    /// same guarantee for ordinary playback: the source range is being
+    /// replayed (clip replay, loop wrap, scrub back), so retaining what fits
+    /// the existing byte budget turns those requests into memo hits instead of
+    /// pipeline rebuilds. Monotonic playback keeps the old behaviour (no
+    /// retention), so the copy cost is not paid where reuse cannot happen.
     fn peek_should_memoize(&self, time_ms: f64) -> bool {
+        let previous = {
+            let mut slot = self.last_peek_ms.lock().unwrap();
+            let previous = *slot;
+            *slot = time_ms;
+            previous
+        };
+        if is_replay_jump(previous, time_ms) {
+            self.retain_repeats.store(true, Ordering::Relaxed);
+        }
         in_loop_range(*self.loop_range_ms.lock().unwrap(), time_ms)
+            || self.retain_repeats.load(Ordering::Relaxed)
     }
 
-    fn memoize(&self, time_ms: f64, frame: VideoFrame) {
+    /// Retain `frame` for `time_ms` if the bounded memo has room.
+    ///
+    /// Takes a reference and clones only AFTER the admission checks: the old
+    /// by-value signature forced every caller to copy the RGBA payload even
+    /// when the frame could never be admitted.
+    fn memoize(&self, time_ms: f64, frame: &VideoFrame) {
         let key = self.frame_index_ms(time_ms);
         let bytes = frame.data.len();
         let mut map = self.memo.lock().unwrap();
@@ -1160,7 +1303,7 @@ impl GStreamerVideoProvider {
         ) {
             return;
         }
-        map.insert(key, frame);
+        map.insert(key, frame.clone());
         let total = self.memo_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
         self.memo_accounting.set(total as u64);
     }
@@ -1188,6 +1331,15 @@ impl GStreamerVideoProvider {
     fn reposition(&self, consumer: &str, target_ms: f64) -> Result<()> {
         let target_ms = target_ms.max(0.0);
         let (width, height) = self.preview_dims();
+        // Measurement only: per-rebuild cost attribution. `close_us` is the
+        // teardown of a recycled window, `build_us` the new pipeline's
+        // construction/startup; both are reported with the prior window state
+        // so a rebuild is never inferred from producer age alone.
+        let mut close_us: u64 = 0;
+        let mut prior_ended = false;
+        let mut prior_dead = false;
+        let mut prior_insufficient = false;
+        let mut victim_index: Option<usize> = None;
 
         let mut windows = self.windows.lock().unwrap();
         let owned = windows
@@ -1198,16 +1350,30 @@ impl GStreamerVideoProvider {
         if let Some(index) = owned {
             let window = Arc::clone(&windows[index]);
             let insufficient = window.output_is_insufficient((width, height));
-            let must_rebuild = window.ended.load(Ordering::Acquire)
-                || window.dead.load(Ordering::Acquire)
-                || insufficient;
+            let ended = window.ended.load(Ordering::Acquire);
+            // An ENDED window is no longer rebuilt: its reader parks at EOS
+            // and a flushing seek on the same pipeline revives it (the seek
+            // clears `ended` under the revive gate). Only a dead pipeline or
+            // one negotiated below the requested size needs a new one.
+            let must_rebuild = window.dead.load(Ordering::Acquire) || insufficient;
             if !must_rebuild {
                 drop(windows);
                 let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
                 window.seek(target_ms, epoch)?;
                 self.restarts.fetch_add(1, Ordering::Relaxed);
+                if ended {
+                    tracing::info!(
+                        target: "ner_decoder",
+                        consumer = consumer,
+                        target_ms = target_ms,
+                        "window.resumed-after-eos",
+                    );
+                }
                 return Ok(());
             }
+            prior_ended = ended;
+            prior_dead = window.dead.load(Ordering::Acquire);
+            prior_insufficient = insufficient;
             // D5: EOS ends the reader thread, so an in-place seek cannot
             // resume frame delivery. Replace the session instead of seeking a
             // pipeline that will never produce another frame.
@@ -1224,33 +1390,56 @@ impl GStreamerVideoProvider {
             }
             windows.remove(index);
             drop(windows);
+            let close_t0 = Instant::now();
             window.close();
+            close_us = close_us.saturating_add(close_t0.elapsed().as_micros() as u64);
             self.recycled_windows.fetch_add(1, Ordering::Relaxed);
             windows = self.windows.lock().unwrap();
         }
         let mut victim = None;
         if windows.len() < MAX_WINDOWS {
             // No victim needed; a new window will be appended.
-        } else if let Some(index) = windows
-            .iter()
-            .position(|window| window.queue.served_count.load(Ordering::Relaxed) == 0)
-        {
-            victim = Some(index);
-            self.recycled_windows.fetch_add(1, Ordering::Relaxed);
         } else {
-            self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
-            return Err(anyhow!(
-                "decoder-cursor-capacity-exhausted: {MAX_WINDOWS} live source windows are open; request for {target_ms:.1} ms was DEFERRED"
-            ));
+            // At capacity. An ended/dead window can never produce again, so it
+            // is recycled ahead of a never-served one; only when every window
+            // is live AND has served is the request deferred (stealing a
+            // working cursor would starve its consumer instead).
+            let states: Vec<(bool, bool, u64)> = windows
+                .iter()
+                .map(|window| {
+                    (
+                        window.ended.load(Ordering::Acquire),
+                        window.dead.load(Ordering::Acquire),
+                        window.queue.served_count.load(Ordering::Relaxed),
+                    )
+                })
+                .collect();
+            match choose_window_victim(&states) {
+                Some(index) => victim = Some(index),
+                None => {
+                    self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
+                    return Err(anyhow!(
+                        "decoder-cursor-capacity-exhausted: {MAX_WINDOWS} live source windows are open; request for {target_ms:.1} ms was DEFERRED"
+                    ));
+                }
+            }
         }
         if let Some(index) = victim {
+            victim_index = Some(index);
             let window = windows.remove(index);
+            prior_ended = window.ended.load(Ordering::Acquire);
+            prior_dead = window.dead.load(Ordering::Acquire);
+            prior_insufficient = window.output_is_insufficient((width, height));
             drop(windows);
+            let close_t0 = Instant::now();
             window.close();
+            close_us = close_us.saturating_add(close_t0.elapsed().as_micros() as u64);
+            self.recycled_windows.fetch_add(1, Ordering::Relaxed);
             windows = self.windows.lock().unwrap();
         }
 
         let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
+        let build_t0 = Instant::now();
         let window = Arc::new(build_window(
             &self.path,
             width,
@@ -1260,8 +1449,21 @@ impl GStreamerVideoProvider {
             epoch,
             self.fps,
         )?);
+        let build_us = build_t0.elapsed().as_micros() as u64;
         self.restarts.fetch_add(1, Ordering::Relaxed);
         windows.push(window);
+        tracing::info!(
+            target: "ner_decoder",
+            consumer = consumer,
+            target_ms = target_ms,
+            prior_ended = prior_ended,
+            prior_dead = prior_dead,
+            prior_insufficient = prior_insufficient,
+            victim = ?victim_index,
+            close_us = close_us,
+            build_us = build_us,
+            "window.rebuild",
+        );
         Ok(())
     }
 
@@ -1274,9 +1476,17 @@ impl GStreamerVideoProvider {
                 // requested geometry is NOT good enough: serving it would
                 // upscale a stale frame for the rest of the session.
                 && !window.output_is_insufficient(requested)
-                && window
-                    .queue
-                    .covers(target_ms, fd, *window.first_ms.lock().unwrap())
+                // An ended window with an empty queue can never produce
+                // again; `covers` alone would keep it (empty is not
+                // overshoot) and the request would starve until the target
+                // moved backwards.
+                && window_covers_request(
+                    window.ended.load(Ordering::Acquire),
+                    window.queue.oldest_buffered_ms().is_none(),
+                    window
+                        .queue
+                        .covers(target_ms, fd, *window.first_ms.lock().unwrap()),
+                )
             {
                 return Ok(());
             }
@@ -1319,9 +1529,23 @@ impl FrameProvider for GStreamerVideoProvider {
     }
 
     fn set_decode_config(&self, config: PreviewDecodeConfig) {
-        // Matches the existing FFmpeg contract: a mutex write only. Already
-        // open pipelines keep their negotiated caps until the next spawn.
-        *self.decode_config.lock().unwrap() = config;
+        // Matches the existing FFmpeg contract: the pipelines read this under
+        // a mutex, and already-open pipelines keep their negotiated caps until
+        // the next spawn. The memo is different: its identity includes the
+        // output size, so frames decoded for the old preview geometry must
+        // never be served for the new one.
+        let changed = {
+            let mut slot = self.decode_config.lock().unwrap();
+            if *slot == config {
+                false
+            } else {
+                *slot = config;
+                true
+            }
+        };
+        if changed {
+            self.clear_memo();
+        }
     }
 
     fn decode_config(&self) -> PreviewDecodeConfig {
@@ -1377,7 +1601,7 @@ impl FrameProvider for GStreamerVideoProvider {
                 .queue
                 .take_for("", window.epoch.load(Ordering::Acquire), time_ms, fd, false)
             {
-                self.memoize(time_ms, frame.clone());
+                self.memoize(time_ms, &frame);
                 return Ok(frame);
             }
             if Instant::now() >= deadline {
@@ -1426,7 +1650,7 @@ impl FrameProvider for GStreamerVideoProvider {
             // `get_frame` keys its memo the same way, so the post-wrap hit is
             // the same frame this tick shows — not an approximation.
             if self.peek_should_memoize(time_ms) {
-                self.memoize(time_ms, frame.clone());
+                self.memoize(time_ms, frame);
             }
             self.try_hits.fetch_add(1, Ordering::Relaxed);
         } else {
@@ -1587,7 +1811,7 @@ impl FrameProvider for GStreamerVideoProvider {
                 frame_duration,
                 false,
             ) {
-                self.memoize(source_ms, frame.clone());
+                self.memoize(source_ms, &frame);
                 return Ok(frame);
             }
             if Instant::now() >= deadline {
@@ -1750,6 +1974,17 @@ mod tests {
         // A measured VFR gap widens it to the full observed gap.
         queue.observed_interval_ms.store(100, Ordering::Relaxed);
         assert!((queue.stale_age_bound(40.0) - 100.0).abs() < 1e-9);
+    }
+
+    // ── Replay detection: a large backward jump arms retention, jitter does
+    //    not, and a forward move never does.
+    #[test]
+    fn replay_jump_detects_replays_not_consumer_jitter() {
+        assert!(is_replay_jump(2_000.0, 0.0), "clip replay is a replay");
+        assert!(is_replay_jump(2_000.0, 1_600.0), "400 ms back is a replay");
+        assert!(!is_replay_jump(1_600.0, 2_000.0), "forward is not a replay");
+        assert!(!is_replay_jump(500.0, 400.0), "100 ms back is inter-consumer jitter");
+        assert!(!is_replay_jump(0.0, 0.0), "no movement is not a replay");
     }
 
     // ── Loop-boundary retention: the armed SOURCE range is half-open ─────
@@ -1963,6 +2198,66 @@ mod tests {
             "a just-seeked empty window stays covered"
         );
         assert!(queue.oldest_buffered_ms().is_none());
+    }
+
+    // ── Window recycling at capacity: an ended/dead window can never produce
+    //    again and must be recycled before a working cursor is touched.
+    #[test]
+    fn capacity_recycles_an_ended_window_before_a_never_served_one() {
+        // The ended window HAS served (rank 0) and still wins over a live
+        // window that never served (rank 1): the ended one cannot produce.
+        let windows = [(false, false, 0), (true, false, 40)];
+        assert_eq!(choose_window_victim(&windows), Some(1));
+    }
+
+    #[test]
+    fn capacity_recycles_a_never_served_window_before_a_serving_one() {
+        let windows = [(false, false, 12), (false, false, 0)];
+        assert_eq!(choose_window_victim(&windows), Some(1));
+    }
+
+    #[test]
+    fn capacity_defers_when_every_window_is_live_and_has_served() {
+        let windows = [(false, false, 5), (false, false, 9)];
+        assert_eq!(
+            choose_window_victim(&windows),
+            None,
+            "stealing a working cursor would starve its consumer; defer instead"
+        );
+    }
+
+    #[test]
+    fn capacity_recycles_a_dead_window_first_and_is_deterministic() {
+        let windows = [(false, false, 0), (false, true, 3)];
+        assert_eq!(choose_window_victim(&windows), Some(1));
+        // Equal ranks keep the earliest index.
+        assert_eq!(
+            choose_window_victim(&[(true, false, 1), (true, false, 2)]),
+            Some(0)
+        );
+        assert_eq!(choose_window_victim(&[]), None);
+    }
+
+    // ── Ended-window coverage: an ended EMPTY window can never refill, so it
+    //    must be repositioned instead of being treated as covering.
+    #[test]
+    fn an_ended_empty_window_is_never_covering() {
+        assert!(
+            window_covers_request(false, true, true),
+            "a just-seeked live window stays covered (no restart storm)"
+        );
+        assert!(
+            !window_covers_request(true, true, true),
+            "an ended window with an empty queue can never produce again"
+        );
+        assert!(
+            window_covers_request(true, false, true),
+            "the ended window's buffered tail still covers"
+        );
+        assert!(
+            !window_covers_request(false, false, false),
+            "a range miss repositions regardless"
+        );
     }
 
     // ── Peer alias keys: one provider is one cursor, registered under every

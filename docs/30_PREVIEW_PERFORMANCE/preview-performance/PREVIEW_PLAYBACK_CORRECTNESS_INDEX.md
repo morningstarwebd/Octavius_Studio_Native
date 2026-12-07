@@ -42,7 +42,7 @@ performance improvement is claimed, and nothing is committed.
 
 - [`docs/production/playback/`](../../production/playback/) — the earlier **Phase 0 instrumentation**
   workstream. This slice does not re-do it and does not claim it.
-- `SMOOTH_PREVIEW_IMPLEMENTATION_PLAN.md` (repo root) — the original, less conservative plan that the
+- [`docs/SMOOTH_PREVIEW_IMPLEMENTATION_PLAN.md`](../../SMOOTH_PREVIEW_IMPLEMENTATION_PLAN.md) (docs folder) — the original, less conservative plan that the
   revised plan supersedes.
 
 ## Key facts at a glance

@@ -9,7 +9,8 @@ import { CAPTION_COPY, friendlyCaptionError } from "@/features/editor/captions/c
 import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
 import { DEFAULT_CAPTION_SCALE } from "@/features/editor/constants/constants";
 import { loadFonts } from "@/features/editor/utils/fonts";
-import { engineStore, createTrack, nanoid, type Clip, type EditorCommand } from "@/features/editor/engine/engine-core";
+import { createCaptionClip } from "@/features/editor/captions/caption-clip-factory";
+import { engineStore, createTrack, nanoid, type EditorCommand } from "@/features/editor/engine/engine-core";
 import { dispatchEditorCommand, dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 import { addTrack, addClip, setSelection } from "@/features/editor/engine/commands";
 import { selectTracksByGroup } from "@/features/editor/engine/selectors";
@@ -142,41 +143,23 @@ export function useAutoCaption() {
 					timingConfidence: w.timingConfidence,
 				}));
 
-				const clip: Clip = {
+				const clip = createCaptionClip({
 					id,
-					type: "caption",
 					trackId: track.id,
 					name: "Caption",
-					display: { from: displayStart, to: displayEnd },
-					trim: { from: 0, to: displayEnd - displayStart },
-					transform: {
-						x: 0, y: 0, scaleX: DEFAULT_CAPTION_SCALE, scaleY: DEFAULT_CAPTION_SCALE,
-						rotate: 0, opacity: 1, flipX: false, flipY: false, anchorX: 0.5, anchorY: 0.5,
-					},
-					details: {
-						text: captionItem.text,
-						fontSize: fontInfo.fontSize,
-						fontFamily: fontInfo.fontFamily,
-						fontUrl: fontInfo.fontUrl,
-						textAlign: "center",
-						words,
-						appearedColor: "#FFFFFF",
-						activeColor: "#A0D83E",
-						activeFillColor: "transparent",
-						color: "#FFFFFF",
-						borderColor: "#000000",
-						borderWidth: 2,
-					},
-					appliedEffects: [],
-					effectIds: [],
-					keyframeIds: [],
+					from: displayStart,
+					to: displayEnd,
+					text: captionItem.text,
+					words,
+					style: fontInfo,
+					scale: DEFAULT_CAPTION_SCALE,
 					metadata: {
 						sourceUrl: file.name,
 						parentId: parentClipId,
 						words,
 						generatedCaptionFor: { sourceName: file.name },
 					},
-				};
+				});
 				createCmds.push(addClip(clip, track.id));
 				clipIds.push(id);
 			}

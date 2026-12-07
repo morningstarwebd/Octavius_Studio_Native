@@ -35,7 +35,7 @@ import { AudioGraphMount } from "./panels/audio-graph-mount";
 import PanelAnimationLayer from "./panels/panel-animation-layer";
 import { BrowserAgentWindow } from "@/features/browser-agent";
 
-import { validateProjectLumetri, saveProjectToStorage, loadProjectFromStorage, PROJECT_SAVE_DEBOUNCE_MS } from "./layout/editor-storage";
+import { validateProjectLumetri, saveProjectToStorage, loadProjectFromStorage, commitPendingSave, PROJECT_SAVE_DEBOUNCE_MS } from "./layout/editor-storage";
 import { FullscreenProvider, usePanelSelection } from "./layout/editor-context";
 import { GENIE_STYLE, useMinSizePx } from "./layout/genie-panel";
 import { ResizablePanelWrapper } from "./layout/resizable-panel-wrapper";
@@ -219,10 +219,9 @@ function EditorShell() {
 
 		const commitSave = () => {
 			firstPendingTime = 0;
-			if (pendingState) {
-				saveProjectToStorage(pendingState);
-				pendingState = null;
-			}
+			// A failed save keeps the edit pending so the next change, idle
+			// flush or pagehide retries it instead of silently losing it.
+			pendingState = commitPendingSave(pendingState, saveProjectToStorage);
 		};
 
 		const flushDeferred = () => {

@@ -222,7 +222,7 @@ pub(crate) fn publish_refs_transitions_on_path(
     // of interleaving durable refs state during one. Real transactions are gated
     // by `begin` already; this is the backstop for pseudo-transactions.
     if tx_id.starts_with("untracked_") {
-        crate::transaction::TransactionManager::check_recovery_required(repo_root)?;
+        crate::transaction::TransactionManager::check_no_unresolved_transaction(repo_root)?;
     }
     // 1. verify the freshly-loaded manifest against the durable before-image.
     let old_generation = before.generation;

@@ -11,6 +11,7 @@ import {
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectSelection } from "../../engine/selectors";
 import { PresetPicker } from "./preset-picker";
+import { templates } from "../../data/caption-templates";
 
 interface PresetTextProps {
   trackItem: any;
@@ -88,9 +89,8 @@ const PresetCaptionContent = ({
     }
 
     const currentGroupItems = groupedCaptions[sourceUrl];
-    const captionItemIds = currentGroupItems?.map((item: any) => item.id);
-    setCaptionItemIds(captionItemIds);
-    setCaptionsData(currentGroupItems);
+    setCaptionItemIds((currentGroupItems ?? []).map((item: any) => item.id));
+    setCaptionsData(currentGroupItems ?? []);
   }, [activeClip, selection, allClips, trackItem]);
 
   const handlePresetClick = (
@@ -100,6 +100,15 @@ const PresetCaptionContent = ({
   ) => {
     applyPreset(preset, captionItemIds, captionsData);
   };
+
+  // The trigger used to say "None" forever, even after a template was applied.
+  // Read the persisted marker instead of guessing from the style.
+  const appliedTemplateId = trackItem?.details?.appliedTemplateId as
+    | string
+    | undefined;
+  const appliedTemplateName = appliedTemplateId
+    ? (templates.find((t) => t.id === appliedTemplateId)?.name ?? appliedTemplateId)
+    : "None";
 
   return (
     <div className="flex gap-2 py-0 flex-col lg:flex-row">
@@ -114,7 +123,7 @@ const PresetCaptionContent = ({
             onClick={() => setFloatingControl("caption-preset-picker")}
           >
             <div className="w-full text-left">
-              <p className="truncate">None</p>
+              <p className="truncate">{appliedTemplateName}</p>
             </div>
             <ChevronDown className="text-muted-foreground" size={14} />
           </Button>

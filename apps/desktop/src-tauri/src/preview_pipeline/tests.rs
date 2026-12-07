@@ -973,6 +973,152 @@
         assert!(cache.is_fresh());
     }
 
+    fn reuse_test_snapshot(revision: u64) -> RenderSnapshot {
+        let project = Arc::new(octavius_core::model::create_empty_project(""));
+        RenderSnapshot {
+            revision,
+            complete: true,
+            state: Arc::new(octavius_playback::scene::project_to_state(&project)),
+            project,
+            required_sources: vec![],
+            providers: Arc::new(Default::default()),
+            font_store: Arc::new(FontStore::new()),
+            font_key: vec![],
+        }
+    }
+
+    /// Reuse is exact-key only: the same (generation, revision) hits and
+    /// serves the SAME snapshot object (pixel-identical by construction),
+    /// while a move of EITHER component misses. A miss is not an error: the
+    /// loop falls back to the authoritative cache.
+    #[test]
+    fn snapshot_reuse_hits_only_for_the_exact_generation_and_revision() {
+        let mut reuse = SnapshotReuse::new();
+        let snap = Arc::new(reuse_test_snapshot(7));
+        let epoch = SnapshotEpoch {
+            generation: 3,
+            revision: 7,
+        };
+        reuse.store(epoch, Arc::clone(&snap));
+        let hit = reuse.get(epoch).expect("the stored era must hit");
+        assert!(
+            Arc::ptr_eq(&hit, &snap),
+            "a hit must serve the exact immutable snapshot, never a rebuild"
+        );
+        assert!(
+            reuse
+                .get(SnapshotEpoch {
+                    generation: 4,
+                    revision: 7,
+                })
+                .is_none(),
+            "a generation move must miss even at the same revision"
+        );
+        assert!(
+            reuse
+                .get(SnapshotEpoch {
+                    generation: 3,
+                    revision: 8,
+                })
+                .is_none(),
+            "a revision move must miss even at the same generation"
+        );
+    }
+
+    /// Stale-while-revalidate must not be laundered into a newer era: a
+    /// snapshot stored while the loop's epoch was already newer stays
+    /// reusable only under its OWN revision.
+    #[test]
+    fn snapshot_reuse_never_relabels_a_stale_snapshot() {
+        let mut reuse = SnapshotReuse::new();
+        let stale = Arc::new(reuse_test_snapshot(6));
+        let loop_epoch = SnapshotEpoch {
+            generation: 2,
+            revision: 7,
+        };
+        reuse.store(loop_epoch, Arc::clone(&stale));
+        assert!(
+            reuse.get(loop_epoch).is_none(),
+            "a revision-6 snapshot must never be served as revision 7"
+        );
+        assert!(
+            reuse
+                .get(SnapshotEpoch {
+                    generation: 2,
+                    revision: 6,
+                })
+                .is_some(),
+            "it remains reusable under the revision it actually is"
+        );
+    }
+
+    /// Storing a new era replaces the old entry: an old key cannot hit after
+    /// the loop has moved on.
+    #[test]
+    fn snapshot_reuse_store_replaces_the_previous_era() {
+        let mut reuse = SnapshotReuse::new();
+        let first = SnapshotEpoch {
+            generation: 1,
+            revision: 1,
+        };
+        let second = SnapshotEpoch {
+            generation: 2,
+            revision: 1,
+        };
+        reuse.store(first, Arc::new(reuse_test_snapshot(1)));
+        reuse.store(second, Arc::new(reuse_test_snapshot(1)));
+        assert!(reuse.get(first).is_none(), "the superseded era must miss");
+        assert!(reuse.get(second).is_some());
+    }
+
+    /// Explicit invalidation drops the entry even when the key is unchanged.
+    #[test]
+    fn snapshot_reuse_invalidate_forces_a_miss() {
+        let mut reuse = SnapshotReuse::new();
+        let epoch = SnapshotEpoch {
+            generation: 1,
+            revision: 1,
+        };
+        reuse.store(epoch, Arc::new(reuse_test_snapshot(1)));
+        assert!(reuse.get(epoch).is_some());
+        reuse.invalidate();
+        assert!(
+            reuse.get(epoch).is_none(),
+            "an invalidated entry must not be served for the same era"
+        );
+    }
+
+    /// Acceptance tie-in: a hit at the cache's current revision is never a
+    /// stale serve, and once the cache is invalidated the slot misses rather
+    /// than masking the stale serve the loop's counter reports.
+    #[test]
+    fn snapshot_reuse_hit_cannot_mask_a_stale_serve() {
+        let cache = SnapshotCache::new();
+        cache.publish(reuse_test_snapshot(0));
+        let mut reuse = SnapshotReuse::new();
+        let epoch = SnapshotEpoch {
+            generation: 1,
+            revision: cache.revision(),
+        };
+        reuse.store(epoch, cache.current().expect("published"));
+        let served = reuse.get(epoch).expect("hit at the current era");
+        assert!(!snapshot_is_stale(&served, cache.revision()));
+        cache.invalidate();
+        assert!(
+            reuse
+                .get(SnapshotEpoch {
+                    generation: 1,
+                    revision: cache.revision(),
+                })
+                .is_none(),
+            "invalidation must miss, not reuse"
+        );
+        assert!(
+            snapshot_is_stale(&served, cache.revision()),
+            "the previously served snapshot is now stale by the loop's predicate"
+        );
+    }
+
     /// PHASE 1: only one caller may own a full snapshot build. The rebuilder
     /// thread and a render request see the same stale revision at startup;
     /// without the claim each launches a full-budget media/font rebuild

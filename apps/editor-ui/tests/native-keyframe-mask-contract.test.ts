@@ -134,3 +134,23 @@ test("keyframe store per-op functions mirror natively (no silent local-only edit
 		"use-keyframe-store must keep the whole-track path for handle/preset edits",
 	);
 });
+
+test("K1: per-key mirrors pair with a local-only whole-track leg", () => {
+	// One edit must reach the native store once. Per-key ops mirror through
+	// the per-key endpoints, so their whole-track dispatch must stay local;
+	// only handle/preset ops (no per-key endpoint) cross via the facade.
+	const src = readFileSync(KF_STORE_SRC, "utf8");
+	const localOnly = src.match(/syncToEngine\(clipId, property, true\)/g) ?? [];
+	const perKeyMirrors = src.match(/mirrorKeyframeOp\("/g) ?? [];
+	assert.equal(localOnly.length, 5, "five per-key ops must keep the local-only leg");
+	assert.equal(
+		perKeyMirrors.length,
+		localOnly.length,
+		"every per-key native mirror needs a local-only whole-track leg (no double native write)",
+	);
+	assert.equal(
+		/syncToEngine\(clipId, property\);\s*\n\s*(?:const \w+ = )?[^\n]*\n?\s*mirrorKeyframeOp\(/.test(src),
+		false,
+		"a per-key mirror must not follow a facade whole-track dispatch",
+	);
+});

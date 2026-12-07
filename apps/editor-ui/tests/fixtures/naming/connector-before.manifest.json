@@ -1,0 +1,131 @@
+{
+  "connector": {
+    "schema": "connector.manifest/1",
+    "generatedAt": "2026-01-01T00:00:00.000Z",
+    "generatedBy": "octavius-connector@0.1.0",
+    "snapshotId": "proj_naming_fixture",
+    "snapshotVersion": 2
+  },
+  "timeline": {
+    "projectId": "proj_naming_fixture",
+    "name": "Naming Independence Fixture",
+    "fps": 30,
+    "width": 1280,
+    "height": 720,
+    "durationMs": 4000,
+    "totalFrames": 120
+  },
+  "media": [
+    {
+      "mediaId": "sha256:fixture-a",
+      "filename": "clip.mp4",
+      "packagePath": "media/a016b40a_clip.mp4"
+    },
+    {
+      "mediaId": "sha256:fixture-b",
+      "filename": "clip.mp4",
+      "packagePath": "media/a016b40b_clip.mp4"
+    },
+    {
+      "mediaId": "sha256:fixture-audio",
+      "filename": "audio.wav",
+      "packagePath": "media/8e6052ff_audio.wav"
+    }
+  ],
+  "bakes": [
+    {
+      "bakeId": "R-001",
+      "bakeType": "CLIP_BAKE",
+      "clipIds": [
+        "clip_renamed",
+        "clip_text"
+      ],
+      "transitionIds": [],
+      "windowMs": [
+        0,
+        2000
+      ],
+      "handles": 24,
+      "alpha": true,
+      "file": "baked/R-001.mov",
+      "reasons": [
+        "unsupported_effect:lumetri-color",
+        "text_no_xmeml_equivalent"
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "canonicalId": "clip_renamed",
+      "kind": "clip",
+      "transfer": "BAKE",
+      "bakeType": "CLIP_BAKE",
+      "reason": "unsupported_effect:lumetri-color",
+      "detail": "Clip \"Clip A\" has unsupported effects (lumetri-color) — baked",
+      "target": "premiere",
+      "mediaId": "sha256:fixture-a",
+      "bakeId": "R-001"
+    },
+    {
+      "canonicalId": "clip_blur",
+      "kind": "clip",
+      "transfer": "TRANSLATE",
+      "reason": "translatable_effect",
+      "detail": "Clip \"Clip B\" — translated via Motion/effect filters",
+      "target": "premiere",
+      "mediaId": "sha256:fixture-b"
+    },
+    {
+      "canonicalId": "clip_audio",
+      "kind": "clip",
+      "transfer": "TRANSLATE",
+      "reason": "translatable_effect",
+      "detail": "Clip \"Audio A\" — translated via Motion/effect filters",
+      "target": "premiere",
+      "mediaId": "sha256:fixture-audio"
+    },
+    {
+      "canonicalId": "clip_text",
+      "kind": "clip",
+      "transfer": "BAKE",
+      "bakeType": "CLIP_BAKE",
+      "reason": "text_no_xmeml_equivalent",
+      "detail": "text \"Text A\" has no xmeml equivalent — rendered as alpha MOV",
+      "target": "premiere",
+      "bakeId": "R-001"
+    },
+    {
+      "canonicalId": "tr_1",
+      "kind": "transition",
+      "transfer": "TRANSLATE",
+      "reason": "translatable_transition:dissolve",
+      "detail": "Transition \"cross-dissolve\" (dissolve) — Cross Dissolve in xmeml",
+      "target": "premiere"
+    }
+  ],
+  "text": [
+    {
+      "clipId": "clip_text",
+      "clipType": "text",
+      "representation": "baked",
+      "bakeId": "R-001"
+    }
+  ],
+  "warnings": [],
+  "summary": {
+    "total": 5,
+    "native": 0,
+    "translate": 3,
+    "baked": 2,
+    "manual": 0
+  },
+  "imports": {},
+  "exports": {
+    "premiere": {
+      "generatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    "resolve": {
+      "generatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  }
+}

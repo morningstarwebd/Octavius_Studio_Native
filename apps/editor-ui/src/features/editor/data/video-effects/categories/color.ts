@@ -235,7 +235,7 @@ export const COLOR_BALANCE: VideoEffectDef = {
 export const LUMETRI_COLOR: VideoEffectDef = {
   id: "cc-lumetri",
   kind: "lumetri-color",
-  name: "Lumetri Color",
+  name: "Color Grading",
   category: "color-correction",
   description: "Professional color grading suite with Basic Correction, Creative looks, Curves, Color Wheels, HSL Secondary, and Vignette.",
   controls: [

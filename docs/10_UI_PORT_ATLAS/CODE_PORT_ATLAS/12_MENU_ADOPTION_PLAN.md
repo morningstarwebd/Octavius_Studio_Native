@@ -160,8 +160,8 @@ Shared R UX (from `menu-bar.tsx:88-207`): disabled rows render at 40% opacity wi
 | 16 | `Make Offline` | — | D | — | F-only → adopt |
 | 17 | `Import…` | `Ctrl+I` | W | Opens hidden media file input → `handleFileUpload`. | `Import… Cmd+I` |
 | 18 | `Import Recent File` | — | D | — | — |
-| 19 | `Search Adobe Stock` | — | D | — | OOS (stock integration absent) |
-| 20 | `Export ▸` | — | submenu | `Media… Ctrl+M` W → export; `Export Workspace…` W → `/export`; `Send to Adobe Media Encoder` D; `Captions` D; `EDL` D; `OMF` D; `AAF` D; `Final Cut Pro XML` D; separator; `Octavius → Premiere Pro…` W; `Octavius → DaVinci Resolve…` W. | F `Export ▸` has 11 real items (below) |
+| 19 | `Search Adobe Stock` | — | D | — | REMOVED - dead placeholder, no handler |
+| 20 | `Export ▸` | — | submenu | `Media… Ctrl+M` W → export; `Export Workspace…` W → `/export`; `Captions` D; `EDL` D; `OMF` D; `AAF` D; `Final Cut Pro XML` D; separator; `Octavius → Premiere Pro…` W; `Octavius → DaVinci Resolve…` W. | F `Export ▸` has 11 real items (below) |
 | 21 | `Get Media File Properties` | — | D | — | F-only → adopt |
 | 22 | `Project Settings` | — | D | — | F-only → adopt |
 | 23 | `Production Settings` | — | D | — | — |
@@ -502,7 +502,7 @@ Portal/menu primitive (or typed overlay) for the 9 dropdowns and nested submenus
 7. Files stay ≤320 lines; extract typed modules rather than growing render files.
 
 ### 7.2 Explicitly not adopted (keep as documented stubs)
-Stock search, Production/Team Project, Adobe Media Encoder bridge, MOGRT install/export, freeform project canvas, timecode panel rows, voice-over settings, multicam record/switcher, render-file management until the render cache exists, effect/DSP donor re-adoption (`ADOPTION_MATRIX.md:75-81`), VCS, connectors beyond Premiere/Resolve exports (OOS), recording internals, export-runner internals.
+Stock search, Production/Team Project, MOGRT install/export, freeform project canvas, timecode panel rows, voice-over settings, multicam record/switcher, render-file management until the render cache exists, effect/DSP donor re-adoption (`ADOPTION_MATRIX.md:75-81`), VCS, connectors beyond Premiere/Resolve exports (OOS), recording internals, export-runner internals.
 
 ---
 

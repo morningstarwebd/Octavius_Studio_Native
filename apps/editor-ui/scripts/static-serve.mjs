@@ -49,6 +49,10 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`static-serve: ${root} -> http://127.0.0.1:${port}`);
+// Bind IPv6 loopback: EonVPNRoutingService squats 127.0.0.1:3000 on this
+// machine, so the IPv4 bind dies with EADDRINUSE and the webview gets
+// ERR_EMPTY_RESPONSE. `localhost` resolves ::1 first (Tauri devUrl), and
+// nothing else claims ::1:3000.
+server.listen(port, '::1', () => {
+  console.log(`static-serve: ${root} -> http://[::1]:${port}`);
 });

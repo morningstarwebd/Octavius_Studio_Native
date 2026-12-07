@@ -155,7 +155,16 @@ fn active_transaction_pins_pre_transaction_commit() {
 
     let tx = TransactionManager::begin(&engine.repo, TransactionType::SaveVersion, json!({}), None).unwrap();
 
-    engine.rollback_branch(&main, &_v1.commit_id).unwrap();
+    // Simulate an out-of-band refs move (what a concurrent writer or crash can
+    // leave) directly at the manifest layer: the mutation gate now correctly
+    // refuses a second engine operation while `tx` is pending.
+    {
+        let mut manifest =
+            octavius_vcs::repository::refs_manifest::RefsManifest::load(&engine.repo.root).unwrap();
+        manifest.branches.insert(main.clone(), Some(_v1.commit_id.clone()));
+        manifest.generation += 1;
+        manifest.save(&engine.repo.root, None).unwrap();
+    }
     clear_safety_refs(dir.path());
 
     let report = VcsMaintenance::garbage_collect(&engine.repo, Duration::from_secs(0), false).unwrap();

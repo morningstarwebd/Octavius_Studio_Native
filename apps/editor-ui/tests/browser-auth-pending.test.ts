@@ -84,7 +84,7 @@ test("one question per run, so a CAPTCHA on every re-perceive does not stack up"
 	// model retrying three times gets three identical questions and no signal that
 	// retrying is what it is doing wrong.
 	assert.match(agentTasks, /if \(getPendingForRun\(runId\)\) return;/);
-	assert.match(pendingTasks, /One live question per run/);
+	assert.match(pendingTasks, /One live question per conversation/);
 });
 
 test("a non-blocking page raises nothing", () => {

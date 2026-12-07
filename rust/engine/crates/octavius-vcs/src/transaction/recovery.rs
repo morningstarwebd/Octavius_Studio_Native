@@ -91,11 +91,33 @@ fn linked_compensation_on_disk(
     if let Some(found) = linked_compensation(all_views, orig_id) {
         return Ok(Some(found.clone()));
     }
-    let all = TransactionManager::scan_all_views(repo_root)?;
-    Ok(all.into_iter().find(|v| {
+    let inventory = TransactionManager::scan_inventory(repo_root)?;
+    if let Some(found) = inventory.views.iter().find(|v| {
         v.intent.kind == TransactionKind::CompensatingRollback
             && v.intent.compensates_txn_id.as_deref() == Some(orig_id)
-    }))
+    }) {
+        return Ok(Some(found.clone()));
+    }
+    // A corrupt entry whose readable intent claims to compensate this
+    // transaction cannot be ignored: creating a second compensation would fork
+    // the rollback. Unrelated corruption must not block this recovery.
+    for corrupt in &inventory.corrupt {
+        if let Some(intent) = &corrupt.intent {
+            if intent.kind == TransactionKind::CompensatingRollback
+                && intent.compensates_txn_id.as_deref() == Some(orig_id)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "Recovery blocked: the compensation transaction '{}' for '{orig_id}' has an \
+                         unreadable journal ({}); repair it before resuming",
+                        intent.id, corrupt.reason
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(None)
 }
 
 impl RecoveryEngine {
