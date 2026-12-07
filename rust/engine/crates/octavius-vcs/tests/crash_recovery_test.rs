@@ -37,16 +37,21 @@ fn test_crash_interruption_and_startup_recovery_fails_closed() {
     )
     .expect("Failed to begin transaction");
 
-    // Manually mutate the branch HEAD to simulate partial write before power loss/crash
-    engine
-        .repo
-        .update_branch_head(
-            &engine.repo.get_head_branch().unwrap().id,
-            "corrupt_in_flight_commit_pointer",
-            "interrupted",
-            Some("interrupted in-flight"),
-        )
-        .expect("Failed to write partial branch state");
+    // Manually mutate the branch HEAD to simulate partial write before power loss/crash.
+    // A real crash is not an API call, and the mutation gate now correctly refuses a
+    // second mutation while this transaction is pending, so the residue is written at
+    // the refs-manifest layer directly.
+    {
+        let branch_id = engine.repo.get_head_branch().unwrap().id;
+        let mut manifest =
+            octavius_vcs::repository::refs_manifest::RefsManifest::load(&engine.repo.root).unwrap();
+        manifest.branches.insert(
+            branch_id,
+            Some("corrupt_in_flight_commit_pointer".to_string()),
+        );
+        manifest.generation += 1;
+        manifest.save(&engine.repo.root, None).expect("Failed to write partial branch state");
+    }
 
     // Verify corrupt in-flight state is present
     assert_eq!(
