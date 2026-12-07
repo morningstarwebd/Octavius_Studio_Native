@@ -119,6 +119,12 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
     // plan refuses falls through to the generic path below with zero
     // behavior change.
     let mut fast_cache = preview_pipeline::FastPathCache::new();
+    // Snapshot reuse slot: the worker reads the snapshot several times per
+    // iteration (geometry, skip list, serve). Keyed by (generation, revision)
+    // so a seek/transport move or a content edit is always a miss, and a hit
+    // serves the exact same immutable `Arc` the cache holds — no re-lock and
+    // no re-clone per read.
+    let mut snapshot_reuse = preview_pipeline::SnapshotReuse::new();
     // Consecutive-issue accounting (diagnostic only): one failed render is
     // benign, but a STREAK with zero publications is the frozen-monitor
     // signature — and every one of these paths used to be silent at info
@@ -308,6 +314,31 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         }
         last_decode_stamp_generation = tick_generation;
         let tick_revision = state.preview_snapshot.revision();
+        // One snapshot read per era: every read below (geometry, skip list,
+        // serve) shares this handle instead of re-locking the cache and
+        // re-cloning the Arc. A miss re-reads the authoritative cache exactly
+        // as before; a generation or revision move is ALWAYS a miss, so a
+        // snapshot can never be served under an identity it was not
+        // validated against. A hit serves the same `Arc`, so pixels are
+        // identical by construction.
+        let snapshot_epoch = preview_pipeline::SnapshotEpoch {
+            generation: tick_generation,
+            revision: tick_revision,
+        };
+        let snapshot_view = match snapshot_reuse.get(snapshot_epoch) {
+            Some(snapshot) => {
+                trace_counter(state.inner(), "render-loop.snapshot-reuse-hit");
+                Some(snapshot)
+            }
+            None => {
+                trace_counter(state.inner(), "render-loop.snapshot-reuse-miss");
+                let current = state.preview_snapshot.current();
+                if let Some(snapshot) = current.as_ref() {
+                    snapshot_reuse.store(snapshot_epoch, Arc::clone(snapshot));
+                }
+                current
+            }
+        };
 
         // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ 1. Resolve the desired frame key (cheap, atomic) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
         let desired = match state.preview_scheduler.desired_index() {
@@ -390,7 +421,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // The EXACT rational rate is the transport's frame grid; the f64
         // projection exists only for the cache-key / legacy compatibility
         // paths that clamp f64. Never quantize a frame with the f64.
-        let (rate, canvas_w, canvas_h, duration_ms) = if let Some(snap) = state.preview_snapshot.current() {
+        let (rate, canvas_w, canvas_h, duration_ms) = if let Some(snap) = snapshot_view.as_ref() {
             let r = octavius_core::selectors::select_frame_rate(&snap.project);
             let (cw, ch) = select_canvas(&snap.project);
             (r, cw, ch, select_duration(&snap.project))
@@ -643,10 +674,9 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                     // Same shared computation as every other delivery path.
                     // A lock-free read of the current snapshot only — never a
                     // rebuild on this hot path; without one, the failure map.
-                    skipped_sources: state
-                        .preview_snapshot
-                        .current()
-                        .map(|s| preview_pipeline::collect_skipped(&s, time_ms))
+                    skipped_sources: snapshot_view
+                        .as_ref()
+                        .map(|s| preview_pipeline::collect_skipped(s, time_ms))
                         .unwrap_or_else(|| state.media.unresolved_sources()),
                 };
                 let control = FrameControl::new(
@@ -776,15 +806,34 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // succeeded ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â still builds inline so the very first frame does not
         // race the rebuilder's settle sleep.
         let snapshot_t0 = std::time::Instant::now();
-        let snapshot_arc = match state.preview_snapshot.current() {
+        let snapshot_arc = match snapshot_view {
             Some(s) => {
-                if s.revision != state.preview_snapshot.revision() || !s.complete {
-                    trace_counter(state.inner(), "render-loop.snapshot-stale-serve");
+                let cache_revision = state.preview_snapshot.revision();
+                if preview_pipeline::snapshot_is_stale(&s, cache_revision) {
+                    // A rebuild may have published since the tick-start read.
+                    // Reuse must never EXTEND a stale serve: prefer the fresh
+                    // snapshot, and only report the stale serve when the cache
+                    // itself has nothing better (same counter growth as the
+                    // pre-reuse loop).
+                    match state.preview_snapshot.current() {
+                        Some(fresh) if !preview_pipeline::snapshot_is_stale(&fresh, cache_revision) => {
+                            snapshot_reuse.store(snapshot_epoch, Arc::clone(&fresh));
+                            fresh
+                        }
+                        _ => {
+                            trace_counter(state.inner(), "render-loop.snapshot-stale-serve");
+                            s
+                        }
+                    }
+                } else {
+                    s
                 }
-                s
             }
             None => match ensure_snapshot(&state) {
-                Some(s) => s,
+                Some(s) => {
+                    snapshot_reuse.store(snapshot_epoch, Arc::clone(&s));
+                    s
+                }
                 None => {
                     trace_counter(state.inner(), "render-loop.snapshot-error");
                     preview_diag::diag().render_outcome("snapshot-missing", 0, diag_corr);
