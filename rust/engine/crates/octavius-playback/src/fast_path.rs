@@ -177,8 +177,13 @@ fn is_identity_fullscreen(
         && t.opacity == 1.0
         && !t.flip_x
         && !t.flip_y
-        && t.anchor_x == 0.0
-        && t.anchor_y == 0.0
+        // The anchor is a pivot for scale and rotation only. This predicate
+        // already requires scale 1, rotation 0 and zero translation, where the
+        // pivot cancels exactly in both the output box and the inverse sampling
+        // map (renderer/src/transform.rs). Requiring the origin anchor refused
+        // every production clip, whose default is the centre (0.5, 0.5).
+        && (0.0..=1.0).contains(&t.anchor_x)
+        && (0.0..=1.0).contains(&t.anchor_y)
         && layout_w == canvas_w as f64
         && layout_h == canvas_h as f64
 }
@@ -654,6 +659,47 @@ mod tests {
         let plan = compile_fast_plan(&state, 360, 640).expect("must compile");
         assert_eq!(plan.src, "test://clip.mp4");
         assert_eq!((plan.raster_w, plan.raster_h), (360, 640));
+    }
+
+    #[test]
+    fn centre_anchor_identity_is_eligible_but_non_identity_is_not() {
+        // The anchor is only a pivot: at scale 1 / rotation 0 / translation 0
+        // it cancels in both the output box and the sampling map, so the
+        // production default (0.5, 0.5) must not refuse the fast path.
+        let mut centred = video_clip("v1", "t1");
+        centred.transform.anchor_x = 0.5;
+        centred.transform.anchor_y = 0.5;
+        let state = state_with(vec![centred.clone()], vec![track("t1", false)]);
+        assert!(compile_fast_plan(&state, 360, 640).is_some());
+
+        // Non-identity scale keeps the pivot-sensitive restriction.
+        let mut scaled = centred.clone();
+        scaled.transform.scale_x = 1.5;
+        let state = state_with(vec![scaled], vec![track("t1", false)]);
+        assert!(compile_fast_plan(&state, 360, 640).is_none());
+
+        // Nonzero rotation keeps it too.
+        let mut rotated = centred.clone();
+        rotated.transform.rotate = 15.0;
+        let state = state_with(vec![rotated], vec![track("t1", false)]);
+        assert!(compile_fast_plan(&state, 360, 640).is_none());
+
+        // Anchor outside [0, 1] is rejected.
+        let mut out_of_range = centred.clone();
+        out_of_range.transform.anchor_x = 1.5;
+        let state = state_with(vec![out_of_range], vec![track("t1", false)]);
+        assert!(compile_fast_plan(&state, 360, 640).is_none());
+    }
+
+    #[test]
+    fn ineligible_projects_keep_the_generic_fallback() {
+        // Two visible video clips mean composition: the planner refuses and
+        // the runtime keeps serving frames through the generic path.
+        let state = state_with(
+            vec![video_clip("v1", "t1"), video_clip("v2", "t2")],
+            vec![track("t1", false), track("t2", false)],
+        );
+        assert!(compile_fast_plan(&state, 360, 640).is_none());
     }
 
     #[test]
