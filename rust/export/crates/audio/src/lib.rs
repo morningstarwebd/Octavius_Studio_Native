@@ -1,5 +1,6 @@
 pub mod analysis;
 pub mod automation;
+mod downmix;
 pub mod dsp;
 pub mod probe;
 #[cfg(test)]
@@ -8,6 +9,7 @@ pub mod rack;
 pub mod range_effects;
 
 use anyhow::{Context, Result};
+use downmix::to_stereo;
 use ner_protocol::snapshot::ExportSnapshot;
 use std::collections::HashMap;
 use std::fs::File;
@@ -2504,25 +2506,6 @@ impl AudioMixer {
         }
         for (i, &s) in r.iter().enumerate() {
             out_r[start_sample + i] += s;
-        }
-    }
-}
-
-/// Deinterleave interleaved mono/stereo into planar (L, R). Mono is replicated.
-fn to_stereo(data: &[f32], channels: u16) -> (Vec<f32>, Vec<f32>) {
-    match channels.max(1) {
-        1 => {
-            let l = data.to_vec();
-            (l.clone(), l)
-        }
-        _ => {
-            let mut l = Vec::with_capacity(data.len() / 2);
-            let mut r = Vec::with_capacity(data.len() / 2);
-            for frame in data.chunks(2) {
-                l.push(frame.first().copied().unwrap_or(0.0));
-                r.push(frame.get(1).copied().unwrap_or(0.0));
-            }
-            (l, r)
         }
     }
 }
