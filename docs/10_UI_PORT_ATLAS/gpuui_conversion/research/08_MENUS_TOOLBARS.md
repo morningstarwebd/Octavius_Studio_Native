@@ -280,8 +280,7 @@ Approx. 25 `getMenuItems(...)` parameters (19 callbacks + `clipActions`, `editAc
 | 21 | ─── | | |
 | 22 | `Import…` | `Ctrl+I` | `onImport` |
 | 23 | `Import Recent File` | | disabled |
-| 24 | `Search Adobe Stock` | | disabled |
-| 25 | `Export` ▸ | | SUBMENU: `Media…` (`Ctrl+M`, `onExport`); `Send to Adobe Media Encoder` (disabled); `Captions` (disabled); `EDL` (disabled); `OMF` (disabled); `AAF` (disabled); `Final Cut Pro XML` (disabled); ───; `Octavius → Premiere Pro…` → `onConnectorExport("premiere")`; `Octavius → DaVinci Resolve…` → `onConnectorExport("resolve")` |
+| 25 | `Export` ▸ | | SUBMENU: `Media…` (`Ctrl+M`, `onExport`); `Captions` (disabled); `EDL` (disabled); `OMF` (disabled); `AAF` (disabled); `Final Cut Pro XML` (disabled); ───; `Octavius → Premiere Pro…` → `onConnectorExport("premiere")`; `Octavius → DaVinci Resolve…` → `onConnectorExport("resolve")` |
 | 26 | ─── | | |
 | 27 | `Get Media File Properties` | | disabled |
 | 28 | `Project Settings` | | disabled |
@@ -850,7 +849,7 @@ File → New submenu `Project…`, `Production…`, `Team Project…`, `Sequence
 `Open Production…`, `Open Team Project…`; Open Recent → `No recent files`;
 `Close`, `Close Project`, `Close All Projects`; `Save a Copy…`, `Save as Template…`,
 `Save All`, `Revert`; `Link Media`, `Make Offline`; `Import Recent File`,
-`Search Adobe Stock`; Export → `Send to Adobe Media Encoder`, `Captions`, `EDL`, `OMF`,
+Export → `Captions`, `EDL`, `OMF`,
 `AAF`, `Final Cut Pro XML`; `Get Media File Properties`, `Project Settings`,
 `Production Settings`, `Project Manager`, `Exit`.
 Edit → Preferences submenu: all 10 (`General…Trim`).
