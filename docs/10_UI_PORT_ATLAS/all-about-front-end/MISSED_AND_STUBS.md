@@ -32,7 +32,7 @@ These were absent from `ALL_ABOUT_FRONTEND.md` and are now covered in Volumes 2�
 
 ### 2.1 Menu-level stubs (≈50 items)
 - **Graphics & Titles** — the entire menu (New Layer ▸ Text/Rectangle/Ellipse/Legacy Titler, Track Matte Key, Essential Graphics, Captions).
-- **File** — Open Production…, Open Team Project…, Open Recent (only `No recent files`), Close, Close Project, Close All Projects, Save a Copy…, Save as Template…, Save All, Revert, Link Media, Make Offline, Import Recent File, Search Adobe Stock, eight Export sub-items (AME, Captions, EDL, OMF, AAF, FCP XML), Get Media File Properties, Project/Production Settings, Project Manager, Exit.
+- **File** — Open Production…, Open Team Project…, Open Recent (only `No recent files`), Close, Close Project, Close All Projects, Save a Copy…, Save as Template…, Save All, Revert, Link Media, Make Offline, Import Recent File, five Export sub-items (Captions, EDL, OMF, AAF, FCP XML), Get Media File Properties, Project/Production Settings, Project Manager, Exit.
 - **Edit ▸ Preferences** — all ten children (General…Trim).
 - **Sequence** — Sequence Settings…, Remove Edit, Remove All Edits.
 - **Help** — User Guide, System Requirements, About (no About dialog exists).
