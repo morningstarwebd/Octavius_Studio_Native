@@ -595,10 +595,19 @@ fn m5_intervening_third_party_publication_fails_closed() {
     // its working-file installation.
     let _ = journal_crash_publication(&repo_root, tx_id);
 
-    // An independent, legal engine operation publishes on top (gen+2).
-    let p2 = create_test_project("m5-a4-v2");
-    let saved_v2 = engine.save_version(&p2, Some("v2".into()), None, None).expect("v2 save");
-    let v2_commit = saved_v2.commit_id.clone();
+    // An independent publication lands on top (generation + 1). It is written
+    // at the manifest layer because the mutation gate now correctly refuses a
+    // second engine operation while the crafted transaction is unresolved.
+    let third_party_commit = "third_party_publication_commit";
+    {
+        let mut manifest = RefsManifest::load(&repo_root).unwrap();
+        let branch = manifest.head.branch.clone().expect("branch head");
+        manifest
+            .branches
+            .insert(branch, Some(third_party_commit.to_string()));
+        manifest.generation += 1;
+        manifest.save(&repo_root, None).unwrap();
+    }
 
     drop(engine);
 
@@ -614,7 +623,7 @@ fn m5_intervening_third_party_publication_fails_closed() {
 
     let head_after = reopened.repo.get_head_branch().unwrap().head_commit_id.clone().unwrap();
     assert_eq!(
-        head_after, v2_commit,
+        head_after, third_party_commit,
         "the intervening publication must be left in place, not rolled back"
     );
     let _ = v1_head;
