@@ -104,6 +104,7 @@ impl TransactionEvent {
         fs::create_dir_all(&dir)?;
 
         let path = Self::journal_file_path(repo_root, &event.txn_id);
+        let existed = path.exists();
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
@@ -114,6 +115,13 @@ impl TransactionEvent {
 
         file.write_all(&line)?;
         file.sync_data()?;
+        // A newly created journal file is only durable once its directory entry
+        // is durable too. On platforms where directory fsync is unsupported
+        // (Windows) this is a documented no-op, so no stronger guarantee is
+        // claimed there.
+        if !existed {
+            octavius_format::atomic::sync_dir(&dir);
+        }
         Ok(())
     }
 
@@ -148,11 +156,12 @@ impl TransactionEvent {
         const MAX_JOURNAL_LINE_BYTES: usize = 64 * 1024; // 64 KiB
         const MAX_JOURNAL_EVENTS: usize = 100_000;
 
-        let (file, _) = crate::repository::secure_path::open_secure_file(
+        let (file, opened_len) = crate::repository::secure_path::open_secure_file(
             repo_root,
             &path,
             MAX_JOURNAL_BYTES,
         )?;
+        debug_assert!(opened_len <= MAX_JOURNAL_BYTES);
         let mut reader = BufReader::new(file.take(MAX_JOURNAL_BYTES + 1));
         let mut events = Vec::new();
         let mut idx = 0;
@@ -182,6 +191,20 @@ impl TransactionEvent {
                 ));
             }
             events.push(event);
+        }
+
+        // The file can grow between the open-time size check and this read. If
+        // the bounded reader was exhausted exactly at its cap, the tail was
+        // never seen: refuse rather than fold a silently truncated history.
+        if reader.get_ref().limit() == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "Journal at {:?} grew past the {MAX_JOURNAL_BYTES}-byte read bound while being read; \
+                     refusing to fold a possibly truncated event history",
+                    path
+                ),
+            ));
         }
 
         Ok(events)
