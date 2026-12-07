@@ -129,7 +129,7 @@ fn str_field(details: &serde_json::Value, key: &str, default: &str) -> String {
 /// effect catalogues; these are the three kinds in the S001_base fixture.
 fn effect_label(kind: &str) -> String {
     match kind {
-        "lumetri-color" => "Lumetri Color".to_string(),
+        "lumetri-color" => "Color Grading".to_string(),
         "gaussian-blur" => "Gaussian Blur".to_string(),
         "crop" => "Crop".to_string(),
         other => other.to_string(),
@@ -277,7 +277,7 @@ mod tests {
     #[test]
     fn applied_effects_and_clip_info_match_react() {
         let dto = EffectControlsDto::from_clip(&base_clip());
-        assert_eq!(dto.effect_labels, vec!["Lumetri Color", "Gaussian Blur", "Crop"]);
+        assert_eq!(dto.effect_labels, vec!["Color Grading", "Gaussian Blur", "Crop"]);
         assert_eq!(dto.info[0], (INFO_TYPE.to_string(), "video".to_string()));
         assert_eq!(dto.info[1], (INFO_DURATION.to_string(), "6.00s".to_string()));
         assert_eq!(dto.info[2], (INFO_TIMELINE_IN.to_string(), "0.00s".to_string()));
