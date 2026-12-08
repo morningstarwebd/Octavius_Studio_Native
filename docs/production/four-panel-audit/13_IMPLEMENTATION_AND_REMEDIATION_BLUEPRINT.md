@@ -3,7 +3,9 @@
 Each item is implementation-ready: exact location, minimal change, risks, required
 tests, acceptance. Status vocabulary: *reasoned from code* (no experiment),
 *validated with tests*, *validated experimentally*, *implemented*. Nothing in this
-audit was implemented (audit-only boundary).
+audit was implemented (audit-only boundary), EXCEPT B8 (TL-D1) and B9 (TL-D4), which
+were implemented and verified afterwards (documents 16 and 17); B1's ordering
+contract was verified in code (document 15).
 
 ## Ordering principle
 
