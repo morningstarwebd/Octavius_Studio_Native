@@ -70,7 +70,7 @@ Allowed: UPDATE_TRACK unlock, SELECTION, PLAYHEAD, ZOOM, FPS, ADD TRACK, RIPPLE_
 |---|---|
 | `cargo test -p octavius-app` (full crate) | **276 passed, 0 failed, 1 ignored**; integration binaries 11 + 7 + 1 + 2 + 2 passed; exit 0 |
 | `npm run typecheck` (editor-ui) | exit 0, no errors |
-| `npm test` (editor-ui, full, after TL-D4) | **NOT COMPLETED**: the run was stopped at the owner's request. The partial log had 5,267 lines and **0 failures** at the stop. The previous full run (before TL-D4) was 4,158 passed / 0 failed. Targeted lock tests are green after the change. |
+| `npm test` (editor-ui, full) | **VERIFIED (rerun 2026-12-08): 4,173 passed, 0 failed, exit 0.** The first full run after TL-D4 found exactly 1 failure: `locked-track-enforcement.test.ts` created a transition on an already-locked track as setup, which the accepted lock policy correctly refuses; classified as an outdated setup expectation and fixed by creating the transition before locking (the test's intent is unchanged). |
 | Runtime acceptance (rebuilt shell, IPC) | **PASSED**: lock V1 → `MOVE_CLIP`, `SPLIT_CLIP`, `TRIM_CLIP`, `DELETE_CLIP`, `APPLY_EFFECT`, `REMOVE_TRACK` all returned **false**, clip unchanged (0–1000), track intact; unlock → move and split applied, final clips 400–700 and 700–1400 |
 
 The interrupted full suite caught one real robustness defect before it was stopped:
@@ -88,5 +88,13 @@ test file passes again (13/13 in the two affected files).
 - TS command union is a subset of Rust's; the Rust-only variants are guarded natively.
 - The paste guard covers the native store-local path; the TS clipboard path relies on
   the reducer guard at ADD_CLIP.
-- Full editor-ui suite after TL-D4 is NOT VERIFIED (stopped on request); the partial
-  run showed no failures.
+- Full editor-ui suite: **green** (4,173 passed) on the 2026-12-08 rerun that closed
+  TL-D14.
+
+## 8. Process-safety incident (must be carried forward)
+
+While stopping the interrupted suite, a process filter matched two unrelated npm wrapper
+processes from another project (`D:\Modivation`, vite dev/preview) and stopped them. Their
+vite servers survived, but this was still a mistake. **Future agents must verify process
+ownership and parent-child relationships before terminating anything** — never filter
+only by executable name or a generic command-line pattern.
