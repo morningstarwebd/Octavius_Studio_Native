@@ -6,9 +6,10 @@ import type {
 import type { EditorCommand } from "./commands";
 import {
   clampPlayheadToContent, getTrackGroup, validateClipMoveToTrack,
-  getLinkedClipIds
+  getLinkedClipIds, createEmptySequence
 } from "./factories";
 import { nanoid, newEffectId, isVisualTransitionTarget, transitionIntervalMs } from "./types";
+import { lockedContentTarget } from "./locked-content";
 import {
   isAudioEffectKind,
   isAudioEffectChainable,
@@ -64,6 +65,203 @@ function cloneClipKeyframes(
     };
   }
   return { ...keyframesByClip, [cloneClipId]: copied };
+}
+
+// ─── F6 parity helpers: transition retargeting + keyframe-bag transfer ────────
+//
+// The native reducer treats a transition endpoint as having one of two roles
+// relative to a clip: its ENTRANCE (the clip is starting) or its EXIT (the clip
+// is ending). Whole-project commands move those roles onto whichever clip
+// inherits the boundary. These helpers mirror `plan_transition_actions` and
+// `cascade_transitions_delete` in `octavius-core/src/reducer/`.
+
+type TransitionRole = "entrance" | "exit";
+
+/**
+ * Role of `clipId` in `tr`, or null if the transition does not touch it.
+ *
+ * `IN` and `OUT` both carry `incomingClipId === null` (see ADD_TRANSITION), so
+ * placement — not a null check — distinguishes an entrance from an exit.
+ */
+function transitionRoleFor(tr: Transition, clipId: string): TransitionRole | null {
+  if (tr.outgoingClipId === clipId) return tr.placement === "IN" ? "entrance" : "exit";
+  if (tr.incomingClipId === clipId) return "entrance";
+  return null;
+}
+
+/** Point whichever endpoint currently references `clipId` at `newClipId`. */
+function retargetTransition(tr: Transition, clipId: string, newClipId: string): Transition {
+  if (tr.outgoingClipId === clipId) return { ...tr, outgoingClipId: newClipId };
+  if (tr.incomingClipId === clipId) return { ...tr, incomingClipId: newClipId };
+  return tr;
+}
+
+/**
+ * SPLIT: the left piece inherits the clip's entrance, the right piece its exit.
+ * A `BETWEEN` junction whose cut was the clip's end moves to the right piece,
+ * because the cut now sits at the right piece's end.
+ */
+function remapTransitionsOnSplit(
+  transitions: Project["transitions"],
+  splitClipId: string,
+  leftId: string,
+  rightId: string,
+): Project["transitions"] {
+  let changed = false;
+  const next: Project["transitions"] = { ...transitions };
+  for (const [tid, tr] of Object.entries(transitions)) {
+    const role = transitionRoleFor(tr, splitClipId);
+    if (!role) continue;
+    const target = role === "entrance" ? leftId : rightId;
+    const updated = retargetTransition(tr, splitClipId, target);
+    if (updated !== tr) {
+      next[tid] = updated;
+      changed = true;
+    }
+  }
+  return changed ? next : transitions;
+}
+
+/**
+ * MERGE: the compound clip inherits the first clip's entrance and the second
+ * clip's exit. The internal cut (first's exit, second's entrance) disappears
+ * inside the compound, so those transitions are dropped — mirroring
+ * `EndpointMap::Lost`.
+ */
+function remapTransitionsOnMerge(
+  transitions: Project["transitions"],
+  firstId: string,
+  secondId: string,
+  mergedId: string,
+): Project["transitions"] {
+  const next: Project["transitions"] = {};
+  for (const [tid, tr] of Object.entries(transitions)) {
+    const firstRole = transitionRoleFor(tr, firstId);
+    const secondRole = transitionRoleFor(tr, secondId);
+
+    if (firstRole === "exit" || secondRole === "entrance") continue; // lost
+    if (firstRole === "entrance") {
+      next[tid] = retargetTransition(tr, firstId, mergedId);
+    } else if (secondRole === "exit") {
+      next[tid] = retargetTransition(tr, secondId, mergedId);
+    } else {
+      next[tid] = tr;
+    }
+  }
+  return next;
+}
+
+/** UNMERGE: the compound's entrance goes to the first child, its exit to the last. */
+function remapTransitionsOnUnmerge(
+  transitions: Project["transitions"],
+  mergedId: string,
+  firstChildId: string,
+  lastChildId: string,
+): Project["transitions"] {
+  let changed = false;
+  const next: Project["transitions"] = { ...transitions };
+  for (const [tid, tr] of Object.entries(transitions)) {
+    const role = transitionRoleFor(tr, mergedId);
+    if (!role) continue;
+    const target = role === "entrance" ? firstChildId : lastChildId;
+    const updated = retargetTransition(tr, mergedId, target);
+    if (updated !== tr) {
+      next[tid] = updated;
+      changed = true;
+    }
+  }
+  return changed ? next : transitions;
+}
+
+/**
+ * MERGE: fold both clips' keyframe bags into the compound clip. The second
+ * bag's times shift by the gap between the two clips' starts, then the two
+ * keyframe lists are concatenated per property and re-sorted. Mirrors
+ * `merge_keyframe_values`.
+ */
+function mergeClipKeyframes(
+  bags: Project["keyframesByClip"],
+  firstId: string,
+  secondId: string,
+  mergedId: string,
+  shiftMs: number,
+): Project["keyframesByClip"] {
+  const a = bags[firstId] ?? {};
+  const b = bags[secondId] ?? {};
+  const next = { ...bags };
+  delete next[firstId];
+  delete next[secondId];
+
+  const aProps = Object.keys(a);
+  const bOnly = Object.keys(b).filter((p) => !aProps.includes(p));
+  if (aProps.length === 0 && bOnly.length === 0) return next;
+
+  const merged: Record<string, KeyframeTrack> = {};
+  for (const prop of [...aProps, ...bOnly]) {
+    const at = a[prop];
+    const bt = b[prop];
+    if (at && bt) {
+      const shifted = bt.keyframes.map((k) => ({ ...k, time: k.time + shiftMs }));
+      merged[prop] = {
+        ...at,
+        keyframes: [...at.keyframes, ...shifted].sort((x, y) => x.time - y.time),
+      };
+    } else if (at) {
+      merged[prop] = at;
+    } else if (bt) {
+      merged[prop] = { ...bt, keyframes: bt.keyframes.map((k) => ({ ...k, time: k.time + shiftMs })) };
+    }
+  }
+  if (Object.keys(merged).length > 0) next[mergedId] = merged;
+  return next;
+}
+
+/**
+ * UNMERGE: hand the compound clip's keyframe bag back to the children. The
+ * merged bag's time base is the first child's origin; assignment is
+ * left-biased so a keyframe exactly on a boundary lands in the earlier child.
+ * Mirrors `partition_keyframe_values_multi`.
+ */
+function partitionClipKeyframes(
+  source: Record<string, KeyframeTrack> | undefined,
+  children: Clip[],
+): Array<[string, Record<string, KeyframeTrack>]> {
+  if (!source || children.length === 0) return [];
+
+  const offsets: number[] = [];
+  let acc = 0;
+  for (const c of children) {
+    offsets.push(acc);
+    acc += c.display.to - c.display.from;
+  }
+
+  const bags: Array<Record<string, KeyframeTrack>> = children.map(() => ({}));
+  for (const [prop, kt] of Object.entries(source)) {
+    if (!kt) continue;
+    const perChild: Array<typeof kt.keyframes> = children.map(() => []);
+    for (const k of kt.keyframes) {
+      const u = k.time;
+      let target = children.length - 1;
+      for (let i = 0; i < children.length; i++) {
+        const end = offsets[i] + (children[i].display.to - children[i].display.from);
+        if (u <= end || i + 1 === children.length) {
+          target = i;
+          break;
+        }
+      }
+      perChild[target].push({ ...k, time: u - offsets[target] });
+    }
+    perChild.forEach((list, i) => {
+      if (list.length === 0) return;
+      bags[i][prop] = { ...kt, keyframes: list };
+    });
+  }
+
+  const out: Array<[string, Record<string, KeyframeTrack>]> = [];
+  children.forEach((c, i) => {
+    if (Object.keys(bags[i]).length > 0) out.push([c.id, bags[i]]);
+  });
+  return out;
 }
 
 // ── Effect-kind migration: audio saturation rename ──────────────────────────
@@ -169,6 +367,10 @@ function clipIsLocked(state: Project, clipId: string | null | undefined): boolea
 }
 
 export function reducer(state: Project, command: EditorCommand): Project {
+  // TL-D4/B9: a locked track is a promise its contents do not move. Reject
+  // the whole command before any mutation; the Rust reducer enforces the same
+  // mapping at the authoritative boundary.
+  if (lockedContentTarget(state, command)) return state;
   switch (command.type) {
 
     // ── Bulk load ──────────────────────────────────────────────────────────
@@ -206,12 +408,28 @@ export function reducer(state: Project, command: EditorCommand): Project {
       const newTracks = { ...state.tracks };
       delete newTracks[trackId];
       const newClips = { ...state.clips };
+      const doomed = new Set(track.clipIds);
       for (const cid of track.clipIds) delete newClips[cid];
+      // F6 parity: the native reducer cascades keyframes and transitions for the
+      // deleted clips (reduce.rs:42-43). Without this the project keeps
+      // keyframe tracks and transitions that address clips which no longer
+      // exist — and a later merge/unmerge partitions a bag for a dead id.
+      const newKeyframesByClip = { ...state.keyframesByClip };
+      for (const cid of doomed) delete newKeyframesByClip[cid];
+      const newTransitions = { ...state.transitions };
+      for (const [tid, tr] of Object.entries(state.transitions)) {
+        const endpointDead =
+          doomed.has(tr.outgoingClipId) ||
+          (!!tr.incomingClipId && doomed.has(tr.incomingClipId));
+        if (endpointDead) delete newTransitions[tid];
+      }
       const seq = state.sequences[state.rootSequenceId];
       return {
         ...state,
         tracks: newTracks,
         clips: newClips,
+        keyframesByClip: newKeyframesByClip,
+        transitions: newTransitions,
         sequences: {
           ...state.sequences,
           [state.rootSequenceId]: { ...seq, trackIds: seq.trackIds.filter((id) => id !== trackId) },
@@ -485,13 +703,28 @@ export function reducer(state: Project, command: EditorCommand): Project {
     }
 
     case "CLEAR_ALL": {
+      // The root sequence is project STRUCTURE, not content. Emptying
+      // `sequences` left `rootSequenceId` dangling: ADD_TRACK then bailed,
+      // SET_CANVAS/SET_FPS silently did nothing (a New Project could not be
+      // configured), and the invalid project was autosaved over the last
+      // good session. Keep the root sequence (its canvas/fps/name survive)
+      // and only drop its tracks.
+      const rootSequence = state.sequences[state.rootSequenceId];
+      const keptSequence = rootSequence
+        ? { ...rootSequence, trackIds: [] }
+        : createEmptySequence(state.rootSequenceId);
       return {
         ...state,
         clips: {},
         tracks: {},
-        sequences: {},
+        sequences: { [state.rootSequenceId]: keptSequence },
         transitions: {},
         markers: {},
+        // F6 parity: the native reducer clears every dependent collection too
+        // (reduce.rs:172-188 — "every clip dies"). `timelineMarkers` is the
+        // live marker array; `markers` is the legacy map.
+        keyframesByClip: {},
+        timelineMarkers: [],
         ui: {
           ...state.ui,
           selection: [],
@@ -537,6 +770,10 @@ export function reducer(state: Project, command: EditorCommand): Project {
       // no track. The original clip's tracks are removed.
       let newKeyframesByClip = state.keyframesByClip;
 
+      // Every split clip's (source, left, right) so transitions can be remapped
+      // once the pieces exist. Mirrors the native plan-then-mutate ordering.
+      const splitPairs: Array<[string, string, string]> = [];
+
       for (const c of groupClips) {
         delete newClips[c.id];
 
@@ -566,6 +803,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
 
         newClips[firstClip.id] = firstClip;
         newClips[secondClip.id] = secondClip;
+        splitPairs.push([c.id, firstClip.id, secondClip.id]);
 
         // Partition this clip's keyframe tracks between the two halves.
         const sourceTracks = state.keyframesByClip[c.id];
@@ -598,11 +836,19 @@ export function reducer(state: Project, command: EditorCommand): Project {
         selection.push(firstClip.id, secondClip.id);
       }
 
+      // Retarget transitions onto the pieces: entrance -> left, exit -> right.
+      // Without this a transition kept addressing the deleted original clip.
+      let newTransitions = state.transitions;
+      for (const [sourceId, leftId, rightId] of splitPairs) {
+        newTransitions = remapTransitionsOnSplit(newTransitions, sourceId, leftId, rightId);
+      }
+
       return {
         ...state,
         clips: newClips,
         tracks: newTracks,
         keyframesByClip: newKeyframesByClip,
+        transitions: newTransitions,
         ui: { ...state.ui, selection },
       };
     }
@@ -727,7 +973,10 @@ export function reducer(state: Project, command: EditorCommand): Project {
 
       // Must be adjacent (no gap): first.display.to === second.display.from
       const [first, second] = clipA.display.from <= clipB.display.from ? [clipA, clipB] : [clipB, clipA];
-      if (first.display.to !== first.display.from + (first.display.to - first.display.from)) return state;
+      // (F6) A former guard here read
+      //   first.display.to !== first.display.from + (first.display.to - first.display.from)
+      // which reduces to `x !== x` and could never reject. Removed rather than
+      // left as false evidence of a boundary check.
       if (first.display.to !== second.display.from) return state;
 
       // For video/audio: neither clip can have effects
@@ -781,10 +1030,28 @@ export function reducer(state: Project, command: EditorCommand): Project {
       }
       newClipIds.splice(insertIdx, 0, mergedClip.id);
 
+      // F6 parity: the compound clip inherits the outer boundaries and takes
+      // over both clips' keyframes; the internal cut's transitions are dropped.
+      const mergedTransitions = remapTransitionsOnMerge(
+        state.transitions,
+        first.id,
+        second.id,
+        mergedClip.id,
+      );
+      const mergedKeyframes = mergeClipKeyframes(
+        state.keyframesByClip,
+        first.id,
+        second.id,
+        mergedClip.id,
+        second.display.from - first.display.from,
+      );
+
       return {
         ...state,
         clips: { ...newClips, [mergedClip.id]: mergedClip },
         tracks: { ...state.tracks, [first.trackId]: { ...track, clipIds: newClipIds } },
+        keyframesByClip: mergedKeyframes,
+        transitions: mergedTransitions,
         ui: { ...state.ui, selection: [mergedClip.id] },
       };
     }
@@ -825,10 +1092,33 @@ export function reducer(state: Project, command: EditorCommand): Project {
       }
       newClipIds.splice(insertIdx, 0, ...childIds);
 
+      // F6 parity: hand the compound's keyframes back to the children and give
+      // the outer boundaries to the first / last child. The internal cuts are
+      // restored implicitly by the children themselves.
+      const orderedChildren = [...clip.mergedClipData].sort(
+        (a, b) => a.display.from - b.display.from,
+      );
+      const unmergedTransitions = remapTransitionsOnUnmerge(
+        state.transitions,
+        clipId,
+        orderedChildren[0].id,
+        orderedChildren[orderedChildren.length - 1].id,
+      );
+      const unmergedKeyframes = { ...state.keyframesByClip };
+      delete unmergedKeyframes[clipId];
+      for (const [childId, bag] of partitionClipKeyframes(
+        state.keyframesByClip[clipId],
+        orderedChildren,
+      )) {
+        unmergedKeyframes[childId] = bag;
+      }
+
       return {
         ...state,
         clips: newClips,
         tracks: { ...state.tracks, [clip.trackId]: { ...track, clipIds: newClipIds } },
+        keyframesByClip: unmergedKeyframes,
+        transitions: unmergedTransitions,
         ui: { ...state.ui, selection: childIds },
       };
     }
