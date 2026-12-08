@@ -1,6 +1,17 @@
 import type { Project, Track, Clip, Sequence, Transition, Transform } from "./types";
 import { nanoid } from "./types";
 
+/**
+ * Current persisted project schema version (B4).
+ *
+ * Version 2 introduced the percent-canonical clip volume: legacy projects
+ * (version < 2) may carry the old 0-2 multiplier in `details.volume` and are
+ * migrated ONCE on load; from version 2 on, the value is percent and must
+ * never be reinterpreted. Bump this (and add a migration) for every future
+ * persisted-shape change.
+ */
+export const PROJECT_SCHEMA_VERSION = 2;
+
 export function createEmptyProject(overrides?: Partial<Project>): Project {
   const seqId = nanoid();
   
@@ -26,7 +37,7 @@ export function createEmptyProject(overrides?: Partial<Project>): Project {
   return {
     id: nanoid(),
     name: "Untitled Project",
-    version: 1,
+    version: PROJECT_SCHEMA_VERSION,
     rootSequenceId: seqId,
     sequences: { [seqId]: seq },
     tracks: { [videoTrack.id]: videoTrack, [audioTrack.id]: audioTrack },
