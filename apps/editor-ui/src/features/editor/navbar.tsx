@@ -45,6 +45,7 @@ import { useEngineSelector } from "./engine/engine-provider";
 import { useCanUndo, useCanRedo } from "./engine/engine-hooks";
 import { showEditorNotice } from "./editor-notice";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
+import { runProjectSwitch } from "./bridge/project-switch";
 import { hydrateFromNativeProject } from "./bridge/native-authority-hydrate";
 import { performUndo, performRedo } from "./bridge/native-history-actions";
 import { cn } from "@/lib/utils";
@@ -217,17 +218,24 @@ export default function Navbar({
     try {
       const begun = await nativePersistenceClient.beginProjectIo("open");
       if (!begun) return;
-      const project = await nativePersistenceClient.loadProject(begun.token);
+      // One switch transition: the load IPC is mailbox-ordered behind pending
+      // commands, and editor dispatches are refused until the TS store has
+      // adopted the loaded project (see bridge/project-switch.ts).
+      const project = await runProjectSwitch(async () => {
+        const loaded = await nativePersistenceClient.loadProject(begun.token);
+        // Hydration is TS-LOCAL by design: octavius_project_load already
+        // swapped the native store (history dropped with the previous file),
+        // and the Rust reducer rejects LoadProject - a facade round-trip would
+        // be a pointless IPC returning false. Shared helper: skipHistory
+        // (Open is not undoable) + resetHistory + keyframe mirror +
+        // clock/audio/history.
+        if (loaded) await hydrateFromNativeProject(loaded);
+        return loaded;
+      });
       if (!project) {
         showEditorNotice("Open is unavailable outside the desktop app.");
         return;
       }
-      // Hydration is TS-LOCAL by design: octavius_project_load already swapped
-      // the native store (history dropped with the previous file), and the
-      // Rust reducer rejects LoadProject — a facade round-trip would be a
-      // pointless IPC returning false. Shared helper: skipHistory (Open is
-      // not undoable) + resetHistory + keyframe mirror + clock/audio/history.
-      await hydrateFromNativeProject(project);
       // The path stays in Rust; only a display label crosses the boundary.
       showEditorNotice(`Project opened (${begun.display}).`);
     } catch (error) {
