@@ -727,6 +727,15 @@ pub struct StreamDiagnostics {
     pub dead_windows: usize,
     /// First non-empty window error, if any.
     pub window_error: String,
+    /// Windows whose reader was parked at EOS and were handed to a new
+    /// consumer instead of being destroyed and rebuilt.
+    pub reassigned_windows: u64,
+    /// Windows whose reader is parked at EOS: it has stopped producing and
+    /// may be reassigned to another consumer.
+    pub parked_windows: usize,
+    /// Windows whose reader is blocked on a full queue: backpressure, NOT
+    /// parked - the current owner may still need the buffered frames.
+    pub blocked_windows: usize,
 }
 
 /// Marker text for preview-generation cancellation errors.
