@@ -76,7 +76,9 @@ these shared items where the root cause is common.
 | Timeline | 36 (TL-D1…D36) | **3 × P1** (D1 Clear All bricks the session, D4 lock bypass TS/Rust divergence, D14 persistence authority inversion + save not draining) | 04 |
 
 Status update 2026-12-08: TL-D1 fixed and runtime-verified (document 16); TL-D4 fixed,
-runtime-verified and unit-tested on both reducers (document 17); TL-D14 remains open.
+runtime-verified and unit-tested on both reducers (document 17); TL-D14 / B1 (Save
+ordering) implemented and unit-verified (document 18); TL-D14 / B7.1 authority policy
+approved and B7.2 project-switch barrier implemented and unit-verified (documents 18-19).
 | Preview | 10 (PV-1…PV-10) + 11 suspected | PV-1 P2 (pause mirror stale blocks paused-edit refresh) | 05 |
 
 ## Cross-cutting root causes (shared by several issues)
