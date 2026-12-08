@@ -951,7 +951,14 @@ fn remaining_n36_gaps_have_direct_parity_evidence() {
     assert!(reduce(&mut p, EditorCommand::ClearAll));
     assert!(p.clips.is_empty());
     assert!(p.tracks.is_empty());
-    assert!(p.sequences.is_empty());
+    // TL-D1: the root sequence is project structure, not content. Emptying
+    // `sequences` left `rootSequenceId` dangling and made ADD_TRACK/SET_CANVAS
+    // no-ops (SET_FPS even reported success while changing nothing).
+    assert_eq!(p.sequences.len(), 1, "only the root sequence survives");
+    assert!(
+        p.sequences[&p.root_sequence_id].track_ids.is_empty(),
+        "its tracks are cleared"
+    );
     assert!(p.transitions.is_empty());
     assert!(p.timeline_markers.is_empty());
     assert!(p.ui.selection.is_empty());
