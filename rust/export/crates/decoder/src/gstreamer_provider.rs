@@ -783,6 +783,18 @@ impl GstWindow {
             self.decodebin.disconnect(handler);
         }
         let _ = self.pipeline.set_state(State::Null);
+        // `set_state` is ASYNCHRONOUS: it returns before the streaming threads
+        // (and with them the D3D11 decoder's device resources) have unwound.
+        // Dropping the pipeline mid-transition races the driver's teardown -
+        // the documented hardware-decoder crash family. Wait for the
+        // transition to actually settle first. Bounded, so a stuck transition
+        // can never hang shutdown, and a timeout is reported, not panicked.
+        if let Err(error) = wait_for_state(&self.pipeline, State::Null, Duration::from_secs(3)) {
+            tracing::warn!(
+                target: "ner_decoder",
+                "pipeline did not reach NULL during teardown: {error}"
+            );
+        }
     }
 }
 
