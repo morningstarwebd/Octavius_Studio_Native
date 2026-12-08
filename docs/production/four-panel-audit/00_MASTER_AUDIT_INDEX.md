@@ -25,6 +25,7 @@ HEAD `c91a09312` at audit start (re-verified per phase).
 | 14 | Final production-readiness assessment | complete |
 | 15 | Closure addendum (owner review response) | complete — TL-D1 runtime verification, Save ordering contract, save/reopen acceptance |
 | 16 | TL-D1 implementation record | complete — fixed and runtime-verified on a rebuilt shell; full suites green |
+| 17 | TL-D4 lock-enforcement record | complete — guard in both reducers, paste bypass closed, planners lock-aware; runtime acceptance passed; full TS suite rerun stopped on request |
 
 ## One-line answer
 
