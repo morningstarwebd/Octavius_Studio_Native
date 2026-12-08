@@ -14,17 +14,30 @@
  * P0-7: the renderer never supplies a filesystem path. Rust opens the native
  * dialog and returns an opaque, single-use token; save/load present that token.
  *
- * AUTHORITY RULE (read before wiring callers):
- * - Save persists the NATIVE store — the migration authority. TS-only edits
- *   not yet mirrored are tracked migration debt (memory log), never silently
- *   merged; the save path must not pretend otherwise.
+ * AUTHORITY CONTRACT (B7.1, decided 2026-12-08; see document 18):
+ *   Boot / session recovery   localStorage autosave (the only cross-launch
+ *                             persistence; the native store does not survive
+ *                             a restart)
+ *   In-process mutations      Native store (every routable command mirrored)
+ *   Explicit Open             Replaces BOTH TS and native project state
+ *   Save to project file      Writes authoritative native state
+ * They are layers, not competing sources of truth: boot seeds the native
+ * store from the session because at boot no native project is open; Open
+ * replaces both; Save reads the native store. TS-only edits not yet mirrored
+ * are tracked migration debt (memory log), never silently merged; the save
+ * path must not pretend otherwise.
+ * - Save is ORDERED behind the native command mailbox (TL-D14 / B1): the
+ *   mailbox is strict FIFO, so enqueuing the save as a critical entry
+ *   guarantees every command dispatched before it has settled before Rust
+ *   serializes the store. A save issued while a slow batch is in flight waits
+ *   for it; a saturated mailbox surfaces as a Save error, never a success.
  * - Open hydrates the TS store LOCALLY via LOAD_PROJECT: the Rust reducer
  *   rejects LoadProject by design (full replace handled by the loader), so a
  *   facade round-trip would be a pointless IPC returning false.
  * - Boot hydrates the NATIVE store from the TS project
  *   (`octavius_project_hydrate`): the editor restores localStorage locally,
  *   and without this push the shell keeps an empty project after every
- *   reload while the UI shows clips — the native preview then renders black
+ *   reload while the UI shows clips - the native preview then renders black
  *   with zero skips (nothing to skip). Rejections propagate loudly (Lock 7).
  * - Autosave stays localStorage (recorded decision) until native
  *   autosave-to-file is explicitly enabled.
@@ -41,6 +54,21 @@ export type NativeInvoke = <T>(
 	command: string,
 	args?: Record<string, unknown>,
 ) => Promise<T> | null;
+
+/**
+ * Orders persistence work behind already-enqueued commands (TL-D14 / B1).
+ * The production client passes the native command mailbox; tests can pass a
+ * direct runner to assert the IPC contract in isolation.
+ */
+export type PersistenceOrdering = <T>(
+	operation: () => Promise<T> | null,
+) => Promise<T | null>;
+
+/** Unordered runner: the operation starts immediately (tests / web only). */
+const directOrdering: PersistenceOrdering = (operation) => {
+	const pending = operation();
+	return pending ?? Promise.resolve(null);
+};
 
 /** `ProjectIo` wire shape. */
 export interface NativeProjectIo {
@@ -111,7 +139,10 @@ export function fenceProjectSwitch(): void {
 	defaultAudioParamSync.reset();
 }
 
-export function createNativePersistenceClient(invoke: NativeInvoke): NativePersistenceClient {
+export function createNativePersistenceClient(
+	invoke: NativeInvoke,
+	ordering: PersistenceOrdering = directOrdering,
+): NativePersistenceClient {
 	const settle = <T>(pending: Promise<T> | null): Promise<T | null> =>
 		pending ?? Promise.resolve(null);
 
@@ -120,19 +151,21 @@ export function createNativePersistenceClient(invoke: NativeInvoke): NativePersi
 			settle(invoke<ProjectIoBegin | null>("octavius_project_io_begin", { operation: kind })),
 
 		saveProject: (token: string) =>
-			settle(invoke<NativeProjectIo>("octavius_project_save", { token })),
+			ordering(() => invoke<NativeProjectIo>("octavius_project_save", { token })),
 
 		saveCurrentProject: () =>
-			settle(invoke<NativeProjectIo | null>("octavius_project_save_current")),
+			ordering(() => invoke<NativeProjectIo | null>("octavius_project_save_current")),
 
 		loadProject: (token: string) => {
 			fenceProjectSwitch();
-			return settle(invoke<NativeProjectJson>("octavius_project_load", { token }));
+			return ordering(() =>
+				invoke<NativeProjectJson>("octavius_project_load", { token }),
+			);
 		},
 
 		newProject: (name?: string) => {
 			fenceProjectSwitch();
-			return settle(
+			return ordering(() =>
 				invoke<NativeProjectJson>("octavius_new_project", { name: name ?? null }),
 			);
 		},
@@ -141,11 +174,15 @@ export function createNativePersistenceClient(invoke: NativeInvoke): NativePersi
 
 		hydrateProject: (project: NativeProjectJson) => {
 			fenceProjectSwitch();
-			return settle(invoke<NativeProjectJson>("octavius_project_hydrate", { project }));
+			return ordering(() =>
+				invoke<NativeProjectJson>("octavius_project_hydrate", { project }),
+			);
 		},
 	};
 }
 
 /** The client bound to the real IPC entry point. */
 export const nativePersistenceClient: NativePersistenceClient =
-	createNativePersistenceClient(invokeNative);
+	createNativePersistenceClient(invokeNative, (operation) =>
+		nativeContentRouter.enqueuePersistence(operation),
+	);
