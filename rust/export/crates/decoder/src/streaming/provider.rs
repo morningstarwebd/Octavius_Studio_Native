@@ -307,6 +307,9 @@ impl FrameProvider for StreamingVideoProvider {
             stall_respawns: self.stall_respawns.load(Ordering::Relaxed),
             dead_windows: 0,
             window_error: String::new(),
+            reassigned_windows: 0,
+            parked_windows: 0,
+            blocked_windows: 0,
         })
     }
 

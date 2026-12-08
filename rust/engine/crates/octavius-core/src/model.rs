@@ -309,6 +309,23 @@ pub struct PixelAspect {
 }
 
 impl Sequence {
+    /// Empty root sequence with the same cold-open defaults as TS
+    /// `createEmptySequence` / `create_empty_project`. Used by `CLEAR_ALL` to
+    /// keep `root_sequence_id` valid when no sequence exists to preserve.
+    pub fn empty(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: "Main".to_string(),
+            duration: 10_000.0,
+            fps: 30.0,
+            canvas: CanvasSize { width: 1080, height: 1920 },
+            track_ids: Vec::new(),
+            background: Background { bg_type: "color".into(), value: "#000000".into() },
+            timebase: Some(SequenceTimebase { num: 30, den: 1 }),
+            pixel_aspect: Some(PixelAspect { num: 1, den: 1 }),
+        }
+    }
+
     /// Exact rate. Errors with ZeroNumerator, ZeroDenominator, or LegacyAmbiguousRate (§C3).
     pub fn timebase(&self) -> Result<crate::time::FrameRate, TimebaseError> {
         if let Some(tb) = self.timebase {

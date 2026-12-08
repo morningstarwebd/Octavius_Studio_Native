@@ -249,13 +249,14 @@ export function useSourceMonitor() {
 					if (applied === false) toast.error("The native store rejected the Overwrite. The timeline was restored.");
 					return;
 				}
-				const splits = planRippleSplits(engineStore.getState().clips as any, ids, startMs);
+				const lockPredicate = (trackId: string) => engineStore.getState().tracks[trackId]?.locked === true;
+				const splits = planRippleSplits(engineStore.getState().clips as any, ids, startMs, lockPredicate);
 				if (splits.length) {
 					const applied = await dispatchEditorCommands(splits);
 					if (applied === false) { toast.error("The native store rejected the Insert. The timeline was restored."); return; }
 				}
 				// Re-read after splitting so a newly created tail is rippled too.
-				const shifts = planRippleShift(engineStore.getState().clips as any, ids, startMs, insertionRange.sourceOutMs - insertionRange.sourceInMs);
+				const shifts = planRippleShift(engineStore.getState().clips as any, ids, startMs, insertionRange.sourceOutMs - insertionRange.sourceInMs, lockPredicate);
 				if (shifts.length) {
 					const applied = await dispatchEditorCommands(shifts);
 					if (applied === false) toast.error("The native store rejected the Insert ripple. The timeline was restored.");

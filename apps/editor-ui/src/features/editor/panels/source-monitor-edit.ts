@@ -35,6 +35,7 @@ export function planRippleSplits(
 	clips: ClipBag,
 	insertedIds: Iterable<string>,
 	startMs: number,
+	isTrackLocked?: (trackId: string) => boolean,
 ): EditorCommand[] {
 	if (!Number.isFinite(startMs)) return [];
 	const inserted = new Set(insertedIds);
@@ -42,6 +43,7 @@ export function planRippleSplits(
 		.filter(
 			(clip) =>
 				!inserted.has(clip.id) &&
+				!(isTrackLocked?.(clip.trackId) ?? false) &&
 				clip.display.from < startMs - EPSILON_MS &&
 				clip.display.to > startMs + EPSILON_MS,
 		)
@@ -59,13 +61,16 @@ export function planRippleShift(
 	insertedIds: Iterable<string>,
 	startMs: number,
 	shiftMs: number,
+	isTrackLocked?: (trackId: string) => boolean,
 ): EditorCommand[] {
 	if (!Number.isFinite(startMs) || !Number.isFinite(shiftMs) || shiftMs <= 0) return [];
 	const inserted = new Set(insertedIds);
 	return usableClips(clips)
 		.filter(
 			(clip) =>
-				!inserted.has(clip.id) && clip.display.from >= startMs - EPSILON_MS,
+				!inserted.has(clip.id) &&
+				!(isTrackLocked?.(clip.trackId) ?? false) &&
+				clip.display.from >= startMs - EPSILON_MS,
 		)
 		.sort((a, b) => a.display.from - b.display.from || a.id.localeCompare(b.id))
 		.map((clip) => moveClip(clip.id, clip.display.from + shiftMs, clip.trackId));

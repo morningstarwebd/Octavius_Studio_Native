@@ -26,9 +26,9 @@ Decision vocabulary (per the engineering-intelligence directive):
 | Check | Command | Result |
 |---|---|---|
 | Rust compile (engine) | `cargo check -p octavius-core -p octavius-format -p octavius-vcs` | Pass. One warning: unused `Track` import, `octavius-vcs/src/merge/entity.rs:3` (owned by RS-5 work, not this initiative). |
-| Rust tests (engine) | `cargo test -p octavius-vcs -p octavius-core -p octavius-format --no-fail-fast` | Pass: 902 tests across 83 test binaries, 0 failed. Log: `%TEMP%\opencode\baseline-cargo-test.log`. |
+| Rust tests (engine) | `cargo test -p octavius-vcs -p octavius-core -p octavius-format --no-fail-fast` | Pass: 902 tests across 83 test binaries, 0 failed. Log path `%TEMP%\opencode\baseline-cargo-test.log` **not retained** (see §5.1). |
 | TypeScript compile | `npm run typecheck` (`apps/editor-ui`) | Pass, no diagnostics. |
-| TypeScript tests | `npm test` (`apps/editor-ui`) | 322 test files → 4000 tests, 128 suites: 3999 pass, **1 pre-existing failure** (`tests/diff-based-undo.test.ts` performance assertion: 100 param-undo ops took 12.811 ms vs <10 ms). Unrelated to this initiative; recorded, not masked. Log: `%TEMP%\opencode\baseline-ts-test.log`. |
+| TypeScript tests | `npm test` (`apps/editor-ui`) | 322 test files → 4000 tests, 128 suites: 3999 pass, **1 pre-existing failure** (`tests/diff-based-undo.test.ts` performance assertion: 100 param-undo ops took 12.811 ms vs <10 ms). Unrelated to this initiative; recorded, not masked. Log path `%TEMP%\opencode\baseline-ts-test.log` **not retained** (see §5.1). |
 | `octavius-app` / desktop shell | not yet run | Pending: platform toolchain required. |
 | Working tree | `git status --porcelain=v1` | 10 modified, 2 staged renames, 7 untracked directories/files owned by other workstreams. See `PARALLEL_WORKSTREAM_IMPACT_REGISTER.md`. |
 
@@ -119,7 +119,7 @@ fix and passing after it.
 | Group | Theme | Findings | File isolation | Status |
 |---|---|---|---|---|
 | **G1** | Filesystem boundary enforcement | V3, P6, V4 | Fully isolated: `refs_manifest.rs`, `octavius-format/recovery.rs`, `repository/mod.rs` | **FIXED AND VERIFIED** |
-| **G2** | Journal strictness and transaction-state legality | V8, V9, V10, V11, V12 | Isolated: `transaction/{event,manager,recovery}.rs`, `refs_publication.rs` | **FIXED AND VERIFIED** (V8 NOT REPRODUCIBLE; see §5) |
+| **G2** | Journal strictness and transaction-state legality | V8, V9, V10, V11, V12 | Isolated: `transaction/{event,manager,recovery}.rs`, `refs_publication.rs` | **FIXED AND VERIFIED** (V8 NOT REPRODUCIBLE; see §5) — evidence qualification: the 919/0 result has no surviving log and no established source revision, see §5.1 and §5.2 |
 | **G3** | Recovery and operation semantics | V13, V14, V15, V17, V18, V19, V20, V22 | `transaction/{recovery,staging}.rs`, `operations/{history,branch}.rs`; V22 touches active `operations/mod.rs` → defer or coordinate | QUEUED |
 | **G4** | Repository durability and history metadata | V1, V2, V5, V6, V7, V16, V21 | Isolated repository files | QUEUED |
 | **G5** | Persistence, recovery and shell ownership | P2, P3, P4, P5, P7, P8, P9, P10, P11, P12, P1 | `octavius-format`, `octavius-app`, desktop commands | QUEUED |
@@ -218,7 +218,7 @@ Evidence:
 
 - Before fix: `refs_id_security_test` 4 failed / 1 passed; `thumbnail_id_security_test` 1 failed / 1 passed; `recovery_candidate_security_test` 1 failed / 1 passed.
 - After fix: 5/5, 2/2, 2/2 pass.
-- Full engine suite after fix: **911 passed, 0 failed across 86 test binaries** (baseline 902 across 83; +9 new tests, +3 new binaries). Log: `%TEMP%\opencode\g1-cargo-test.log`.
+- Full engine suite after fix: **911 passed, 0 failed across 86 test binaries** (baseline 902 across 83; +9 new tests, +3 new binaries). Log path `%TEMP%\opencode\g1-cargo-test.log` **not retained** (see §5.1).
 - No file owned by another workstream was modified. `git status` for this group shows only the six files above.
 
 Remaining limitations: the general `atomic_write` API still accepts caller-controlled paths by design; containment is enforced at the refs/thumbnail/recovery boundaries, which are the untrusted-id boundaries identified in the audit. Other untrusted-id boundaries (`write_thumbnail` callers, migration marker `backup_path`) are tracked under G4/G5.
@@ -257,9 +257,49 @@ Remaining limitations: the general `atomic_write` API still accepts caller-contr
 - `tests/m5_batch_a_witness_test.rs`: the intervening third-party publication is written at the manifest layer; the assertion that recovery must not roll it back is preserved (now checks the sentinel head).
 - `src/operations/m5_batch_a_fault_tests.rs`: bf4's corrupt sibling now carries a readable intent claiming to be a compensation for the original, so the test verifies the remaining fail-closed guarantee (never fork a second compensation) rather than the now-replaced "any corruption blocks everything" behavior. Unrelated corruption is covered by the new isolation test.
 
-**Evidence:** full engine suite after G2: **919 passed, 0 failed across 87 test binaries** (baseline 902 + 9 from G1 + 8 from G2). Log: `%TEMP%\opencode\g2-cargo-test-final.log`.
+**Evidence (historical assertion, not independently verifiable — see §5.1):** full engine suite after G2: **919 passed, 0 failed across 87 test binaries** (baseline 902 + 9 from G1 + 8 from G2). The cited log `%TEMP%\opencode\g2-cargo-test-final.log` **does not exist**; no CI record, commit trailer, source digest, or other artifact records this result. The figure is preserved as a historical documented assertion. It is **not** corroborated by any surviving evidence, and the exact source revision it was measured against is **not established** by the commit history alone (see §5.2).
 
 **Remaining limitations:** V12's pending-transaction exclusion is only as strong as the caller-held OS repository lock across processes; `TransactionManager::begin` itself does not acquire that lock (it is non-reentrant). This is the documented API contract and is enforced by every production operation entry point.
+
+#### §5.1 Evidence artifact availability (observed 2026-12-08)
+
+A read-only orientation on 2026-12-08 inspected every evidence path cited above.
+
+| Cited artifact | Referenced at | Status on 2026-12-08 |
+|---|---|---|
+| `%TEMP%\opencode\baseline-cargo-test.log` | §1 | **Absent** |
+| `%TEMP%\opencode\baseline-ts-test.log` | §1 | **Absent** |
+| `%TEMP%\opencode\g1-cargo-test.log` | §5 (G1) | **Absent** |
+| `%TEMP%\opencode\g2-cargo-test-final.log` | §5 (G2) | **Absent** |
+
+`%TEMP%\opencode\` contains exactly one file, `item3i_check.log` (2,320 bytes — a `cargo check -p ner-decoder` belonging to an unrelated workstream). A repository-wide and temp-wide search for `*cargo-test*.log` returned nothing.
+
+Consequence: the 902/83 baseline, the 911/86 G1 result and the 919/87 G2 result survive **only as prose in this register**. They cannot be reproduced from stored evidence. Future runs must write logs to a durable, tracked location rather than `%TEMP%`.
+
+#### §5.2 Commit history vs. verified tree (G2 provenance)
+
+Observed commit facts:
+
+| Commit | File | Diff |
+|---|---|---|
+| `3c0930f53` | `transaction/event.rs` | +24 / −1 |
+| `588513e89` | `transaction/manager.rs` | +164 / −45 |
+| `077570e0a` | `transaction/mod.rs` | +1 / −1 |
+| `9d340ad18` | `transaction/recovery.rs` | +25 / −3 |
+| `163c412e0` | `transaction/refs_publication.rs` | +1 / −1 |
+
+All five are **single-file** commits, ancestors of HEAD `c91a09312`, dated 2026-12-07 23:26, descending from this register's own baseline HEAD `b4c943ded`. They were produced by a mechanical `add:`/`update:` autocommit sweep, not by a verification checkpoint.
+
+**Commit presence does not establish verification provenance.** Two observations prevent the five commits from being treated as the tested state:
+
+1. The RS-5/RS-9 files named in §1's baseline listing (`merge/entity.rs`, `merge/mod.rs`, `operations/mod.rs`, `repository/mod.rs`, `repository/refs_manifest.rs`) were **uncommitted at verification time** and were committed in *adjacent* sweep commits (`5ded0cd79`, `e3a7187c6`, `7b775dab2`, `7b14afafd`, `28811d5ca`) — **not** inside the five G2 commits. The 919/0 run therefore executed against a dirty tree that included that uncommitted work. The five commits capture only the G2 subset of that tree.
+2. `src/operations/m5_batch_a_fault_tests.rs` — a G2-adapted test per §5 — was committed separately at `95e8d5a18`, again outside the five commits.
+
+Consequently the five commits are **not** a self-contained reproduction of the 919/0 state, and no surviving record ties any specific tree state to that result.
+
+File ownership of the five transaction files is confirmed by `PARALLEL_WORKSTREAM_IMPACT_REGISTER.md` §7 and is **not** in question. Only provenance is open.
+
+**Open provenance question raised to the G2 owner (2026-12-08, unresolved, no ownership reassigned):** which source revision produced 919/0; whether the RS-5/RS-9 and `m5_batch_a_fault_tests.rs` changes present in the same dirty tree were included in that execution; and whether G2 authorizes the G6 baseline suite to run against the current committed tree.
 
 ### G6 (frontend store correctness) — partial, in progress
 
@@ -286,29 +326,97 @@ Evidence (executed): `tests/redo-authority.test.ts`, `tests/reducer-immutability
 
 Remaining G6 findings: F6–F7, F9–F10, K2–K3, U1, plus the open U3 legs. K1 needs a native-shell runtime check; F6 and F9 need the Rust suite/loader contract once Cargo is free.
 
-### G6 remaining obligations (frozen TS increment)
+### G6 increment — 2026-12-08 (F6 TS half complete, F10/K2/U3 dispositioned)
 
-The independent TypeScript increment is frozen at **4126/4126 tests passing** (128 suites, 2026-12-07). Each remaining finding has an owner, a dependency, an acceptance criterion and evidence.
+Executed autonomously while native verification remained gated. No Rust file was modified and no
+Cargo command was run (G2 attestation absent; a gstreamer workstream `cargo test -p ner-decoder`
+was also running in `rust/export` for part of the session).
+
+**F6 — all six commands now match the native contract read from source (TS side):**
+
+| Command | Correction | Evidence |
+|---|---|---|
+| `CLEAR_ALL` | clears `keyframesByClip` and the live `timelineMarkers` array | native `reduce.rs:172-188` |
+| `REMOVE_TRACK` | cascades keyframe bags and transitions for the doomed clips | native `reduce.rs:42-43`, `helpers.rs:41-58` |
+| `SPLIT_CLIP` | retargets transitions: entrance → left piece, exit → right piece | native `clips.rs:373-380` |
+| `MERGE_CLIPS` | folds both keyframe bags into the compound (second shifted); remaps outer transitions to the compound and drops the internal cut; dead tautology guard removed | native `clips.rs:500-523` |
+| `UNMERGE_CLIP` | partitions the compound bag across children (left-biased); entrance → first child, exit → last child | native `clips.rs:65-67`, `keyframe_values_multi` |
+
+Two audit `CLONE_CLIP` claims were **retracted after inspection**: Rust also copies `link_group_id`
+and `keyframe_ids` via `..src` (`clips.rs:311-320`), so those are shared defects, not divergences.
+Left unchanged — fixing one layer alone would create a new divergence without an owner decision.
+
+One native asymmetry is recorded but not fixed: Rust's split/merge/unmerge reject the whole
+operation atomically on an ambiguous transition mapping; the TS reducer has no error channel
+(a decline is "return the same state"), so it cannot fail closed without a contract change.
+
+Full analysis: `docs/state_machinery/G6_F6_PARITY_ANALYSIS.md`.
+Owner asks: `docs/state_machinery/G6_EXTERNAL_DEPENDENCIES.md`.
+
+**Executed evidence:**
+
+| Check | Command | Result |
+|---|---|---|
+| F6 scope tests, before | `node --import tsx --test tests/command-parity-project-scope.test.ts` | 0 passed / **4 failed** (failing-first) |
+| F6 scope tests, after | same | **4 passed / 0 failed** |
+| F6 boundary tests | `node --import tsx --test tests/command-parity-boundaries.test.ts` | **7 passed / 0 failed** (sensitivity shown by controlled mutation, below) |
+| F10 retention tests | `node --import tsx --test tests/batch-history-retention-f10.test.ts` | **4 passed / 0 failed** |
+| K2 semantics tests | `node --import tsx --test tests/keyframe-add-handle-semantics-k2.test.ts` | **3 passed / 0 failed** |
+| U3 cost measurement | `node --import tsx --test tests/legacy-adapter-snapshot-cost-u3.test.ts` | **1 passed**; ~0.02–0.09 ms per subscriber per change |
+| TypeScript compile | `npx tsc --noEmit` (`apps/editor-ui`) | clean |
+| TypeScript full suite | `node --import tsx --test tests/*.test.ts` | **4145 passed / 0 failed, 128 suites** |
+
+The boundary tests were written after their implementation, so they had no natural failing-first
+run. Their sensitivity was demonstrated by a controlled mutation instead: short-circuiting the
+split remap made the two `SPLIT` tests fail (5 passed / 2 failed); short-circuiting the
+keyframe-fold helper made the `MERGE` bag test and the boundary-bias test fail (5 passed /
+2 failed). Both probes were removed and the file re-run green.
+
+The frozen baseline was 4126/4126. The suite now reports **4145/4145** — the baseline plus exactly
+19 new tests (4 F6 scope + 7 F6 boundary + 4 F10 + 3 K2 + 1 U3), with **zero regressions**.
+Log: `docs/state_machinery/evidence/2026-12-08-ts-full-suite-FINAL.log` (note: `*.log` is
+gitignored, so the durable record is this table).
+
+**Not verified in this increment:** any Rust behavior; K1 shell behavior; F9; K3; G9; U1. None of
+these were claimed as closed.
+
+
+
+The independent TypeScript increment is **frozen at 4145/4145 tests passing** (128 suites, 2026-12-08). The prior freeze was 4126; the 2026-12-08 increment added 19 tests (F6 scope + F6 boundary + F10 + K2 characterisation + U3 measurement) with zero regressions. **This increment is closed for remediation** — do not expand it with speculative fixes. Each remaining finding has an owner, a dependency, an acceptance criterion and evidence.
+
+**Separate verification additions are not part of that 4145 baseline.** K1a added 6 tests
+(`tests/keyframe-native-dispatch-k1a.test.ts` → 4151) and the U3 masking-leg test added 3
+(`tests/legacy-adapter-masking-warn-u3.test.ts` → **4154**). Both close previously uncovered
+behavioural verification gaps; neither reopens F1–F11 remediation nor revises the 4145 figure.
+`tsc --noEmit` clean; two isolated full-suite runs at 4154/4154. One earlier full run, executed
+concurrently with `tsc`, reported 1 failure whose name was not captured; it did not reproduce in
+either isolated run and is recorded as an unattributed flake, not a passing result.
 
 | Finding | Owner | Dependency | Acceptance criterion | Evidence reference |
 |---|---|---|---|---|
-| **F6** | State-machinery remediation | Rust suite (Cargo); G2's diff stays its owner's | TS and Rust reducers agree on `CLEAR_ALL`, `REMOVE_TRACK`, `SPLIT_CLIP`, `CLONE_CLIP`, `MERGE_CLIPS`/`UNMERGE_CLIP`; the dead `MERGE_CLIPS` tautology guard is removed; parity tests exist on both sides | `STATE_MACHINERY_AUDIT_2026-12-07.md` §F6 |
+| **F6** | State-machinery remediation | Rust suite (Cargo); G2's diff stays its owner's | TS and Rust reducers agree on `CLEAR_ALL`, `REMOVE_TRACK`, `SPLIT_CLIP`, `CLONE_CLIP`, `MERGE_CLIPS`/`UNMERGE_CLIP`; the dead `MERGE_CLIPS` tautology guard is removed; parity tests exist on both sides | `STATE_MACHINERY_AUDIT_2026-12-07.md` §F6; `G6_F6_PARITY_ANALYSIS.md`. **2026-12-08: TS half complete** — all six commands match the native contract read from source, dead guard removed, 11 TS parity tests green. **Rust half unexecuted**, so F6 is not closed; parity tests still needed on the Rust side. |
 | **F9** | State-machinery remediation + native loader owner | A loader/`LoadProject` contract decision (Rust) | A `LOAD_PROJECT` dispatched through the facade is not reverted by reconciliation; the `legacy-state-adapter` direct-dispatch exemption (and its allow-list entry) can be removed | register §2.2 F9; `legacy-state-adapter.ts` comment at the direct dispatch |
-| **K1** | State-machinery remediation | Running desktop shell | Exactly ONE native keyframe write and ONE undo entry per per-key edit, observed in the shell | `native-keyframe-mask-contract.test.ts` static guard; `dispatch.rs` per-key handlers; `reduce.rs:784` |
-| **K2** | State-machinery remediation | Rust suite | Adding one key preserves the other keys' bezier handles | `STATE_MACHINERY_AUDIT_2026-12-07.md` §K2 (`keyframes.rs:331-356`, `reduce.rs:974-988`) |
-| **F7** | Architecture owner | Decision on undo-depth authority | One documented depth contract, or an explicit per-authority policy with rationale | `MAX_HISTORY` TS 10 vs native 120 (`store.ts`, `history.rs`) |
+| **K1** | State-machinery remediation | **The Cargo gate only** — a test-only observation is already possible | Exactly ONE native keyframe write and ONE undo entry per per-key edit, observed in the shell | `native-keyframe-mask-contract.test.ts` static guard; `dispatch.rs` per-key handlers; `reduce.rs:784`. **2026-12-08 correction:** the earlier "blocked on instrumentation" note was too pessimistic. `Store.history` is a **public** field (`dispatch.rs:34`) and `History::depth()` is **public** (`octavius-core/src/history.rs:796`), and `Store::can_undo()` is literally `self.history.depth() > 0` (`dispatch.rs:559-561`). So a test can assert `store.history.depth()` directly with **no API change and no new IPC endpoint**. **Design corrected 2026-12-08 (operator condition):** the test must drive the *implicated* path — `octavius_keyframe_add` (`app.rs:263` → `commands/dispatch.rs:561`) → `dispatch_content` (`:476`, which calls `store.dispatch` exactly once at `:481`) → `history.push` — **not** `Store::dispatch` directly, which bypasses IPC argument binding and `dispatch_content`. The harness already exists: `ipc_boundary_tests.rs` builds a mock shell with the production registration macro and reaches `app.state::<AppState>()` afterwards, so depth is assertable post-IPC with **zero new infrastructure**. Sequence: drain to `depth()==0` → one `octavius_keyframe_add` via IPC → assert `depth()==1` → one `octavius_undo` → assert `depth()==0`. Note `ipc_clipboard_tests.rs:59` `keyframe_endpoint_contract_round_trip` is **not** K1 evidence — it calls `s.dispatch` directly and asserts no depth. **K1's only blocker is that this test requires Cargo.** The TS fix is confirmed present (`use-keyframe-store.ts:288` `skipHistory: isNativeAuthority()`) but that is static, not behavioural. **2026-12-08 mechanism check (operator condition): K1 alleges a FRONTEND double dispatch, not a double-writing handler.** §2.3 records it: five per-key ops dispatched `SET_KEYFRAME_TRACK` through the facade (native write #1) *and* mirrored via `octavius_keyframe_*` (native write #2); `use-keyframe-store.ts:282-288` states the same in-source. So K1 splits into **K1a** (one per-key edit emits exactly one native dispatch — frontend test, **no Cargo gate**) and **K1b** (one `octavius_keyframe_add` invocation costs exactly one history entry — the IPC test above, Cargo-gated). The IPC test probes K1b only and is **not** K1 closure. **K1a now PASSES behaviourally** (2026-12-08): `tests/keyframe-native-dispatch-k1a.test.ts`, 6 tests, intercepting at `window.__TAURI_INTERNALS__.invoke`. All five per-key ops assert a **total** recorded call count of 1 and zero facade `SET_KEYFRAME_TRACK`. Sensitivity proven by injecting a duplicate call inside `mirrorKeyframeOp` (0 passed / 6 failed), then reverting — production file byte-identical, `grep -c G6_K1A_MUTATION_PROBE` = 0. The prior source-text guard (`native-keyframe-mask-contract.test.ts:138`) is superseded as K1a evidence. **K1b remains Cargo-gated, so K1 overall is still open.** |
+| **K2** | State-machinery remediation | Owner decision on same-time-add semantics; Rust suite | Adding one key preserves the other keys' bezier handles | `STATE_MACHINERY_AUDIT_2026-12-07.md` §K2. **2026-12-08: acceptance criterion met as written, and the audit narrative is a separate shared behaviour.** Measured on the TS side (`tests/keyframe-add-handle-semantics-k2.test.ts`, 3 tests): adding at a **new** time leaves every other key's handles intact — the criterion's literal requirement holds. The audit's symptom — *a same-time add drops that key's own handles* — is real, but `octavius-core/src/keyframes.rs::add_keyframe` (`track.keyframes[idx] = kf`) and `keyframe-engine/part_01.ts::addKeyframe` ("Replace at same time") implement the **identical** rule, and the TS caller passes only `{time, value, interpolation}` (`use-keyframe-store.ts:530`). So this is a shared semantic choice, not a TS/Rust divergence: changing one layer alone would create a divergence. **Requires an owner decision** on whether a same-time add must preserve the key's shape. |
+| **F7** | Architecture owner | Decision on undo-depth authority | One documented depth contract, or an explicit per-authority policy with rationale | `MAX_HISTORY` TS 10 vs native 120. **2026-12-08 evidence package complete — criterion met as written, awaiting only the owner's yes/no.** TS: `MAX_HISTORY = 10` (`types/part_02.ts:131`), pinned by `tests/history-depth-contract.test.ts` (executed 2026-12-08, **1/1 pass**). Native: `MAX_DEPTH = 120` (`history.rs:45`), pinned by `history_caps_at_120_per_plan` (`history.rs:1403`, source-verified; **not executed** — Cargo-gated). **Both sides document the divergence and cite the other**, with rationale and the same decision date: `history.rs:1-9` ("DIVERGENCE (plan §4 binding) … TS keeps 10 … intentional plan-over-TS upgrade"; user decision 2026-09-19) and `store.ts:42-45` ("Native authority uses 120 … user decision 2026-09-19. Change neither without a plan amendment"). The TS test header also cross-cites the native pin test. This is an explicit per-authority policy with rationale on both sides — the second form the criterion accepts. Owner sign-off is the only remaining step; no further evidence is needed. |
 | **K3** | Architecture owner | Keyframe ownership decision (with G9 Q6) | The singleton vs project ownership boundary is defined; no heuristic-only sync remains | audit §K3; `G9_OWNER_DECISION.md` Q6 |
-| **F10** | State-machinery remediation | Decision on batch history payload | Redo no longer replays a project payload (done via F2) AND the memory aspect is decided: no second project retained per batch entry | `store.ts` `endBatch` |
+| **F10** | State-machinery remediation | Decision on batch history payload | Redo no longer replays a project payload (done via F2) AND the memory aspect is decided: no second project retained per batch entry | `store.ts` `endBatch`. **2026-12-08: memory aspect dispositioned — the "second full project object" claim does not hold.** `after` and `command.payload.project` are the *same* object (asserted by test), so an entry retains 2 distinct projects (before+after), not 3; adjacent entries share the intermediate object; `future` is cleared on a new entry and `past` is bounded by `MAX_HISTORY`. Undo/redo restore snapshots and never dispatch the payload (`store.ts:531-533, 559-561`). Evidence: `tests/batch-history-retention-f10.test.ts` (4 tests). Structural object-retention only — **no heap profile was performed.** |
 | **U1** | Preview workstream | Preview ownership | WebGPU status/presentation fields have one invariant; liveness timer cleared on teardown | audit §U1 |
-| **U3 legs** | State-machinery remediation | F9 for the dispatch leg; runtime profiling for the cost leg | Direct `LOAD_PROJECT` dispatch removed after F9; per-listener snapshot cost measured before any cache is introduced | this register, U3 row |
+| **U3 legs** | State-machinery remediation | F9 for the dispatch leg | Direct `LOAD_PROJECT` dispatch removed after F9; per-listener snapshot cost measured before any cache is introduced | this register, U3 row. **2026-12-08:** masking leg verified implemented (`legacy-state-adapter.ts:263-272` warns once per unknown name). **Cost leg measured** — `tests/legacy-adapter-snapshot-cost-u3.test.ts`: ~0.02–0.09 ms per subscriber per state change at 200–350 clips. The snapshot is shallow (`legacy-state-adapter.ts:190-208`: selector + track spreads), so the cost is small and the conditional obligation ("measured before any cache is introduced") is satisfied without introducing a cache. **No cache added** — sharing one would risk cross-listener aliasing. **Masking leg upgraded from source inspection to behavioural evidence 2026-12-08:** `tests/legacy-adapter-masking-warn-u3.test.ts` (3 tests) drives the adapter Proxy at `console.warn`, proving an unknown `subscribeTo*` name delivers the full snapshot and warns exactly once per name, repeated subscriptions do not re-warn, and known masking names deliver the snapshot without warning. Sensitivity: removing `console.warn` made 2/3 tests fail (the known-name control correctly stayed green); probe reverted, production file byte-identical. Dispatch leg still F9-blocked. |
 | **G9** | Architecture owner | Explicit architectural decision | S1/S2/S3/S5 single-ownership architecture decided and migrated | `G9_DECISION_REQUEST.md`, `G9_OWNER_DECISION.md` |
 
-### Native verification sequence (execute only when Cargo is free)
+### Authorized native verification increment (one gate, three items)
 
-1. **Ownership check first, every time:** confirm no `cargo`/`rustc` process is running and that G2's final diff belongs to its owner. The register records G2 as FIXED AND VERIFIED, but its diff is still uncommitted.
-2. **Baseline:** `cargo test -p octavius-vcs -p octavius-core -p octavius-format --no-fail-fast`; compare with G2's evidence (919 passed, 0 failed, 87 binaries).
+**F6 Rust parity, K1 and the native baseline share one immediate gate: G2 authorization to run
+Cargo.** They are grouped here as a single authorized increment rather than three separate
+requests. Until that authorization exists none of the three can start; once it exists all three
+run in the order below. Nothing else in G6 is waiting on Cargo.
+
+1. **Ownership check first, every time:** confirm no `cargo`/`rustc` process is running and that G2's work belongs to its owner. G2's five transaction files are **no longer uncommitted** — they were committed on 2026-12-07 23:26 as `3c0930f53`, `588513e89`, `077570e0a`, `9d340ad18`, `163c412e0`, all ancestors of HEAD `c91a09312`. Committing did **not** establish verification provenance: the 919/0 evidence has no surviving log, and the tested tree included uncommitted RS-5/RS-9 work that the five commits do not contain (§5.1, §5.2). **G2 owner attestation is required before the baseline suite runs.**
+2. **Baseline:** `cargo test -p octavius-vcs -p octavius-core -p octavius-format --no-fail-fast`; compare with G2's historical assertion (919 passed, 0 failed, 87 binaries) — noting that this figure has no surviving log and no established source revision (§5.1, §5.2), so a mismatch is not by itself a regression, and a match is not by itself corroboration. Write the log to a durable tracked path.
 3. **F6:** write failing parity tests first (same command fixture through the TS reducer and the Rust reducer for each divergent command), then fix one command at a time, running both suites after each.
 4. **K2:** reproduce the wiped bezier handles in a Rust test, fix, run `octavius-core` tests.
-5. **K1:** in the desktop shell, perform one per-key edit and assert one native history entry via the native history snapshot before/after.
+5. **K1b — native IPC command-boundary history test.** Add `keyframe_add_costs_exactly_one_native_history_entry` to `apps/desktop/src-tauri/src/tests/`, reusing the existing `harness()`/`invoke()` helpers, and drive the **real IPC command** `octavius_keyframe_add` (not `Store::dispatch`). Assert clean-history precondition (`depth()==0` after drain) → one add → **keyframe exists** → `depth()==1` → one `octavius_undo` → `depth()==0` → **keyframe gone**. The create/remove assertions are required so a failed-but-pushed edit cannot pass the depth check. Requires `--features test` (gated at `Cargo.toml:142-148`). Full design in `G6_EXTERNAL_DEPENDENCIES.md` §K1. **This test probes mechanism 1 only; it is not K1 closure.**
+5b. **K1a — frontend duplicate-dispatch verification. DONE 2026-12-08.** `tests/keyframe-native-dispatch-k1a.test.ts`, 6 tests: all five per-key ops assert a total recorded native call count of 1 with zero facade `SET_KEYFRAME_TRACK`; a sixth test re-asserts the prohibition across all legs. Interception at `window.__TAURI_INTERNALS__.invoke`; no production change. Sensitivity proven by a reverted duplicate-call probe (0 passed / 6 failed). **K1a passes; K1b remains Cargo-gated, so K1 overall is still open.**
 6. **F9:** only after the loader contract decision; verify that a facade `LOAD_PROJECT` is not reverted, then remove the direct-dispatch exemption.
 7. Record for each: test names, command output, log path, and what was NOT verified.

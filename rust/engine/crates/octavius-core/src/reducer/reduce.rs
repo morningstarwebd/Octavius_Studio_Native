@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::commands::EditorCommand;
-use crate::model::{CropSize, Position, Project, Transition, TransitionHandles, UploadedFile};
+use crate::model::{CropSize, Position, Project, Sequence, Transition, TransitionHandles, UploadedFile};
 use serde_json::{Map, Value};
 
 /// A malformed authored track must never be silently replaced by a fresh
@@ -21,6 +21,13 @@ fn authored_keyframe_track_is_malformed(
 
 /// Applies one command. Returns true if state changed.
 pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
+    // TL-D4/B9: a locked track is a promise its contents do not move. Reject
+    // the whole command BEFORE any mutation; the TS reducer has per-case
+    // guards, but this is the authoritative boundary and the facade mirrors
+    // commands here even when the TS leg declined.
+    if locks::locked_content_target(project, &cmd).is_some() {
+        return false;
+    }
     match cmd {
         EditorCommand::LoadProject(_) => false, // full replace handled by loader
         EditorCommand::AddTrack { track } => {
@@ -172,7 +179,6 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
         EditorCommand::ClearAll => {
             project.clips.clear();
             project.tracks.clear();
-            project.sequences.clear();
             project.transitions.clear();
             // Clear dependent keyframe tracks too — every clip dies.
             project.keyframes_by_clip.clear();
@@ -184,6 +190,21 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             project.ui.selection.clear();
             project.ui.playhead_time = 0.0;
             project.ui.is_playing = false;
+            // The root sequence is structure, not content: emptying
+            // `sequences` left `root_sequence_id` dangling, after which
+            // ADD_TRACK was declined and SET_CANVAS/SET_FPS could not apply
+            // (SET_FPS even reported success while changing nothing). Keep
+            // the root sequence (settings survive) with no tracks, exactly
+            // like the TS reducer.
+            let root = project.root_sequence_id.clone();
+            let mut kept = project
+                .sequences
+                .get(&root)
+                .cloned()
+                .unwrap_or_else(|| Sequence::empty(root.clone()));
+            kept.track_ids.clear();
+            project.sequences.clear();
+            project.sequences.insert(root, kept);
             true
         }
         EditorCommand::SplitClip {
@@ -1272,5 +1293,47 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::Undo | EditorCommand::Redo => false, // history.rs owns these
+    }
+}
+
+#[cfg(test)]
+mod clear_all_invariant_tests {
+    use super::*;
+    use crate::commands::EditorCommand;
+    use crate::model::create_empty_project;
+
+    #[test]
+    fn clear_all_keeps_the_root_sequence_configurable() {
+        let mut project = create_empty_project("clear-all-invariant");
+        let root = project.root_sequence_id.clone();
+
+        assert!(reduce(&mut project, EditorCommand::ClearAll));
+        let seq = project
+            .sequences
+            .get(&root)
+            .expect("the root sequence must survive ClearAll");
+        assert!(seq.track_ids.is_empty());
+
+        // These could not apply after ClearAll emptied `sequences`.
+        assert!(reduce(&mut project, EditorCommand::SetFps { fps: 24.0 }));
+        assert_eq!(project.sequences[&root].fps, 24.0);
+        assert!(reduce(
+            &mut project,
+            EditorCommand::SetCanvas { width: 640, height: 480 }
+        ));
+        assert_eq!(project.sequences[&root].canvas.width, 640);
+    }
+
+    #[test]
+    fn clear_all_recreates_a_missing_root_sequence() {
+        let mut project = create_empty_project("clear-all-missing-root");
+        let root = project.root_sequence_id.clone();
+        project.sequences.clear();
+
+        assert!(reduce(&mut project, EditorCommand::ClearAll));
+        assert!(
+            project.sequences.contains_key(&root),
+            "a valid root sequence must exist after ClearAll"
+        );
     }
 }

@@ -284,6 +284,15 @@ impl Store {
         }
         let playhead = playhead_override.unwrap_or(self.project.ui.playhead_time);
         let buffered = self.clipboard.clone();
+        // TL-D4/B9: paste lands on the source lanes; refuse when any is locked
+        // (the per-item ADD_CLIP would be declined anyway, but then this would
+        // still report success and select phantom ids).
+        if buffered
+            .iter()
+            .any(|c| self.project.tracks.get(&c.track_id).is_some_and(|t| t.locked))
+        {
+            return false;
+        }
         let min_from = buffered
             .iter()
             .map(|c| c.display.from)
@@ -1091,6 +1100,26 @@ mod tests {
             .find(|c| c.id != "a" && c.id != "b")
             .unwrap();
         assert_eq!(pasted.display.from, 7000.0);
+    }
+
+    /// TL-D4/B9: paste refuses when a source lane is locked, and works again
+    /// after unlocking (the per-item ADD_CLIP would be declined anyway, but
+    /// paste must not report success and select phantom ids).
+    #[test]
+    fn paste_refuses_a_locked_source_lane() {
+        let mut s = seeded();
+        let track_id = s.project.clips["a"].track_id.clone();
+        assert!(s.dispatch(EditorCommand::CopySelection {
+            clipIds: vec!["a".to_string()]
+        }));
+        s.project.tracks.get_mut(&track_id).unwrap().locked = true;
+        let before = s.project.clips.len();
+        assert!(!s.dispatch(EditorCommand::PasteAtPlayhead { playheadMs: None }));
+        assert_eq!(s.project.clips.len(), before, "nothing may be pasted");
+
+        s.project.tracks.get_mut(&track_id).unwrap().locked = false;
+        assert!(s.dispatch(EditorCommand::PasteAtPlayhead { playheadMs: None }));
+        assert!(s.project.clips.len() > before, "paste works after unlock");
     }
 
     /// Copy with an explicit id list ignores the current selection; cut removes

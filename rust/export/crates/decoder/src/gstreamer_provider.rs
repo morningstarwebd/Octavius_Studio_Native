@@ -24,7 +24,7 @@ use gstreamer_video::VideoInfo;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -156,12 +156,12 @@ fn is_replay_jump(previous_ms: f64, current_ms: f64) -> bool {
 
 /// Recycle priority for a live window when the provider is at capacity.
 ///
-/// An ENDED window (its reader reached EOS and exited) can never produce
-/// another frame, and a DEAD one has already failed, so both are evicted
-/// before a window that has simply not served anything yet. A window that has
-/// served frames is still working for its consumer and is never stolen.
-/// `None` means "keep": the request is deferred instead. Free function so the
-/// policy is pinned without a live pipeline.
+/// An ENDED window (its reader is parked at EOS) can never produce another
+/// frame at this position, and a DEAD one has already failed, so both are
+/// evicted before a window that has simply not served anything yet. A window
+/// that has served frames is still working for its consumer and is never
+/// stolen. `None` means "keep": the request is deferred instead. Free function
+/// so the policy is pinned without a live pipeline.
 fn recycle_rank(ended: bool, dead: bool, served: u64) -> Option<u8> {
     if ended || dead {
         Some(0)
@@ -191,11 +191,69 @@ fn choose_window_victim(windows: &[(bool, bool, u64)]) -> Option<usize> {
 ///
 /// `covers` is the queue's range check, which deliberately treats an EMPTY
 /// buffer as covered: a just-seeked live window must not trigger a restart
-/// storm. An ENDED window is different — its reader exited, so an empty queue
-/// can never refill and treating it as covering starves the request until the
-/// target happens to move backwards. Its buffered tail still covers normally.
+/// storm. An ENDED window is different - its reader is parked and an empty
+/// queue can never refill, so treating it as covering starves the request
+/// until the target happens to move backwards. Its buffered tail still covers
+/// normally.
 fn window_covers_request(ended: bool, buffer_empty: bool, covers: bool) -> bool {
     covers && !(ended && buffer_empty)
+}
+
+/// Explicit lifecycle of a window's reader thread.
+///
+/// Ownership may only move between consumers when the reader has PROVABLY
+/// stopped producing. Queue depth cannot establish that: a full queue means
+/// the reader is blocked in `push` (the previous consumer may still need those
+/// frames), while EOS parking means the pipeline has produced everything this
+/// source position can yield and the reader is waiting on the revive gate.
+/// Encoding the states explicitly makes the handover precondition a CAS, not
+/// an inference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum ReaderState {
+    /// Pulling from the appsink / pushing into the bounded queue.
+    Producing = 0,
+    /// Waiting for queue space inside `push` (backpressure, NOT parked).
+    Blocked = 1,
+    /// At EOS, waiting on the revive gate. The only reassignable state.
+    Parked = 2,
+    /// A consumer handover owns the pipeline until the seek completes.
+    Handover = 3,
+    /// Shutdown requested; the reader must exit.
+    Closing = 4,
+}
+
+impl ReaderState {
+    fn load(slot: &AtomicU8) -> Self {
+        match slot.load(Ordering::Acquire) {
+            0 => Self::Producing,
+            1 => Self::Blocked,
+            2 => Self::Parked,
+            3 => Self::Handover,
+            _ => Self::Closing,
+        }
+    }
+
+    fn store(slot: &AtomicU8, state: Self) {
+        slot.store(state as u8, Ordering::Release);
+    }
+
+    /// Move `current` to `next` only if nobody else changed it first.
+    fn transition(slot: &AtomicU8, current: Self, next: Self) -> bool {
+        slot.compare_exchange(
+            current as u8,
+            next as u8,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .is_ok()
+    }
+
+    /// Claim a parked reader for reassignment. Fails unless the reader is
+    /// parked at EOS - a blocked or producing window is never stolen.
+    fn try_claim_handover(slot: &AtomicU8) -> bool {
+        Self::transition(slot, Self::Parked, Self::Handover)
+    }
 }
 
 struct WindowQueue {
@@ -219,6 +277,10 @@ struct WindowQueue {
     produced: AtomicU64,
     observed_interval_ms: Arc<AtomicU64>,
     segment_epoch: Arc<AtomicU64>,
+    /// Monotonic access lease. A consumer that obtained this window holds the
+    /// value it read; a handover bumps it, so any handle acquired before the
+    /// handover can no longer serve or mutate the queue.
+    access_lease: AtomicU64,
     last_produced_ms: Mutex<Option<i64>>,
     last_produced_at: Mutex<Option<Instant>>,
     /// Exact reason the most recent `take_for` could not serve a frame.
@@ -246,6 +308,7 @@ impl WindowQueue {
             produced: AtomicU64::new(0),
             observed_interval_ms: Arc::new(AtomicU64::new(0)),
             segment_epoch: Arc::new(AtomicU64::new(epoch)),
+            access_lease: AtomicU64::new(0),
             last_produced_ms: Mutex::new(None),
             last_produced_at: Mutex::new(None),
             last_miss_detail: Mutex::new(String::new()),
@@ -256,14 +319,32 @@ impl WindowQueue {
     /// Bounded, non-dropping backpressure: park until the reader has room or
     /// this window is shut down. The appsink fills its own two slots while we
     /// park, then blocks the streaming thread — no unbounded internal queue.
+    #[cfg(test)]
     fn push(&self, envelope: GstFrameEnvelope) -> bool {
+        self.push_tracked(envelope, None)
+    }
+
+    /// `push`, additionally publishing the reader's lifecycle while it waits.
+    ///
+    /// A full queue is backpressure, not EOS: the owner may still need those
+    /// frames. Recording `Blocked` explicitly is what lets a handover refuse
+    /// such a window instead of mistaking it for a parked one.
+    fn push_tracked(&self, envelope: GstFrameEnvelope, state: Option<&AtomicU8>) -> bool {
         let mut buf = self.buf.lock().unwrap();
+        if buf.len() >= QUEUE_CAPACITY {
+            if let Some(slot) = state {
+                ReaderState::transition(slot, ReaderState::Producing, ReaderState::Blocked);
+            }
+        }
         while buf.len() >= QUEUE_CAPACITY && !self.shutdown.load(Ordering::Acquire) {
             let (next, _) = self
                 .cvar
                 .wait_timeout(buf, PULL_TIMEOUT)
                 .expect("queue mutex poisoned");
             buf = next;
+        }
+        if let Some(slot) = state {
+            ReaderState::transition(slot, ReaderState::Blocked, ReaderState::Producing);
         }
         if self.shutdown.load(Ordering::Acquire) {
             return false;
@@ -336,6 +417,7 @@ impl WindowQueue {
     /// `segment_epoch`) and frames older than one frame interval are discarded;
     /// the requester's alias key is recorded for diagnostics only, because one
     /// provider is one cursor shared by every alias key.
+    #[cfg(test)]
     fn take_for(
         &self,
         consumer: &str,
@@ -346,6 +428,56 @@ impl WindowQueue {
         // (blocking still/decode) must wait for the frame that is due.
         allow_reuse: bool,
     ) -> Option<VideoFrame> {
+        self.take_for_inner(
+            consumer,
+            window_epoch,
+            target_ms,
+            frame_duration_ms,
+            allow_reuse,
+            None,
+        )
+    }
+
+    /// `take_for` for a handle obtained from the provider, carrying the access
+    /// lease it was issued with.
+    ///
+    /// A consumer handover bumps the lease. The check runs before touching the
+    /// buffer AND again after locking it, so a handle that straddled a
+    /// handover cannot serve old frames or purge the new owner's queue.
+    fn take_for_leased(
+        &self,
+        consumer: &str,
+        window_epoch: u64,
+        target_ms: f64,
+        frame_duration_ms: f64,
+        allow_reuse: bool,
+        lease: u64,
+    ) -> Option<VideoFrame> {
+        self.take_for_inner(
+            consumer,
+            window_epoch,
+            target_ms,
+            frame_duration_ms,
+            allow_reuse,
+            Some(lease),
+        )
+    }
+
+    fn take_for_inner(
+        &self,
+        consumer: &str,
+        window_epoch: u64,
+        target_ms: f64,
+        frame_duration_ms: f64,
+        allow_reuse: bool,
+        lease: Option<u64>,
+    ) -> Option<VideoFrame> {
+        if let Some(lease) = lease {
+            if self.access_lease.load(Ordering::Acquire) != lease {
+                *self.last_miss_detail.lock().unwrap() = "window-reassigned".to_string();
+                return None;
+            }
+        }
         // Playback_EXP selection rule: present the NEWEST frame whose source
         // timestamp is at or before the requested time; if the newest buffered
         // frame is still in the future, hold (return None) and let the next tick
@@ -354,6 +486,12 @@ impl WindowQueue {
         let age_bound = self.stale_age_bound(frame_duration_ms);
         let current_segment = self.segment_epoch.load(Ordering::Acquire);
         let mut buf = self.buf.lock().unwrap();
+        if let Some(lease) = lease {
+            if self.access_lease.load(Ordering::Acquire) != lease {
+                *self.last_miss_detail.lock().unwrap() = "window-reassigned".to_string();
+                return None;
+            }
+        }
 
         // Drop frames from a superseded seek, plus frames already older than
         // the currently-due frame could be.
@@ -554,7 +692,11 @@ fn output_is_insufficient(have_w: u32, have_h: u32, want_w: u32, want_h: u32) ->
 }
 
 struct GstWindow {
-    consumer: String,
+    /// Ownership label. Mutable because a parked window may be handed to the
+    /// consumer that needs it, under the handover protocol below.
+    consumer: Arc<Mutex<String>>,
+    /// Explicit reader lifecycle; handover is claimed from `Parked` only.
+    reader_state: Arc<AtomicU8>,
     pipeline: Pipeline,
     decodebin: Element,
     pad_handler: Mutex<Option<gstreamer::glib::SignalHandlerId>>,
@@ -622,9 +764,12 @@ impl GstWindow {
     fn close(&self) {
         self.shutdown.store(true, Ordering::Release);
         self.queue.shutdown();
-        // Wake a reader parked at EOS so it observes shutdown and joins.
+        // Wake a reader parked at EOS - or waiting on a handover - so it
+        // observes shutdown and joins. `Closing` wins over any transitional
+        // state, so the reader can never mistake shutdown for a revive.
         {
             let _gate = self.resume.0.lock().unwrap();
+            ReaderState::store(&self.reader_state, ReaderState::Closing);
             self.resume.1.notify_all();
         }
         // Join the reader BEFORE tearing the pipeline down: it may still be in
@@ -873,7 +1018,13 @@ fn build_window_path(
     let reader_sink = appsink.clone();
     let epoch_shared = Arc::new(AtomicU64::new(epoch));
     let reader_epoch = Arc::clone(&epoch_shared);
-    let reader_consumer = consumer.to_string();
+    // The ownership label and reader state are SHARED with the window, not
+    // copied: after a handover the reader must stamp frames with the new
+    // owner, and the provider must be able to claim a parked reader.
+    let consumer_label = Arc::new(Mutex::new(consumer.to_string()));
+    let reader_consumer = Arc::clone(&consumer_label);
+    let reader_state = Arc::new(AtomicU8::new(ReaderState::Producing as u8));
+    let reader_state_slot = Arc::clone(&reader_state);
     let reader_counters = ReaderCounters {
         observed_interval_ms: Arc::clone(&queue.observed_interval_ms),
     };
@@ -893,6 +1044,7 @@ fn build_window_path(
                 reader_error,
                 reader_epoch,
                 reader_consumer,
+                reader_state_slot,
                 reader_counters,
                 reader_resume,
                 (width, height),
@@ -901,7 +1053,8 @@ fn build_window_path(
         })?;
 
     Ok(GstWindow {
-        consumer: consumer.to_string(),
+        consumer: consumer_label,
+        reader_state,
         pipeline,
         decodebin,
         pad_handler: Mutex::new(Some(pad_handler)),
@@ -929,7 +1082,8 @@ fn preview_reader_loop(
     ended: Arc<AtomicBool>,
     error: Arc<Mutex<String>>,
     window_epoch: Arc<AtomicU64>,
-    consumer: String,
+    consumer: Arc<Mutex<String>>,
+    reader_state: Arc<AtomicU8>,
     counters: ReaderCounters,
     resume: Arc<(Mutex<()>, Condvar)>,
     requested: (u32, u32),
@@ -974,21 +1128,44 @@ fn preview_reader_loop(
         )));
         let Some(sample) = sample else {
             if shutdown.load(Ordering::Acquire) || dead.load(Ordering::Acquire) {
+                ReaderState::store(&reader_state, ReaderState::Closing);
                 break;
             }
             if sink.is_eos() {
                 // Hold instead of exiting: a flushing seek on this same
-                // pipeline can resume production. Park on the revive gate
-                // until `seek` clears `ended` (or the window closes), so an
-                // ended window is reusable rather than permanently dead.
+                // pipeline can resume production. Publish `Parked` BEFORE
+                // waiting so a handover can only be claimed from a reader that
+                // has provably stopped producing, then wait on the revive gate
+                // until `seek` clears `ended` (or the window closes).
                 ended.store(true, Ordering::Release);
+                ReaderState::transition(
+                    &reader_state,
+                    ReaderState::Producing,
+                    ReaderState::Parked,
+                );
                 let mut gate = resume.0.lock().unwrap();
-                while ended.load(Ordering::Acquire)
-                    && !shutdown.load(Ordering::Acquire)
-                    && !dead.load(Ordering::Acquire)
-                {
+                loop {
+                    if shutdown.load(Ordering::Acquire) || dead.load(Ordering::Acquire) {
+                        break;
+                    }
+                    if ReaderState::load(&reader_state) == ReaderState::Handover {
+                        // A consumer handover owns the pipeline until its
+                        // seek + ownership transfer completes.
+                        let (next, _) = resume.1.wait_timeout(gate, PULL_TIMEOUT).unwrap();
+                        gate = next;
+                        continue;
+                    }
+                    if !ended.load(Ordering::Acquire) {
+                        break;
+                    }
                     let (next, _) = resume.1.wait_timeout(gate, PULL_TIMEOUT).unwrap();
                     gate = next;
+                }
+                // Leaving the park without a handover means the seek revived
+                // US: we own the state again. A claimed handover is finished by
+                // the provider (it stores `Producing` after the seek).
+                if ReaderState::load(&reader_state) == ReaderState::Parked {
+                    ReaderState::store(&reader_state, ReaderState::Producing);
                 }
                 drop(gate);
             }
@@ -1076,9 +1253,10 @@ fn preview_reader_loop(
                     .max(0) as usize;
                 if !reported_negotiation {
                     reported_negotiation = true;
+                    let owner = consumer.lock().unwrap().clone();
                     tracing::info!(
                         target: "ner_decoder",
-                        consumer = consumer.as_str(),
+                        consumer = owner.as_str(),
                         requested_w = requested.0,
                         requested_h = requested.1,
                         negotiated_w = w,
@@ -1125,12 +1303,12 @@ fn preview_reader_loop(
                 };
                 let envelope = GstFrameEnvelope {
                     frame,
-                    consumer: consumer.clone(),
+                    consumer: consumer.lock().unwrap().clone(),
                     window_epoch: window_epoch.load(Ordering::Acquire),
                     segment_epoch: frame_segment_epoch,
                     source_ms,
                 };
-            if !queue.push(envelope) {
+            if !queue.push_tracked(envelope, Some(&reader_state)) {
                 break;
             }
             // MEASUREMENT ONLY. This stamp marks the frame crossing the
@@ -1173,6 +1351,8 @@ pub struct GStreamerVideoProvider {
     next_epoch: AtomicU64,
     capacity_deferrals: AtomicU64,
     recycled_windows: AtomicU64,
+    /// Windows handed to a new consumer by the parked-reader handover.
+    reassigned_windows: AtomicU64,
     try_hits: AtomicU64,
     try_misses: AtomicU64,
     last_miss_reason: Mutex<String>,
@@ -1211,6 +1391,7 @@ impl GStreamerVideoProvider {
             next_epoch: AtomicU64::new(1),
             capacity_deferrals: AtomicU64::new(0),
             recycled_windows: AtomicU64::new(0),
+            reassigned_windows: AtomicU64::new(0),
             try_hits: AtomicU64::new(0),
             try_misses: AtomicU64::new(0),
             last_miss_reason: Mutex::new(String::new()),
@@ -1317,15 +1498,27 @@ impl GStreamerVideoProvider {
             .is_some_and(|flag| flag.load(Ordering::Acquire))
     }
 
-    fn window_for(&self, consumer: &str) -> Option<Arc<GstWindow>> {
+    /// The window this consumer may use, plus the access lease it was issued
+    /// under. A handover bumps the lease, so a handle obtained before it can
+    /// no longer serve or mutate the queue.
+    fn window_for(&self, consumer: &str) -> Option<(Arc<GstWindow>, u64)> {
         let windows = self.windows.lock().unwrap();
         let owned_exists = !consumer.is_empty()
-            && windows.iter().any(|window| window.consumer == consumer);
+            && windows
+                .iter()
+                .any(|window| *window.consumer.lock().unwrap() == consumer);
         windows
             .iter()
-            .filter(|window| !owned_exists || window.consumer == consumer)
+            .filter(|window| {
+                !owned_exists || *window.consumer.lock().unwrap() == consumer
+            })
             .find(|window| !window.dead.load(Ordering::Acquire))
-            .cloned()
+            .map(|window| {
+                (
+                    Arc::clone(window),
+                    window.queue.access_lease.load(Ordering::Acquire),
+                )
+            })
     }
 
     fn reposition(&self, consumer: &str, target_ms: f64) -> Result<()> {
@@ -1344,7 +1537,7 @@ impl GStreamerVideoProvider {
         let mut windows = self.windows.lock().unwrap();
         let owned = windows
             .iter()
-            .position(|window| window.consumer == consumer);
+            .position(|window| *window.consumer.lock().unwrap() == consumer);
         // Playback_EXP seeks the existing pipeline. Recreating it on every
         // reposition was the source of the multi-hundred-millisecond stalls.
         if let Some(index) = owned {
@@ -1426,16 +1619,79 @@ impl GStreamerVideoProvider {
         }
         if let Some(index) = victim {
             victim_index = Some(index);
-            let window = windows.remove(index);
-            prior_ended = window.ended.load(Ordering::Acquire);
-            prior_dead = window.dead.load(Ordering::Acquire);
-            prior_insufficient = window.output_is_insufficient((width, height));
-            drop(windows);
-            let close_t0 = Instant::now();
-            window.close();
-            close_us = close_us.saturating_add(close_t0.elapsed().as_micros() as u64);
-            self.recycled_windows.fetch_add(1, Ordering::Relaxed);
-            windows = self.windows.lock().unwrap();
+            let window = Arc::clone(&windows[index]);
+            let ended = window.ended.load(Ordering::Acquire);
+            let dead = window.dead.load(Ordering::Acquire);
+            let insufficient = window.output_is_insufficient((width, height));
+            // Consumer-changing handover. Only a reader PROVABLY parked at EOS
+            // may change owner (CAS from `Parked`): a full queue means the
+            // reader is blocked, and the previous consumer may still need those
+            // frames. The queue must also be drained so no tail frame outlives
+            // its owner. `windows` is held for the whole handover, so no
+            // consumer can obtain this window concurrently, and the lease bump
+            // invalidates handles obtained before it.
+            if !dead
+                && ended
+                && window.queue.oldest_buffered_ms().is_none()
+                && ReaderState::try_claim_handover(&window.reader_state)
+            {
+                let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
+                *window.consumer.lock().unwrap() = consumer.to_string();
+                window.queue.access_lease.fetch_add(1, Ordering::AcqRel);
+                match window.seek(target_ms, epoch) {
+                    Ok(()) => {
+                        // The seek reset epoch, buffers and EOS; release the
+                        // reader only after the pipeline is the new owner's.
+                        {
+                            let _gate = window.resume.0.lock().unwrap();
+                            ReaderState::store(&window.reader_state, ReaderState::Producing);
+                            window.resume.1.notify_all();
+                        }
+                        self.restarts.fetch_add(1, Ordering::Relaxed);
+                        self.reassigned_windows.fetch_add(1, Ordering::Relaxed);
+                        tracing::info!(
+                            target: "ner_decoder",
+                            consumer = consumer,
+                            target_ms = target_ms,
+                            prior_owner_ended = ended,
+                            "window.reassigned",
+                        );
+                        return Ok(());
+                    }
+                    Err(error) => {
+                        // Failed repositioning falls back to the proven rebuild
+                        // path; the window is never left in limbo.
+                        tracing::warn!(
+                            target: "ner_decoder",
+                            consumer = consumer,
+                            error = %error,
+                            "reassigned window seek failed; rebuilding",
+                        );
+                        ReaderState::store(&window.reader_state, ReaderState::Closing);
+                        windows.remove(index);
+                        drop(windows);
+                        let close_t0 = Instant::now();
+                        window.close();
+                        close_us = close_us.saturating_add(close_t0.elapsed().as_micros() as u64);
+                        self.recycled_windows.fetch_add(1, Ordering::Relaxed);
+                        prior_ended = ended;
+                        prior_dead = dead;
+                        prior_insufficient = insufficient;
+                        windows = self.windows.lock().unwrap();
+                    }
+                }
+            } else {
+                windows.remove(index);
+                prior_ended = ended;
+                prior_dead = dead;
+                prior_insufficient = insufficient;
+                drop(windows);
+                let close_t0 = Instant::now();
+                window.close();
+                close_us = close_us.saturating_add(close_t0.elapsed().as_micros() as u64);
+                self.recycled_windows.fetch_add(1, Ordering::Relaxed);
+                windows = self.windows.lock().unwrap();
+            }
         }
 
         let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
@@ -1470,7 +1726,7 @@ impl GStreamerVideoProvider {
     fn ensure_window(&self, consumer: &str, target_ms: f64) -> Result<()> {
         let fd = self.frame_duration_ms();
         let requested = self.preview_dims();
-        if let Some(window) = self.window_for(consumer) {
+        if let Some((window, _)) = self.window_for(consumer) {
             if !window.dead.load(Ordering::Acquire)
                 // A window that covers the target but decodes far below the
                 // requested geometry is NOT good enough: serving it would
@@ -1585,7 +1841,7 @@ impl FrameProvider for GStreamerVideoProvider {
             return Ok(frame);
         }
         self.ensure_window("", time_ms)?;
-        let window = self
+        let (window, lease) = self
             .window_for("")
             .ok_or_else(|| anyhow!("no GStreamer window available"))?;
         let fd = self.frame_duration_ms();
@@ -1599,7 +1855,7 @@ impl FrameProvider for GStreamerVideoProvider {
             }
             if let Some(frame) = window
                 .queue
-                .take_for("", window.epoch.load(Ordering::Acquire), time_ms, fd, false)
+                .take_for_leased("", window.epoch.load(Ordering::Acquire), time_ms, fd, false, lease)
             {
                 self.memoize(time_ms, &frame);
                 return Ok(frame);
@@ -1625,20 +1881,21 @@ impl FrameProvider for GStreamerVideoProvider {
             self.try_hits.fetch_add(1, Ordering::Relaxed);
             return Some(frame);
         }
-        let window = match self.window_for(consumer) {
-            Some(window) => window,
+        let (window, lease) = match self.window_for(consumer) {
+            Some(handle) => handle,
             None => {
                 *self.last_miss_reason.lock().unwrap() = "no-window".to_string();
                 self.try_misses.fetch_add(1, Ordering::Relaxed);
                 return None;
             }
         };
-        let frame = window.queue.take_for(
+        let frame = window.queue.take_for_leased(
             consumer,
             window.epoch.load(Ordering::Acquire),
             time_ms,
             self.frame_duration_ms(),
             true,
+            lease,
         );
         let detail = window.queue.last_miss_detail.lock().unwrap().clone();
         if frame.is_none() && !detail.is_empty() {
@@ -1715,7 +1972,14 @@ impl FrameProvider for GStreamerVideoProvider {
         let mut last_produced_at = None;
         let mut last_consumed: Option<i64> = None;
         let mut last_consumed_at: Option<Instant> = None;
+        let mut parked_windows = 0usize;
+        let mut blocked_windows = 0usize;
         for window in windows.iter() {
+            match ReaderState::load(&window.reader_state) {
+                ReaderState::Parked => parked_windows += 1,
+                ReaderState::Blocked => blocked_windows += 1,
+                _ => {}
+            }
             depth += window.queue.buf.lock().unwrap().len();
             capacity += QUEUE_CAPACITY;
             high = high.max(window.queue.high_watermark.load(Ordering::Relaxed));
@@ -1768,6 +2032,9 @@ impl FrameProvider for GStreamerVideoProvider {
                 .sum(),
             dead_windows,
             window_error,
+            reassigned_windows: self.reassigned_windows.load(Ordering::Relaxed),
+            parked_windows,
+            blocked_windows,
             ..Default::default()
         };
         *LAST_DIAG.lock().unwrap() = Some(diagnostics.clone());
@@ -1792,7 +2059,7 @@ impl FrameProvider for GStreamerVideoProvider {
             return Ok(frame);
         }
         self.ensure_window(consumer, source_ms)?;
-        let window = self
+        let (window, lease) = self
             .window_for(consumer)
             .ok_or_else(|| anyhow!("no GStreamer still window available"))?;
         let frame_duration = self.frame_duration_ms();
@@ -1804,12 +2071,13 @@ impl FrameProvider for GStreamerVideoProvider {
             if window.dead.load(Ordering::Acquire) {
                 return Err(anyhow!(window.error.lock().unwrap().clone()));
             }
-            if let Some(frame) = window.queue.take_for(
+            if let Some(frame) = window.queue.take_for_leased(
                 consumer,
                 window.epoch.load(Ordering::Acquire),
                 source_ms,
                 frame_duration,
                 false,
+                lease,
             ) {
                 self.memoize(source_ms, &frame);
                 return Ok(frame);
@@ -2257,6 +2525,90 @@ mod tests {
         assert!(
             !window_covers_request(false, false, false),
             "a range miss repositions regardless"
+        );
+    }
+
+    // ── Reader lifecycle: a handover is claimed from PARKED only. A full
+    //    queue is backpressure (the owner may still need those frames) and a
+    //    producing reader is never stolen.
+    #[test]
+    fn handover_is_claimed_only_from_a_parked_reader() {
+        let slot = AtomicU8::new(ReaderState::Producing as u8);
+        assert!(
+            !ReaderState::try_claim_handover(&slot),
+            "a producing reader is never stolen"
+        );
+        ReaderState::store(&slot, ReaderState::Blocked);
+        assert!(
+            !ReaderState::try_claim_handover(&slot),
+            "a full queue is backpressure, not parking"
+        );
+        ReaderState::store(&slot, ReaderState::Parked);
+        assert!(ReaderState::try_claim_handover(&slot));
+        assert_eq!(ReaderState::load(&slot), ReaderState::Handover);
+        assert!(
+            !ReaderState::try_claim_handover(&slot),
+            "one handover at a time"
+        );
+    }
+
+    #[test]
+    fn a_full_queue_publishes_blocked_not_parked() {
+        let queue = Arc::new(WindowQueue::new(4, 0.0, 1));
+        for i in 0..QUEUE_CAPACITY {
+            assert!(queue.push(envelope("clip", 1, 1, i as f64 * 40.0)));
+        }
+        let state = Arc::new(AtomicU8::new(ReaderState::Producing as u8));
+        let producer_queue = Arc::clone(&queue);
+        let producer_state = Arc::clone(&state);
+        let producer = std::thread::spawn(move || {
+            producer_queue.push_tracked(envelope("clip", 1, 1, 999.0), Some(&producer_state))
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while ReaderState::load(&state) != ReaderState::Blocked && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            ReaderState::load(&state),
+            ReaderState::Blocked,
+            "a reader waiting for queue space must say so"
+        );
+        assert!(
+            !ReaderState::try_claim_handover(&state),
+            "a blocked window must never be handed over"
+        );
+        // Making room lets the producer finish and resume `Producing`.
+        assert!(queue.take_for("clip", 1, 1000.0, 40.0, true).is_some());
+        assert!(producer.join().unwrap());
+        assert_eq!(ReaderState::load(&state), ReaderState::Producing);
+    }
+
+    #[test]
+    fn a_stale_lease_cannot_take_or_purge_after_a_handover() {
+        let queue = WindowQueue::new(4, 0.0, 1);
+        assert!(queue.push(envelope("clip-a", 1, 1, 0.0)));
+        let lease = queue.access_lease.load(Ordering::Acquire);
+        // Handover: the lease advances and the queue is reset to a new segment.
+        queue.access_lease.fetch_add(1, Ordering::AcqRel);
+        queue.reset_for_seek(0.0, 2);
+        assert!(queue.push(envelope("clip-b", 2, 2, 0.0)));
+        assert!(
+            queue
+                .take_for_leased("clip-a", 1, 0.0, 40.0, true, lease)
+                .is_none(),
+            "a pre-handover handle must not serve"
+        );
+        assert_eq!(
+            queue.buf.lock().unwrap().len(),
+            1,
+            "a pre-handover handle must not purge the new owner's buffer"
+        );
+        let new_lease = queue.access_lease.load(Ordering::Acquire);
+        assert_eq!(
+            queue
+                .take_for_leased("clip-b", 2, 0.0, 40.0, true, new_lease)
+                .map(|f| f.pts_ms),
+            Some(0.0)
         );
     }
 

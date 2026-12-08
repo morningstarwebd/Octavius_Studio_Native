@@ -164,6 +164,8 @@ export function planOverwriteCommands(
 	for (const movedId of moved) {
 		const moving = state.clips[movedId];
 		if (!moving) continue;
+		// A locked lane is the editor's promise its contents do not move.
+		if (state.tracks[moving.trackId]?.locked === true) continue;
 		const laneStart = moving.display.from;
 		const laneEnd = moving.display.to;
 		if (!(laneEnd - laneStart > EPSILON_MS)) continue;
@@ -176,6 +178,9 @@ export function planOverwriteCommands(
 			if (overlapEnd - overlapStart <= EPSILON_MS) continue;
 
 			const group = [neighbor, ...linkedPeers(state, neighbor)];
+			// A link group is rewritten as a unit; never partially rewrite one
+			// because a companion sits on a locked track.
+			if (group.some((member) => state.tracks[member.trackId]?.locked === true)) continue;
 			for (const member of group) handled.add(member.id);
 
 			const coversWhole =

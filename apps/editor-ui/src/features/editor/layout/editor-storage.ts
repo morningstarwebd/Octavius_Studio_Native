@@ -54,6 +54,19 @@ export function saveProjectToStorage(project: Project): ProjectSaveResult {
 		console.error("[Editor] Project autosave refused:", error.message);
 		return { ok: false, error };
 	}
+	// Never let a structurally invalid project overwrite the last good
+	// autosave. The loader rejects a project without its root sequence on
+	// reopen (it preserves the bytes and starts empty), so persisting one
+	// would destroy the session instead of saving it. The pending edit is
+	// kept by the caller and retried once the project is valid again.
+	const rootSequenceId = project.rootSequenceId;
+	if (!rootSequenceId || !project.sequences?.[rootSequenceId]) {
+		const error = new Error(
+			"Refusing to autosave a project without its root sequence",
+		);
+		console.error("[Editor] Project autosave refused:", error.message);
+		return { ok: false, error };
+	}
 	try {
 		localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(project));
 		return { ok: true };
