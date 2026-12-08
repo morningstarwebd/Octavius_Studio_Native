@@ -49,6 +49,7 @@
 import { invokeNative } from "./native-event-bridge";
 import { stage5Telemetry } from "./stage5-telemetry";
 import { isNativeUiOnly } from "./native-command-scope";
+import { isProjectSwitchInProgress } from "./project-switch";
 import type { EditorCommand } from "../engine/engine-core";
 import { isBlockedDuringPreview } from "../preview-mode";
 import {
@@ -158,6 +159,19 @@ export interface NativeContentRouter {
 	>;
 	getMailboxStats?: () => CommandMailboxStats;
 	resetForProjectSwitch?: () => number;
+	/**
+	 * Run `operation` behind every command already enqueued on the shared
+	 * mailbox (TL-D14 / B1). The discrete queue is strictly FIFO and a critical
+	 * entry raises the barrier epoch (earlier interactive slots flush first),
+	 * so when `operation` starts, every command dispatched before this call
+	 * has settled (applied or rejected). Persistence (Save) must use this
+	 * instead of `invokeNative` directly, or it can serialize a store that is
+	 * still missing the newest edits.
+	 *
+	 * Rejects with `MailboxSaturatedError` when the critical queue is full;
+	 * callers must surface that as a Save failure, never a silent success.
+	 */
+	enqueuePersistence<T>(operation: () => Promise<T> | null): Promise<T | null>;
 }
 
 function classifyEditorCommand(command: EditorCommand): {
@@ -272,6 +286,12 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 		dispatch: (command) => {
 			if (isNativeUiOnly(command)) return Promise.resolve(null);
 			if (isBlockedDuringPreview(command.type)) return Promise.resolve(false);
+			// Project-switch barrier (TL-D14 / B7.2): the store is being
+			// replaced; a command built against the outgoing project must not
+			// mutate the incoming one. Direct router callers (gesture code)
+			// bypass the facade, so the refusal lives here too. `null` = no
+			// native leg, the honest signal for a command that was not sent.
+			if (isProjectSwitchInProgress()) return Promise.resolve(null);
 			const classification = classifyEditorCommand(command);
 			const pending = invoke<boolean>(
 				"octavius_dispatch",
@@ -427,6 +447,8 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 		},
 		getMailboxStats: () => mailbox.getStats(),
 		resetForProjectSwitch: () => mailbox.advanceContextEpoch(),
+		enqueuePersistence: (operation) =>
+			mailbox.enqueue(operation, { priority: "critical" }),
 	};
 }
 
