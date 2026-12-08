@@ -1206,7 +1206,9 @@ pub fn create_empty_project(name: &str) -> Project {
     Project {
         id: uuid::Uuid::new_v4().to_string(),
         name: name.to_string(),
-        version: 1,
+        // Keep in step with the TS factory (`PROJECT_SCHEMA_VERSION`): the
+        // native store and the TS mirror must agree on the persisted schema.
+        version: 2,
         root_sequence_id: seq_id.clone(),
         sequences: HashMap::from([(seq_id.clone(), sequence)]),
         tracks: HashMap::from([(video_track_id, video_track), (audio_track_id, audio_track)]),
