@@ -35,7 +35,8 @@ import { AudioGraphMount } from "./panels/audio-graph-mount";
 import PanelAnimationLayer from "./panels/panel-animation-layer";
 import { BrowserAgentWindow } from "@/features/browser-agent";
 
-import { validateProjectLumetri, saveProjectToStorage, loadProjectFromStorage, commitPendingSave, PROJECT_SAVE_DEBOUNCE_MS } from "./layout/editor-storage";
+import { validateProjectLumetri, saveProjectToStorage, loadProjectFromStorage, commitPendingSave, subscribeProjectSaveResult, autosaveNoticeFor, stateToFlushOnUnload, PROJECT_SAVE_DEBOUNCE_MS } from "./layout/editor-storage";
+import { showEditorNotice } from "./editor-notice";
 import { FullscreenProvider, usePanelSelection } from "./layout/editor-context";
 import { GENIE_STYLE, useMinSizePx } from "./layout/genie-panel";
 import { ResizablePanelWrapper } from "./layout/resizable-panel-wrapper";
@@ -118,6 +119,12 @@ function EditorShell() {
 				// identity and every later consumer (preview, waveform, export)
 				// sees a mismatch it cannot reconcile. Hydrate FIRST, then init
 				// storage, then migrate — never the reverse.
+				//
+				// AUTHORITY (B7.1, decided): localStorage is the boot/session
+				// recovery authority; the native store is the in-process mutation
+				// authority. At boot NO native project is open (the store is a
+				// placeholder), so this hydrate SEEDS it from the session — it
+				// does not overwrite native truth. Explicit Open replaces both.
 				try {
 					const p = project as unknown as Record<string, unknown>;
 					const clips = (p?.clips ?? {}) as Record<string, { details?: { masks?: { masks?: Array<Record<string, unknown>> } } }>;
@@ -204,7 +211,24 @@ function EditorShell() {
 		let idleHandle: number | null = null;
 		let pendingState: any = null;
 		let firstPendingTime = 0;
+		// B3: playhead of the last successful save, so the unload flush knows
+		// whether the last visible playhead still needs persisting. The
+		// restored project's playhead is by definition already saved.
+		let lastSavedPlayhead: number | null = engineStore.getState().ui?.playheadTime ?? null;
 		const MAX_SAVE_WAIT_MS = 5000;
+
+		// B2: a failed autosave must be VISIBLE, not just logged. One notice
+		// per failure streak and one on recovery - never one per retry.
+		let autosaveHealthy = true;
+		const unsubSaveResult = subscribeProjectSaveResult((result) => {
+			const next = autosaveNoticeFor(autosaveHealthy, result);
+			autosaveHealthy = next.healthy;
+			if (next.notice === "failed") {
+				showEditorNotice("Autosave failed - your latest edits are not saved yet. Retrying...");
+			} else if (next.notice === "recovered") {
+				showEditorNotice("Autosave recovered - your edits are being saved again.");
+			}
+		});
 
 		const clearScheduled = () => {
 			if (timer !== null) {
@@ -221,7 +245,11 @@ function EditorShell() {
 			firstPendingTime = 0;
 			// A failed save keeps the edit pending so the next change, idle
 			// flush or pagehide retries it instead of silently losing it.
+			const saving = pendingState;
 			pendingState = commitPendingSave(pendingState, saveProjectToStorage);
+			if (saving && !pendingState) {
+				lastSavedPlayhead = saving.ui?.playheadTime ?? null;
+			}
 		};
 
 		const flushDeferred = () => {
@@ -256,6 +284,13 @@ function EditorShell() {
 		});
 
 		const onFlushEvent = () => {
+			// B3: fold the live playhead into the final flush (it is part of the
+			// project JSON but excluded from autosave scheduling).
+			pendingState = stateToFlushOnUnload(
+				pendingState,
+				engineStore.getState(),
+				lastSavedPlayhead,
+			);
 			if (timer !== null || idleHandle !== null || pendingState) {
 				flushSync();
 			}
@@ -265,6 +300,7 @@ function EditorShell() {
 
 		return () => {
 			unsub();
+			unsubSaveResult();
 			clearScheduled();
 			document.removeEventListener("visibilitychange", onFlushEvent);
 			window.removeEventListener("pagehide", onFlushEvent);
