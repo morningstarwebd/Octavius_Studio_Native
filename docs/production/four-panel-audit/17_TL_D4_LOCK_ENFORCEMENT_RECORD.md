@@ -64,6 +64,29 @@ Allowed: UPDATE_TRACK unlock, SELECTION, PLAYHEAD, ZOOM, FPS, ADD TRACK, RIPPLE_
 | `cargo test -p octavius-app` (paste test + full crate) | see §6 |
 | Runtime acceptance (rebuilt shell) | see §6 |
 
-## 6. Results to be filled from execution
+## 6. Results from execution
 
-(Filled after the runs; none claimed before execution.)
+| Check | Result |
+|---|---|
+| `cargo test -p octavius-app` (full crate) | **276 passed, 0 failed, 1 ignored**; integration binaries 11 + 7 + 1 + 2 + 2 passed; exit 0 |
+| `npm run typecheck` (editor-ui) | exit 0, no errors |
+| `npm test` (editor-ui, full, after TL-D4) | **NOT COMPLETED**: the run was stopped at the owner's request. The partial log had 5,267 lines and **0 failures** at the stop. The previous full run (before TL-D4) was 4,158 passed / 0 failed. Targeted lock tests are green after the change. |
+| Runtime acceptance (rebuilt shell, IPC) | **PASSED**: lock V1 → `MOVE_CLIP`, `SPLIT_CLIP`, `TRIM_CLIP`, `DELETE_CLIP`, `APPLY_EFFECT`, `REMOVE_TRACK` all returned **false**, clip unchanged (0–1000), track intact; unlock → move and split applied, final clips 400–700 and 700–1400 |
+
+The interrupted full suite caught one real robustness defect before it was stopped:
+`lockedContentTarget` assumed `state.clips`/`state.tracks` exist, but the reducer is
+also called with intentionally partial states (keyframe batch tests). The guard now
+degrades like the rest of the reducer (`clips ?? {}`, `tracks ?? {}`) and the failing
+test file passes again (13/13 in the two affected files).
+
+## 7. Remaining limitations
+
+- The facade outcome comparison (TL-D4 part 3) is satisfied structurally: both
+  reducers now enforce the same mapping, and the existing facade decline path already
+  reports a Rust `false` and reconciles from native truth. A dedicated
+  locked-decline facade test was not added (the generic decline path is tested).
+- TS command union is a subset of Rust's; the Rust-only variants are guarded natively.
+- The paste guard covers the native store-local path; the TS clipboard path relies on
+  the reducer guard at ADD_CLIP.
+- Full editor-ui suite after TL-D4 is NOT VERIFIED (stopped on request); the partial
+  run showed no failures.
