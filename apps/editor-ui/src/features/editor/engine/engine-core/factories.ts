@@ -137,8 +137,27 @@ export function createEmptyProject(overrides?: Partial<Project>): Project {
   };
 }
 
-export function createTrack(type: Track["type"], overrides?: Partial<Track>): Track {
-  const group: Track["group"] = type === "caption" ? "subtitle" 
+/**
+ * Empty root sequence with the cold-open defaults of `createEmptyProject`.
+ * Used when a project must stay structurally valid without content
+ * (CLEAR_ALL): the root sequence must always exist because ADD_TRACK,
+ * SET_CANVAS, SET_FPS and friends resolve through `sequences[rootSequenceId]`.
+ */
+export function createEmptySequence(id: string, overrides?: Partial<Sequence>): Sequence {
+  return {
+    id,
+    name: "Main",
+    duration: 10000,
+    fps: 30,
+    canvas: { width: 1080, height: 1920 },
+    trackIds: [],
+    background: { type: "color", value: "#000000" },
+    timebase: { num: 30, den: 1 },
+    pixelAspect: { num: 1, den: 1 },
+    ...overrides,
+  };
+}
+export function createTrack(type: Track["type"], overrides?: Partial<Track>): Track {  const group: Track["group"] = type === "caption" ? "subtitle" 
     : type === "text" ? "text" 
     : type === "video" || type === "overlay" ? "video" 
     : type === "motion-graphic" ? "video"
