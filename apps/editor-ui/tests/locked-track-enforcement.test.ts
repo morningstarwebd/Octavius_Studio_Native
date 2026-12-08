@@ -28,6 +28,7 @@ import {
 	splitClip,
 	updateTransition,
 	applyTransition,
+	updateTrack,
 } from "../src/features/editor/engine/commands";
 
 function makeTrack(id: string, name: string, order: number, locked = false): Track {
@@ -142,10 +143,19 @@ describe("locked tracks reject every clip mutation family", () => {
 	});
 
 	test("a transition edit cannot change a transition joined to a locked track", () => {
-		const { store, clipId } = lockedSetup();
-		store.dispatch(applyTransition(clipId, null, "cross-dissolve", 500));
+		// Create the transition while the track is UNLOCKED: applying a
+		// transition to a locked track is itself a locked-content mutation
+		// and is refused (correctly). The scenario under test is the EDIT of
+		// an existing transition after the track is locked.
+		const v1 = makeTrack("v1", "V1", 0, false);
+		const c = makeClip({ id: "c1", trackId: "v1", display: { from: 0, to: 10_000 } });
+		const store = new EngineStoreClass(projectWith([v1], [c]));
+		store.dispatch(applyTransition("c1", null, "cross-dissolve", 500));
 		const transitionId = Object.keys(store.getState().transitions)[0];
 		assert.ok(transitionId, "the transition exists");
+		// Locking is allowed (it is the way in and out of the lock).
+		store.dispatch(updateTrack("v1", { locked: true }));
+		assert.equal(store.getState().tracks["v1"].locked, true);
 		const before = store.getState().transitions[transitionId].durationMs;
 		store.dispatch(updateTransition(transitionId, { durationMs: 900 }));
 		assert.equal(
