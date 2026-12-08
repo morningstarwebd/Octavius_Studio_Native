@@ -7,7 +7,7 @@ import {
 	PROJECT_STORAGE_KEY,
 	PROJECT_STORAGE_BACKUP_KEY,
 } from "../src/features/editor/layout/editor-storage";
-import { createEmptyProject, createTrack } from "../src/features/editor/engine/engine-core";
+import { createEmptyProject, createTrack, PROJECT_SCHEMA_VERSION } from "../src/features/editor/engine/engine-core";
 import type { Clip, Project } from "../src/features/editor/engine/engine-core";
 import { nativeFileUrl } from "../src/features/editor/bridge/native-asset-url";
 
@@ -196,4 +196,33 @@ test("a pending edit is kept on a failed save and cleared only on success", () =
 	assert.deepEqual(saved, [project]);
 
 	assert.equal(commitPendingSave(null, () => { throw new Error("must not save"); }), null);
+});
+
+test("legacy (version < 2) volumes are migrated to percent and the schema is upgraded", () => {
+	const track = createTrack("video");
+	const c = clip("c1", "video", track.id, { details: { volume: 1.5 } });
+
+	for (const legacy of [
+		{ ...projectWith([c]), version: 1 },
+		// Saved before versioning existed: no version field at all.
+		(() => { const p = projectWith([c]) as unknown as Record<string, unknown>; delete p.version; return p; })(),
+	]) {
+		const storage = memoryStorage();
+		storage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(legacy));
+		const loaded = withStorage(storage, () => loadProjectFromStorage());
+		assert.equal(loaded.clips.c1.details.volume, 150, "the 0-2 multiplier becomes percent");
+		assert.equal(loaded.version, PROJECT_SCHEMA_VERSION, "the migrated project carries the current schema");
+	}
+});
+
+test("version-2 volumes are never reinterpreted", () => {
+	const track = createTrack("video");
+	const c = clip("c1", "video", track.id, { details: { volume: 1.5 } });
+	const project = { ...projectWith([c]), version: 2 };
+
+	const storage = memoryStorage();
+	storage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(project));
+	const loaded = withStorage(storage, () => loadProjectFromStorage());
+
+	assert.equal(loaded.clips.c1.details.volume, 1.5, "1.5% stays 1.5%, never 150%");
 });

@@ -44,6 +44,7 @@
 import { isNativeShell } from "./native-event-bridge";
 import { isNativeAuthority } from "./native-authority";
 import { isNativelyRoutable } from "./native-command-scope";
+import { isProjectSwitchInProgress } from "./project-switch";
 import { pvLog, pvWarn } from "./preview-diag";
 import {
 	nativeContentRouter,
@@ -220,6 +221,13 @@ export function createEditorDispatcher(
 			else deps.reportError(blocked);
 			return Promise.resolve(false);
 		}
+		// PROJECT SWITCH BARRIER (TL-D14 / B7.2): while Open/New/restore replaces
+		// both stores, the UI still shows the outgoing project. A command built
+		// from that state must not mutate the incoming one, and it must not be
+		// applied locally either (the local mirror is about to be replaced).
+		// Refused, not queued: the user can repeat the action once the switch
+		// lands. See bridge/project-switch.ts for the full contract.
+		if (isProjectSwitchInProgress()) return Promise.resolve(false);
 		// Lock 2: under native authority the local reducer result is a preview,
 		// never a committed edit — so it contributes no history entry and Rust
 		// remains the only undo authority. The force is TOTAL (not `??`): a call
@@ -319,6 +327,9 @@ export function createEditorBatchDispatcher(
 ) => Promise<boolean | null> {
 	return (commands, opts) => {
 		if (commands.length === 0) return Promise.resolve(null);
+		// Same switch barrier as the single-command path: none of the batch may
+		// land in a store that is being replaced.
+		if (isProjectSwitchInProgress()) return Promise.resolve(false);
 
 		const localSkipHistory = deps.isAuthority() ? true : (opts?.skipHistory ?? false);
 		for (const command of commands) {

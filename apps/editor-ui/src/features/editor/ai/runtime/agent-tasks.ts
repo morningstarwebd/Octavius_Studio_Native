@@ -231,27 +231,32 @@ async function defaultRestoreAgentSnapshot(
 	try {
 		const { nativePersistenceClient } =
 			await import("../../bridge/native-persistence-client");
-		const landed = await nativePersistenceClient.hydrateProject(
-			snapshot as unknown as Record<string, unknown>,
-		);
-		if (!landed) {
-			return {
-				ok: false,
-				error:
-					"Native store did not confirm the restore (no project returned); timeline unchanged.",
-			};
-		}
-		const { hydrateFromNativeProject } =
-			await import("../../bridge/native-authority-hydrate");
-		try {
-			await hydrateFromNativeProject(landed);
-		} catch (error) {
-			return {
-				ok: false,
-				error: `Native store restored, but local hydrate failed: ${error instanceof Error ? error.message : String(error)}`,
-			};
-		}
-		return { ok: true };
+		const { runProjectSwitch } = await import("../../bridge/project-switch");
+		// The restore replaces both stores: barrier up until the TS store has
+		// adopted the landed native project.
+		return await runProjectSwitch(async () => {
+			const landed = await nativePersistenceClient.hydrateProject(
+				snapshot as unknown as Record<string, unknown>,
+			);
+			if (!landed) {
+				return {
+					ok: false,
+					error:
+						"Native store did not confirm the restore (no project returned); timeline unchanged.",
+				};
+			}
+			const { hydrateFromNativeProject } =
+				await import("../../bridge/native-authority-hydrate");
+			try {
+				await hydrateFromNativeProject(landed);
+			} catch (error) {
+				return {
+					ok: false,
+					error: `Native store restored, but local hydrate failed: ${error instanceof Error ? error.message : String(error)}`,
+				};
+			}
+			return { ok: true };
+		});
 	} catch (error) {
 		return {
 			ok: false,

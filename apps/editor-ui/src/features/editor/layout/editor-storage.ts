@@ -1,9 +1,15 @@
 import type { Project, Clip, FontData } from "../engine/engine-core";
-import { createEmptyProject } from "../engine/engine-core";
+import { createEmptyProject, PROJECT_SCHEMA_VERSION } from "../engine/engine-core";
 import { isLumetriColorParams, createLumetriColorParams } from "../engine/lumetri-types";
 import { nativeFileUrl } from "../bridge/native-asset-url";
 import { normalizeAdjustmentEffects } from "../engine/adjustment-effects";
 import { normalizePersistedFonts } from "../utils/fonts";
+
+// AUTHORITY (B7.1, decided): this autosave is the session's ONLY cross-launch
+// persistence - the native store does not survive a restart. It is the boot /
+// session-recovery authority; the native store is the in-process mutation
+// authority. The guards below (recovery key, root-sequence refusal) exist so a
+// bad session can never destroy the last good copy.
 
 export const PROJECT_STORAGE_KEY = "acs_project_v1";
 /** Kept when the stored project cannot be read, so the next save cannot destroy it. */
@@ -46,7 +52,48 @@ let storedProjectIsUnrecoverable = false;
  * Persist the project. A failed write (quota exceeded, storage unavailable) is
  * REPORTED, never swallowed: the caller must not believe it autosaved.
  */
+export type ProjectSaveListener = (result: ProjectSaveResult) => void;
+
+const saveResultListeners = new Set<ProjectSaveListener>();
+
+/** Observe every autosave attempt (drives failure/recovery notices). */
+export function subscribeProjectSaveResult(listener: ProjectSaveListener): () => void {
+	saveResultListeners.add(listener);
+	return () => {
+		saveResultListeners.delete(listener);
+	};
+}
+
+export type AutosaveNotice = "failed" | "recovered" | null;
+
+/**
+ * Map one save attempt to at most ONE notice per failure streak: the first
+ * failure warns, the recovery confirms, and repeated failures stay quiet.
+ * Returns the streak state to pass back in on the next attempt.
+ */
+export function autosaveNoticeFor(
+	previousHealthy: boolean,
+	result: ProjectSaveResult,
+): { healthy: boolean; notice: AutosaveNotice } {
+	if (result.ok) {
+		return { healthy: true, notice: previousHealthy ? null : "recovered" };
+	}
+	return { healthy: false, notice: previousHealthy ? "failed" : null };
+}
+
 export function saveProjectToStorage(project: Project): ProjectSaveResult {
+	const result = persistProject(project);
+	for (const listener of saveResultListeners) {
+		try {
+			listener(result);
+		} catch {
+			// A listener must never break autosave.
+		}
+	}
+	return result;
+}
+
+function persistProject(project: Project): ProjectSaveResult {
 	if (storedProjectIsUnrecoverable) {
 		const error = new Error(
 			"The stored project could not be preserved; refusing to overwrite it",
@@ -74,6 +121,27 @@ export function saveProjectToStorage(project: Project): ProjectSaveResult {
 		console.error("[Editor] Project autosave failed:", error);
 		return { ok: false, error };
 	}
+}
+
+/**
+ * TL / B3: decide the state to flush on unload. The playhead is deliberately
+ * excluded from autosave scheduling (a scrub must not write on every frame),
+ * but it IS part of the project JSON - so the final flush must persist the
+ * last VISIBLE playhead, not the one from the last edit.
+ *
+ * Returns the state to save, or null when there is nothing new to write
+ * (no pending edit and the playhead is already the saved one).
+ */
+export function stateToFlushOnUnload<T extends { ui?: { playheadTime?: number } }>(
+	pending: T | null,
+	state: T,
+	lastSavedPlayhead: number | null,
+): T | null {
+	const playhead = state.ui?.playheadTime;
+	if (typeof playhead !== "number") return pending;
+	if (pending === null) return playhead === lastSavedPlayhead ? null : state;
+	if (pending.ui?.playheadTime === playhead) return pending;
+	return { ...pending, ui: { ...pending.ui, playheadTime: playhead } };
 }
 
 /**
@@ -204,10 +272,18 @@ export function loadProjectFromStorage(): Project {
 				}
 			}
 
-			for (const clip of Object.values(validClips) as Clip[]) {
-				const raw = (clip as unknown as { details?: Record<string, unknown> })?.details?.volume as unknown;
-				if (typeof raw === "number" && raw > 0 && raw <= 2) {
-					(clip as unknown as { details: Record<string, unknown> }).details.volume = Math.round(raw * 100);
+			// B4: the 0-2 → 0-200 volume migration is LEGACY-only. A version-2
+			// project already stores percent, so a new-scale 1.5% must never be
+			// reinterpreted as 150%. The schema version is upgraded below, so
+			// the migration runs at most once per project.
+			const schemaVersion =
+				typeof parsed.version === "number" ? parsed.version : 1;
+			if (schemaVersion < PROJECT_SCHEMA_VERSION) {
+				for (const clip of Object.values(validClips) as Clip[]) {
+					const raw = (clip as unknown as { details?: Record<string, unknown> })?.details?.volume as unknown;
+					if (typeof raw === "number" && raw > 0 && raw <= 2) {
+						(clip as unknown as { details: Record<string, unknown> }).details.volume = Math.round(raw * 100);
+					}
 				}
 			}
 
@@ -242,6 +318,9 @@ export function loadProjectFromStorage(): Project {
 			return {
 				...createEmptyProject(),
 				...parsed,
+				// B4: the loaded project is now migrated; persist the current
+				// schema so the legacy migration can never run twice.
+				version: PROJECT_SCHEMA_VERSION,
 				fonts: normalizePersistedFonts(
 					parsed.fonts as Array<Partial<FontData> & { family?: string }>
 				),

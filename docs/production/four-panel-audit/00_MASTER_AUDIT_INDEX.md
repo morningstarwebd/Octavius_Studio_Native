@@ -26,6 +26,10 @@ HEAD `c91a09312` at audit start (re-verified per phase).
 | 15 | Closure addendum (owner review response) | complete — TL-D1 runtime verification, Save ordering contract, save/reopen acceptance |
 | 16 | TL-D1 implementation record | complete — fixed and runtime-verified on a rebuilt shell; full suites green |
 | 17 | TL-D4 lock-enforcement record | complete — guard in both reducers, paste bypass closed, planners lock-aware; runtime acceptance passed; full TS suite rerun stopped on request |
+| 18 | TL-D14 / B1 Save-ordering record | B1 implemented and unit-verified (Save enqueued behind the mailbox); B7.1 authority policy approved and recorded; B7.2 inventory recorded |
+| 19 | TL-D14 / B7.2 project-switch barrier | Implemented and unit-verified: switch IPC mailbox-ordered, dispatches refused during the window, stragglers fenced, batch interaction safe |
+| 20 | XP-2 hardware-decoder lifecycle | Investigated: drop-race refuted (hardware crash persists at deterministic NULL), teardown hardening shipped, driver-level limitation documented, policy options listed |
+| 21 | P2 persistence batch B2/B3/B4 | Implemented and verified: autosave failure notices, playhead persisted on unload, schema-versioned legacy volume migration; full TS suite 4,178 passed |
 
 ## One-line answer
 

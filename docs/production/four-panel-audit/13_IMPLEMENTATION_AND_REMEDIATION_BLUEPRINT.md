@@ -4,8 +4,9 @@ Each item is implementation-ready: exact location, minimal change, risks, requir
 tests, acceptance. Status vocabulary: *reasoned from code* (no experiment),
 *validated with tests*, *validated experimentally*, *implemented*. Nothing in this
 audit was implemented (audit-only boundary), EXCEPT B8 (TL-D1) and B9 (TL-D4), which
-were implemented and verified afterwards (documents 16 and 17); B1's ordering
-contract was verified in code (document 15).
+were implemented and verified afterwards (documents 16 and 17), and B1 (TL-D14 Save
+ordering), implemented and unit-verified in document 18; B1's ordering contract was
+verified in code (document 15), and B7's authority policy awaits owner sign-off.
 
 ## Ordering principle
 
@@ -106,7 +107,7 @@ gate the others.
 
 ## B7 — Authority contract: decision, then implementation
 
-### B7.1 Decision (must be made before code)
+### B7.1 Decision (must be made before code) — DECIDED 2026-12-08
 The current policy is **implicit and total**: boot always reads localStorage and pushes it into the
 native store (`editor.tsx:95-132`), so the session autosave wins over the native store on every
 launch, and the native project file is only consulted on explicit Open. Two consequences are
@@ -117,6 +118,11 @@ native store is never the source of truth at boot), or (b) prefer native truth w
 project exists and only fall back to localStorage. Whichever is chosen must be written down as a
 policy before implementing.
 
+**DECIDED (owner, 2026-12-08): (a), recorded explicitly.** Boot/session recovery = localStorage;
+in-process mutations = native store; explicit Open replaces both; Save writes native truth.
+The native store does not survive a restart (`current_project_path` starts None), so (b) would be
+a new persistence subsystem, not a correction. See document 18 §7-§8. No behavior change.
+
 ### B7.2 Implementation plan (after the decision)
 - Identify every path that mutates the native store without the TS mirror (recovery, open, VCS
   restore already hydrate; direct IPC paths do not). Any solution must preserve "one owner per
@@ -125,6 +131,11 @@ policy before implementing.
   locally-declined commands (see B9).
 - Regression tests must include the PRA-09 dual-store revert race and the boot-overwrite
   scenario measured in document 15.
+
+**Status 2026-12-08:** implemented for Open/New/hydrate (document 19): switch IPCs are
+mailbox-ordered, dispatches are refused while the switch window is open, stragglers are
+cancelled by the completion fence, and the open-batch interaction is safe. Save ordering is
+document 18. The writer inventory is document 18 §8.
 
 ## B8 — Restore the project root-sequence invariant (TL-D1)
 
