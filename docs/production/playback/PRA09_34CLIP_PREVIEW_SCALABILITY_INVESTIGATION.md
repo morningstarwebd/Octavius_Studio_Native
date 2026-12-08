@@ -226,3 +226,61 @@ itself is recorded here for the project-state workstream.
   No user processes killed (only my own shell/dev-server instances and
   their orphaned WebView2 children were started/stopped).
 - PRA-08-FU1 frozen work untouched.
+
+## §F item 3 acceptance record (2026-12-08)
+
+Final state of the consumer-changing window reassignment, measured after the
+reader-state handshake was implemented (`ReaderState` with explicit
+`Producing/Blocked/Parked/Handover/Closing`, access lease, CAS
+`Parked → Handover`, rebuild fallback on seek failure).
+
+**Executables.** Candidate `5861F456CE80E5AB62E7D5BB4C0A112201303AF47E71CD85CDD549B04620C700`.
+The recorded baseline `5721D6A6…` no longer exists on disk and its exact source
+state was never captured; the comparison used a reconstructed behavioral control
+`A7D8AD7453A467B5F8E4572A66D933D03708B80EB9E6F96881E84536FC97BAC6` (same HEAD,
+same decoder sources, `try_claim_handover` forced to `false`). This is a
+controlled substitute, not the original baseline.
+
+**Fixture.** Reconstructed to the Q1 definition (17+17 layered `clip.mp4` clips,
+V1/V2, 30 fps, 320×240) and validated via `octavius_get_project` before
+measuring: 34 clips, 17 per video track, one source. The original saved
+fixture was unavailable.
+
+**Counterbalanced A/B (20 s playback, fresh shell per run).** Control → candidate:
+rebuilds 3 → 0, FPS 26.1 → 30.6, render underruns 110 → 39, capacity deferrals
+27 → 1, published frames 522 → 612. Candidate → control: rebuilds 0 → 4, FPS
+30.4 → 26.7, underruns 37 → 74, deferrals 0 → 6, published 608 → 534. Direction
+was identical in both orders; peak working set (533–610 MB) showed no
+consistent difference, and memory pressure on this machine makes absolute FPS
+values unreliable. The shell diagnostics exporter does not surface
+`reassigned_windows/parked_windows/blocked_windows`; rebuild avoidance is
+inferred from `recycled_windows = 0` plus the integration test's direct
+assertions (`reassigned_windows` +1 with `recycled_windows` unchanged).
+
+**Tests.** Decoder integration file (software decode, serial): **10 passed,
+0 failed, 1 ignored**, three consecutive runs. Library suite: **105 passed,
+0 failed, 2 ignored**. `two_consumers_keep_independent_positions` was
+corrected, not weakened: its ±100 ms first-served-frame assertion contradicted
+the documented peek late-fallback (`take_for_inner`) for a single-keyframe
+source; it now asserts the actual contract (never a future frame, both
+consumers served, serving one does not starve the other, two live windows,
+8+8 capacity).
+
+**Multi-source.** `clip663.mp4` alongside `clip.mp4`: decoder-level test passes
+(both sources open, isolation, EOS recovery, bounded shutdown); shell playback
+ran 21.6 s with no window error.
+
+**Separate qualification (not attributed to reassignment).** Teardown of a
+blocked hardware-decoded window crashes intermittently in the GStreamer
+D3D12 path (`0xC0000005`/`0xC0000374`, device-removed `0x887a0006`); clean under
+software decode, and independently documented pre-existing at HEAD. The
+diagnostic test is `#[ignore]`d with that policy; decoder selection in
+production was not changed. The software-decode result does not establish that
+hardware-decoder shutdown is production-safe.
+
+**Verdict.** The reassignment change passed its targeted performance
+comparison: rebuild avoidance and throughput improvement were demonstrated in
+both orders, multi-source isolation at decoder level, no window errors. Item 3
+remains **partially accepted** at gate level because the comparison baseline and
+fixture were reconstructed and the hardware-decoder teardown qualification is
+unresolved.
