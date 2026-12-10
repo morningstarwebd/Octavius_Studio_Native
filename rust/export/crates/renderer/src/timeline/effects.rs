@@ -145,7 +145,8 @@ impl TimelineRenderer {
                     // Layer 0 = current frame at full `start` weight (donor
                     // `layers = [(img, start)]`), then k-th neighbour at
                     // `start · decay^k`.
-                    let mut layers: Vec<(Vec<u8>, f32)> = vec![(pixels.to_vec(), start)];
+                    let mut layers: Vec<(Vec<u8>, f32)> =
+                        vec![(try_clone_bytes("cpu_echo_layer", pixels)?, start)];
                     for k in 1..=count {
                         if let Some(f) = self.temporal_frame(
                             providers,
@@ -157,7 +158,10 @@ impl TimelineRenderer {
                                 && f.data.len() >= pixels.len()
                             {
                                 layers.push((
-                                    f.data[..pixels.len()].to_vec(),
+                                    try_clone_bytes(
+                                        "cpu_echo_neighbor",
+                                        &f.data[..pixels.len()],
+                                    )?,
                                     start * decay.powi(k as i32),
                                 ));
                             }
@@ -206,7 +210,7 @@ impl TimelineRenderer {
                 // Resolve before running the effect: a missing matte frame must
                 // fail the render, not apply an unmasked effect.
                 let stack = self.resolve_mask_stack(&effect.masks)?;
-                Some((pixels.to_vec(), stack))
+                Some((try_clone_bytes("cpu_effect_pre_mask", pixels)?, stack))
             };
 
             match effect.kind.as_str() {
@@ -309,14 +313,17 @@ impl TimelineRenderer {
                     );
                 }
                 "extract" => {
-                    let pre_extract = pixels.to_vec();
-                    diag_capture_rgba(
-                        &pre_extract,
-                        width,
-                        height,
-                        "pre_native_extract_input",
-                        &format!("{}_f{}", clip_id, frame_idx),
-                    );
+                    // Diagnostic-only copy: allocation pressure skips the
+                    // capture, never the effect (and never aborts).
+                    if let Ok(pre_extract) = try_clone_bytes("cpu_extract_diag", pixels) {
+                        diag_capture_rgba(
+                            &pre_extract,
+                            width,
+                            height,
+                            "pre_native_extract_input",
+                            &format!("{}_f{}", clip_id, frame_idx),
+                        );
+                    }
                     color_matrix::apply_extract(
                         pixels,
                         effect.params.extract_black,
