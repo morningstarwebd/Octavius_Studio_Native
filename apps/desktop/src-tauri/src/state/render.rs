@@ -498,6 +498,11 @@ impl AppState {
                         // reaches a page that can paint it.
                         tracing::warn!("[FRAME-STREAM] cached still channel dead; using the PNG leg");
                     }
+                    crate::frame_stream::StreamSend::Backpressured => {
+                        // In-flight budget exhausted: fall through to the PNG
+                        // leg (one-shot stills must complete under load).
+                        tracing::debug!("[FRAME-STREAM] cached still backpressured; using the PNG leg");
+                    }
                 }
             }
             check_cancel(CancelCheckpoint::PrePublish)?;
@@ -709,6 +714,11 @@ impl AppState {
                     // Fall through to the PNG leg so this frame still
                     // reaches a page that can paint it.
                     tracing::warn!("[FRAME-STREAM] live frame channel dead; using the PNG leg");
+                }
+                crate::frame_stream::StreamSend::Backpressured => {
+                    // In-flight budget exhausted: fall through to the PNG
+                    // leg (one-shot stills must complete under load).
+                    tracing::debug!("[FRAME-STREAM] live frame backpressured; using the PNG leg");
                 }
             }
         }
