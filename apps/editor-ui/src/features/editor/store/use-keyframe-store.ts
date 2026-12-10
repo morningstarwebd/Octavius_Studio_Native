@@ -40,6 +40,7 @@ import {
 import { engineStore } from "../engine";
 import { setKeyframeTrack, removeKeyframeTrack, removeKeyframeTracks, clearKeyframesForClip } from "../engine/commands";
 import { nativeContentRouter } from "../bridge/native-content-driver";
+import { createGestureBatch } from "../bridge/native-gesture-batch";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import { isNativeAuthority } from "../bridge/native-authority";
 import { syncAudioClipKeyframes } from "../bridge/audio-param-sync";
@@ -127,16 +128,17 @@ let _version = 0;
 
 /** Tracks the engine-state keyframes reference produced by OUR OWN pushes so
  * the hydration subscriber can tell internal syncs from external changes.
- * A WeakSet beats the old single `_lastPushedEngineKeyframes` slot: any number
- * of concurrent dispatch sites can mark their pushed reference without a
- * last-writer-wins race between them and an interleaving external write. */
-const _ours = new WeakSet<object>();
+ * Only the LAST pushed/adopted reference is skipped: a WeakSet of every map
+ * ever touched also swallowed maps restored by undo, leaving the store
+ * showing the undone state (D3). Older maps must be re-adopted when the
+ * engine returns to them; a redundant re-adoption is safe (engine truth). */
+let _ours: object | null = null;
 
 /** Mark a keyframes reference as "produced by this module (or by the hydrate
  * path adopting engine truth verbatim); never re-hydrate from it". */
 function markOurs(ref: unknown): void {
   if (ref && typeof ref === "object") {
-    _ours.add(ref as object);
+    _ours = ref as object;
   }
 }
 
@@ -183,7 +185,7 @@ engineStore.subscribe(
   (state) => {
     const engineKf = (state as { keyframesByClip?: Record<string, ClipKeyframes> }).keyframesByClip;
     if (!engineKf) return;
-    if (_ours.has(engineKf as object)) return;
+    if (_ours !== null && engineKf === _ours) return;
     hydrateFromProject(engineKf);
   },
   { skipPlayhead: true }
@@ -310,12 +312,19 @@ function syncToEngine(clipId: string, property: PropertyId, localOnly = false) {
  *   beginKeyframeEdit() â†’ transient updates â†’ endKeyframeEdit("reason")
  * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
+// D10: the gesture must be ONE undo entry on BOTH stacks. The local batch
+// alone left the native store recording every pointer move as its own Rust
+// history entry (measured: 10 moves = 10 undo units unbatched, 1 batched),
+// so begin/end now also open/close the native transaction. A dedicated
+// instance keeps keyframe edits from closing another gesture's batch.
+const keyframeGestureBatch = createGestureBatch();
+
 export function beginKeyframeEdit(): void {
-  engineStore.beginBatch();
+  keyframeGestureBatch.begin();
 }
 
 export function endKeyframeEdit(description?: string): void {
-  engineStore.endBatch(description);
+  keyframeGestureBatch.end(description);
 }
 
 /* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
