@@ -41,10 +41,16 @@ pub fn apply_bokeh_blur(
     let Some(taps) = bokeh_taps(gather_radius, sides, rot) else {
         return;
     };
-    // Gather on the reduced image.
-    let mut work = pixels.to_vec();
+    // Gather on the reduced image. Fallible clones: allocation pressure
+    // skips this effect (pixels untouched — writes land only at the end).
+    let Ok(mut work) = try_clone_bytes("cpu_bokeh_work", pixels) else {
+        return;
+    };
     if down > 1.0 {
-        work = downsample_rgba(&work, width, height, down);
+        match downsample_rgba(&work, width, height, down) {
+            Ok(w) => work = w,
+            Err(_) => return,
+        }
     }
     let (gw, gh) = (work_w, work_h);
     let (w, h) = (gw as usize, gh as usize);
@@ -78,7 +84,9 @@ pub fn apply_bokeh_blur(
     // 180x320 frame, because every one of the ~254k samples paid three
     // levels of indirection to read four bytes.
     let inv = 1.0 / taps.len() as f32;
-    let src = work.clone();
+    let Ok(src) = try_clone_bytes("cpu_bokeh_src", &work) else {
+        return;
+    };
     let max_x = (w - 1) as f32;
     let max_y = (h - 1) as f32;
     for y in 0..h {
@@ -127,7 +135,9 @@ pub fn apply_bokeh_blur(
     // Scale the reduced result back up to the frame size (the donor's
     // `work.transformed(fw, fh, scale)`, donor `vfx/blur.rs:80`).
     if down > 1.0 {
-        let upscaled = upsample_rgba(&work, gw, gh, width, height);
+        let Ok(upscaled) = upsample_rgba(&work, gw, gh, width, height) else {
+            return;
+        };
         pixels.copy_from_slice(&upscaled);
     } else {
         pixels.copy_from_slice(&work);
@@ -155,11 +165,16 @@ pub(crate) fn bokeh_work_size(width: u32, height: u32, radius: f32) -> (u32, u32
 /// straight-alpha sRGB space, and the donor's own `downsample2` is a plain
 /// box average in ITS space - so the operation matches, the colour space
 /// does not.
-pub(crate) fn downsample_rgba(src: &[u8], width: u32, height: u32, factor: f32) -> Vec<u8> {
+pub(crate) fn downsample_rgba(
+    src: &[u8],
+    width: u32,
+    height: u32,
+    factor: f32,
+) -> anyhow::Result<Vec<u8>> {
     let f = factor.max(1.0) as u32;
     let w = ((width as f32 / factor).floor() as u32).max(1);
     let h = ((height as f32 / factor).floor() as u32).max(1);
-    let mut out = vec![0u8; (w as usize * h as usize) * 4];
+    let mut out = try_zeroed_rgba("cpu_downsample", rgba8_len(w, h)?)?;
     for y in 0..h {
         for x in 0..w {
             let mut acc = [0u32; 4];
@@ -188,12 +203,18 @@ pub(crate) fn downsample_rgba(src: &[u8], width: u32, height: u32, factor: f32) 
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// Bilinear upsample an RGBA `u8` buffer back to `width` x `height`.
-pub(crate) fn upsample_rgba(src: &[u8], sw: u32, sh: u32, width: u32, height: u32) -> Vec<u8> {
-    let mut out = vec![0u8; (width as usize * height as usize) * 4];
+pub(crate) fn upsample_rgba(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    width: u32,
+    height: u32,
+) -> anyhow::Result<Vec<u8>> {
+    let mut out = try_zeroed_rgba("cpu_upsample", rgba8_len(width, height)?)?;
     let fx = sw as f32 / width as f32;
     let fy = sh as f32 / height as f32;
     for y in 0..height {
@@ -225,7 +246,7 @@ pub(crate) fn upsample_rgba(src: &[u8], sw: u32, sh: u32, width: u32, height: u3
             out[o + 3] = v[3].clamp(0.0, 255.0) as u8;
         }
     }
-    out
+    Ok(out)
 }
 
 /// Channel Blur (`vendor::blur`): independent Gaussian per R/G/B/A.
@@ -259,8 +280,14 @@ pub fn apply_channel_blur(
             continue;
         }
         // Per-channel: extract plane, blur, write back (verbatim donor structure).
-        let n = (width as usize) * (height as usize);
-        let mut plane = vec![0u8; n * 4];
+        // Fallible plane: pressure stops the effect (prior channels already
+        // written keep valid pixels; this channel stays unblurred).
+        let Ok(len) = rgba8_len(width, height) else {
+            return;
+        };
+        let Ok(mut plane) = try_zeroed_rgba("cpu_channel_plane", len) else {
+            return;
+        };
         for (i, p) in pixels.chunks_exact(4).enumerate() {
             plane[i * 4] = p[ch];
             plane[i * 4 + 3] = 255;
@@ -286,7 +313,9 @@ pub fn apply_compound_blur(pixels: &mut [u8], width: u32, height: u32, max_px: f
     let sigma = max_px * 0.5;
     let mut stack: Vec<Vec<u8>> = Vec::with_capacity(VARIABLE_LEVELS.len());
     for &k in &VARIABLE_LEVELS {
-        let mut c = pixels.to_vec();
+        let Ok(mut c) = try_clone_bytes("cpu_compound_level", pixels) else {
+            return;
+        };
         if k > 0.0 {
             ner_effects::blur::gaussian_blur_sigma(
                 &mut c,
@@ -299,7 +328,9 @@ pub fn apply_compound_blur(pixels: &mut [u8], width: u32, height: u32, max_px: f
         }
         stack.push(c);
     }
-    let own = pixels.to_vec();
+    let Ok(own) = try_clone_bytes("cpu_compound_own", pixels) else {
+        return;
+    };
     for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
         let o = i * 4;
         let mut l = luma_srgb(
@@ -345,7 +376,9 @@ pub fn apply_focus_blur(
     let sigma = amount * 0.5;
     let mut stack: Vec<Vec<u8>> = Vec::with_capacity(VARIABLE_LEVELS.len());
     for &k in &VARIABLE_LEVELS {
-        let mut c = pixels.to_vec();
+        let Ok(mut c) = try_clone_bytes("cpu_focus_level", pixels) else {
+            return;
+        };
         if k > 0.0 {
             ner_effects::blur::gaussian_blur_sigma(
                 &mut c,
