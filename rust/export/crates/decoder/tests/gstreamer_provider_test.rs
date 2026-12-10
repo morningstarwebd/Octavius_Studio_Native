@@ -558,3 +558,143 @@ fn two_sources_keep_independent_consumers() {
         t0.elapsed()
     );
 }
+
+/// XP-2/B6: a demotion decision must actually change what `decodebin`
+/// autoplugs. Ranks are captured and restored so sibling tests in this
+/// process are unaffected. Timing is printed for the implementation record.
+#[test]
+fn software_fallback_demotion_selects_the_software_decoder() {
+    if !enabled() {
+        return;
+    }
+    use gstreamer::prelude::PluginFeatureExtManual;
+    setup_env();
+    ner_decoder::gstreamer_plugins_ready().expect("plugins ready");
+
+    let rank_of = |name: &str| {
+        gstreamer::ElementFactory::find(name).map(|f| f.rank())
+    };
+    let avdec_before = rank_of("avdec_h264").expect("avdec_h264 registered");
+    let hw_names = ["d3d11h264dec", "d3d12h264dec", "mfh264dec", "dxvah264dec"];
+    let hw_before: Vec<(&str, Option<gstreamer::Rank>)> = hw_names
+        .iter()
+        .map(|n| (*n, rank_of(n)))
+        .collect();
+
+    let decision = ner_decoder::HwDecodeDecision::SoftwareFallback {
+        reason: "test demotion".to_string(),
+    };
+    ner_decoder::apply_decoder_safety(&decision);
+
+    for name in hw_names {
+        if let Some(factory) = gstreamer::ElementFactory::find(name) {
+            assert_eq!(
+                factory.rank(),
+                gstreamer::Rank::NONE,
+                "{name} must be demoted to rank NONE"
+            );
+        }
+    }
+    assert!(
+        rank_of("avdec_h264").unwrap() >= avdec_before,
+        "the software decoder rank must not decrease"
+    );
+
+    // With hardware demoted, a real pipeline decodes a frame and tears down
+    // cleanly. Report init + first-frame timing for the record.
+    let started = Instant::now();
+    let provider = open();
+    let opened_ms = started.elapsed().as_millis();
+    provider.prime_for_consumer("sw", 500.0);
+    let frame = wait_for_frame(&provider, "sw", 500.0, Duration::from_secs(10))
+        .expect("frame decoded under software fallback");
+    let first_frame_ms = started.elapsed().as_millis();
+    eprintln!(
+        "XP2_TIMING software-fallback open_ms={opened_ms} first_frame_ms={first_frame_ms} \
+         decoder_elements={:?}",
+        provider.stream_diagnostics()
+    );
+    assert_eq!(frame.data.len(), 320 * 240 * 4);
+    assert!(!frame.synthetic);
+    drop(provider);
+
+    // Restore original ranks for sibling tests sharing this process.
+    for (name, rank) in hw_before {
+        if let (Some(factory), Some(rank)) = (gstreamer::ElementFactory::find(name), rank) {
+            factory.set_rank(rank);
+        }
+    }
+}
+
+/// XP-1/B5: with the pool full of live served windows a third consumer
+/// defers (working cursors are never stolen). Once a window's consumer has
+/// gone quiet past the idle horizon, the third consumer recycles the IDLE
+/// window and decodes at its own position, instead of deferring forever
+/// or alias-serving a frame from another window's position.
+#[test]
+fn xp1_idle_window_is_recycled_for_the_third_consumer() {
+    if !enabled() {
+        return;
+    }
+    let provider = open();
+    let diag = |label: &str| {
+        let d = provider.stream_diagnostics().expect("diagnostics");
+        eprintln!(
+            "XP1_MEASURE {label} live={} deferrals={} recycled={} reassigned={}",
+            d.live_windows, d.capacity_deferrals, d.recycled_windows, d.reassigned_windows
+        );
+        d
+    };
+    let settle = || std::thread::sleep(Duration::from_millis(450));
+
+    // Two consumers at far-apart positions force two real windows (targets
+    // ahead of a buffer alias-share; targets behind it need their own).
+    provider.prime_for_consumer("clip-b", 1500.0);
+    assert!(wait_for_frame(&provider, "clip-b", 1500.0, Duration::from_secs(10)).is_some());
+    settle();
+    provider.prime_for_consumer("clip-a", 200.0);
+    settle();
+    assert!(wait_for_frame(&provider, "clip-a", 200.0, Duration::from_secs(10)).is_some());
+    settle();
+    let d = diag("after-a-b");
+    assert_eq!(d.live_windows, 2, "both consumers hold real windows");
+
+    // Third consumer: pool full of actively-used windows -> deferred.
+    // (Priming is the warmer's path; it must yield, not steal.)
+    provider.prime_for_consumer("clip-c", 800.0);
+    let d = diag("after-c-prime-1");
+    assert_eq!(d.capacity_deferrals, 1, "third consumer defers while incumbents are active");
+    assert_eq!(d.live_windows, 2);
+
+    // clip-b stays in use; clip-a goes quiet past the idle horizon.
+    assert!(provider.try_get_frame_for("clip-b", 1500.0).is_some());
+    std::thread::sleep(Duration::from_millis(2_200));
+    assert!(provider.try_get_frame_for("clip-b", 1500.0).is_some(), "clip-b still active");
+
+    // Now the third consumer recycles the idle window instead of deferring.
+    provider.prime_for_consumer("clip-c", 800.0);
+    settle();
+    let d = diag("after-c-prime-2");
+    assert_eq!(d.capacity_deferrals, 1, "no second deferral once an idle window exists");
+    assert!(d.recycled_windows >= 1, "the idle window was recycled");
+
+    // clip-c decodes from its own window. (The fixture has one keyframe at
+    // 0, so the accurate seek fills the bounded queue from 0 ms upward and
+    // the late-fallback peek serves the newest due frame it holds today;
+    // position freshness is the queue's existing contract, unchanged.)
+    let frame = wait_for_frame(&provider, "clip-c", 800.0, Duration::from_secs(10))
+        .expect("clip-c served after idle recycle");
+    assert_eq!(frame.data.len(), 320 * 240 * 4);
+    assert!(!frame.synthetic);
+
+    // The still-active incumbent was not disturbed and keeps serving.
+    // (Victim identity itself is pinned by the choose_window_victim unit
+    // tests; peeked-frame PTS cannot prove it here because the provider's
+    // memo/alias serving intentionally answers with the newest due frame
+    // from any window — pre-existing semantics, unchanged.)
+    assert!(
+        wait_for_frame(&provider, "clip-b", 1500.0, Duration::from_secs(10)).is_some(),
+        "active incumbent keeps serving after idle recycle"
+    );
+    diag("final");
+}
