@@ -192,11 +192,12 @@ impl PreviewRenderQueue {
         if inner.jobs.is_empty() {
             return None;
         }
-        // Find the highest-priority job that still has chunks.
+        // Find the highest-priority job that still has chunks. Cancelled
+        // or terminal jobs are skipped: their queued chunks never bake.
         let mut best_index = None;
         let mut best_priority = None;
         for (index, job) in inner.jobs.iter().enumerate() {
-            if job.chunks.is_empty() {
+            if job.chunks.is_empty() || job.is_cancelled() || job.state.is_terminal() {
                 continue;
             }
             match best_priority {
@@ -513,5 +514,24 @@ mod tests {
         assert_eq!(second_chunk.frames, FrameRange::new(60, 120));
         assert_eq!(queue.remaining_chunks("second"), 0);
         assert!(queue.take_next().is_none());
+    }
+
+    #[test]
+    fn take_next_never_bakes_chunks_of_a_cancelled_job() {
+        let queue = PreviewRenderQueue::new();
+        queue.enqueue(job(
+            "cancel-me",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 0, 60), chunk("seq", 60, 120)],
+        ));
+        assert!(queue.cancel("cancel-me"));
+        // Both queued chunks are dropped without delivery; the cancelled
+        // job can never produce artifacts after the cancel.
+        assert!(queue.take_next().is_none());
+        assert_eq!(queue.pending_chunks(), 0);
+        assert_eq!(
+            queue.state("cancel-me"),
+            Some(PreviewJobState::Cancelled)
+        );
     }
 }
