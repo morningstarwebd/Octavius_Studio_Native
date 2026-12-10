@@ -600,10 +600,14 @@ pub(crate) fn move_clip(
     };
     if let Some(target_id) = new_track_id {
         if target_id != src.track_id {
-            if let Some(target) = project.tracks.get(target_id) {
-                if !validate_clip_move_to_track(&src.clip_type, &target.group) {
-                    return false;
-                }
+            let Some(target) = project.tracks.get(target_id) else {
+                // A missing target lane must be refused. Trusting the id set the
+                // clip's track_id to a lane that does not exist (an orphan the
+                // TS mirror cannot even represent faithfully).
+                return false;
+            };
+            if !validate_clip_move_to_track(&src.clip_type, &target.group) {
+                return false;
             }
         }
     }

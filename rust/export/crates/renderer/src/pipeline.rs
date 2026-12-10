@@ -1207,6 +1207,9 @@ impl RenderPipeline {
                     // of its own, so it joins the remainder.
                     let nodes = gpu.last_node_timings();
                     gpu_timings.media_fetch_us = nodes.media_us;
+                    gpu_timings.alloc_us = nodes.media_alloc_us;
+                    gpu_timings.upload_us = nodes.media_upload_us;
+                    gpu_timings.fetch_only_us = nodes.media_fetch_us;
                     gpu_timings.effects_us = nodes.effect_us;
                     gpu_timings.transition_us = nodes.transition_us;
                     gpu_timings.composite_us = nodes.composite_us;

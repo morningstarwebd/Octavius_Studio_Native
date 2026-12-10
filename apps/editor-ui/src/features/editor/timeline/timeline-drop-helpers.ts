@@ -226,6 +226,11 @@ export function handleTransitionDrop(params: {
   for (let i = 0; i < videoClips.length - 1; i++) {
     const current = videoClips[i] as Clip;
     const next = videoClips[i + 1] as Clip;
+    // D31: the list is globally sorted, so "consecutive" can mean two clips
+    // on DIFFERENT tracks that merely overlap in time. The reducer refuses
+    // cross-track transitions, so pairing them made the drop a silent no-op.
+    // A junction exists only within one track.
+    if (current.trackId !== next.trackId) continue;
     const junction = current.display.to;
     const dist = Math.abs(dropTimeMs - junction);
 

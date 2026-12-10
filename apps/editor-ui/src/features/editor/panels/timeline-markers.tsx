@@ -31,6 +31,7 @@ import {
 } from "../engine/engine-provider";
 import { zoomToPixelsPerMs } from "../engine/time-scale";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
+import { markerDeleteIntent } from "../timeline/timeline-delete-ownership";
 
 // â”€â”€â”€ Premium Marker Colors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Designed for dark UI â€” high saturation, strong contrast, accessible on #0B0B0E
@@ -438,7 +439,7 @@ export const TimelineMarkersLayer: React.FC<{ scrollLeft: number }> = ({ scrollL
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if ((e.key === "Delete" || e.key === "Backspace") && selectedMarkerId) {
+      if (selectedMarkerId && markerDeleteIntent(e.key, e.shiftKey, true)) {
         e.preventDefault();
         removeMarker(selectedMarkerId);
         setSelectedMarkerId(null);

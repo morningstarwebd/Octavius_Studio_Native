@@ -1,13 +1,32 @@
 /**
- * source-monitor-actions.ts — frame-accurate playback and mark actions.
+ * Source-monitor-actions.ts — frame-accurate playback and mark actions.
  *
  * The HTMLMediaElement remains the time authority. Every action reads the
  * element at call time and derives frames with the same floor(t*fps+1e-7)
  * rule the React panel has always used, so a one-frame edit stays distinct.
+ * `stepFrame` is the exception: it routes through `steppedTime`, because a
+ * paused element commonly sits an epsilon BELOW a frame boundary
+ * (t*fps = 150.99996), where floor()+1 targets the current time itself and
+ * forward stepping wedges permanently (found in shell qualification).
  */
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { nanoid } from "nanoid";
 import { SOURCE_MARKER_COLORS, addSourceMarker, isUsableInOut } from "./source-monitor-model";
+
+/**
+ * Target media time for a ±1 frame step from `currentTimeSec`.
+ * A position within 0.01 frame of a boundary counts as that boundary
+ * (media timestamps land a hair under frame edges after play/pause);
+ * otherwise the containing frame is the base. Clamped to [0, durationSec].
+ */
+export function steppedTime(currentTimeSec: number, fps: number, direction: number, durationSec: number): number {
+	if (!(fps > 0) || !(durationSec >= 0)) return 0;
+	const f = currentTimeSec * fps;
+	const nearest = Math.round(f);
+	const base = Math.abs(f - nearest) < 0.01 ? nearest : Math.floor(f);
+	const frame = Math.max(0, Math.min(base + direction, Math.ceil(durationSec * fps)));
+	return frame / fps;
+}
 
 export interface SourceMonitorActionsParams {
 	mediaRef: MutableRefObject<HTMLMediaElement | null>;
@@ -82,8 +101,7 @@ export function useSourceMonitorActions(params: SourceMonitorActionsParams) {
 		const element = mediaRef.current;
 		if (!element) return;
 		element.pause();
-		const frame = Math.floor(element.currentTime * sourceFps + 1e-7);
-		element.currentTime = Math.max(0, Math.min((frame + direction) / sourceFps, duration));
+		element.currentTime = steppedTime(element.currentTime, sourceFps, direction, duration);
 		syncMediaPosition(element);
 	}, [mediaRef, sourceFps, duration, syncMediaPosition]);
 

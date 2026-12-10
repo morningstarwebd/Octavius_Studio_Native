@@ -282,6 +282,16 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					if (!r || !frame) return;
 					// Strict v2 mode: a v1 frame is diagnostic-only, never painted.
 					if (frame.legacy || !frame.identity) return;
+					// Fetch-receipt accounting: release the Rust in-flight
+					// budget for this payload now (fetch completed), even if
+					// admission below rejects it. The upload ack after a
+					// successful present stays the presentation verdict.
+					void internals
+						.invoke("octavius_preview_fetched", {
+							contextId: frame.identity.context_id,
+							sequence: frame.identity.sequence,
+						})
+						.catch(() => {});
 					if (!evaluateFrame(frame.identity)) {
 						noteFrameRejectedStale();
 						return;
@@ -313,6 +323,9 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 						// Phase 5: acknowledge ONLY after a successful upload,
 						// carrying the exact (context_id, sequence) pair. Unknown,
 						// duplicate or expired acks are harmless natively.
+						// Track B diagnostics: time the existing invoke (no new
+						// call) into the trace sample when sampling.
+						const ackT0 = sample ? performance.now() : 0;
 						void internals
 							.invoke<{
 								valid_for_current_asset: boolean;
@@ -327,8 +340,13 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 								contextId: frame.identity.context_id,
 								sequence: frame.identity.sequence,
 							})
-							.then(applyNativePresentationVerdict)
-							.catch(() => {});
+							.then((verdict) => {
+								if (sample) sample.ack_rtt_us = (performance.now() - ackT0) * 1000;
+								applyNativePresentationVerdict(verdict);
+							})
+							.catch(() => {
+								if (sample) sample.ack_rtt_us = (performance.now() - ackT0) * 1000;
+							});
 						// Later rAF observation: a proxy, NOT proof of physical display.
 						if (sample) {
 							requestAnimationFrame((rafTs) => {

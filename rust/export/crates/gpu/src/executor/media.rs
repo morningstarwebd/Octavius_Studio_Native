@@ -406,6 +406,7 @@ impl RenderGraphExecutor {
         // "a slow media fetch" from an accusation into a measurement.
         {
             let fetch_us = fetch_t0.elapsed().as_micros() as u64;
+            self.node_timings.media_fetch_us += fetch_us;
             if fetch_us > 50_000 {
                 let path = if live_mode {
                     "LIVE (a blocking fetch here is a CONTRACT VIOLATION)"
@@ -508,8 +509,11 @@ impl RenderGraphExecutor {
                 node_id, src, frame.data.len(), expected_bytes, frame.width, frame.height, decoded_w, decoded_h,
             );
             // Use actual decoded dimensions for texture creation and upload
+            let alloc_t0 = std::time::Instant::now();
             let (texture, _view) =
                 self.create_render_target(decoded_w, decoded_h, &format!("media_{}", node_id));
+            self.node_timings.media_alloc_us += alloc_t0.elapsed().as_micros() as u64;
+            let upload_t0 = std::time::Instant::now();
             self.write_texture_aligned(
                 &texture,
                 &frame.data,
@@ -517,6 +521,7 @@ impl RenderGraphExecutor {
                 decoded_h,
                 &format!("media_{}", node_id),
             );
+            self.node_timings.media_upload_us += upload_t0.elapsed().as_micros() as u64;
             if frame_idx == 0 {
                 tracing::info!(
                     "[MEDIA_DECODE] node={} src={} texture_uploaded width={} height={} (corrected)",
@@ -555,9 +560,12 @@ impl RenderGraphExecutor {
             ));
         }
 
+        let alloc_t0 = std::time::Instant::now();
         let (texture, _view) =
             self.create_render_target(frame.width, frame.height, &format!("media_{}", node_id));
+        self.node_timings.media_alloc_us += alloc_t0.elapsed().as_micros() as u64;
 
+        let upload_t0 = std::time::Instant::now();
         self.write_texture_aligned(
             &texture,
             &frame.data,
@@ -565,6 +573,7 @@ impl RenderGraphExecutor {
             frame.height,
             &format!("media_{}", node_id),
         );
+        self.node_timings.media_upload_us += upload_t0.elapsed().as_micros() as u64;
 
         if frame_idx == 0 {
             tracing::info!(

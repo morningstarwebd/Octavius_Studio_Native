@@ -201,6 +201,24 @@ export async function endNativeTaskBatch(commit: boolean): Promise<void> {
  * (see the module header): undo/redo live in Rust, so growing the TS history in
  * parallel would create a second undo authority.
  */
+/**
+ * Frozen-command snapshot (integrated qualification, supersedes the old
+ * same-object-identity contract): the command is deep-cloned ONCE at the
+ * facade boundary, before either leg sees it. A caller that mutates its own
+ * object after dispatch can therefore corrupt neither the local projection
+ * (reducers share nested payload objects) nor the deferred native leg
+ * (D16). Commands are plain JSON by contract; a payload that cannot be
+ * cloned (live JS references — UI-only commands) keeps the original
+ * reference instead of failing the edit, and is documented as not frozen.
+ */
+function snapshotCommand(command: EditorCommand): EditorCommand {
+	try {
+		return structuredClone(command) as EditorCommand;
+	} catch {
+		return command;
+	}
+}
+
 export function createEditorDispatcher(
 	dispatchLocal: LocalDispatch,
 	deps: FacadeDeps = defaultDeps,
@@ -236,7 +254,8 @@ export function createEditorDispatcher(
 		// native mode that somewhere is Rust. In every other mode the caller's
 		// explicit preference is honoured exactly as before.
 		const localSkipHistory = deps.isAuthority() ? true : (opts?.skipHistory ?? false);
-		dispatchLocal(command, { skipHistory: localSkipHistory });
+		const frozenCommand = snapshotCommand(command);
+		dispatchLocal(frozenCommand, { skipHistory: localSkipHistory });
 
 		// COMMAND SCOPE: a UI/runtime-only command (a live JS reference payload —
 		// SET_PLAYER_REF, SET_SCENE_MOVEABLE_REF) has no Rust representation, so
@@ -248,18 +267,18 @@ export function createEditorDispatcher(
 		// `null` is the correct outcome — the same "no native leg applies" signal
 		// callers already handle for the web build. See `native-command-scope.ts`
 		// for the rule and the contract test that derives it from both sides.
-		if (!isNativelyRoutable(command)) return Promise.resolve(null);
+		if (!isNativelyRoutable(frozenCommand)) return Promise.resolve(null);
 
 		if (!deps.isShell()) return Promise.resolve(null);
 
-		return trackNativeDispatch(deps.router.dispatch(command).then((result) => {
+		return trackNativeDispatch(deps.router.dispatch(frozenCommand).then((result) => {
 			// PREVIEW_FIX 3.1: a `false` is the reducer declining the command.
 			// For render-affecting mutations that is a real divergence (the UI
 			// shows the optimistic value while Rust kept the old one), so it
 			// is reported through the same channel as a dispatch failure.
 			// Harmless no-ops (same value, duplicate item on view commands)
 			// stay quiet.
-			if (result === false && isRenderAffectingCommand(command)) {
+			if (result === false && isRenderAffectingCommand(frozenCommand)) {
 				const decline = new Error(
 					`native declined ${command.type} (reducer returned false)`,
 				);
@@ -332,13 +351,14 @@ export function createEditorBatchDispatcher(
 		if (isProjectSwitchInProgress()) return Promise.resolve(false);
 
 		const localSkipHistory = deps.isAuthority() ? true : (opts?.skipHistory ?? false);
-		for (const command of commands) {
+		const frozenCommands = commands.map(snapshotCommand);
+		for (const command of frozenCommands) {
 			dispatchLocal(command, { skipHistory: localSkipHistory });
 		}
 
 		// Same scope rule as the single-command path: a UI-only command has no
 		// Rust representation and stops here (see `native-command-scope.ts`).
-		const routable = commands.filter(isNativelyRoutable);
+		const routable = frozenCommands.filter(isNativelyRoutable);
 		if (routable.length === 0) return Promise.resolve(null);
 		if (!deps.isShell()) return Promise.resolve(null);
 

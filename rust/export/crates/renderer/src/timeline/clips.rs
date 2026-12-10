@@ -301,7 +301,7 @@ impl TimelineRenderer {
             timings.composite_us += comp_t0.elapsed().as_micros() as u64;
             return Ok(());
         }
-        let mut working = frame.data[..expected_bytes].to_vec();
+        let mut working = try_clone_bytes("cpu_clip_working", &frame.data[..expected_bytes])?;
         if self.is_cancelled() {
             return self.cancelled();
         }
@@ -491,7 +491,15 @@ impl TimelineRenderer {
             return;
         }
 
-        let mut buf = vec![0u8; (buf_w * buf_h * 4) as usize];
+        // Fallible allocation: this fn returns (), so pressure skips the
+        // text clip for this frame (helper already recorded it).
+        let Ok(len) = rgba8_len(buf_w, buf_h) else {
+            return;
+        };
+        let mut buf = match try_zeroed_rgba("cpu_text_raster", len) {
+            Ok(b) => b,
+            Err(_) => return,
+        };
         let mut shifted = typography.clone();
         for w in &mut shifted.words {
             w.x -= bx0f;
@@ -690,7 +698,7 @@ impl TimelineRenderer {
 
         // Effect path: build a full-canvas solid, apply the effect stack, then
         // composite the transformed rectangle (mirrors the GPU colormatte path).
-        let mut scratch = vec![0u8; rgba8_len(self.width, self.height)?];
+        let mut scratch = try_zeroed_rgba("cpu_colormatte_scratch", rgba8_len(self.width, self.height)?)?;
         for chunk in scratch.chunks_mut(4) {
             chunk[0] = color[0];
             chunk[1] = color[1];
@@ -840,7 +848,7 @@ impl TimelineRenderer {
         // Effects path: apply the effect stack to a full-canvas solid then
         // composite (mirrors colormatte). Fast path writes the solid directly.
         if !clip.effects.is_empty() {
-            let mut scratch = vec![0u8; rgba8_len(self.width, self.height)?];
+            let mut scratch = try_zeroed_rgba("cpu_shape_scratch", rgba8_len(self.width, self.height)?)?;
             for chunk in scratch.chunks_mut(4) {
                 chunk[0] = color[0];
                 chunk[1] = color[1];
@@ -1088,7 +1096,7 @@ impl TimelineRenderer {
             return Ok(());
         }
 
-        let mut temp = canvas.to_vec();
+        let mut temp = try_clone_bytes("cpu_canvas_effect_temp", canvas)?;
         self.apply_effects(
             &mut temp,
             self.width,

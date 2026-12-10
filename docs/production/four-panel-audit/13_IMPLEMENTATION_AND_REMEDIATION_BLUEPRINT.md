@@ -80,6 +80,11 @@ gate the others.
 
 ## B5 — Reduce decoder-window capacity pressure (XP-1)
 
+**Status 2026-12-08 (document 23):** measured. Cause: served windows were never
+evictable, so a full pool deferred every later consumer forever. Idle eviction (2 s,
+active windows protected) implemented; 112 lib + 12 integration tests green. Sustained
+multi-source shell stress remains for Priority 5.
+
 - Files: `rust/export/crates/decoder/src/gstreamer_provider.rs` (window pool),
   `apps/editor-ui/src/features/editor/player/native-preview-*` (priming requests).
 - First step (required before any change): instrument how many distinct
@@ -104,6 +109,12 @@ gate the others.
   dump for the `igd12dxva64.dll` fault, test window teardown ordering under
   software fallback, and decide a product policy (e.g. automatic decode fallback
   after a crash) with explicit evidence. Out of scope tonight; tracked separately.
+
+**Status 2026-12-08 (document 22):** teardown-ordering hypothesis tested and refuted
+(session 20); crash-marker + rank-demotion fallback implemented in the real startup
+path and runtime-verified over five rebuilt-shell sessions. Verdict:
+IMPLEMENTED — FALLBACK VERIFIED — DRIVER DEFECT UNRESOLVED. The driver crash itself
+cannot be fixed in this repository.
 
 ## B7 — Authority contract: decision, then implementation
 

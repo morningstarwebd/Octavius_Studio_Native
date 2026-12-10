@@ -32,7 +32,7 @@ pub fn apply_echo_glow(
         color_255[2] / 255.0,
         1.0,
     ]);
-    let mut src = load_linear_premult(pixels);
+    let Ok(mut src) = load_linear_premult(pixels) else { return; };
     let (w, h) = (width as usize, height as usize);
     // Highlights isolation (donor `highlights`, soft 0.1).
     for px in src.chunks_exact_mut(4) {
@@ -73,7 +73,7 @@ pub fn apply_echo_glow(
     }
     let norm = inten / wsum.max(1e-6) * 2.0;
     // Full tint toward the glow colour, then Add.
-    let mut img = load_linear_premult(pixels);
+    let Ok(mut img) = load_linear_premult(pixels) else { return; };
     for (p, l) in img.chunks_exact_mut(4).zip(acc.chunks_exact(4)) {
         let mut rgb = [l[0], l[1], l[2]];
         tint_px(&mut rgb, col, 1.0);
@@ -110,7 +110,7 @@ pub fn apply_edge_glow(
         1.0,
     ]);
     let (w, h) = (width as usize, height as usize);
-    let src = load_linear_premult(pixels);
+    let Ok(src) = load_linear_premult(pixels) else { return; };
     let get = |x: isize, y: isize| {
         let x = x.clamp(0, w as isize - 1) as usize;
         let y = y.clamp(0, h as isize - 1) as usize;
@@ -190,7 +190,7 @@ pub fn apply_glint(
     ]);
     let colorize = (colorize_pct / 100.0).clamp(0.0, 1.0);
     let (w, h) = (width as usize, height as usize);
-    let mut hi = load_linear_premult(pixels);
+    let Ok(mut hi) = load_linear_premult(pixels) else { return; };
     for px in hi.chunks_exact_mut(4) {
         let a = px[3];
         if a <= 1e-6 {
@@ -238,7 +238,7 @@ pub fn apply_glint(
             *dst += *v;
         }
     }
-    let mut img = load_linear_premult(pixels);
+    let Ok(mut img) = load_linear_premult(pixels) else { return; };
     let gain = [
         inten * col[0].max(0.2),
         inten * col[1].max(0.2),
@@ -284,7 +284,7 @@ pub fn apply_light_leaks(
     let mode = mode as u32;
     let (dx, dy) = (dir.cos(), dir.sin());
     let (w, h) = (width as f32, height as f32);
-    let mut src = load_linear_premult(pixels);
+    let Ok(mut src) = load_linear_premult(pixels) else { return; };
     for y in 0..height as usize {
         for x in 0..width as usize {
             let oi = (y * width as usize + x) * 4;
@@ -394,7 +394,7 @@ pub fn apply_volumetric_rays(
         1.0,
     ]);
     let th = (threshold_pct / 100.0).clamp(0.0, 1.0);
-    let mut hi = load_linear_premult(pixels);
+    let Ok(mut hi) = load_linear_premult(pixels) else { return; };
     for px in hi.chunks_exact_mut(4) {
         let a = px[3];
         if a <= 1e-6 {
@@ -465,9 +465,15 @@ pub fn apply_volumetric_rays(
         full = rays;
     }
     let mut img = if only {
-        vec![0.0f32; fw * fh * 4]
+        match try_zeroed_f32("cpu_rays_img", fw * fh * 4) {
+            Ok(v) => v,
+            Err(_) => return,
+        }
     } else {
-        load_linear_premult(pixels)
+        match load_linear_premult(pixels) {
+            Ok(v) => v,
+            Err(_) => return,
+        }
     };
     let gain = [
         col[0] * inten * 2.5,
@@ -505,7 +511,7 @@ pub fn apply_wonder_glow(
     let r = radius_px * 0.5;
     let inten = intensity_pct / 100.0;
     let (w, h) = (width as usize, height as usize);
-    let mut hi = load_linear_premult(pixels);
+    let Ok(mut hi) = load_linear_premult(pixels) else { return; };
     for px in hi.chunks_exact_mut(4) {
         let a = px[3];
         if a <= 1e-6 {
@@ -550,7 +556,7 @@ pub fn apply_wonder_glow(
             *a += *b * wgt;
         }
     }
-    let mut img = load_linear_premult(pixels);
+    let Ok(mut img) = load_linear_premult(pixels) else { return; };
     let gain = [inten * 1.5; 3];
     for (p, l) in img.chunks_exact_mut(4).zip(acc.chunks_exact(4)) {
         if screen {
@@ -602,7 +608,7 @@ pub fn apply_lens_flare(
     let core_k = lens_core_k(lens);
     let ghost_list: Vec<(f64, f64, [f32; 3])> =
         (0..ghosts).map(|i| ghost_params(i, lens)).collect();
-    let mut src = load_linear_premult(pixels);
+    let Ok(mut src) = load_linear_premult(pixels) else { return; };
     for y in 0..height as usize {
         for x in 0..width as usize {
             let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);

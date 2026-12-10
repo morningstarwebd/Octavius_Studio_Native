@@ -60,7 +60,7 @@ const REPO_ROOT = join(HERE, "..", "..", "..");
 
 const ENGINE_CORE = join(
 	REPO_ROOT,
-	"apps/editor-ui/src/features/editor/engine/engine-core.ts",
+	"apps/editor-ui/src/features/editor/engine/engine-core/commands.ts",
 );
 const RUST_COMMANDS = join(
 	REPO_ROOT,
@@ -79,12 +79,15 @@ const RUST_COMMANDS = join(
 function tsCommandVariants(): Set<string> {
 	const lines = readFileSync(ENGINE_CORE, "utf8").split("\n");
 	const start = lines.findIndex((l) => l.startsWith("export type EditorCommand"));
-	assert.ok(start >= 0, "EditorCommand union must exist in engine-core.ts");
-	const end = lines.findIndex((l, i) => i > start && l.startsWith("};"));
-	assert.ok(end > start, "EditorCommand union must be terminated");
+	assert.ok(start >= 0, "EditorCommand union must exist in engine-core/commands.ts");
+	// D34: the union now lives in its canonical module. Terminate at the next
+	// top-level export (or EOF) instead of the first `};` line - a multi-line
+	// union member closes with `};` too, which truncated the parse.
+	const end = lines.findIndex((l, i) => i > start && l.startsWith("export "));
+	const stop = end > start ? end : lines.length;
 
 	const variants = new Set<string>();
-	for (const line of lines.slice(start, end)) {
+	for (const line of lines.slice(start, stop)) {
 		const m = /^\s*\|\s*\{\s*type:\s*"([A-Za-z0-9_]+)"/.exec(line);
 		if (m) variants.add(m[1]);
 	}
@@ -172,7 +175,8 @@ test("the facade applies a UI-only command locally and never calls the router", 
   const outcome = await dispatch(command);
 
   assert.equal(localCalls.length, 1, "the ref must still be stored locally");
-	assert.equal(localCalls[0], command, "same object identity locally");
+	assert.deepEqual(localCalls[0], command, "same command value locally (frozen snapshot)");
+	assert.notStrictEqual(localCalls[0], command, "local leg receives the frozen snapshot");
 	assert.equal(
 		nativeCalls.length,
 		0,

@@ -142,6 +142,8 @@ macro_rules! octavius_registered_commands {
         #[cfg(not(test))]
         octavius_preview_ack,
         #[cfg(not(test))]
+        octavius_preview_fetched,
+        #[cfg(not(test))]
         octavius_preview_presentation_status,
         octavius_preview_render_set_enabled,
         octavius_preview_render_generate,
@@ -227,6 +229,7 @@ macro_rules! octavius_registered_commands {
         octavius_cache_invalidate,
         octavius_cache_tier,
         octavius_perf_snapshot,
+        octavius_clock_probe,
         octavius_media_slot_metrics,
         octavius_timeline_metrics,
         octavius_record_timeline_metric,
@@ -469,6 +472,30 @@ pub fn run() {
             "GStreamer initialized as the exclusive preview video decoder"
         );
 
+        // XP-2/B6 hardware-decoder safety. The Intel DXVA H.264 decoder can
+        // crash the process during teardown; that crash cannot be caught
+        // in-process, so the decision is made HERE, before any pipeline is
+        // built: a marker left by an abnormally terminated hardware session
+        // demotes the hardware decoders to rank NONE for this launch and the
+        // software decoder serves preview instead. An eligible session arms
+        // the marker; clean shutdown (RunEvent::Exit) clears it.
+        if let Ok(app_data) = app.path().app_data_dir() {
+            let (decision, marker) = ner_decoder::resolve_decoder_safety(&app_data);
+            ner_decoder::apply_decoder_safety(&decision);
+            let armed = ner_decoder::arm_decoder_marker_if_eligible(&decision, &marker);
+            tracing::info!(
+                target: "octavius_shell",
+                policy = %decision.summary(),
+                marker_present = marker.is_file(),
+                armed,
+                "hardware decoder safety resolved"
+            );
+            let state = app.state::<AppState>();
+            *state.decoder_policy.lock() = decision.summary();
+            *state.hw_decode_armed.lock() = armed;
+            *state.decoder_marker_path.lock() = Some(marker);
+        }
+
         // Initialize AppState assets_base to the canonical external AppData directory.
         // Runtime project and VCS data must NEVER be written to the current working
         // directory or watched source tree (e.g. `src-tauri/projects`), which triggers
@@ -574,15 +601,29 @@ let builder = builder.invoke_handler(crate::app::octavius_registered_commands!()
     let builder = builder.on_window_event(move |_window, event| {
         use tauri::WindowEvent;
         if let WindowEvent::CloseRequested { .. } = event {
+            // SHUTDOWN-DIAG (phase 2 instrumentation, logs only): step
+            // markers with pid/thread/duration so a hang names its phase.
+            // eprintln (unbuffered stderr) by design: stdout block-buffers
+            // when redirected to a file and a hang+kill would lose the
+            // final phase lines (observed cycle 1, 2026-12-09).
+            let __sd_t0 = std::time::Instant::now();
+            eprintln!("[shutdown_diag] phase=close_request_received pid={} tid={:?}", std::process::id(), std::thread::current().id());
             // Drop the wgpu surface before its HWND and before the device.
+            eprintln!("[shutdown_diag] phase=surface_detach_start pid={} tid={:?}", std::process::id(), std::thread::current().id());
             crate::preview_surface::detach_for_shutdown(&_window.app_handle());
+            eprintln!("[shutdown_diag] phase=surface_detach_done elapsed_ms={} pid={} tid={:?}", __sd_t0.elapsed().as_millis(), std::process::id(), std::thread::current().id());
             ner_gpu::mark_shutdown();
             // End any historical session and detach the frame channel so a
             // shutdown cannot leave a background renderer publishing frames.
             if let Some(app) = _window.app_handle().try_state::<AppState>() {
+                eprintln!("[shutdown_diag] phase=historical_end_start pid={} tid={:?}", std::process::id(), std::thread::current().id());
                 let _ = crate::historical_preview::end(&app);
+                eprintln!("[shutdown_diag] phase=historical_end_done elapsed_ms={} pid={} tid={:?}", __sd_t0.elapsed().as_millis(), std::process::id(), std::thread::current().id());
+                eprintln!("[shutdown_diag] phase=frame_stream_detach_start pid={} tid={:?}", std::process::id(), std::thread::current().id());
                 app.frame_stream.detach();
+                eprintln!("[shutdown_diag] phase=frame_stream_detach_done elapsed_ms={} pid={} tid={:?}", __sd_t0.elapsed().as_millis(), std::process::id(), std::thread::current().id());
             }
+            eprintln!("[shutdown_diag] phase=close_handler_return elapsed_ms={} pid={} tid={:?}", __sd_t0.elapsed().as_millis(), std::process::id(), std::thread::current().id());
         }
         let shown = matches!(
             event,
@@ -595,9 +636,35 @@ let builder = builder.invoke_handler(crate::app::octavius_registered_commands!()
     // Last observable line before the event loop takes over: everything after
     // this runs inside Tauri/winit/WebView2, outside application code.
     probe.stage(Stage::EventLoopEnter);
-    builder
-        .run(tauri::generate_context!())
+    // XP-2/B6: RunEvent::Exit is the clean-shutdown signal that clears the
+    // hardware-decode crash marker armed at startup. An abnormal termination
+    // (e.g. the Intel DXVA teardown crash) never reaches this handler, so the
+    // marker survives and the next launch demotes hardware decoding. A
+    // demoted session keeps its marker (hw_decode_armed stays false), so the
+    // unsafe path is not retried every launch.
+    let app = builder
+        .build(tauri::generate_context!())
         .expect("octavius tauri shell failed to run");
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            // SHUTDOWN-DIAG (phase 2 instrumentation, logs only).
+            eprintln!("[shutdown_diag] phase=run_event_exit pid={} tid={:?}", std::process::id(), std::thread::current().id());
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                let armed = *state.hw_decode_armed.lock();
+                let marker = state.decoder_marker_path.lock().clone();
+                if armed {
+                    if let Some(marker) = marker {
+                        ner_decoder::clear_decoder_marker(&marker);
+                        tracing::info!(
+                            target: "octavius_shell",
+                            marker = %marker.display(),
+                            "hardware-decode crash marker cleared on clean shutdown"
+                        );
+                    }
+                }
+            }
+        }
+    });
 }
 
 /// Startup watchdog timeout. Overridable via `OCTAVIUS_STARTUP_TIMEOUT_SECS`

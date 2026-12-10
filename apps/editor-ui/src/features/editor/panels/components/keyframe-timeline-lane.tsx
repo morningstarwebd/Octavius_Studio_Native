@@ -10,7 +10,7 @@
  * Used inside the Keyframe Panel's timeline section.
  */
 
-import React, { useRef, useCallback } from "react";
+import React, { useRef, useEffect, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import { usePointerDrag } from "@/hooks/use-pointer-drag";
 import {
@@ -102,14 +102,21 @@ const KeyframeTimelineLane: React.FC<KeyframeTimelineLaneProps> = ({
 
   // One shared pointer-drag machine; per-keyframe identity travels as state.
   // Undo hardening (spec §27): a whole drag = ONE history entry.
+  const gestureActiveRef = useRef(false);
   const { dragProps, isDragging, dragState } = usePointerDrag<{ kf: Keyframe }>({
     pointerDownStopPropagation: true,
     onBeforeStart: (data) => {
       const kf = data.state.kf;
+      // Armed from pointerdown; a plain click disarms in onClick and a drag in
+      // onEnd. Only an armed lane may close the gesture on unmount.
+      gestureActiveRef.current = true;
       onSelect();
       // Unified selection: clicking a diamond selects it AND moves the
       // playhead to its time so value editors target exactly this keyframe.
       onSelectKeyframe?.(kf.id, kf.time);
+    },
+    onClick: () => {
+      gestureActiveRef.current = false;
     },
     // AUDIT FIX: open the undo batch only when a real drag starts. Opening it
     // on every pointerdown leaves it permanently open on a plain click, which
@@ -121,8 +128,22 @@ const KeyframeTimelineLane: React.FC<KeyframeTimelineLaneProps> = ({
     onMove: (data) => applyKeyframeMove(data),
     onEnd: () => {
       endKeyframeEdit(`move keyframe (${property})`);
+      gestureActiveRef.current = false;
     },
   });
+  // A lane torn down mid-drag never receives onEnd (pointerup/pointercancel
+  // listeners die with it), which would leave the batch open forever and
+  // suppress every later edit's history on both stacks. Close the gesture on
+  // unmount - applied moves stay and collapse into one undo entry.
+  useEffect(
+    () => () => {
+      if (gestureActiveRef.current) {
+        gestureActiveRef.current = false;
+        endKeyframeEdit(`move keyframe (${property})`);
+      }
+    },
+    [property],
+  );
   const draggedKeyframeId = isDragging ? dragState?.kf.id : undefined;
 
   const handleLaneClick = useCallback(

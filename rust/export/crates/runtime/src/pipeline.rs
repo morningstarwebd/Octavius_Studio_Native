@@ -901,6 +901,7 @@ pub async fn run_export_job(
     }
 
     // ── Finish encode ───────────────────────────────────────────────────
+    crate::profile::log_summary_if_enabled();
     progress(
         sink,
         &job_id,

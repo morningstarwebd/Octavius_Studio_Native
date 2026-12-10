@@ -4,10 +4,10 @@ import {
   createContext,
   useContext,
   useRef,
-  useState,
   useEffect,
   useCallback,
   useMemo,
+  useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
 import { createEditorDispatcher } from "../bridge/dispatch-facade";
@@ -78,27 +78,18 @@ function describeSubscription(selector: (state: Project) => unknown): string {
   return symbol.replace(/^.*\//, "");
 }
 
+/**
+ * Stable off-store snapshot. `useSyncExternalStore` requires `getSnapshot` to
+ * return the SAME value until something changes - a fresh object per read is
+ * an infinite render loop.
+ */
+const EMPTY_PROJECT = {} as Project;
+
 export function useEngineSelector<T>(
   selector: (state: Project) => T,
   opts?: { skipPlayhead?: boolean },
 ): T {
   const store = useContext(EngineContext);
-  const [value, setValue] = useState<T>(() => {
-    // Initial value
-    if (!store) return selector({} as Project);
-    try {
-      return selector(store.getState());
-    } catch {
-      return selector({} as Project);
-    }
-  });
-
-  // Cache selector in ref. Assigned in an effect (not during render) so the
-  // store callback can never observe a half-updated render.
-  const selectorRef = useRef(selector);
-  useEffect(() => {
-    selectorRef.current = selector;
-  });
 
   // `skipPlayhead` decides store-side membership, so a change has to
   // re-subscribe. It is a plain value (not a ref) precisely so it can be a
@@ -120,31 +111,47 @@ export function useEngineSelector<T>(
   }
   const listenerName = listenerNameRef.current;
 
-  // Subscribe to store changes
-  useEffect(() => {
-    if (!store) return;
-
-    const unsubscribe = store.subscribe(
-      () => {
-        try {
-          const newValue = selectorRef.current(store.getState());
-          setValue((prev) => (shallowEqual(prev, newValue) ? prev : newValue));
-        } catch (e) {
-          // Ignore errors during state updates
-        }
-      },
+  // D18: subscribe through React's external-store hook instead of an effect.
+  // The old useEffect + setState version had a real window between render and
+  // subscription in which a dispatch was missed entirely. useSyncExternalStore
+  // subscribes during commit and re-checks the snapshot afterwards, so an
+  // update in that window forces a re-render instead of being lost.
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!store) return () => {};
       // Most selectors don't read ui.playheadTime, so they're not woken by the
-      // SET_PLAYHEAD cascade the native clock publishes on every tick. Selectors
-      // that DO depend on the playhead (selectPlayheadTime /
-      // selectClipAtPlayhead) must opt out of the skip (pass
-      // { skipPlayhead: false }).
-      { skipPlayhead, name: listenerName || undefined },
-    );
+      // SET_PLAYHEAD cascade the native clock publishes on every tick.
+      // Selectors that DO depend on the playhead must pass
+      // { skipPlayhead: false }.
+      return store.subscribe(onStoreChange, {
+        skipPlayhead,
+        name: listenerName || undefined,
+      });
+    },
+    [store, skipPlayhead, listenerName],
+  );
+  const getSnapshot = useCallback(
+    () => (store ? store.getState() : EMPTY_PROJECT),
+    [store],
+  );
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-    return unsubscribe;
-  }, [store, skipPlayhead, listenerName]);
-
-  return value;
+  // Preserve the old equality behavior: a shallow-equal selection keeps its
+  // previous reference, so subscribers do not re-render on every store change
+  // just because the selector returned a fresh array/object.
+  const selectedRef = useRef<{ value: T } | null>(null);
+  let selected: T;
+  try {
+    selected = selector(state);
+  } catch {
+    // Same degraded read as before: a selector that cannot handle the live
+    // shape still gets a chance against the empty project.
+    selected = selector(EMPTY_PROJECT);
+  }
+  if (selectedRef.current === null || !shallowEqual(selectedRef.current.value, selected)) {
+    selectedRef.current = { value: selected };
+  }
+  return selectedRef.current.value;
 }
 
 export function useEngineDispatch() {

@@ -1,3 +1,9 @@
+pub mod decoder_policy;
+pub use decoder_policy::{
+    apply as apply_decoder_safety, arm_if_eligible as arm_decoder_marker_if_eligible,
+    clear_marker as clear_decoder_marker, marker_path as decoder_marker_path,
+    resolve_for_session as resolve_decoder_safety, HwDecodeDecision,
+};
 pub mod formats;
 pub mod gstreamer_provider;
 pub use gstreamer_provider::{

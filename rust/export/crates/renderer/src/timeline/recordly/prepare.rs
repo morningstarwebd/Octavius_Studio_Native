@@ -248,8 +248,12 @@ pub(crate) struct Clipped {
 
 impl Clipped {
     /// The scratch buffer the artwork is painted into first.
-    pub(crate) fn scratch(&self) -> Vec<u8> {
-        vec![0u8; (self.width * self.height * 4) as usize]
+    /// Fallible: `vec![0u8; w*h*4]` aborts under commit exhaustion.
+    pub(crate) fn scratch(&self) -> anyhow::Result<Vec<u8>> {
+        crate::types::try_zeroed_rgba(
+            "cpu_recordly_scratch",
+            crate::types::rgba8_len(self.width, self.height)?,
+        )
     }
 }
 

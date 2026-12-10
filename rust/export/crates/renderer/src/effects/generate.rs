@@ -175,7 +175,7 @@ pub fn apply_gradient(
     let (vx, vy) = (ex - sx, ey - sy);
     let l2 = (vx * vx + vy * vy).max(1e-6);
     let l = l2.sqrt();
-    let mut src = load_linear_premult(pixels);
+    let Ok(mut src) = load_linear_premult(pixels) else { return; };
     for y in 0..height as usize {
         for x in 0..width as usize {
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -218,7 +218,7 @@ pub fn apply_four_color_gradient(
     let norm = |c: [f32; 3]| [c[0] / 255.0, c[1] / 255.0, c[2] / 255.0, 1.0];
     let cs = [norm(c1_255), norm(c2_255), norm(c3_255), norm(c4_255)];
     let (w, h) = (width as f32, height as f32);
-    let mut src = load_linear_premult(pixels);
+    let Ok(mut src) = load_linear_premult(pixels) else { return; };
     for y in 0..height as usize {
         for x in 0..width as usize {
             let c = four_color_mix(cs, x as f32 + 0.5, y as f32 + 0.5, w, h, blend_exp);
@@ -260,7 +260,9 @@ pub fn apply_spacer(
     let (w, h) = (width as f64, height as f64);
     let (_, _, s, dw, dh, x0, y0) = spacer_box(w, h, left as f64, t as f64, r as f64, b as f64);
     // Forward map M = T(x0,y0)·S(s): source = (dest − offset) / s.
-    let src = pixels.to_vec();
+    let Ok(src) = try_clone_bytes("cpu_spacer_src", pixels) else {
+        return;
+    };
     for y in 0..height as usize {
         for x in 0..width as usize {
             let o = (y * width as usize + x) * 4;

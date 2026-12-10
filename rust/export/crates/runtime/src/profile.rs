@@ -168,6 +168,34 @@ pub fn counter_snapshot() -> Vec<CounterStat> {
         .unwrap_or_default()
 }
 
+/// Emit the aggregated profile summary (stages + counters) when profiling
+/// is enabled. Called once per export job after the frame loop. Disabled
+/// runs pay one boolean check and log nothing.
+pub fn log_summary_if_enabled() {
+    if !enabled() {
+        return;
+    }
+    for stat in snapshot() {
+        tracing::info!(
+            target: "ner_runtime::profile",
+            stage = %stat.stage,
+            calls = stat.calls,
+            total_ms = stat.total_ms,
+            avg_ms = stat.avg_ms,
+            max_ms = stat.max_ms,
+            "export profile stage",
+        );
+    }
+    for counter in counter_snapshot() {
+        tracing::info!(
+            target: "ner_runtime::profile",
+            counter = %counter.name,
+            value = counter.value,
+            "export profile counter",
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

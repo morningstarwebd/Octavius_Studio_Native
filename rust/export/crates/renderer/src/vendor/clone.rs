@@ -37,7 +37,7 @@ pub fn clone_fx(
     let th = ((h - gap * (rows - 1) as f64) / rows as f64).max(1.0);
     // One common scale for both axes so tiles never stretch.
     let s = (tw / w).min(th / h);
-    let src_f = load_linear_premult(pixels);
+    let Ok(src_f) = load_linear_premult(pixels) else { return; };
     let len = (width as usize)
         .checked_mul(height as usize)
         .and_then(|p| p.checked_mul(4))

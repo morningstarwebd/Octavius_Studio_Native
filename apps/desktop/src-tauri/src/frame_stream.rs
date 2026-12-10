@@ -24,9 +24,26 @@
 //! grows when the page is slower than the producer — bounded in practice by
 //! the Half-quality render policy during playback; an `OCTAVIUS_PREVIEW_*`
 //! budget knob remains the lever if a machine cannot hold up.
+//!
+//! IN-FLIGHT BOUND (2026-12-10 retention fix): Tauri's channel holds each
+//! large payload in `ChannelDataIpcQueue` until the JS side fetches it;
+//! nothing bounds that map. This stream therefore tracks sent-but-unacked
+//! (sequence, bytes) entries and refuses new sends once outstanding bytes
+//! exceed `MAX_INFLIGHT_BYTES_SOFT` (64 MiB), forgiving entries older than
+//! 500 ms (fetched-but-rejected frames never ack) up to a cumulative
+//! `MAX_FORGIVEN_BYTES` budget, and hard-stopping new admissions at
+//! `MAX_INFLIGHT_BYTES_HARD` (256 MiB) of accounting bytes. Acks arrive via
+//! `octavius_preview_ack` after JS upload; `octavius_preview_fetched`
+//! releases accounting at fetch receipt for rejected frames too.
+//! Forgiveness releases only OUR accounting — the Tauri entry lives until
+//! JS fetch — hence the cumulative budget.
+//! Detached-context orphans in
+//! the Tauri queue remain bounded by the same caps until process exit.
 
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use tauri::ipc::{InvokeResponseBody, JavaScriptChannelId};
 use tauri::Webview;
@@ -43,9 +60,91 @@ pub enum StreamSend {
     Sent,
     /// No stream is attached (or the stream was disabled); nothing left.
     NotAttached,
+    /// In-flight byte budget exhausted: the consumer has not fetched/acked
+    /// enough recent frames. The caller drops this frame (preview-only;
+    /// newest-wins coalescing covers) and retries on a later frame.
+    Backpressured,
     /// The channel rejected the payload or is gone; the stream was torn
     /// down so the next attempt reports `NotAttached`.
     Dead,
+}
+
+/// Soft cap on sent-but-unacked ORPV bytes retained in the Tauri channel
+/// queue. Above this, new sends are refused until acks (or forgiveness of
+/// aged entries) free budget.
+pub const MAX_INFLIGHT_BYTES_SOFT: usize = 64 * 1024 * 1024;
+/// Absolute cap: no forgiveness ever admits beyond this, so a dead
+/// consumer bounds retention to ~256 MiB plus one frame.
+pub const MAX_INFLIGHT_BYTES_HARD: usize = 256 * 1024 * 1024;
+/// Age after which an unacked entry is presumed fetched-but-rejected
+/// (JS rejects stale frames without acking) and may be forgiven.
+const UNACKED_FORGIVE_AFTER: Duration = Duration::from_millis(500);
+/// Cumulative forgiven bytes per attachment. Forgiveness releases only
+/// OUR accounting — the Tauri queue entry lives until JS fetch — so a
+/// dead consumer could otherwise trickle-admit forever. Capping total
+/// forgiven bytes bounds worst-case retention to
+/// soft cap + this budget + one frame. Fetched-acks
+/// (`octavius_preview_fetched`) release accounting truthfully on fetch
+/// completion, so normal reject-heavy sessions never spend this budget.
+pub const MAX_FORGIVEN_BYTES: usize = 64 * 1024 * 1024;
+
+/// Monotonic process clock for diagnostic timestamp correlation
+/// (Track B, docs/29). Origin is first use; durations and cross-domain
+/// calibration both derive from this single origin.
+static PROCESS_CLOCK_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+/// Microseconds since the process clock origin (first call). Monotonic.
+pub fn process_clock_micros() -> u64 {
+    PROCESS_CLOCK_START
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_micros() as u64
+}
+
+/// Which frontend acknowledgement released in-flight entries. The release
+/// semantics are identical; only the diagnostic age statistics differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AckKind {
+    /// `octavius_preview_fetched`: JS fetched the payload from the Tauri
+    /// queue (dispatch-to-callback proxy).
+    Fetched,
+    /// `octavius_preview_ack`: JS completed texture upload enqueue.
+    Upload,
+}
+
+/// Ack-age statistic ring capacity (diagnostics only).
+const ACK_AGE_RING_CAPACITY: usize = 120;
+
+fn push_age(ring: &mut VecDeque<u64>, age_us: u64) {
+    if ring.len() >= ACK_AGE_RING_CAPACITY {
+        ring.pop_front();
+    }
+    ring.push_back(age_us);
+}
+
+/// Nearest-rank percentile over a copied sorted slice (empty → 0).
+fn percentile_us(sorted: &[u64], pct: u64) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    // Nearest-rank: index = ceil(pct/100 * n) - 1, clamped.
+    let idx = ((pct as usize * sorted.len()).saturating_add(99) / 100)
+        .saturating_sub(1)
+        .min(sorted.len() - 1);
+    sorted[idx]
+}
+
+/// Sent-but-unacked accounting: (sequence, wire bytes, sent micros)
+/// oldest-first. Sent micros is stamped at channel.send return; 0 means
+/// not yet stamped (send in flight).
+#[derive(Default)]
+struct InflightState {
+    queue: VecDeque<(u64, usize, u64)>,
+    bytes: usize,
+    oldest_at: Option<Instant>,
+    forgiven_bytes: usize,
+    fetched_ages_us: VecDeque<u64>,
+    upload_ages_us: VecDeque<u64>,
 }
 
 pub struct FrameStream {
@@ -59,6 +158,10 @@ pub struct FrameStream {
     /// Monotonic publication sequence for this attachment. Reset on attach,
     /// NEVER on generation change: sequence ordering survives supersession.
     sequence: AtomicU64,
+    /// Sent-but-unacked (sequence, bytes) accounting for the in-flight bound.
+    inflight: Mutex<InflightState>,
+    /// Entries forgiven after `UNACKED_FORGIVE_AFTER` (diagnostics).
+    inflight_forgiven: AtomicU64,
 }
 
 impl Default for FrameStream {
@@ -69,6 +172,8 @@ impl Default for FrameStream {
             lifetime_sent: AtomicU64::new(0),
             context_id: AtomicU64::new(0),
             sequence: AtomicU64::new(0),
+            inflight: Mutex::new(InflightState::default()),
+            inflight_forgiven: AtomicU64::new(0),
         }
     }
 }
@@ -89,6 +194,7 @@ impl FrameStream {
         self.sent.store(0, Ordering::Relaxed);
         self.sequence.store(0, Ordering::Release);
         self.context_id.store(context_id, Ordering::Release);
+        self.reset_inflight();
         tracing::info!(
             context_id,
             "[FRAME-STREAM] stream attached — one authoritative preview pipeline is live"
@@ -106,6 +212,7 @@ impl FrameStream {
         self.sent.store(0, Ordering::Relaxed);
         self.sequence.store(0, Ordering::Release);
         self.context_id.store(context_id, Ordering::Release);
+        self.reset_inflight();
         context_id
     }
 
@@ -125,6 +232,7 @@ impl FrameStream {
     /// reaches a detached stream again.
     pub fn detach(&self) {
         *self.inner.lock() = None;
+        self.reset_inflight();
         tracing::info!("[FRAME-STREAM] stream detached");
     }
 
@@ -137,6 +245,8 @@ impl FrameStream {
             return false;
         }
         *guard = None;
+        drop(guard);
+        self.reset_inflight();
         tracing::info!(
             context_id,
             "[FRAME-STREAM] stream detached for its own context"
@@ -157,6 +267,173 @@ impl FrameStream {
     /// Lifetime frame count (diagnostics).
     pub fn lifetime_sent(&self) -> u64 {
         self.lifetime_sent.load(Ordering::Relaxed)
+    }
+
+    fn reset_inflight(&self) {
+        let mut st = self.inflight.lock();
+        // Outstanding queue bytes become "forgiven" accounting: their
+        // payloads may still sit in the Tauri queue (dead context entries
+        // are never fetched), so they must keep counting against the hard
+        // cap across detach/attach cycles. Only acks release hard budget.
+        st.forgiven_bytes = st.forgiven_bytes.saturating_add(st.bytes);
+        st.queue.clear();
+        st.bytes = 0;
+        st.oldest_at = None;
+        st.fetched_ages_us.clear();
+        st.upload_ages_us.clear();
+    }
+
+    /// Record a frontend acknowledgement (`octavius_preview_ack`): release
+    /// every tracked entry up to `sequence` for the current context.
+    /// Unknown/duplicate acks are harmless (no matching entries).
+    pub fn note_ack(&self, context_id: u64, sequence: u64) {
+        self.note_ack_kind(context_id, sequence, AckKind::Upload);
+    }
+
+    /// Fetch-receipt acknowledgement (`octavius_preview_fetched`): same
+    /// release semantics as `note_ack`, recorded in the fetched-age ring.
+    pub fn note_ack_fetched(&self, context_id: u64, sequence: u64) {
+        self.note_ack_kind(context_id, sequence, AckKind::Fetched);
+    }
+
+    /// Release semantics shared by both ack kinds (diagnostic Track B):
+    /// identical budget release, separate age statistics per kind. Ages
+    /// sample stamped entries only; duplicate acks find no entries and
+    /// therefore record nothing.
+    pub fn note_ack_kind(&self, context_id: u64, sequence: u64, kind: AckKind) {
+        if context_id != self.context_id.load(Ordering::Acquire) {
+            return;
+        }
+        let now = process_clock_micros();
+        let mut st = self.inflight.lock();
+        while let Some(&(seq, bytes, sent_micros)) = st.queue.front() {
+            if seq > sequence {
+                break;
+            }
+            st.queue.pop_front();
+            st.bytes = st.bytes.saturating_sub(bytes);
+            if sent_micros > 0 {
+                let age = now.saturating_sub(sent_micros);
+                match kind {
+                    AckKind::Fetched => push_age(&mut st.fetched_ages_us, age),
+                    AckKind::Upload => push_age(&mut st.upload_ages_us, age),
+                }
+            }
+        }
+        if st.queue.is_empty() {
+            st.oldest_at = None;
+        }
+    }
+
+    /// Stamp the send-return time for a tracked sequence (diagnostics).
+    /// Called after a successful channel.send; a racing ack that arrives
+    /// first simply records no age sample for that entry.
+    fn inflight_stamp_sent(&self, sequence: u64) {
+        // max(1): elapsed can round to 0 at first init; 0 means unstamped.
+        let now = process_clock_micros().max(1);
+        let mut st = self.inflight.lock();
+        if let Some(entry) = st.queue.iter_mut().find(|e| e.0 == sequence) {
+            entry.2 = now;
+        }
+    }
+
+    /// Ack-age percentiles (p50, p95) and count for one ack kind.
+    pub fn ack_age_stats(&self, kind: AckKind) -> (u64, u64, u64, u64) {
+        let st = self.inflight.lock();
+        let ring = match kind {
+            AckKind::Fetched => &st.fetched_ages_us,
+            AckKind::Upload => &st.upload_ages_us,
+        };
+        if ring.is_empty() {
+            return (0, 0, 0, 0);
+        }
+        let mut sorted: Vec<u64> = ring.iter().copied().collect();
+        sorted.sort_unstable();
+        (
+            percentile_us(&sorted, 50),
+            percentile_us(&sorted, 95),
+            sorted[sorted.len() - 1],
+            ring.len() as u64,
+        )
+    }
+
+    /// Tracked sent-but-unacked entry count (diagnostics).
+    pub fn inflight_count(&self) -> u64 {
+        self.inflight.lock().queue.len() as u64
+    }
+
+    /// Sent-but-unacked ORPV bytes currently accounted (diagnostics +
+    /// delivery pre-check). Channel-retained memory tracks this closely:
+    /// entries leave the Tauri queue at JS fetch, acks follow upload.
+    pub fn inflight_bytes(&self) -> usize {
+        self.inflight.lock().bytes
+    }
+
+    /// Entries forgiven after `UNACKED_FORGIVE_AFTER` (diagnostics).
+    pub fn inflight_forgiven(&self) -> u64 {
+        self.inflight_forgiven.load(Ordering::Relaxed)
+    }
+
+    /// Read-only congestion check for the delivery loop (skip the tap copy
+    /// when the channel backlog is already at the soft cap). The send
+    /// path re-checks authoritatively under the channel guard.
+    pub fn inflight_full(&self, frame_bytes: usize) -> bool {
+        self.inflight.lock().bytes + frame_bytes > MAX_INFLIGHT_BYTES_SOFT
+    }
+
+    /// Admit one outbound frame of `frame_bytes` under sequence `sequence`.
+    /// Forgives aged entries (fetched-but-rejected frames never ack) until
+    /// the frame fits the soft cap; refuses beyond the hard cap always.
+    fn inflight_admit(&self, sequence: u64, frame_bytes: usize) -> bool {
+        let mut st = self.inflight.lock();
+        while st.bytes + frame_bytes > MAX_INFLIGHT_BYTES_SOFT {
+            let aged = st
+                .oldest_at
+                .map(|t| t.elapsed() >= UNACKED_FORGIVE_AFTER)
+                .unwrap_or(false);
+            if !aged {
+                break;
+            }
+            let Some((_, bytes, _)) = st.queue.front().copied() else {
+                break;
+            };
+            if st.forgiven_bytes + bytes > MAX_FORGIVEN_BYTES {
+                break;
+            }
+            st.queue.pop_front();
+            st.bytes = st.bytes.saturating_sub(bytes);
+            st.forgiven_bytes += bytes;
+            self.inflight_forgiven.fetch_add(1, Ordering::Relaxed);
+            if st.queue.is_empty() {
+                st.oldest_at = None;
+                break;
+            }
+        }
+        if st.bytes + st.forgiven_bytes + frame_bytes > MAX_INFLIGHT_BYTES_HARD {
+            return false;
+        }
+        if st.bytes > 0 && st.bytes + frame_bytes > MAX_INFLIGHT_BYTES_SOFT {
+            return false;
+        }
+        if st.oldest_at.is_none() {
+            st.oldest_at = Some(Instant::now());
+        }
+        st.queue.push_back((sequence, frame_bytes, 0));
+        st.bytes += frame_bytes;
+        true
+    }
+
+    /// Undo an admission whose send failed after the gate (allocation
+    /// refusal, dead channel): remove the tracked entry if still present.
+    fn inflight_retract(&self, sequence: u64) {
+        let mut st = self.inflight.lock();
+        if let Some(pos) = st.queue.iter().position(|&(seq, _, _)| seq == sequence) {
+            let (_, bytes, _) = st.queue.remove(pos).expect("position checked");
+            st.bytes = st.bytes.saturating_sub(bytes);
+            if st.queue.is_empty() {
+                st.oldest_at = None;
+            }
+        }
     }
 
     /// Hand one frame to the frontend.
@@ -222,8 +499,18 @@ impl FrameStream {
             return (StreamSend::NotAttached, 0);
         };
         let sequence = self.sequence.fetch_add(1, Ordering::AcqRel) + 1;
+        // In-flight bound: refuse BEFORE allocating/copying when the
+        // channel backlog (sent-but-unacked bytes) is at budget. The
+        // caller drops this preview frame; the next take gets the newest.
+        if !self.inflight_admit(sequence, HEADER_LEN + pixels.len()) {
+            return (StreamSend::Backpressured, 0);
+        }
+        // MEASUREMENT ONLY: copy timing starts before allocation so the
+        // reserve cost is attributed to ipc_copy, not lost between phases.
+        let copy_started = std::time::Instant::now();
         let mut message = Vec::new();
         if let Err(err) = message.try_reserve_exact(HEADER_LEN + pixels.len()) {
+            self.inflight_retract(sequence);
             ner_protocol::resource_pressure::record_allocation_pressure(
                 ner_protocol::resource_pressure::AllocationPressure {
                     tag: "frame_stream_orpv",
@@ -252,7 +539,6 @@ impl FrameStream {
         );
         // MEASUREMENT ONLY: full-frame copy and channel-send are timed
         // separately so the accumulator can attribute IPC cost correctly.
-        let copy_started = std::time::Instant::now();
         message.extend_from_slice(pixels);
         let copy_us = copy_started.elapsed().as_micros() as u64;
 
@@ -263,11 +549,13 @@ impl FrameStream {
         let send_us = send_started.elapsed().as_micros() as u64;
         ner_protocol::perf::note_ipc(copy_us, send_us);
         let outcome = if sent {
+            self.inflight_stamp_sent(sequence);
             ner_protocol::perf::perf().orpv_payload(wire_bytes);
             self.sent.fetch_add(1, Ordering::Relaxed);
             self.lifetime_sent.fetch_add(1, Ordering::Relaxed);
             StreamSend::Sent
         } else {
+            self.inflight_retract(sequence);
             tracing::warn!("[FRAME-STREAM] channel rejected the frame; detaching stream");
             *guard = None;
             StreamSend::Dead
@@ -392,6 +680,209 @@ mod tests {
             assert_eq!(1, u32::from_le_bytes(msg[12..16].try_into().unwrap()));
             assert_eq!(rgba, msg[HEADER_LEN..]);
         }
+    }
+
+    /// In-flight bound: sends refuse with Backpressured once sent-but-unacked
+    /// bytes exceed the soft cap, and an ack frees budget again. Guards the
+    /// 2026-12-10 retention fix (unbounded ChannelDataIpcQueue growth).
+    #[test]
+    fn inflight_gate_blocks_at_soft_cap_and_ack_releases() {
+        let stream = FrameStream::new();
+        let (channel, _captured) = capturing_channel();
+        let context_id = stream.attach_channel(channel);
+        // 8 MiB frames: soft cap 64 MiB admits exactly 7 without acks
+        // (7 × (8 MiB + 72 B header) fits; the 8th crosses the cap).
+        let rgba = vec![7u8; 2048 * 1024 * 4];
+        for i in 0..7 {
+            assert_eq!(
+                StreamSend::Sent,
+                stream.send_rgba(2048, 1024, &rgba, &identity()),
+                "send {i} must fit the soft cap"
+            );
+        }
+        assert_eq!(
+            StreamSend::Backpressured,
+            stream.send_rgba(2048, 1024, &rgba, &identity())
+        );
+        assert!(stream.inflight_full(rgba.len()));
+        // Ack the first two sequences: 16 MiB freed, one more frame fits.
+        stream.note_ack(context_id, 2);
+        assert_eq!(
+            StreamSend::Sent,
+            stream.send_rgba(2048, 1024, &rgba, &identity())
+        );
+        // Wrong-context ack must not release budget.
+        let before = stream.inflight_bytes();
+        stream.note_ack(context_id + 999, 9);
+        assert_eq!(before, stream.inflight_bytes());
+    }
+
+    /// Track B diagnostics: fetched and upload ack ages land in separate
+    /// rings; duplicate acks record nothing; gauges track releases.
+    #[test]
+    fn ack_ages_separate_by_kind_and_duplicates_record_nothing() {
+        let stream = FrameStream::new();
+        let (channel, _captured) = capturing_channel();
+        let context_id = stream.attach_channel(channel);
+        let rgba = vec![7u8; 64 * 64 * 4];
+        for _ in 0..3 {
+            assert_eq!(
+                StreamSend::Sent,
+                stream.send_rgba(64, 64, &rgba, &identity())
+            );
+        }
+        assert_eq!(stream.inflight_count(), 3);
+        stream.note_ack_fetched(context_id, 1);
+        let (f_p50, _f95, _fmax, f_count) = stream.ack_age_stats(AckKind::Fetched);
+        assert_eq!(f_count, 1);
+        assert!(f_p50 < 5_000_000, "fetched age sane: {f_p50}");
+        assert_eq!(stream.ack_age_stats(AckKind::Upload).3, 0);
+        // Duplicate fetched ack: no new sample, no underflow.
+        stream.note_ack_fetched(context_id, 1);
+        assert_eq!(stream.ack_age_stats(AckKind::Fetched).3, 1);
+        // Upload ack releases the rest into the upload ring only.
+        stream.note_ack(context_id, 3);
+        assert_eq!(stream.ack_age_stats(AckKind::Upload).3, 2);
+        assert_eq!(stream.inflight_count(), 0);
+        assert_eq!(stream.inflight_bytes(), 0);
+    }
+
+    /// Percentile helper matches nearest-rank hand computation.
+    #[test]
+    fn ack_age_percentile_matches_hand_computation() {
+        let sorted = [10u64, 20, 30, 40];
+        assert_eq!(percentile_us(&sorted, 50), 20);
+        assert_eq!(percentile_us(&sorted, 95), 40);
+        assert_eq!(percentile_us(&[], 50), 0);
+    }
+
+    /// Detach clears age rings with the inflight reset (Track B test 6).
+    #[test]
+    fn ack_age_rings_clear_on_detach() {
+        let stream = FrameStream::new();
+        let (channel, _captured) = capturing_channel();
+        let context_id = stream.attach_channel(channel);
+        let rgba = vec![7u8; 64 * 64 * 4];
+        assert_eq!(
+            StreamSend::Sent,
+            stream.send_rgba(64, 64, &rgba, &identity())
+        );
+        stream.note_ack(context_id, 1);
+        assert_eq!(stream.ack_age_stats(AckKind::Upload).3, 1);
+        stream.detach();
+        assert_eq!(stream.ack_age_stats(AckKind::Upload).3, 0);
+        assert_eq!(stream.ack_age_stats(AckKind::Fetched).3, 0);
+    }
+
+    /// Forgiveness releases budget without recording ack-age samples:
+    /// forgiven entries were never acked, so no age may be invented.
+    #[test]
+    fn forgiveness_records_no_ack_age_samples() {
+        let stream = FrameStream::new();
+        let (channel, _captured) = capturing_channel();
+        let _ctx = stream.attach_channel(channel);
+        let rgba = vec![7u8; 2048 * 1024 * 4];
+        for _ in 0..7 {
+            assert_eq!(
+                StreamSend::Sent,
+                stream.send_rgba(2048, 1024, &rgba, &identity())
+            );
+        }
+        {
+            let mut st = stream.inflight.lock();
+            st.oldest_at = Some(
+                std::time::Instant::now() - std::time::Duration::from_secs(5),
+            );
+        }
+        assert_eq!(
+            StreamSend::Sent,
+            stream.send_rgba(2048, 1024, &rgba, &identity())
+        );
+        assert_eq!(stream.inflight_forgiven(), 1);
+        assert_eq!(stream.ack_age_stats(AckKind::Upload).3, 0);
+        assert_eq!(stream.ack_age_stats(AckKind::Fetched).3, 0);
+    }
+
+    /// Forgiveness is cumulative-budgeted: aged entries free accounting so
+    /// fetched-but-rejected frames cannot stall delivery, but a dead
+    /// consumer cannot trickle-admit forever — once the cumulative
+    /// forgiven budget is spent the gate stays closed without acks.
+    #[test]
+    fn inflight_forgiveness_is_cumulative_budgeted() {
+        let stream = FrameStream::new();
+        let (channel, _captured) = capturing_channel();
+        let _ctx = stream.attach_channel(channel);
+        let rgba = vec![7u8; 2048 * 1024 * 4];
+        for _ in 0..7 {
+            assert_eq!(
+                StreamSend::Sent,
+                stream.send_rgba(2048, 1024, &rgba, &identity())
+            );
+        }
+        // Age the oldest entry, then each send forgives exactly one entry
+        // (8 MiB + header) until the 64 MiB cumulative budget is spent:
+        // 7 full forgives fit (8th would cross by the 72 B header).
+        for round in 0..7 {
+            {
+                let mut st = stream.inflight.lock();
+                st.oldest_at = Some(
+                    std::time::Instant::now() - std::time::Duration::from_secs(5),
+                );
+            }
+            assert_eq!(
+                StreamSend::Sent,
+                stream.send_rgba(2048, 1024, &rgba, &identity()),
+                "forgive round {round} must admit"
+            );
+        }
+        assert_eq!(7, stream.inflight_forgiven());
+        // Budget spent: aging the oldest no longer admits.
+        {
+            let mut st = stream.inflight.lock();
+            st.oldest_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(5));
+        }
+        assert_eq!(
+            StreamSend::Backpressured,
+            stream.send_rgba(2048, 1024, &rgba, &identity())
+        );
+    }
+
+    /// The hard bound is process-lifetime: detach/attach cycles cannot
+    /// launder unacked bytes back into fresh budget. Orphaned Tauri-queue
+    /// payloads from dead contexts keep counting against the hard cap.
+    #[test]
+    fn inflight_hard_cap_survives_reattach() {
+        let stream = FrameStream::new();
+        let (channel, _captured) = capturing_channel();
+        stream.attach_channel(channel);
+        let rgba = vec![7u8; 2048 * 1024 * 4];
+        for _ in 0..7 {
+            assert_eq!(
+                StreamSend::Sent,
+                stream.send_rgba(2048, 1024, &rgba, &identity())
+            );
+        }
+        // Simulate a session that already forgave most of its hard budget.
+        {
+            let mut st = stream.inflight.lock();
+            st.forgiven_bytes = MAX_INFLIGHT_BYTES_HARD - 16 * 1024 * 1024;
+        }
+        // Remount: queue bytes (7 frames) fold into forgiven accounting,
+        // pushing hard outstanding past the cap.
+        let (channel2, _c2) = capturing_channel();
+        stream.attach_channel(channel2);
+        assert_eq!(
+            StreamSend::Backpressured,
+            stream.send_rgba(2048, 1024, &rgba, &identity())
+        );
+        // Detach + reattach again: still refused (no laundering).
+        stream.detach();
+        let (channel3, _c3) = capturing_channel();
+        stream.attach_channel(channel3);
+        assert_eq!(
+            StreamSend::Backpressured,
+            stream.send_rgba(2048, 1024, &rgba, &identity())
+        );
     }
 
     /// Two attaches in a row: the second channel receives frames, the first

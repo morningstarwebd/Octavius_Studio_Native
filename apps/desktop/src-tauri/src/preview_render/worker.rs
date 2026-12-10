@@ -84,6 +84,13 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
         };
 
         shared.status.set_active_job(Some(job.id.clone()));
+        tracing::info!(
+            target: "preview_render",
+            job = %job.id,
+            start_frame = chunk.frames.start_inclusive,
+            end_frame = chunk.frames.end_exclusive,
+            "bake chunk picked up",
+        );
 
         if !shared.enabled.load(Ordering::Acquire) || job.is_cancelled() {
             let _ = shared.queue.set_state(&job.id, PreviewJobState::Cancelled);
@@ -193,6 +200,14 @@ fn bake_chunk(
     };
     if context.profile.profile_hash() != chunk.key.profile_hash {
         // The tier or codec policy changed since the job was queued.
+        tracing::warn!(
+            target: "preview_render",
+            start_frame = chunk.frames.start_inclusive,
+            end_frame = chunk.frames.end_exclusive,
+            queued_profile = %chunk.key.profile_hash,
+            current_profile = %context.profile.profile_hash(),
+            "bake chunk stale: profile moved since enqueue",
+        );
         publish(
             shared,
             chunk.frames,
@@ -243,6 +258,12 @@ fn bake_chunk(
     if key.dependency_hash != chunk.key.dependency_hash {
         // The queue's key no longer matches the captured state: an edit
         // landed between enqueue and pickup. STALE, terminal.
+        tracing::warn!(
+            target: "preview_render",
+            start_frame = chunk.frames.start_inclusive,
+            end_frame = chunk.frames.end_exclusive,
+            "bake chunk stale: dependency hash moved since enqueue",
+        );
         publish(
             shared,
             chunk.frames,
@@ -288,6 +309,11 @@ fn bake_chunk(
     // must never pay a cold wgpu acquisition.
     let mut ctx =
         PreviewRenderContext::new_paused_preview(app_state.shared_gpu_device.clone());
+    // The bake ends in the encoder: it needs CPU pixels, never a
+    // zero-readback GPU texture frame (empty `rgba`). Same rule as the
+    // still path (`state/render.rs`): a request that ends in an encoder
+    // must enable readback or every warm-GPU bake fails its first frame.
+    ctx.set_readback_enabled(true);
     // Baked segments are preview pixels too: they resolve matte masks through
     // the shell's staged provider, so a cached segment can never disagree with
     // what the live path (or export) renders for the same frame.
@@ -302,6 +328,12 @@ fn bake_chunk(
             let _ = std::fs::remove_file(&temp);
             match &reason {
                 LoopBreak::Cancelled => {
+                    tracing::warn!(
+                        target: "preview_render",
+                        start_frame = chunk.frames.start_inclusive,
+                        end_frame = chunk.frames.end_exclusive,
+                        "bake chunk cancelled during encode",
+                    );
                     publish(
                         shared,
                         chunk.frames,
@@ -361,6 +393,12 @@ fn bake_chunk(
         {
             // A projection failure post-bake copies the stale semantics:
             // we cannot prove the chunk is current, so we do NOT commit.
+            tracing::warn!(
+                target: "preview_render",
+                start_frame = chunk.frames.start_inclusive,
+                end_frame = chunk.frames.end_exclusive,
+                "bake chunk stale: dependency hash moved during bake",
+            );
             let _ = std::fs::remove_file(&temp_final);
             publish(shared, chunk.frames, key.short_hash(), "stale", total, total, None);
             return BakeOutcome::Stale;
@@ -523,6 +561,18 @@ fn render_and_encode(
                 ),
             });
         }
+        let expected_rgba = (rendered_w as usize)
+            .checked_mul(rendered_h as usize)
+            .and_then(|pixels| pixels.checked_mul(4));
+        if expected_rgba != Some(rendered_rgba.len()) {
+            return Err(LoopBreak::Failed {
+                code: "frame_size_mismatch".into(),
+                message: format!(
+                    "frame {frame_index} carries {} RGBA bytes for {rendered_w}x{rendered_h} (zero-readback GPU frame?)",
+                    rendered_rgba.len()
+                ),
+            });
+        }
         if let Err(error) = encoder.write_frame(&rendered_rgba) {
             return Err(LoopBreak::Failed {
                 code: error.code().to_string(),
@@ -562,6 +612,14 @@ fn failure_outcome(
     message: &str,
     total: u64,
 ) -> BakeOutcome {
+    tracing::error!(
+        target: "preview_render",
+        code = %code,
+        message = %message,
+        start_frame = chunk.frames.start_inclusive,
+        end_frame = chunk.frames.end_exclusive,
+        "bake chunk failed",
+    );
     publish(
         shared,
         chunk.frames,

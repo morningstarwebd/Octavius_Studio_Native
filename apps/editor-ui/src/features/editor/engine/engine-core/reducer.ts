@@ -1135,12 +1135,14 @@ export function reducer(state: Project, command: EditorCommand): Project {
       // Validate track change - prevent moving clips to incompatible track types
       if (newTrackId && newTrackId !== clip.trackId) {
         const targetTrack = state.tracks[newTrackId];
-        if (targetTrack) {
-          const targetGroup = getTrackGroup(targetTrack);
-          if (!validateClipMoveToTrack(clip.type, targetGroup)) {
-            console.warn(`Cannot move ${clip.type} clip to ${targetGroup} track`);
-            return state;
-          }
+        // A missing target track must be refused: the update below appends to
+        // that lane's clip list, so trusting the id used to throw (or orphan
+        // the clip) instead of leaving state intact. Rust now rejects it too.
+        if (!targetTrack) return state;
+        const targetGroup = getTrackGroup(targetTrack);
+        if (!validateClipMoveToTrack(clip.type, targetGroup)) {
+          console.warn(`Cannot move ${clip.type} clip to ${targetGroup} track`);
+          return state;
         }
       }
       
@@ -1973,6 +1975,15 @@ export function reducer(state: Project, command: EditorCommand): Project {
     // ── Keyframe State ─────────────────────────────────────────────────────────
     case "SET_KEYFRAME_TRACK": {
       const { clipId, property, track } = command.payload;
+      // Never mint keyframe data for a clip that does not exist: it can never
+      // be read or deleted with the clip, and the native mirror now refuses it
+      // too (a fix honoured by only one side is not a fix).
+      if (!state.clips[clipId]) return state;
+      const existing = state.keyframesByClip[clipId]?.[property];
+      // A no-op write must not cost a history entry (same value, new object).
+      if (existing !== undefined && JSON.stringify(existing) === JSON.stringify(track)) {
+        return state;
+      }
       return {
         ...state,
         keyframesByClip: {

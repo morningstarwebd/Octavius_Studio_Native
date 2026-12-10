@@ -446,6 +446,13 @@ impl std::io::Write for CountingWriter<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.writes += 1;
         self.bytes += buf.len() as u64;
+        // Fallible growth: a plain `write` grows the output Vec through
+        // infallible allocation, which aborts the process under commit
+        // exhaustion instead of surfacing as an encode error the caller
+        // already handles. Reserve first; on failure report OutOfMemory.
+        self.inner
+            .try_reserve(buf.len())
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::OutOfMemory, "png output reserve failed"))?;
         self.inner.write(buf)
     }
 
@@ -745,7 +752,37 @@ pub(crate) async fn octavius_preview_perf_reset() -> Result<serde_json::Value, S
 /// Cache hits publish raw pixels so the live sink never needs a PNG. The PNG
 /// fallback encodes once per key downstream (`encode_png_for_cache`).
 pub(crate) fn cached_frame_rgba(cache: &parking_lot::Mutex<FrameCache>, key: FrameKey) -> Option<RgbaFrame> {
-    cache.lock().get(key).cloned()
+    let guard = cache.lock();
+    let frame = guard.get(key)?;
+    // Fallible clone (same defect class as the cache-insert copy in
+    // preview_loop/render.rs): an infallible `.cloned()` of a 1280x720 frame
+    // aborted playback under memory pressure ("memory allocation of
+    // 3686400 bytes failed", panic=abort). On failure record pressure and
+    // report a miss; the render loop holds the last frame for this tick.
+    let mut rgba = Vec::new();
+    match rgba.try_reserve_exact(frame.rgba.len()) {
+        Ok(()) => {
+            rgba.extend_from_slice(&frame.rgba);
+            Some(RgbaFrame::new(frame.width, frame.height, rgba))
+        }
+        Err(_) => {
+            ner_protocol::resource_pressure::record_allocation_pressure(
+                ner_protocol::resource_pressure::AllocationPressure {
+                    tag: "preview_cache_read",
+                    requested_bytes: frame.rgba.len(),
+                },
+            );
+            tracing::error!(
+                target: "native_preview",
+                subsystem = "preview_cache_read",
+                requested_bytes = frame.rgba.len(),
+                width = frame.width,
+                height = frame.height,
+                "memory allocation failed; cache read dropped"
+            );
+            None
+        }
+    }
 }
 
 /// Native render-preview loop (Phase 9) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the boundary where the desktop stops

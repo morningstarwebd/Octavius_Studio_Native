@@ -42,6 +42,86 @@ pub fn rgba8_len(width: u32, height: u32) -> anyhow::Result<usize> {
         .ok_or_else(|| anyhow::anyhow!("RGBA buffer length overflow: {width}x{height}"))
 }
 
+/// Fallible zero-filled frame buffer. `vec![0u8; n]` aborts the process
+/// under commit exhaustion; this records allocation pressure and returns
+/// an ordinary error the render caller already handles (drop the frame).
+pub(crate) fn try_zeroed_rgba(tag: &'static str, len: usize) -> anyhow::Result<Vec<u8>> {
+    ner_protocol::resource_pressure::try_zeroed_bytes(tag, len).map_err(|p| {
+        anyhow::anyhow!(
+            "allocation pressure allocating {tag} ({requested} bytes)",
+            requested = p.requested_bytes
+        )
+    })
+}
+
+/// Fallible clone of a frame-sized byte slice (same contract as
+/// [`try_zeroed_rgba`]). The reserve is exact, so the extend cannot grow.
+pub(crate) fn try_clone_bytes(tag: &'static str, src: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let mut buf =
+        ner_protocol::resource_pressure::try_bytes_with_capacity(tag, src.len()).map_err(|p| {
+            anyhow::anyhow!(
+                "allocation pressure allocating {tag} ({requested} bytes)",
+                requested = p.requested_bytes
+            )
+        })?;
+    buf.extend_from_slice(src);
+    Ok(buf)
+}
+
+/// Fallible zero-filled `f32` plane (same contract as [`try_zeroed_rgba`]).
+pub(crate) fn try_zeroed_f32(tag: &'static str, len: usize) -> anyhow::Result<Vec<f32>> {
+    let mut buf: Vec<f32> = Vec::new();
+    buf.try_reserve_exact(len).map_err(|_| {
+        let p = ner_protocol::resource_pressure::AllocationPressure {
+            tag,
+            requested_bytes: len.saturating_mul(std::mem::size_of::<f32>()),
+        };
+        ner_protocol::resource_pressure::record_allocation_pressure(p);
+        anyhow::anyhow!(
+            "allocation pressure allocating {tag} ({requested} bytes)",
+            requested = p.requested_bytes
+        )
+    })?;
+    buf.resize(len, 0.0);
+    Ok(buf)
+}
+
+/// Fallible zero-filled `f64` plane (same contract as [`try_zeroed_rgba`]).
+pub(crate) fn try_zeroed_f64(tag: &'static str, len: usize) -> anyhow::Result<Vec<f64>> {
+    let mut buf: Vec<f64> = Vec::new();
+    buf.try_reserve_exact(len).map_err(|_| {
+        let p = ner_protocol::resource_pressure::AllocationPressure {
+            tag,
+            requested_bytes: len.saturating_mul(std::mem::size_of::<f64>()),
+        };
+        ner_protocol::resource_pressure::record_allocation_pressure(p);
+        anyhow::anyhow!(
+            "allocation pressure allocating {tag} ({requested} bytes)",
+            requested = p.requested_bytes
+        )
+    })?;
+    buf.resize(len, 0.0);
+    Ok(buf)
+}
+
+/// Fallible clone of an `f32` plane (same contract as [`try_zeroed_rgba`]).
+pub(crate) fn try_clone_f32(tag: &'static str, src: &[f32]) -> anyhow::Result<Vec<f32>> {
+    let mut buf: Vec<f32> = Vec::new();
+    buf.try_reserve_exact(src.len()).map_err(|_| {
+        let p = ner_protocol::resource_pressure::AllocationPressure {
+            tag,
+            requested_bytes: src.len().saturating_mul(std::mem::size_of::<f32>()),
+        };
+        ner_protocol::resource_pressure::record_allocation_pressure(p);
+        anyhow::anyhow!(
+            "allocation pressure allocating {tag} ({requested} bytes)",
+            requested = p.requested_bytes
+        )
+    })?;
+    buf.extend_from_slice(src);
+    Ok(buf)
+}
+
 /// Cooperative cancellation for interactive preview rendering.
 ///
 /// Returned when a preview request is superseded while rasterization is still
@@ -86,6 +166,15 @@ pub struct RasterStageTimings {
     pub readback_us: u64,
     /// Everything else in the raster span (see docs above).
     pub other_us: u64,
+    /// Sub-span of `media_fetch_us` (GPU path): texture creation for media
+    /// uploads. Zero on the CPU path.
+    pub alloc_us: u64,
+    /// Sub-span of `media_fetch_us` (GPU path): CPU->GPU texture upload.
+    /// Zero on the CPU path.
+    pub upload_us: u64,
+    /// Sub-span of `media_fetch_us` (GPU path): provider fetch only
+    /// (excludes alloc + upload). Zero on the CPU path.
+    pub fetch_only_us: u64,
     /// `composite_clip` inner breakdown (setup vs loop + per-branch counts).
     pub composite_detail: CompositeDetail,
     /// Clips the evaluator produced for this frame (visible or not).
@@ -464,3 +553,23 @@ pub const CPU_EFFECT_KINDS: &[&str] = &[
     "fi-volumetric-rays-fx",
     "fi-wonder-glow-fx",
 ];
+
+#[cfg(test)]
+mod alloc_failure_tests {
+    use super::*;
+
+    #[test]
+    fn try_zeroed_rgba_rejects_impossible_allocation() {
+        // Deterministic allocation-failure path: an impossible length must
+        // return Err (pressure recorded by the shared helper), never abort.
+        let err = try_zeroed_rgba("test_zeroed", usize::MAX).unwrap_err();
+        assert!(err.to_string().contains("allocation pressure"));
+    }
+
+    #[test]
+    fn try_clone_bytes_roundtrips() {
+        let src = vec![7u8; 4096];
+        let cloned = try_clone_bytes("test_clone", &src).expect("clone succeeds");
+        assert_eq!(cloned, src);
+    }
+}

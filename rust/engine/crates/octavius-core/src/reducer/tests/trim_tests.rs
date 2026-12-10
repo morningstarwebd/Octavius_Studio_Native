@@ -138,6 +138,36 @@ fn trim_edge_syncs_linked_audio_to_same_source_delta() {
     assert_eq!(clips["A"].display.to, 8000.0);
 }
 
+/// D20: a linked pair must trim together on the HEAD edge too. The companion
+/// adjustment used the tail delta, which is zero for a head trim - so the
+/// linked audio silently stayed put.
+#[test]
+fn trim_edge_syncs_linked_audio_on_head_trim() {
+    let mut p = create_empty_project("t");
+    let mut v = trim_clip("V", (0.0, 10000.0), (0.0, 10000.0));
+    v.link_group_id = Some("g1".into());
+    let mut a = trim_clip("A", (0.0, 10000.0), (0.0, 10000.0));
+    a.link_group_id = Some("g1".into());
+    p.clips.insert("V".into(), v);
+    p.clips.insert("A".into(), a);
+    let (clips, _, _) = compute_trim_edge(
+        &p,
+        "V",
+        TrimEdge::Left,
+        TimeRange {
+            from: 2000.0,
+            to: 10000.0,
+        },
+        false,
+        None,
+    );
+    assert_eq!(clips["V"].trim.from, 2000.0);
+    assert_eq!(clips["V"].display.from, 2000.0);
+    assert_eq!(clips["A"].trim.from, 2000.0, "linked audio head must follow");
+    assert_eq!(clips["A"].display.from, 2000.0);
+    assert_eq!(clips["A"].display.to, 10000.0);
+}
+
 #[test]
 fn trim_edge_shrinks_touching_transition_but_never_grows_it() {
     let mut p = create_empty_project("t");

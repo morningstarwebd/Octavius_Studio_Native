@@ -67,7 +67,8 @@ impl TimelineRenderer {
         if self.is_cancelled() {
             return self.cancelled();
         }
-        let mut buf_a = vec![0u8; rgba8_len(self.width, self.height)?];
+        let mut buf_a =
+            try_zeroed_rgba("cpu_transition_buf_a", rgba8_len(self.width, self.height)?)?;
         self.render_clip_to_buffer(
             &mut buf_a,
             outgoing,
@@ -78,7 +79,8 @@ impl TimelineRenderer {
         )?;
 
         // Render incoming clip into a temp buffer (or blank if no incoming)
-        let mut buf_b = vec![0u8; rgba8_len(self.width, self.height)?];
+        let mut buf_b =
+            try_zeroed_rgba("cpu_transition_buf_b", rgba8_len(self.width, self.height)?)?;
         if let Some(incoming) = incoming {
             self.render_clip_to_buffer(
                 &mut buf_b,

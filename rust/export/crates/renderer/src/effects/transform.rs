@@ -21,7 +21,9 @@ pub(crate) fn apply_affine_resample(
         return;
     };
     let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
-    let src = pixels.to_vec();
+    let Ok(src) = try_clone_bytes("cpu_affine_src", pixels) else {
+        return;
+    };
     for (y, row) in pixels.chunks_mut(width as usize * 4).enumerate() {
         for x in 0..width as usize {
             let (u, v) = inv.apply(x as f64 + 0.5, y as f64 + 0.5);

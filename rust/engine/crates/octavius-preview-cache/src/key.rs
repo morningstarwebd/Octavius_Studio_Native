@@ -22,7 +22,14 @@ use crate::time::FrameRange;
 /// Bump when the canonicalization or the manifest interpretation changes.
 /// Old segments then fail the schema check and are cleaned up by the disk
 /// LRU — never by a project edit.
-pub const PREVIEW_CACHE_SCHEMA_VERSION: u32 = 1;
+///
+/// v2: `max_edge` removed from the profile hash (derivation clamp, not
+/// rendered-output identity). Profile and dependency hashes change;
+/// v1 artifacts become unreachable by exact-key lookup (safe miss →
+/// rebake) and age out via the disk LRU. No incorrect reuse is possible:
+/// lookup is by full key equality and v2 keys differ structurally
+/// (schema_version field + both hashes).
+pub const PREVIEW_CACHE_SCHEMA_VERSION: u32 = 2;
 
 /// The identity of a chunk's content.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

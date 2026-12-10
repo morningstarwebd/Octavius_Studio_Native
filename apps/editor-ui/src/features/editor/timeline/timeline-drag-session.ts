@@ -265,6 +265,11 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 		(e: { clientX: number; clientY: number }, clipId: string) => {
 			const clip = engineStore.getState().clips[clipId];
 			if (!clip) return;
+			// D24: hysteresis state is gesture-scoped, but the lock lives on
+			// the shared SnapEngine singleton - a lock from the previous drag
+			// would survive into this one and could snap to a boundary that
+			// no longer exists. Reset at the gesture boundary.
+			snapEngine.clearLock();
 			engineStore.beginBatch();
 			pendingMirrorCmdsRef.current = [];
 			sessionRef.current = {
@@ -310,110 +315,115 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 		// Prepend anything the gesture itself emitted mid-flight (linked-pair
 		// companion creation) so the native batch applies lanes before moves.
 		const commands: EditorCommand[] = [...pendingMirrorCmdsRef.current];
-		let clip = engineStore.getState().clips[session.clipId];
-		// PRA-05 D2 (§4.6): the commit revalidates the destination at the
-		// release pointer through the same authoritative resolver hover
-		// used — a real-lane hit always wins over the external new-track
-		// band, and the preview strip can never become the commit signal.
-		let createdKind: "video" | "audio" | null = null;
-		if (clip && pointerRef.current && timelineRef.current) {
-			const el = timelineRef.current;
-			const rect = el.getBoundingClientRect();
-			const relY = pointerRef.current.y - rect.top + (el.scrollTop ?? 0);
-			const hitId =
-				detectTrackFromMousePosition(
-					pointerRef.current.y,
-					el,
-					displayTracks ?? tracks,
+		try {
+			let clip = engineStore.getState().clips[session.clipId];
+			// PRA-05 D2 (§4.6): the commit revalidates the destination at the
+			// release pointer through the same authoritative resolver hover
+			// used — a real-lane hit always wins over the external new-track
+			// band, and the preview strip can never become the commit signal.
+			let createdKind: "video" | "audio" | null = null;
+			if (clip && pointerRef.current && timelineRef.current) {
+				const el = timelineRef.current;
+				const rect = el.getBoundingClientRect();
+				const relY = pointerRef.current.y - rect.top + (el.scrollTop ?? 0);
+				const hitId =
+					detectTrackFromMousePosition(
+						pointerRef.current.y,
+						el,
+						displayTracks ?? tracks,
+						segmentHeights,
+					)?.trackId ?? null;
+				const dest = resolveDropDestination({
+					fileGroup: deriveFileTypeGroup(clip.type),
+					hitTrackId: hitId,
+					relativeY: relY,
+					tracks,
 					segmentHeights,
-				)?.trackId ?? null;
-			const dest = resolveDropDestination({
-				fileGroup: deriveFileTypeGroup(clip.type),
-				hitTrackId: hitId,
-				relativeY: relY,
-				tracks,
-				segmentHeights,
-			});
-			if (dest.kind === "new-track") createdKind = dest.group;
-		}
-		if (clip && createdKind) {
-			const identity =
-				createdKind === "audio"
-					? computeNewAudioTrackIdentity(tracks)
-					: computeNewVideoTrackIdentity(tracks);
-			const kind = createdKind;
-			const track = createTrack(kind === "audio" ? "audio" : "video", {
-				name: identity.name,
-				order: identity.order,
-			});
-			const add = addTrack(track);
-			const place = moveClip(clip.id, clip.display.from, track.id);
-			engineStore.dispatch(add);
-			engineStore.dispatch(place);
-			commands.push(add, place);
+				});
+				if (dest.kind === "new-track") createdKind = dest.group;
+			}
+			if (clip && createdKind) {
+				const identity =
+					createdKind === "audio"
+						? computeNewAudioTrackIdentity(tracks)
+						: computeNewVideoTrackIdentity(tracks);
+				const kind = createdKind;
+				const track = createTrack(kind === "audio" ? "audio" : "video", {
+					name: identity.name,
+					order: identity.order,
+				});
+				const add = addTrack(track);
+				const place = moveClip(clip.id, clip.display.from, track.id);
+				engineStore.dispatch(add);
+				engineStore.dispatch(place);
+				commands.push(add, place);
 
-			// Linked audio companions on a video-lane commit must DETACH and
-			// land on a fresh paired audio lane below the audio stack
-			// (Premiere: dropping the pair on a new lane births both lanes).
-			if (kind === "video" && clip.linkGroupId) {
-				const stateNow = engineStore.getState();
-				const linkedIds = getLinkedClipIds(stateNow, clip.id) as string[];
-				const linkedAudioIds = linkedIds.filter((id) => stateNow.clips[id]?.type === "audio");
-				if (linkedAudioIds.length) {
-					const audioTracks = (Object.values(stateNow.tracks) as Array<{
-						type: string; group: string; id: string; name: string; order: number;
-					}>).filter((t) => t.group === "audio");
-					const maxAudioOrder = audioTracks.reduce((m, t) => Math.max(m, t.order ?? 0), 0);
-					const takenA = new Set(audioTracks.map((t) => t.name));
-					let aNum = audioTracks.length + 1;
-					while (takenA.has(`A${aNum}`)) aNum++;
-					const pairedAudioTrack = createTrack("audio", {
-						name: `A${aNum}`,
-						order: maxAudioOrder + 1,
-					});
-					const addA = addTrack(pairedAudioTrack);
-					const pairVp = updateTrack(track.id, { pairedTrackId: pairedAudioTrack.id });
-					const pairAp = updateTrack(pairedAudioTrack.id, { pairedTrackId: track.id });
-					engineStore.dispatch(addA);
-					engineStore.dispatch(pairVp);
-					engineStore.dispatch(pairAp);
-					commands.push(addA, pairVp, pairAp);
-					for (const audioId of linkedAudioIds) {
-						const aClip = stateNow.clips[audioId];
-						if (aClip) {
-							const moveAudio = moveClip(audioId, aClip.display.from, pairedAudioTrack.id);
-							engineStore.dispatch(moveAudio);
-							commands.push(moveAudio);
+				// Linked audio companions on a video-lane commit must DETACH and
+				// land on a fresh paired audio lane below the audio stack
+				// (Premiere: dropping the pair on a new lane births both lanes).
+				if (kind === "video" && clip.linkGroupId) {
+					const stateNow = engineStore.getState();
+					const linkedIds = getLinkedClipIds(stateNow, clip.id) as string[];
+					const linkedAudioIds = linkedIds.filter((id) => stateNow.clips[id]?.type === "audio");
+					if (linkedAudioIds.length) {
+						const audioTracks = (Object.values(stateNow.tracks) as Array<{
+							type: string; group: string; id: string; name: string; order: number;
+						}>).filter((t) => t.group === "audio");
+						const maxAudioOrder = audioTracks.reduce((m, t) => Math.max(m, t.order ?? 0), 0);
+						const takenA = new Set(audioTracks.map((t) => t.name));
+						let aNum = audioTracks.length + 1;
+						while (takenA.has(`A${aNum}`)) aNum++;
+						const pairedAudioTrack = createTrack("audio", {
+							name: `A${aNum}`,
+							order: maxAudioOrder + 1,
+						});
+						const addA = addTrack(pairedAudioTrack);
+						const pairVp = updateTrack(track.id, { pairedTrackId: pairedAudioTrack.id });
+						const pairAp = updateTrack(pairedAudioTrack.id, { pairedTrackId: track.id });
+						engineStore.dispatch(addA);
+						engineStore.dispatch(pairVp);
+						engineStore.dispatch(pairAp);
+						commands.push(addA, pairVp, pairAp);
+						for (const audioId of linkedAudioIds) {
+							const aClip = stateNow.clips[audioId];
+							if (aClip) {
+								const moveAudio = moveClip(audioId, aClip.display.from, pairedAudioTrack.id);
+								engineStore.dispatch(moveAudio);
+								commands.push(moveAudio);
+							}
 						}
 					}
 				}
+				clip = engineStore.getState().clips[clip.id];
 			}
-			clip = engineStore.getState().clips[clip.id];
-		}
 
-		if (didMoveRef.current && clip) {
-			const state = engineStore.getState();
-			const movedIds = clip.linkGroupId
-				? (getLinkedClipIds(state, clip.id) as string[])
-				: [clip.id];
-			for (const id of movedIds) {
-				const moved = state.clips[id];
-				if (moved) commands.push(moveClip(id, moved.display.from, moved.trackId));
+			if (didMoveRef.current && clip) {
+				const state = engineStore.getState();
+				const movedIds = clip.linkGroupId
+					? (getLinkedClipIds(state, clip.id) as string[])
+					: [clip.id];
+				for (const id of movedIds) {
+					const moved = state.clips[id];
+					if (moved) commands.push(moveClip(id, moved.display.from, moved.trackId));
+				}
+				// One RESOLVE_OVERWRITE command resolves whatever the drop covers
+				// (delete/trim/split on each lane). The TS reducer applies the TS
+				// algorithm for the immediate preview; the Rust reducer applies the
+				// same algorithm natively (`resolve_overwrite_clips`) in the mirrored
+				// batch — both converge on the identical resolution, one command each.
+				const overwrite = resolveOverwrite([...movedIds]);
+				engineStore.dispatch(overwrite);
+				commands.push(overwrite);
 			}
-			// One RESOLVE_OVERWRITE command resolves whatever the drop covers
-			// (delete/trim/split on each lane). The TS reducer applies the TS
-			// algorithm for the immediate preview; the Rust reducer applies the
-			// same algorithm natively (`resolve_overwrite_clips`) in the mirrored
-			// batch — both converge on the identical resolution, one command each.
-			const overwrite = resolveOverwrite([...movedIds]);
-			engineStore.dispatch(overwrite);
-			commands.push(overwrite);
-		}
 
-		engineStore.endBatch("Move clip");
-		if (previewState.active) trackPreviewManager.commit();
-		resetUi();
-		mirrorGestureToNative(commands);
+		} finally {
+			engineStore.endBatch("Move clip");
+			if (previewState.active) trackPreviewManager.commit();
+			resetUi();
+			// Mirror whatever the gesture actually applied, even on failure: skipping
+			// it would leave Rust describing a different timeline.
+			mirrorGestureToNative(commands);
+		}
 	}, [previewState.active, tracks, segmentHeights, displayTracks, timelineRef, resetUi]);
 
 	// Latest-callback refs keep the window listeners bound exactly once per
@@ -452,6 +462,12 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 			window.removeEventListener("mouseup", onUp);
 			window.removeEventListener("blur", onBlur);
 			window.removeEventListener("keydown", onKeyDown, true);
+			// D11: an unmount mid-gesture removes the mouseup listener, so the
+			// drag could never finish and its batch stayed open forever (the
+			// next gesture would nest inside it). Cancel instead of commit:
+			// a half-finished drag must not become an edit. No-op when the
+			// session already finalized.
+			if (sessionRef.current) cancelRef.current();
 		};
 	}, [sessionActive]);
 

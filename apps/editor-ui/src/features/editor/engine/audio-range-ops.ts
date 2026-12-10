@@ -33,9 +33,18 @@ import {
 } from "../engine/commands";
 import { showEditorNotice } from "../editor-notice";
 import { nativeContentRouter } from "../bridge/native-content-driver";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
+import { nativePersistenceClient } from "../bridge/native-persistence-client";
+import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { audioEditorStore } from "../panels/audio-workspace/audio-editor-store";
 import { addRangeEffect } from "./range-effects";
 import { copyRangeToClipboard } from "./audio-range-clipboard";
+import {
+	clipDescriptors,
+	mintedSince,
+	replayRecordedBatch,
+	type MintedClip,
+} from "./audio-range-replay";
 
 interface RangeContext {
   clip: Clip;
@@ -75,10 +84,19 @@ function runAtomicOp(
   fn: (rec: (cmd: EditorCommand) => void) => void,
 ): void {
   const commands: EditorCommand[] = [];
+  // Locally minted split segments per command index (id translation at
+  // replay time — see audio-range-replay.ts).
+  const mintedByIndex = new Map<number, MintedClip[]>();
   engineStore.beginBatch();
   const rec = (cmd: EditorCommand) => {
+    const before = clipDescriptors(engineStore.getState().clips);
+    const index = commands.length;
     commands.push(cmd);
     engineStore.dispatch(cmd);
+    if (cmd.type === "SPLIT_CLIP") {
+      const minted = mintedSince(before, clipDescriptors(engineStore.getState().clips));
+      if (minted.length > 0) mintedByIndex.set(index, minted);
+    }
   };
   try {
     fn(rec);
@@ -88,22 +106,31 @@ function runAtomicOp(
   if (commands.length === 0) return;
   void (async () => {
     try {
-      await nativeContentRouter.batchBegin();
-      for (const cmd of commands) {
-        const applied = await nativeContentRouter.dispatch(cmd);
-        if (applied === false) {
-          throw new Error(
-            `native declined ${(cmd as { type?: unknown }).type ?? "command"}`,
-          );
-        }
-      }
-      await nativeContentRouter.batchEnd();
+      // Split-minted ids are translated during replay (audio-range-replay.ts):
+      // verbatim replay silently diverges, because Rust mints its own segment
+      // ids and answers `true` for deletes of unknown ids.
+      await replayRecordedBatch(commands, mintedByIndex, {
+        beginBatch: () => nativeContentRouter.batchBegin(),
+        endBatch: () => nativeContentRouter.batchEnd(),
+        cancelBatch: (restore) => nativeContentRouter.batchCancel(restore),
+        dispatchNative: (cmd) => nativeContentRouter.dispatch(cmd),
+        fetchNativeClips: async () => {
+          const project = await nativePersistenceClient.getProject();
+          return (project?.clips ?? {}) as Record<string, Clip>;
+        },
+      });
     } catch (err) {
       console.error("[audio-range-ops] native mirror failed", err);
+      // D17: the local batch already committed. Restore the mirror from
+      // native truth so a declined or failed replay cannot leave the two
+      // stores describing different edits (the facade reconciles the same
+      // way on a native decline). The batch itself was cancelled with
+      // restore inside replayRecordedBatch.
       try {
-        await nativeContentRouter.batchCancel(true);
-      } catch {
-        /* best effort */
+        const project = await nativePersistenceClient.getProject();
+        if (project) await hydrateFromNativeProject(project);
+      } catch (reconcileError) {
+        console.error("[audio-range-ops] reconcile after failed mirror failed", reconcileError);
       }
     }
   })();
@@ -140,14 +167,18 @@ function splitRange(
     rec(splitClip(midId, ctx.startAbs));
     const stateNow = engineStore.getState();
     const ids = newClipIdsSince(before0);
+    // D21: a linked split mints companions on OTHER tracks with the same
+    // display range. Match by the source clip's track as well, or this can
+    // pick a companion and act on the wrong linked clip.
+    const sameTrack = (id: string) => stateNow.clips[id]?.trackId === ctx.clip.trackId;
     preId =
       ids.find((id) => {
         const c = stateNow.clips[id];
-        return c && c.display.to <= ctx.startAbs + 0.5;
+        return sameTrack(id) && c && c.display.to <= ctx.startAbs + 0.5;
       }) ?? null;
     const right = ids.find((id) => {
       const c = stateNow.clips[id];
-      return c && c.display.from >= ctx.startAbs - 0.5 && c.display.to > ctx.startAbs;
+      return sameTrack(id) && c && c.display.from >= ctx.startAbs - 0.5 && c.display.to > ctx.startAbs;
     });
     if (right) midId = right;
   }
@@ -160,15 +191,16 @@ function splitRange(
     rec(splitClip(midId, ctx.endAbs));
     const ids = newClipIdsSince(before1);
     const stateNow = engineStore.getState();
+    const sameTrack = (id: string) => stateNow.clips[id]?.trackId === midNow.trackId;
     const left = ids.find((id) => {
       const c = stateNow.clips[id];
       return (
-        c && c.display.from >= midNow.display.from - 0.5 && c.display.to <= ctx.endAbs + 0.5
+        sameTrack(id) && c && c.display.from >= midNow.display.from - 0.5 && c.display.to <= ctx.endAbs + 0.5
       );
     });
     const right = ids.find((id) => {
       const c = stateNow.clips[id];
-      return c && c.display.from >= ctx.endAbs - 0.5;
+      return sameTrack(id) && c && c.display.from >= ctx.endAbs - 0.5;
     });
     postId = right ?? null;
     if (left) midId = left;
@@ -260,7 +292,12 @@ export function applyEffectToRange(
   if (!clip) return;
   const spectral = audioEditorStore.getState().spectralSelection;
   addRangeEffect(
-    (cmd) => engineStore.dispatch(cmd),
+    // D17: through the facade, not engineStore directly. A range effect
+    // dispatched locally only is never mirrored and silently vanishes at the
+    // next hydrate boundary.
+    (cmd) => {
+      void dispatchEditorCommand(cmd);
+    },
     clip,
     kind,
     params,

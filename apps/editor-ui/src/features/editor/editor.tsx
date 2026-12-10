@@ -14,6 +14,7 @@ import { useEngineDispatch, useEngineSelector, EngineProvider } from "./engine/e
 import { engineStore, createEmptyProject } from "./engine/engine-core";
 import { setGlobalGrading } from "./engine/commands";
 import { isNativeShell, reportBootReady } from "./bridge/native-event-bridge";
+import { isNativeAuthority } from "./bridge/native-authority";
 import { stage5Telemetry } from "./bridge/stage5-telemetry";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
 import { installNativeTransport, uninstallNativeTransport } from "./player/native-transport";
@@ -97,7 +98,13 @@ function EditorShell() {
 		let project = stored ?? createEmptyProject();
 		project = validateProjectLumetri(project);
 
-		engineStore.dispatch({ type: "LOAD_PROJECT", payload: { project } });
+		// D6: in the desktop shell Rust owns undo/redo; the local stacks are a
+		// preview mirror and must not grow (web and tests keep recording).
+		engineStore.setHistoryRecording(!isNativeAuthority());
+
+		// D22: booting is not an edit. Without skipHistory the restored project
+		// is the first undo entry and Ctrl+Z walks back to an empty document.
+		engineStore.dispatch({ type: "LOAD_PROJECT", payload: { project } }, { skipHistory: true });
 
 		if (isNativeShell()) {
 			reportBootReady();

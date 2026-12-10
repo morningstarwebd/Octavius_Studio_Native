@@ -227,5 +227,9 @@ export function useShortcut(
 		});
 		return unregister;
 		// `keys`/description are part of the identity; handlers read from the ref.
-	}, [id, keys, options.description, options.bindable]);
+		// D30: `disabled` MUST be a dependency - it gates registration inside this
+		// effect, so without it a shortcut mounted disabled never registers when
+		// it becomes enabled, and one enabled at mount keeps firing after it is
+		// disabled.
+	}, [id, keys, options.description, options.bindable, options.disabled]);
 }

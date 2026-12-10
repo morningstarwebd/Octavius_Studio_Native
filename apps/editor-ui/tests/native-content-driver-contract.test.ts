@@ -131,6 +131,26 @@ test("native batches execute as one queued transaction", async () => {
 	);
 });
 
+test("a keyframe gesture keeps begin → moves → end order through the mailbox", async () => {
+	// D10: beginKeyframeEdit / drag moves / endKeyframeEdit enqueue separately
+	// (fire-and-forget). The mailbox must still execute them in that order, or
+	// the moves land outside the native transaction and history fragments.
+	// A real drag is serialized (each pointer move waits for the previous IPC
+	// round trip); two *pending* moves for the same key coalesce by design.
+	const calls: Call[] = [];
+	const router = createNativeContentRouter(recordingInvoke(calls));
+
+	await router.batchBegin();
+	await router.keyframeMove({ clipId: "c1", property: "transform.x", keyframeId: "k1", timeMs: 10 });
+	await router.keyframeMove({ clipId: "c1", property: "transform.x", keyframeId: "k1", timeMs: 20 });
+	await router.batchEnd();
+
+	assert.deepEqual(
+		calls.map((call) => call.command),
+		["octavius_batch_begin", "octavius_keyframe_move", "octavius_keyframe_move", "octavius_batch_end"],
+	);
+});
+
 test("native batches roll back when a command is declined", async () => {
 	const calls: Call[] = [];
 	const router = createNativeContentRouter(((command, args) => {

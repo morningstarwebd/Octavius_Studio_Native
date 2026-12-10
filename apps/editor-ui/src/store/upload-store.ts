@@ -598,6 +598,14 @@ export async function addFileToTimeline(
       dropTimeMs !== undefined ? Math.max(0, dropTimeMs) : 0;
   }
 
+  // D15: a locked lane refuses the drop - and the drop must SAY so. The
+  // reducer already refuses ADD_CLIP on it, but this function returned
+  // success anyway, so the UI reported a successful drop, selected a clip
+  // that did not exist and never removed the preview lane.
+  if (track.locked) {
+    return { success: false, error: `Track ${track.name} is locked` };
+  }
+
   // Final invariant: never insert non-finite display
   if (!Number.isFinite(startMs) || !Number.isFinite(durationMs) || durationMs <= 0) {
     return { success: false, error: "Invalid clip timing — please re-import the media." };

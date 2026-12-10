@@ -114,6 +114,23 @@ pub fn octavius_preview_stream_status(app: AppHandle) -> Result<bool, String> {
     Ok(app.state::<AppState>().frame_stream.is_attached())
 }
 
+/// Fetch-receipt accounting: the JS side fetched this sequence from the
+/// Tauri channel queue (payload no longer retained Rust-side), whether or
+/// not the frame is admitted for presentation. Releases in-flight budget
+/// truthfully for stale-rejected frames that never reach the upload ack.
+/// Fire-and-forget from the frame handler; duplicates are harmless.
+#[command]
+pub fn octavius_preview_fetched(
+    app: AppHandle,
+    context_id: u64,
+    sequence: u64,
+) -> Result<(), String> {
+    app.state::<AppState>()
+        .frame_stream
+        .note_ack_fetched(context_id, sequence);
+    Ok(())
+}
+
 /// Phase 5: acknowledge that a frame was VALIDATED and SUCCESSFULLY UPLOADED
 /// by the frontend. Matches the full (context_id, sequence) pair; unknown,
 /// duplicate and expired acknowledgements are harmless and separately counted.
@@ -125,6 +142,9 @@ pub fn octavius_preview_ack(
 ) -> Result<serde_json::Value, String> {
     use crate::monitor_presentation::AckOutcome;
     let state = app.state::<AppState>();
+    // Release the frame's in-flight budget slot (retention bound): the JS
+    // fetch+upload for this sequence is complete.
+    state.frame_stream.note_ack(context_id, sequence);
     let outcome = state.presentation_sidecar.acknowledge(context_id, sequence);
     // Return the NATIVE verdict with the ack so the frontend never hardcodes
     // a validity claim of its own.

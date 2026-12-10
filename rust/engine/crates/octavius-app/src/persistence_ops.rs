@@ -25,7 +25,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use octavius_core::model::{Project, StorageMode};
+use octavius_core::model::{ClipType, MediaAsset, Project, StorageMode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -58,11 +58,100 @@ pub fn save_project_to_file(project: &Project, path: &Path) -> Result<()> {
 
 /// Atomically persists the project and returns the written payload bytes.
 pub fn save_project_atomic(project: &Project, path: &Path) -> Result<Vec<u8>> {
-    let bytes = octavius_format::encode_project_file(project)
+    // A track reference to a clip that does not exist is garbage, not user
+    // data: there is no clip behind it to lose. Such references reach the
+    // store via wholesale hydrates of TS-shaped projects (the TS reducer's
+    // DELETE_CLIP cleans up, but caption/text track churn in long-lived
+    // projects has produced orphans). Writing them verbatim produces a file
+    // the loader's relationship-closure validation then REJECTS — an
+    // unopenable save. Prune at the writer so every saved file is loadable;
+    // the loader stays strict.
+    let mut candidate = project.clone();
+    prune_dangling_clip_refs(&mut candidate);
+    synthesize_missing_media_assets(&mut candidate);
+    let bytes = octavius_format::encode_project_file(&candidate)
         .context("serialize bare project JSON")?;
     octavius_format::atomic_write(path, &bytes)
         .with_context(|| format!("atomic write {}", path.display()))?;
     Ok(bytes)
+}
+
+/// Drop track `clip_ids` entries that name clips absent from `project.clips`.
+fn prune_dangling_clip_refs(project: &mut Project) {
+    let clips = &project.clips;
+    for track in project.tracks.values_mut() {
+        track.clip_ids.retain(|cid| clips.contains_key(cid));
+    }
+}
+
+/// Rebuild registry entries for clip->asset references whose `MediaAsset`
+/// record was deleted while clips kept pointing at it (the TS editor's
+/// upload deletion orphans clips: their `details` still carry name/path).
+/// The loader's publication gate rejects dangling references outright, so a
+/// verbatim save produces an unopenable file. Synthesizing from the
+/// referencing clip's own details preserves the link with data already in
+/// the project — nothing is invented about the media itself (duration/
+/// provenance/hash stay `None`). Only video/audio/image clips synthesize;
+/// other kinds keep dangling and fail load loudly (fail-closed).
+fn synthesize_missing_media_assets(project: &mut Project) {
+    use std::collections::HashSet;
+    let known: HashSet<&str> = project.media_assets.iter().map(|a| a.id.as_str()).collect();
+    let mut missing: Vec<String> = project
+        .clips
+        .values()
+        .filter_map(|c| c.asset_id.as_deref())
+        .filter(|id| !known.contains(id))
+        .map(str::to_string)
+        .collect();
+    missing.sort();
+    missing.dedup();
+    let mut synthesized = Vec::new();
+    for asset_id in missing {
+        let Some(clip) = project
+            .clips
+            .values()
+            .filter(|c| c.asset_id.as_deref() == Some(asset_id.as_str()))
+            .min_by_key(|c| c.id.clone())
+        else {
+            continue;
+        };
+        let kind = match clip.clip_type {
+            ClipType::Video => "video",
+            ClipType::Audio => "audio",
+            ClipType::Image => "image",
+            _ => continue,
+        };
+        let d = &clip.details;
+        let name = d
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| clip.name.clone());
+        let native_path = d.get("nativePath").and_then(|v| v.as_str()).map(str::to_string);
+        let source_url = d.get("src").and_then(|v| v.as_str()).map(str::to_string);
+        let width = d.get("width").and_then(|v| v.as_u64()).map(|n| n as u32);
+        let height = d.get("height").and_then(|v| v.as_u64()).map(|n| n as u32);
+        synthesized.push(MediaAsset {
+            id: asset_id,
+            name,
+            kind: kind.to_string(),
+            duration: None,
+            width,
+            height,
+            fps: None,
+            probe: None,
+            persist_status: None,
+            asset_ref: None,
+            decode_strategy: None,
+            native_path,
+            source_url,
+            provenance: None,
+            storage_mode: None,
+            content_hash: None,
+            size_bytes: None,
+        });
+    }
+    project.media_assets.extend(synthesized);
 }
 
 /// Load a project from disk, accepting both the TS-shaped bare project and the
@@ -849,6 +938,118 @@ mod tests {
             reloaded.media_assets[0].storage_mode,
             Some(StorageMode::Linked),
             "explicit mode survives save/reopen"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_prunes_dangling_clip_refs_so_file_loads() {
+        // Regression (dialog Save/Open qualification): a project whose track
+        // references a nonexistent clip saved verbatim produced a file the
+        // loader's closure validation rejected. The writer now prunes refs
+        // to absent clips (no clip data behind them) so saves stay loadable.
+        let root = std::env::temp_dir().join(format!("octavius-prune-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("pruned.octavius");
+
+        let mut project = create_empty_project("prune-test");
+        project.tracks.insert(
+            "s1".into(),
+            octavius_core::model::Track {
+                id: "s1".into(),
+                track_type: TrackType::Caption,
+                group: TrackGroup::Subtitle,
+                name: "S1".into(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec!["ghost-clip".into()],
+                paired_track_id: None,
+                format: None,
+                solo: false,
+                applied_effects: vec![],
+            },
+        );
+
+        super::save_project_to_file(&project, &file).expect("save");
+        let (reloaded, _) = super::load_project_from_file(&file).expect("pruned file must load");
+        assert!(
+            reloaded.tracks["s1"].clip_ids.is_empty(),
+            "dangling reference pruned at save: {:?}",
+            reloaded.tracks["s1"].clip_ids
+        );
+        assert!(
+            project.tracks["s1"].clip_ids.len() == 1,
+            "in-memory project untouched by the writer prune"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_synthesizes_missing_media_assets_from_clip_details() {
+        // A clip whose asset registry record was deleted (TS upload deletion
+        // orphans clips) must still save into a loadable file: the writer
+        // rebuilds the registry entry from the clip's own details.
+        let root = std::env::temp_dir().join(format!("octavius-synth-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("synth.octavius");
+
+        let mut store = _StoreAlias::new("synth-test");
+        store.project.tracks.clear();
+        for seq in store.project.sequences.values_mut() {
+            seq.track_ids.clear();
+        }
+        store.dispatch(add_track(octavius_core::model::Track {
+            id: "v1".into(),
+            track_type: TrackType::Video,
+            group: TrackGroup::Video,
+            name: "V1".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+            paired_track_id: None,
+            format: None,
+            solo: false,
+            applied_effects: vec![],
+        }));
+        let clip: octavius_core::model::Clip = serde_json::from_value(json!({
+            "id": "cv",
+            "type": "video",
+            "trackId": "v1",
+            "assetId": "ghost-asset",
+            "name": "ghost.mp4",
+            "display": {"from": 0.0, "to": 2000.0},
+            "trim": {"from": 0.0, "to": 2000.0},
+            "details": {
+                "name": "ghost.mp4",
+                "nativePath": "C:\\media\\ghost.mp4",
+                "src": "http://asset.localhost/ghost.mp4",
+                "width": 320,
+                "height": 240
+            }
+        }))
+        .expect("clip json");
+        store.dispatch(add_clip(clip, None));
+        assert!(store.project.media_assets.is_empty(), "precondition: registry empty");
+
+        super::save_project_to_file(&store.project, &file).expect("save");
+        let (reloaded, _) = super::load_project_from_file(&file).expect("synthesized file must load");
+        assert_eq!(reloaded.media_assets.len(), 1);
+        let asset = &reloaded.media_assets[0];
+        assert_eq!(asset.id, "ghost-asset");
+        assert_eq!(asset.kind, "video");
+        assert_eq!(asset.name, "ghost.mp4");
+        assert_eq!(asset.native_path.as_deref(), Some("C:\\media\\ghost.mp4"));
+        assert_eq!(asset.width, Some(320));
+        assert_eq!(asset.height, Some(240));
+        assert!(
+            store.project.media_assets.is_empty(),
+            "in-memory project untouched by writer synthesis"
         );
         let _ = fs::remove_dir_all(&root);
     }

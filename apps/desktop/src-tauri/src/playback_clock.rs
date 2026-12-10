@@ -113,6 +113,16 @@ pub(crate) enum DriftAction {
 pub(crate) const DRIFT_TRIM_WINDOW_MS: f64 = 250.0;
 pub(crate) const DRIFT_RESEEK_WINDOW_MS: f64 = 1000.0;
 
+/// Map one raw drift sample to the published observation: the measured
+/// value in microseconds plus its validity flag. An absent sample stays
+/// invalid instead of masquerading as a measured zero.
+pub(crate) fn drift_observation(sample_ms: Option<f64>) -> (i64, bool) {
+    match sample_ms {
+        Some(ms) => ((ms * 1000.0).round() as i64, true),
+        None => (0, false),
+    }
+}
+
 pub(crate) fn drift_action(
     rate: f64,
     looping: bool,
@@ -417,6 +427,7 @@ fn playback_clock_main(app: tauri::AppHandle) {
             // runs under try_lock and never parks the clock.
             let mut audio_master_now = false;
             let mut drift_us_now = 0i64;
+            let mut drift_valid_now = false;
             if let Some(_transition) = state.transport_gate.try_lock() {
                 if let Some(session) = state.audio_session.lock().as_mut() {
                     let mut playback = state.playback.lock();
@@ -431,6 +442,15 @@ fn playback_clock_main(app: tauri::AppHandle) {
                         // equals the transport rate (set via set_rate /
                         // mirror / sync / session play paths).
                         let rate_matched = (session.playback_rate() - rate).abs() < 0.01;
+                        // Publish the raw measured drift on every tick
+                        // that has a sample, whatever action follows; only
+                        // the Trim branch may claim audio mastery below.
+                        // Reseek publishes the pre-seek value flagged valid
+                        // but not master, so pollers see real magnitudes
+                        // instead of a zero that hides divergence.
+                        let (sample_us, sample_valid) = drift_observation(clock_drift_ms);
+                        drift_us_now = sample_us;
+                        drift_valid_now = sample_valid;
                         match drift_action(
                             rate,
                             looping,
@@ -449,7 +469,6 @@ fn playback_clock_main(app: tauri::AppHandle) {
                                 // and trim the video anchor toward audio.
                                 let drift_ms = clock_drift_ms.expect("Trim requires a sample");
                                 audio_master_now = true;
-                                drift_us_now = (drift_ms * 1000.0).round() as i64;
                                 playback.trim_audio_drift(drift_ms);
                             }
                             DriftAction::Reseek => {
@@ -485,6 +504,7 @@ fn playback_clock_main(app: tauri::AppHandle) {
             // a re-seek) clears master so a stale reading cannot be reused.
             state.audio_clock_master.store(audio_master_now, Ordering::Relaxed);
             state.av_drift_us.store(drift_us_now, Ordering::Relaxed);
+            state.av_drift_valid.store(drift_valid_now, Ordering::Relaxed);
 
             // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ 1. Sample the engine (anchor-based, continuous) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
             let t0 = std::time::Instant::now();

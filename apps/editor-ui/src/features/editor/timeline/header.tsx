@@ -2,7 +2,6 @@ import { Button } from "@/components/ui/button";
 import { LAYER_DELETE, ACTIVE_SPLIT, LAYER_CLONE, PLAYER_PAUSE, PLAYER_PLAY } from "../constants/events";
 import { getCurrentTime, formatTimecode } from "../utils/time";
 import { Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle, Scissors, Copy, Captions, Upload } from "lucide-react";
-import { getNextZoomLevel, getPreviousZoomLevel } from "../utils/timeline";
 import { fitZoom, ZOOM_MAX, ZOOM_MIN } from "../engine/time-scale";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useIsLargeScreen } from "@/hooks/use-media-query";

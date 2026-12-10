@@ -387,6 +387,11 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // monitor: no marker → live renders, exactly as before. Disabling
         // the pipeline clears the marker immediately.
         if state.preview_render.cached_frame_published(desired.frame_index) {
+            tracing::debug!(
+                target: "native_preview",
+                frame = desired.frame_index,
+                "render-loop: channel-A cache-skip fired (reader frame reused)",
+            );
             report_tick_line(
                 &mut tick_line_state,
                 transport.sequence,
@@ -399,6 +404,20 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             );
             next_tick = loop_t0 + std::time::Duration::from_millis(33);
             continue;
+        }
+        // Diagnostic (channel-A trace): the reader published SOME frame but
+        // not the desired one — the skip can never fire while the marker
+        // lags the playhead. Logged only when a marker exists.
+        {
+            let marker = state.preview_render.last_cached_published();
+            if marker != u64::MAX {
+                tracing::debug!(
+                    target: "native_preview",
+                    desired = desired.frame_index,
+                    marker = marker,
+                    "render-loop: cache-skip miss (reader marker lags desired)",
+                );
+            }
         }
         // The TRANSPORT frame index, handed to the render context so every
         // provider-side log line (a peek miss, a tail resolution, a prime)
@@ -1390,30 +1409,57 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             // `AppState::live_cache_insert`. It must not be re-entered with
             // `AppState::cache_insert_is_current`, which acquires the same
             // non-reentrant mutex and parks the render worker forever.
-            match state.live_cache_insert(
-                cache_key,
-                RgbaFrame::new(rendered.width, rendered.height, rendered.rgba.clone()),
-                fps,
-                tick_generation,
-                snapshot_revision,
-            ) {
-                LiveCacheInsert::Inserted => {}
-                LiveCacheInsert::Superseded { cache_revision } => {
-                    // A content edit (or an explicit transition) committed
-                    // between the supersede check above and this insert.
-                    // `note_preview_content_edit` moves the cache revision under
-                    // this same mutex and clears the era; inserting this
-                    // pre-edit frame now would serve stale pixels after the
-                    // edit ("my effect change did not show up" signature). Drop
-                    // the INSERT only — the publish below is already gated by
-                    // the ring's stale-generation check.
-                    trace_counter(state.inner(), "render-loop.cache-insert-superseded");
-                    tracing::debug!(
+            // Allocation failure must SKIP the cache insert, never abort
+            // the process (same defect class as the tap copy: a panicking
+            // clone here killed playback under memory exhaustion). The
+            // insert is an optimization; the publish below still runs.
+            let mut rgba_copy = Vec::new();
+            match rgba_copy.try_reserve_exact(rendered.rgba.len()) {
+                Ok(()) => {
+                    rgba_copy.extend_from_slice(&rendered.rgba);
+                    match state.live_cache_insert(
+                        cache_key,
+                        RgbaFrame::new(rendered.width, rendered.height, rgba_copy),
+                        fps,
+                        tick_generation,
+                        snapshot_revision,
+                    ) {
+                        LiveCacheInsert::Inserted => {}
+                        LiveCacheInsert::Superseded { cache_revision } => {
+                            // A content edit (or an explicit transition) committed
+                            // between the supersede check above and this insert.
+                            // `note_preview_content_edit` moves the cache revision under
+                            // this same mutex and clears the era; inserting this
+                            // pre-edit frame now would serve stale pixels after the
+                            // edit ("my effect change did not show up" signature). Drop
+                            // the INSERT only — the publish below is already gated by
+                            // the ring's stale-generation check.
+                            trace_counter(state.inner(), "render-loop.cache-insert-superseded");
+                            tracing::debug!(
+                                target: "native_preview",
+                                frame_index = cache_key.frame_index,
+                                tick_revision,
+                                cache_revision = cache_revision,
+                                "render.cache-insert-superseded",
+                            );
+                        }
+                    }
+                }
+                Err(err) => {
+                    ner_protocol::resource_pressure::record_allocation_pressure(
+                        ner_protocol::resource_pressure::AllocationPressure {
+                            tag: "preview_cache_insert",
+                            requested_bytes: rendered.rgba.len(),
+                        },
+                    );
+                    tracing::error!(
                         target: "native_preview",
-                        frame_index = cache_key.frame_index,
-                        tick_revision,
-                        cache_revision = cache_revision,
-                        "render.cache-insert-superseded",
+                        subsystem = "preview_cache_insert",
+                        requested_bytes = rendered.rgba.len(),
+                        width = rendered.width,
+                        height = rendered.height,
+                        error = %err,
+                        "memory allocation failed; dropping cache insert"
                     );
                 }
             }

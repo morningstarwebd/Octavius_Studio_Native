@@ -182,23 +182,38 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, defaultLaneH
     }
   }, [dispatch, allTracks]);
 
-  const handleToggleAllVideoOutput = useCallback(() => {
-    // Toggle output for all video tracks
-    Object.values(allTracks)
-      .filter(t => t.type === "video" || t.type === "overlay")
-      .forEach(track => {
+  const toggleAllOutput = useCallback((kind: "video" | "audio") => {
+    const targets = Object.values(allTracks).filter((t) =>
+      kind === "video" ? t.type === "video" || t.type === "overlay" : t.type === "audio",
+    );
+    if (targets.length === 0) return;
+    // D33: toggling every track is ONE gesture - one undo entry on both
+    // stacks, not one per track. Same pattern as handleDeleteTracks.
+    engineStore.beginBatch();
+    void nativeContentRouter.batchBegin().catch((error: unknown) => {
+      console.error("[timeline] native toggle-all batch begin failed", error);
+    });
+    try {
+      for (const track of targets) {
         dispatch(updateTrack(track.id, { hidden: !track.hidden }));
+      }
+    } finally {
+      engineStore.endBatch("Toggle all output");
+      void nativeContentRouter.batchEnd().catch((error: unknown) => {
+        console.error("[timeline] native toggle-all batch end failed", error);
       });
+    }
   }, [dispatch, allTracks]);
 
-  const handleToggleAllAudioOutput = useCallback(() => {
-    // Toggle output for all audio tracks
-    Object.values(allTracks)
-      .filter(t => t.type === "audio")
-      .forEach(track => {
-        dispatch(updateTrack(track.id, { hidden: !track.hidden }));
-      });
-  }, [dispatch, allTracks]);
+  const handleToggleAllVideoOutput = useCallback(
+    () => toggleAllOutput("video"),
+    [toggleAllOutput],
+  );
+
+  const handleToggleAllAudioOutput = useCallback(
+    () => toggleAllOutput("audio"),
+    [toggleAllOutput],
+  );
 
   return (
     <>

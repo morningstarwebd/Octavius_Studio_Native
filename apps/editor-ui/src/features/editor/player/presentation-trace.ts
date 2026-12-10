@@ -42,6 +42,12 @@ export interface PresentationSample {
 	padding_us: number;
 	/** Whole upload call (uniforms + writeTexture enqueue), microseconds. */
 	enqueue_us: number;
+	/**
+	 * Upload-ack invoke round trip (performance.now delta around the
+	 * existing `octavius_preview_ack` invoke), microseconds. JS-clock
+	 * only; cross-domain ages live in the Rust ack-age gauges.
+	 */
+	ack_rtt_us: number;
 	/** 0 when no GPU completion signal is measurable. */
 	gpu_complete_us: number;
 	/** Subsequent canvas rAF observation timestamp, microseconds (proxy). */
@@ -123,6 +129,7 @@ export function beginPresentationSample(
 		parse_us: 0,
 		padding_us: 0,
 		enqueue_us: 0,
+		ack_rtt_us: 0,
 		gpu_complete_us: 0,
 		canvas_raf_observed_us: 0,
 		payload_bytes: payloadBytes,

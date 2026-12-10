@@ -64,7 +64,7 @@ pub fn rounded_crop(
         norm(border_color[2]),
     ];
 
-    let mut px = load_linear_premult(pixels);
+    let Ok(mut px) = load_linear_premult(pixels) else { return; };
     for (y, row) in px.chunks_exact_mut(width as usize * 4).enumerate() {
         for (x, p) in row.chunks_exact_mut(4).enumerate() {
             let d = round_rect_sdf(x as f32 + 0.5, y as f32 + 0.5, l, t, r, b, rad);

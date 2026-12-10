@@ -28,7 +28,7 @@ pub fn apply_long_shadow(
     let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
     let (dx, dy) = long_shadow_dir(angle_deg);
     let (w, h) = (width as usize, height as usize);
-    let src = load_linear_premult(pixels);
+    let Ok(src) = load_linear_premult(pixels) else { return; };
     let inf = f32::INFINITY;
     // The donor seeds the min-plus field from the LAYER'S ALPHA
     // (`stylize.rs:174`: `if p[3] > 0.5 { 0.0 } else { inf }`). On an opaque
@@ -36,7 +36,7 @@ pub fn apply_long_shadow(
     // composite is a no-op - so an opaque buffer seeds from the subject
     // matte instead. See `subject_matte`.
     let matte = if buffer_is_opaque(pixels, width, height) {
-        Some(subject_matte(pixels, width, height))
+        subject_matte(pixels, width, height)
     } else {
         None
     };
@@ -136,13 +136,13 @@ pub fn apply_drop_shadow(
     let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
     let (dx, dy) = drop_shadow_offset(direction_deg as f64, distance_px as f64);
     let (w, h) = (width as usize, height as usize);
-    let src = load_linear_premult(pixels);
+    let Ok(src) = load_linear_premult(pixels) else { return; };
     // The donor drops a shadow of the LAYER'S ALPHA (`effects.rs:282-306`).
     // On an opaque frame that alpha is 1 everywhere, so the shadow covers
     // the frame and the composite is a no-op - so an opaque buffer casts
     // from the subject matte instead. See `subject_matte`.
     let matte = if buffer_is_opaque(pixels, width, height) {
-        Some(subject_matte(pixels, width, height))
+        subject_matte(pixels, width, height)
     } else {
         None
     };
@@ -232,7 +232,7 @@ pub fn apply_basic_3d(
         return;
     }
     let (w, h) = (width as usize, height as usize);
-    let src = load_linear_premult(pixels);
+    let Ok(src) = load_linear_premult(pixels) else { return; };
     let mut out = vec![0.0f32; w * h * 4];
     for y in 0..h {
         for x in 0..w {

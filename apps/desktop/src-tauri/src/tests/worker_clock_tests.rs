@@ -658,6 +658,17 @@ fn drift_action_policy_pra08() {
 }
 
 #[test]
+fn drift_observation_separates_absent_from_measured_zero() {
+    use crate::playback_clock::drift_observation;
+    // Absent sample: invalid, value carries no meaning.
+    assert_eq!(drift_observation(None), (0, false));
+    // Measured zero: valid zero — perfect sync is data, not absence.
+    assert_eq!(drift_observation(Some(0.0)), (0, true));
+    assert_eq!(drift_observation(Some(12.5)), (12_500, true));
+    assert_eq!(drift_observation(Some(-3.25)), (-3_250, true));
+}
+
+#[test]
 fn transport_play_arms_from_zero_when_parked_at_the_end() {
     // The arm must replicate the engine's restart-at-end rule: playing
     // from the end boundary rewinds to 0, so the preroll renders frame 0.

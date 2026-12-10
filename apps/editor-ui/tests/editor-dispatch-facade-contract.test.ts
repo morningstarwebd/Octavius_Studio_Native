@@ -11,8 +11,8 @@
  *   - the local TS dispatch ALWAYS runs first and synchronously, so a broken
  *     shell can never break the web editor;
  *   - outside the shell nothing native is issued (web product untouched);
- *   - inside the shell the SAME object identity reaches the native router
- *     (D1: one builder, one object, two stores);
+ *   - inside the shell the SAME frozen snapshot reaches both legs
+ *     (one builder, one snapshot taken at the facade boundary, two stores);
  *   - a native-leg failure is reported (via handler or reporter) and resolves
  *     null — never thrown into the UI, never silent (Lock 7);
  *   - a native `false` (reducer declined) propagates as `false`, distinct from
@@ -91,14 +91,19 @@ test("local dispatch runs first and synchronously, native follows in shell", asy
 	const pending = dispatch(command);
 	// The local leg is synchronous: it must already have run before any await.
 	assert.equal(localCalls.length, 1, "local dispatch ran synchronously");
-	assert.equal(localCalls[0].command, command, "same object identity locally");
+	assert.deepEqual(localCalls[0].command, command, "same command value locally");
+	// Frozen-command contract: the local leg receives a snapshot taken at the
+	// facade boundary, never the caller's object (caller mutation after
+	// dispatch must not corrupt either projection).
+	assert.notStrictEqual(localCalls[0].command, command, "local leg receives the frozen snapshot, not the caller's object");
 	settledSynchronously = localCalls.length === 1;
 
 	const outcome = await pending;
 	assert.ok(settledSynchronously);
 	assert.equal(outcome, true, "native applied resolves true");
 	assert.equal(nativeCalls.length, 1, "exactly one native call");
-	assert.equal(nativeCalls[0], command, "same object identity natively (D1)");
+	assert.deepEqual(nativeCalls[0], command, "same command value natively");
+	assert.notStrictEqual(nativeCalls[0], command, "native leg receives the frozen snapshot (frozen-command contract)");
 });
 
 test("outside the shell only the local dispatch runs", async () => {
@@ -454,7 +459,8 @@ test("batch: every command is applied locally, synchronously, in order", async (
 		["ADD_TRACK", "ADD_CLIP"],
 		"local order preserved",
 	);
-	assert.equal(localCalls[0].command, commands[0], "same object identity locally");
+	assert.deepEqual(localCalls[0].command, commands[0], "same command value locally");
+	assert.notStrictEqual(localCalls[0].command, commands[0], "batch local leg receives frozen snapshots");
 
 	await pending;
 });

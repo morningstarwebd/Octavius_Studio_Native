@@ -684,10 +684,12 @@ impl PreviewRenderContext {
         if (width, height) == (raster_w, raster_h) || width == 0 || height == 0 {
             return Ok(Some((rendered, stages)));
         }
-        if rendered.texture.is_some() {
+        if rendered.texture.is_some() && rendered.rgba.is_empty() {
             // GPU-backed frame: direct native preview presentation handles arbitrary display/monitor
             // scaling on the GPU via bilinear shader sampling. Never attempt CPU downsampling when
             // zero-readback GPU presentation is active (rendered.rgba is empty).
+            // A readback frame (non-empty rgba) DOES scale here: CPU consumers
+            // (bake encoder, CPU stills) asked for an exact size and must get it.
             return Ok(Some((rendered, stages)));
         }
         let t0 = Instant::now();

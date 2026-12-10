@@ -13,7 +13,26 @@ impl RenderGraphExecutor {
     ) -> Result<Arc<wgpu::Texture>> {
         let w = width.max(1.0) as u32;
         let h = height.max(1.0) as u32;
-        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        // Fallible allocation: `vec![0u8; w*h*4]` aborts the process under
+        // commit exhaustion (observed: 1189372-byte alloc abort at 727x409
+        // killed playback). A dropped solid-color node fails the frame via
+        // Err — the caller renders without it / the pipeline errors cleanly.
+        let len = ner_protocol::resource_pressure::checked_rgba_bytes("gpu_solid_color", w, h)
+            .map_err(|p| {
+                anyhow::anyhow!(
+                    "allocation pressure allocating solid color buffer ({} bytes)",
+                    p.requested_bytes
+                )
+            })?;
+        let mut pixels =
+            ner_protocol::resource_pressure::try_zeroed_bytes("gpu_solid_color", len).map_err(
+                |p| {
+                    anyhow::anyhow!(
+                        "allocation pressure allocating solid color buffer ({} bytes)",
+                        p.requested_bytes
+                    )
+                },
+            )?;
         let r = border_radius_norm.clamp(0.0, 1.0) as f64;
         if r <= 0.0 {
             for chunk in pixels.chunks_mut(4) {

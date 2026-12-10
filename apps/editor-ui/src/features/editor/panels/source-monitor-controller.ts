@@ -21,6 +21,8 @@ import { usePanelSelection } from "../editor";
 import { engineStore } from "../engine/engine-core";
 import { resolveOverwrite } from "../engine/commands";
 import { dispatchEditorCommands } from "../bridge/dispatch-facade";
+import { nativePersistenceClient } from "../bridge/native-persistence-client";
+import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { canHandleSurfaceShortcut } from "../hooks/surface-shortcut-guard";
 import { loadSourceWaveformPeaks } from "./source-monitor-audio";
 import { useSourceMonitorActions } from "./source-monitor-actions";
@@ -254,6 +256,16 @@ export function useSourceMonitor() {
 				if (splits.length) {
 					const applied = await dispatchEditorCommands(splits);
 					if (applied === false) { toast.error("The native store rejected the Insert. The timeline was restored."); return; }
+					// Hydration is the identity reconciliation boundary: the
+					// splits above minted LOCAL segment ids locally and
+					// DIFFERENT ids natively. planRippleShift below re-reads
+					// state and would aim its shifts at local-only ids (the
+					// native move would miss/decline). Re-adopt native truth
+					// first so every id used from here is the native one.
+					// Inserted clip ids are unaffected (caller-minted in
+					// ADD_CLIP payloads, identical on both legs).
+					const nativeProject = await nativePersistenceClient.getProject();
+					if (nativeProject) await hydrateFromNativeProject(nativeProject);
 				}
 				// Re-read after splitting so a newly created tail is rippled too.
 				const shifts = planRippleShift(engineStore.getState().clips as any, ids, startMs, insertionRange.sourceOutMs - insertionRange.sourceInMs, lockPredicate);

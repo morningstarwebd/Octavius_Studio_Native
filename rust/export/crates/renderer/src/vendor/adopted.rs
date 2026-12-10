@@ -69,7 +69,7 @@ pub fn grid(
     }
     let (w, _h) = (width as usize, height as usize);
     let (ox, oy) = (width as f32 / 2.0, height as f32 / 2.0);
-    let mut px = load_linear_premult(pixels);
+    let Ok(mut px) = load_linear_premult(pixels) else { return; };
     px.par_chunks_exact_mut(w * 4)
         .enumerate()
         .for_each(|(y, row)| {
@@ -117,7 +117,7 @@ pub fn circle(
         return;
     }
     let w = width as usize;
-    let mut px = load_linear_premult(pixels);
+    let Ok(mut px) = load_linear_premult(pixels) else { return; };
     px.par_chunks_exact_mut(w * 4)
         .enumerate()
         .for_each(|(y, row)| {
@@ -182,7 +182,7 @@ pub fn median(pixels: &mut [u8], width: u32, height: u32, radius: isize) {
         return;
     }
     let (w, h) = (width as isize, height as isize);
-    let mut px = load_linear_premult(pixels);
+    let Ok(mut px) = load_linear_premult(pixels) else { return; };
     let src = px.clone();
     let at = |x: isize, y: isize, k: usize| -> f32 {
         let cx = x.clamp(0, w - 1) as usize;
@@ -245,7 +245,7 @@ pub fn ramp(
     let len2 = (vx * vx + vy * vy).max(1e-9);
     let len = len2.sqrt();
     let w = width as usize;
-    let mut px = load_linear_premult(pixels);
+    let Ok(mut px) = load_linear_premult(pixels) else { return; };
     for (y, row) in px.chunks_exact_mut(w * 4).enumerate() {
         for x in 0..w {
             let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -412,7 +412,7 @@ pub fn leave_color(
     }
     let tol = tolerance_pct / 100.0;
     let soft = (softness / 100.0 + 1e-4).max(1e-4);
-    let mut buf = load_linear_premult(pixels);
+    let Ok(mut buf) = load_linear_premult(pixels) else { return; };
     for p in buf.chunks_exact_mut(4) {
         let a = p[3];
         if a <= 1e-6 {
@@ -456,7 +456,7 @@ pub fn change_to_color(
     let th = rgb_to_hsl(tc[0], tc[1], tc[2])[0];
     let tol = hue_tol_pct / 100.0;
     let soft = (softness_pct / 100.0 * 0.3 + 1e-4).max(1e-4);
-    let mut buf = load_linear_premult(pixels);
+    let Ok(mut buf) = load_linear_premult(pixels) else { return; };
     for p in buf.chunks_exact_mut(4) {
         let a = p[3];
         if a <= 1e-6 {
@@ -574,7 +574,7 @@ pub fn ellipse(
     let (inc, outc) = (lin(inside_255), lin(outside_255));
     let rmin = rx.min(ry);
     let w = width as usize;
-    let mut buf = load_linear_premult(pixels);
+    let Ok(mut buf) = load_linear_premult(pixels) else { return; };
     for (y, row) in buf.chunks_exact_mut(w * 4).enumerate() {
         for x in 0..w {
             let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -627,7 +627,7 @@ pub fn checkerboard(
     ];
     let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
     let w = width as usize;
-    let mut buf = load_linear_premult(pixels);
+    let Ok(mut buf) = load_linear_premult(pixels) else { return; };
     for (y, row) in buf.chunks_exact_mut(w * 4).enumerate() {
         for x in 0..w {
             let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -853,7 +853,7 @@ pub fn paint_bucket(
         fill.iter_mut().for_each(|v| *v = 1.0 - *v);
     }
     let fill = blur_alpha_plane(&fill, width, height, 0.5);
-    let mut buf = load_linear_premult(pixels);
+    let Ok(mut buf) = load_linear_premult(pixels) else { return; };
     for (p, &f) in buf.chunks_exact_mut(4).zip(fill.iter()) {
         let k = f * op;
         if k <= 0.0 {
@@ -976,7 +976,7 @@ pub fn alpha_glow(
         ]
     };
     let (sc, ec) = (lin(start_255), lin(end_255));
-    let mut buf = load_linear_premult(pixels);
+    let Ok(mut buf) = load_linear_premult(pixels) else { return; };
     for (p, &g0) in buf.chunks_exact_mut(4).zip(blurred_alpha.iter()) {
         let gv = (g0 * 2.0).min(1.0);
         let k = if fade_out {
@@ -1115,7 +1115,7 @@ pub fn burn_text(
         srgb_to_linear(c[1]),
         srgb_to_linear(c[2]),
     ];
-    let mut buf = load_linear_premult(pixels);
+    let Ok(mut buf) = load_linear_premult(pixels) else { return; };
     let (w, h) = (width as i32, height as i32);
     // Optional black box, padded by size·0.25 (donor `draw_text`).
     let bg = (bg_opacity_pct / 100.0).clamp(0.0, 1.0);
@@ -1334,7 +1334,7 @@ pub fn lightning(
             }
         }
     }
-    let mut buf = load_linear_premult(pixels);
+    let Ok(mut buf) = load_linear_premult(pixels) else { return; };
     for (p, &d) in buf.chunks_exact_mut(4).zip(dmap.iter()) {
         if !d.is_finite() {
             continue;

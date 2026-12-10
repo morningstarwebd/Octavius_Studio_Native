@@ -146,6 +146,16 @@ pub(crate) fn octavius_resource_telemetry_export(
 /// store holds no timeline (pressing Play then insta-pauses at the boundary),
 /// while `playing = 1` with a stalled `scheduler.desired_frame` means the
 /// clock stopped publishing.
+/// Diagnostic clock-domain calibration probe (Track B instrumentation,
+/// docs/29): returns the process monotonic clock in microseconds. The JS
+/// side brackets this call with performance.now() reads to estimate the
+/// native↔JS clock offset with a stated uncertainty bound. Read-only;
+/// no state changes.
+#[tauri::command]
+pub(crate) fn octavius_clock_probe() -> u64 {
+    crate::frame_stream::process_clock_micros()
+}
+
 #[tauri::command]
 pub(crate) fn octavius_perf_snapshot(state: State<'_, AppState>) -> std::collections::HashMap<String, u64> {
     /// Saturating float-millis ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ u64 for the gauge map (negative clamps to 0,
@@ -203,7 +213,7 @@ pub(crate) fn octavius_perf_snapshot(state: State<'_, AppState>) -> std::collect
             None => (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
         }
     };
-    let gauges: [(&str, u64); 28] = [
+    let gauges: [(&str, u64); 29] = [
         ("transport.playing", u64::from(transport.playing)),
         ("transport.sequence", transport.sequence),
         (
@@ -244,6 +254,10 @@ pub(crate) fn octavius_perf_snapshot(state: State<'_, AppState>) -> std::collect
         (
             "av.audio_master",
             u64::from(state.audio_clock_master.load(std::sync::atomic::Ordering::Relaxed)),
+        ),
+        (
+            "av.drift_valid",
+            u64::from(state.av_drift_valid.load(std::sync::atomic::Ordering::Relaxed)),
         ),
         ("audio.playhead_ms", audio_playhead_ms),
         ("audio.clock_valid", audio_clock_valid),
@@ -295,6 +309,44 @@ pub(crate) fn octavius_perf_snapshot(state: State<'_, AppState>) -> std::collect
                 (
                     "frame.ipc_send.p95_us",
                     ner_protocol::perf::ipc_percentiles().3,
+                ),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value)),
+        )
+        .chain(
+            [
+                (
+                    "frame.inflight_bytes",
+                    state.frame_stream.inflight_bytes() as u64,
+                ),
+                (
+                    "frame.inflight_count",
+                    state.frame_stream.inflight_count(),
+                ),
+                (
+                    "frame.ack_fetched_age.p50_us",
+                    state.frame_stream.ack_age_stats(crate::frame_stream::AckKind::Fetched).0,
+                ),
+                (
+                    "frame.ack_fetched_age.p95_us",
+                    state.frame_stream.ack_age_stats(crate::frame_stream::AckKind::Fetched).1,
+                ),
+                (
+                    "frame.ack_fetched_age.max_us",
+                    state.frame_stream.ack_age_stats(crate::frame_stream::AckKind::Fetched).2,
+                ),
+                (
+                    "frame.ack_upload_age.p50_us",
+                    state.frame_stream.ack_age_stats(crate::frame_stream::AckKind::Upload).0,
+                ),
+                (
+                    "frame.ack_upload_age.p95_us",
+                    state.frame_stream.ack_age_stats(crate::frame_stream::AckKind::Upload).1,
+                ),
+                (
+                    "frame.ack_upload_age.max_us",
+                    state.frame_stream.ack_age_stats(crate::frame_stream::AckKind::Upload).2,
                 ),
             ]
             .into_iter()

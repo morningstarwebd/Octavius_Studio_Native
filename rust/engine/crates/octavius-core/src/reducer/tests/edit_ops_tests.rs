@@ -482,3 +482,74 @@ fn merge_clips_builds_compound_clip_and_rejects_gaps_like_ts() {
         }
     ));
 }
+
+#[test]
+fn move_clip_to_a_missing_track_is_refused_and_leaves_state_intact() {
+    let mut p = create_empty_project("t");
+    reduce(
+        &mut p,
+        EditorCommand::AddTrack {
+            track: track("t1", 0),
+        },
+    );
+    reduce(
+        &mut p,
+        EditorCommand::AddClip {
+            clip: clip("a", 0.0, 1000.0),
+            trackId: Some("t1".into()),
+        },
+    );
+    let before = serde_json::to_value(&p).unwrap();
+    assert!(!reduce(
+        &mut p,
+        EditorCommand::MoveClip {
+            clipId: "a".into(),
+            newStart: 500.0,
+            newTrackId: Some("missing".into()),
+        }
+    ));
+    assert_eq!(
+        serde_json::to_value(&p).unwrap(),
+        before,
+        "a refused move must not touch the project"
+    );
+}
+
+#[test]
+fn set_keyframe_track_refuses_a_missing_clip_and_noops_an_identical_write() {
+    let mut p = create_empty_project("t");
+    reduce(
+        &mut p,
+        EditorCommand::AddTrack {
+            track: track("t1", 0),
+        },
+    );
+    reduce(
+        &mut p,
+        EditorCommand::AddClip {
+            clip: clip("a", 0.0, 1000.0),
+            trackId: Some("t1".into()),
+        },
+    );
+
+    assert!(!reduce(
+        &mut p,
+        EditorCommand::SetKeyframeTrack {
+            clipId: "ghost".into(),
+            property: "transform.x".into(),
+            track: json!({ "keyframes": [] }),
+        }
+    ));
+    assert!(
+        p.keyframes_by_clip.get("ghost").is_none(),
+        "no keyframe bag for a nonexistent clip"
+    );
+
+    let write = || EditorCommand::SetKeyframeTrack {
+        clipId: "a".into(),
+        property: "transform.x".into(),
+        track: json!({ "keyframes": [{ "t": 0, "v": 1 }] }),
+    };
+    assert!(reduce(&mut p, write()), "the first write applies");
+    assert!(!reduce(&mut p, write()), "an identical write is a no-op");
+}
