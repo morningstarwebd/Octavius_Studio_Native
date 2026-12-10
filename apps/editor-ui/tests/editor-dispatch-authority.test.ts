@@ -88,7 +88,7 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	// Audio workspace operations (audio range clipboard, range ops, track ops)
 	"engine/atomic-commands.ts": 1,
 	"engine/audio-range-clipboard.ts": 5,
-	"engine/audio-range-ops.ts": 3,
+	"engine/audio-range-ops.ts": 2,
 	"engine/audio-track-ops.ts": 1,
 	"panels/audio-workspace/audio-browser.tsx": 1,
 	"timeline/items/clip-spectrogram.tsx": 1,
