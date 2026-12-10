@@ -68,7 +68,11 @@ impl TimelineRenderer {
         // (wallpaper, frame and cursor share one element), so it is painted at
         // full strength here and recombined by `group::blend_group` afterwards.
         let grouped = opacity < 1.0 && clip.recordly.as_ref().is_some_and(|r| r.enabled);
-        let underlay = grouped.then(|| canvas.to_vec());
+        let underlay = if grouped {
+            Some(try_clone_bytes("cpu_recordly_underlay", canvas)?)
+        } else {
+            None
+        };
         let paint_opacity = if grouped { 1.0 } else { opacity };
         let recording = recordly::Layer::new(clip, src_w, src_h, paint_opacity, raster_s);
         // The preview wraps the footage in the frame box, which carries
