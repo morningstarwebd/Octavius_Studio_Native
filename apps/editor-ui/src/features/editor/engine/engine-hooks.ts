@@ -8,6 +8,7 @@ import { useSyncExternalStore, useMemo, useEffect, useState, useCallback, useRef
 import { engineStore } from "./engine-core";
 import type { Project } from "./engine-core";
 import { groupFontFamilies } from "../utils/fonts";
+import { recentHistoryEqual } from "../utils/history-equal";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import {
   getNativeHistorySnapshot,
@@ -361,8 +362,15 @@ export function useRecentHistory(
 ): { commandType: string; description?: string; detail?: string }[] {
   const [entries, setEntries] = useState(() => engineStore.getRecentHistory(limit));
   useEffect(() => {
-    const unsub = engineStore.subscribe(() => setEntries(engineStore.getRecentHistory(limit)), { skipPlayhead: true });
-    setEntries(engineStore.getRecentHistory(limit));
+    const update = () => {
+      const next = engineStore.getRecentHistory(limit);
+      // D35: keep the previous array when nothing changed - the store
+      // notifies on every content edit and getRecentHistory always
+      // allocates, which would re-render the history panel needlessly.
+      setEntries((prev) => (recentHistoryEqual(prev, next) ? prev : next));
+    };
+    const unsub = engineStore.subscribe(update, { skipPlayhead: true });
+    update();
     return unsub;
   }, [limit]);
   return entries;
