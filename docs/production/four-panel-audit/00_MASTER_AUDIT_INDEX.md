@@ -30,6 +30,10 @@ HEAD `c91a09312` at audit start (re-verified per phase).
 | 19 | TL-D14 / B7.2 project-switch barrier | Implemented and unit-verified: switch IPC mailbox-ordered, dispatches refused during the window, stragglers fenced, batch interaction safe |
 | 20 | XP-2 hardware-decoder lifecycle | Investigated: drop-race refuted (hardware crash persists at deterministic NULL), teardown hardening shipped, driver-level limitation documented, policy options listed |
 | 21 | P2 persistence batch B2/B3/B4 | Implemented and verified: autosave failure notices, playhead persisted on unload, schema-versioned legacy volume migration; full TS suite 4,178 passed |
+| 22 | XP-2 fallback implementation record | IMPLEMENTED — FALLBACK VERIFIED — DRIVER DEFECT UNRESOLVED: crash-marker demotion + software fallback in the real startup path; runtime-verified over 5 shell sessions |
+| 23 | XP-1 / B5 decoder-window capacity | Root cause measured: served windows were never evictable, so a full pool deferred forever; idle eviction (2 s) implemented; 112 lib + 12 integration tests green |
+| 24 | Timeline P2 register + D10 gesture boundary | D10 IMPLEMENTED: native batch proven (10 unbatched keyframe moves = 10 undo units; batched = 1); D3, D7, D12, D13, D16, D23, D30, D33, D35 fixed and D29 resolved with regression/contract tests; D32 and D36 not reproduced; full TS suite 4,225 passed (at pass 7); running-shell gesture confirmation and D5 evidence still pending |
+| 25 | Integrated qualification report | Phase A in-process cross-panel chain (2 tests) + Phase B real-shell CDP run: IMPORT/TIMELINE/PLAYBACK (30 s, 568 frames)/FRAME_STEP/SCRUB_SEEK/PERSISTENCE_READBACK all PASS; frozen-command facade fix + split-minted-id replay translation (silent-divergence defect fixed); fresh-process persistence PASS (graceful + force-kill cycles); D10/D24 pointer-qualified in shell; TS 4,238, core 290, app 280 green; Source Monitor + dialog Save/Open qualified; multi-source stress measured (fps 15.3<24 FAIL, sync/seek/restart PASS, preroll VERIFIED-FIXED); release build NOT RUN |
 
 ## One-line answer
 
