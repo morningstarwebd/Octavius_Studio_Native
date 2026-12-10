@@ -310,6 +310,9 @@ impl FrameProvider for StreamingVideoProvider {
             reassigned_windows: 0,
             parked_windows: 0,
             blocked_windows: 0,
+            pull_wait_us_total: 0,
+            copy_us_total: 0,
+            timed_frames: 0,
         })
     }
 
