@@ -22,6 +22,7 @@
 
 pub mod commands;
 pub mod isolate;
+pub mod keydiff;
 pub mod reader;
 pub mod resolver;
 pub mod service;
