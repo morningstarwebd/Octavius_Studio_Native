@@ -22,7 +22,7 @@ if ($env:CARGO_TARGET_DIR) {
 }
 $ProfileDir = if ($Configuration -eq "release") { "release" } else { "debug" }
 if ($Configuration -eq "release") {
-    cargo build --release --manifest-path $Manifest --bin octavius-tauri-shell
+    cargo build --release --manifest-path $Manifest --bin octavius-tauri-shell --features tauri/custom-protocol
 } else {
     cargo build --manifest-path $Manifest --bin octavius-tauri-shell
 }
