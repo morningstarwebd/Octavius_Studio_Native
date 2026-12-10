@@ -82,7 +82,10 @@ function readContext(): AdoptionContext {
     hasClipboard: getClipboard() !== null,
     hasMarkers: (s.timelineMarkers?.length ?? 0) > 0,
     canvas: { width: seq?.canvas?.width ?? 1920, height: seq?.canvas?.height ?? 1080 },
-    fps: (s as any).fps ?? 30,
+    // D28: fps lives on the ROOT SEQUENCE, not on Project - reading s.fps
+    // always fell back to 30 and misreported (and then wrote back) the wrong
+    // frame rate in Project Settings.
+    fps: seq?.fps ?? 30,
     snapEnabled: getTimelineSnap(),
     guidesSnap: !!s.ui?.guides?.snapToGuides,
     workspaceId: (s.ui as any)?.workspace ?? "edit",
