@@ -307,7 +307,7 @@ impl TimelineRenderer {
         let mut timings = RasterStageTimings::default();
         // Diagnostic only: canvas alloc + background fill.
         let setup_t0 = std::time::Instant::now();
-        let mut canvas = vec![0u8; rgba8_len(self.width, self.height)?];
+        let mut canvas = try_zeroed_rgba("cpu_canvas", rgba8_len(self.width, self.height)?)?;
 
         // Fill scene background (opaque) so text antialiasing composites correctly.
         if let Some(rgba) = evaluated.background_color {
