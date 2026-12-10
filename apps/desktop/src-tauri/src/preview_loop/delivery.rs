@@ -297,14 +297,28 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             state.preview_delivery.release(descriptor.slot());
             continue;
         }
+        // In-flight bound (retention fix): when sent-but-unacked ORPV bytes
+        // are at budget, the consumer is behind — release the slot without
+        // paying tap/send copies and let newest-wins coalescing move on.
+        // Control traffic stays responsive because JS fetch backlog is capped.
+        if state.frame_stream.inflight_full(frame.rgba.len()) {
+            state.perf.increment("render-loop.stream-backpressured");
+            preview_diag::diag().sink_outcome("stream-backpressured", _deliv_corr, 0, None);
+            state.preview_delivery.release(descriptor.slot());
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            continue;
+        }
         // Only a frame the decision admitted may reach the analysis tap;
         // scopes must never analyse a frame the monitor withheld.
+        // MEASUREMENT ONLY: tap copy cost split out of delivery.sink.
+        let tap_t0 = std::time::Instant::now();
         state.preview_tap.tap_with_context(
             &frame,
             &descriptor,
             state.frame_stream.context_id(),
             crate::preview_identity::PreviewContextKind::Live.as_u32(),
         );
+        trace_perf(state.inner(), "delivery.tap", tap_t0);
         // Native presentation branch. Fail-closed: any error deactivates the
         // surface inside `present`, and the NEXT frame takes the unchanged
         // ORPV/WebView path below. The identity gate above is shared.
@@ -455,6 +469,15 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
                     frame = delivered_frame_index,
                     "[NATIVE-PREVIEW][SINK] stream channel dead â€” frame dropped, stream detached",
                 );
+            }
+            crate::frame_stream::StreamSend::Backpressured => {
+                // In-flight budget exhausted at send time (race with the
+                // pre-tap check): drop this preview frame, park briefly so
+                // the JS consumer drains its fetch backlog. Slot already
+                // released above; loop takes the newest next frame.
+                state.perf.increment("render-loop.stream-backpressured");
+                preview_diag::diag().sink_outcome("stream-backpressured", _deliv_corr, 0, None);
+                std::thread::sleep(std::time::Duration::from_millis(2));
             }
         }
     }
