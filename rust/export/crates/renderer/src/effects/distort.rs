@@ -34,7 +34,9 @@ pub fn apply_twirl(
     ) else {
         return;
     };
-    let src = pixels.to_vec();
+    let Ok(src) = try_clone_bytes("cpu_distort_src", pixels) else {
+        return;
+    };
     for (y, row) in pixels.chunks_mut(width as usize * 4).enumerate() {
         for x in 0..width as usize {
             let (u, v) = twirl.map(x as f64 + 0.5, y as f64 + 0.5);
@@ -62,7 +64,9 @@ pub(crate) fn apply_warp_map(
     if width == 0 || height == 0 {
         return;
     }
-    let src = pixels.to_vec();
+    let Ok(src) = try_clone_bytes("cpu_distort_src", pixels) else {
+        return;
+    };
     for (y, row) in pixels.chunks_mut(width as usize * 4).enumerate() {
         for x in 0..width as usize {
             match map(x as f64 + 0.5, y as f64 + 0.5) {
@@ -205,7 +209,9 @@ pub fn apply_offset(
     };
     let (w, h) = (width as f64, height as f64);
     let blend = (blend_pct / 100.0).clamp(0.0, 1.0) as f64;
-    let src = pixels.to_vec();
+    let Ok(src) = try_clone_bytes("cpu_distort_src", pixels) else {
+        return;
+    };
     // Donor samples the shifted tap CLAMPED (`sample_bilinear_clamped`,
     // `gpufx.rs:658`) — unlike the other warps, offset never goes
     // transparent at the border.
@@ -262,7 +268,9 @@ pub fn apply_magnify(
     ) else {
         return;
     };
-    let src = pixels.to_vec();
+    let Ok(src) = try_clone_bytes("cpu_distort_src", pixels) else {
+        return;
+    };
     let mode = blend_mode.clamp(0.0, 4.0) as u32;
     for (y, row) in pixels.chunks_mut(width as usize * 4).enumerate() {
         for x in 0..width as usize {
