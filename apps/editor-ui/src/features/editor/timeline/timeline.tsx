@@ -34,6 +34,8 @@ import {
 } from "../player/native-transport-driver";
 import { noteUserSeekCommitted } from "../player/live-playhead";
 import { useRafThrottle } from "../hooks/use-raf-throttle";
+import { useShortcut } from "../hooks/use-shortcuts";
+import { showEditorNotice } from "../editor-notice";
 import { pvWarn } from "../bridge/preview-diag";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { getToolCursor } from "../utils/cursors";
@@ -223,6 +225,15 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
   const pasteTimelineLocally = useCallback(() => {
     const buffered = getClipboard();
     if (!buffered || buffered.length === 0) return;
+    // D25: paste is all-or-nothing. Applying it clip-by-clip let unlocked
+    // destinations paste while locked ones were refused - a partial paste the
+    // user never asked for. The native paste path (pasteFromClipboard) refuses
+    // the same way: one locked destination blocks the whole operation.
+    const tracksNow = engineStore.getState().tracks;
+    if (buffered.some((c) => tracksNow[c.trackId]?.locked === true)) {
+      showEditorNotice("Paste blocked: a destination track is locked.");
+      return;
+    }
     const playhead = engineStore.getState().ui?.playheadTime ?? 0;
     const minFrom = Math.min(...buffered.map((c) => c.display.from));
     const newIds: string[] = [];
@@ -245,7 +256,14 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
     void (async () => {
       try {
         await nativeContentRouter.batchBegin();
-        for (const cmd of nativeCmds) await nativeContentRouter.dispatch(cmd);
+        for (const cmd of nativeCmds) {
+          const applied = await nativeContentRouter.dispatch(cmd);
+          // D25: a decline mid-paste must roll the native batch back rather
+          // than leave a silently partial mirror.
+          if (applied === false) {
+            throw new Error("native declined a paste command");
+          }
+        }
         if (selectCmd) await nativeContentRouter.dispatch(selectCmd);
         await nativeContentRouter.batchEnd();
       } catch {
@@ -266,6 +284,14 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
     setClipContextMenu(null);
     dispatch({ type: "DELETE_CLIP", payload: { clipIds: ids } });
   }, [clipContextMenu, selection, dispatch]);
+
+  // D2: the Edit menu advertised Copy/Cut/Paste but no keyboard shortcut was
+  // registered, so Ctrl+C/V/X did nothing on the timeline. They bind to the
+  // SAME handlers the context menu uses (selection-aware, native-clipboard
+  // aware), so the two entry points cannot drift apart.
+  useShortcut("mod+c", () => handleCopy(), { description: "Copy clips" });
+  useShortcut("mod+x", () => handleCut(), { description: "Cut clips" });
+  useShortcut("mod+v", () => handlePaste(), { description: "Paste clips" });
 
   const { beginRangeDrag, selectEntireClip } = useAudioRangeGesture({ pixelsPerMs, dispatch });
 
