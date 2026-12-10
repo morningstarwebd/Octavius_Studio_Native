@@ -154,19 +154,30 @@ fn is_replay_jump(previous_ms: f64, current_ms: f64) -> bool {
     current_ms + REPLAY_JUMP_MS < previous_ms
 }
 
+/// How long a served window may go unused before it becomes recyclable at
+/// capacity (XP-1/B5). An actively serving window is never stolen; a window
+/// whose consumer has gone away (clip scrolled off, snapshot rebuilt) must
+/// not block the pool forever — measured: without this, every later consumer
+/// on the source defers until a window happens to reach EOS.
+const WINDOW_IDLE_EVICT_AFTER_MS: u64 = 2_000;
+
 /// Recycle priority for a live window when the provider is at capacity.
 ///
 /// An ENDED window (its reader is parked at EOS) can never produce another
 /// frame at this position, and a DEAD one has already failed, so both are
 /// evicted before a window that has simply not served anything yet. A window
 /// that has served frames is still working for its consumer and is never
-/// stolen. `None` means "keep": the request is deferred instead. Free function
-/// so the policy is pinned without a live pipeline.
-fn recycle_rank(ended: bool, dead: bool, served: u64) -> Option<u8> {
+/// stolen — unless it has been IDLE past `WINDOW_IDLE_EVICT_AFTER_MS`, in
+/// which case its consumer has demonstrably gone away and the window is
+/// recyclable last. `None` means "keep": the request is deferred instead.
+/// Free function so the policy is pinned without a live pipeline.
+fn recycle_rank(ended: bool, dead: bool, served: u64, idle: bool) -> Option<u8> {
     if ended || dead {
         Some(0)
     } else if served == 0 {
         Some(1)
+    } else if idle {
+        Some(2)
     } else {
         None
     }
@@ -175,13 +186,14 @@ fn recycle_rank(ended: bool, dead: bool, served: u64) -> Option<u8> {
 /// Index of the window to recycle at capacity, or `None` to defer.
 ///
 /// Ended/dead windows first (they cannot produce again), then never-served
-/// ones. Ties keep the earliest index so the choice is deterministic.
-fn choose_window_victim(windows: &[(bool, bool, u64)]) -> Option<usize> {
+/// ones, then idle served ones. Ties keep the earliest index so the choice
+/// is deterministic.
+fn choose_window_victim(windows: &[(bool, bool, u64, bool)]) -> Option<usize> {
     windows
         .iter()
         .enumerate()
-        .filter_map(|(index, &(ended, dead, served))| {
-            recycle_rank(ended, dead, served).map(|rank| (rank, index))
+        .filter_map(|(index, &(ended, dead, served, idle))| {
+            recycle_rank(ended, dead, served, idle).map(|rank| (rank, index))
         })
         .min_by_key(|&(rank, index)| (rank, index))
         .map(|(_, index)| index)
@@ -275,6 +287,12 @@ struct WindowQueue {
     dropped_stale: AtomicU64,
     high_watermark: AtomicUsize,
     produced: AtomicU64,
+    /// MEASUREMENT ONLY: appsink pull wait, stride-copy duration, and
+    /// the count of frames both were timed on. Atomics keep the reader
+    /// lock-free; totals surface via stream diagnostics.
+    pull_wait_us_total: AtomicU64,
+    copy_us_total: AtomicU64,
+    timed_frames: AtomicU64,
     observed_interval_ms: Arc<AtomicU64>,
     segment_epoch: Arc<AtomicU64>,
     /// Monotonic access lease. A consumer that obtained this window holds the
@@ -306,6 +324,9 @@ impl WindowQueue {
             dropped_stale: AtomicU64::new(0),
             high_watermark: AtomicUsize::new(0),
             produced: AtomicU64::new(0),
+            pull_wait_us_total: AtomicU64::new(0),
+            copy_us_total: AtomicU64::new(0),
+            timed_frames: AtomicU64::new(0),
             observed_interval_ms: Arc::new(AtomicU64::new(0)),
             segment_epoch: Arc::new(AtomicU64::new(epoch)),
             access_lease: AtomicU64::new(0),
@@ -691,6 +712,13 @@ fn output_is_insufficient(have_w: u32, have_h: u32, want_w: u32, want_h: u32) ->
     want_w > have_w || want_h > have_h
 }
 
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 struct GstWindow {
     /// Ownership label. Mutable because a parked window may be handed to the
     /// consumer that needs it, under the handover protocol below.
@@ -701,6 +729,9 @@ struct GstWindow {
     decodebin: Element,
     pad_handler: Mutex<Option<gstreamer::glib::SignalHandlerId>>,
     queue: Arc<WindowQueue>,
+    /// XP-1/B5: wall-clock millis of the last successful serve/ensure for
+    /// this window. Idle eviction reads it; serving touches it.
+    last_served_at_ms: AtomicU64,
     reader: Mutex<Option<JoinHandle<()>>>,
     shutdown: Arc<AtomicBool>,
     dead: Arc<AtomicBool>,
@@ -726,6 +757,18 @@ struct GstWindow {
 }
 
 impl GstWindow {
+    /// Record a successful serve/ensure: this window is in active use now.
+    fn touch_last_served(&self) {
+        self.last_served_at_ms
+            .store(now_unix_ms(), Ordering::Relaxed);
+    }
+
+    /// True when this window has not served since the idle-eviction horizon.
+    fn idle_for_eviction(&self, now_ms: u64) -> bool {
+        let last = self.last_served_at_ms.load(Ordering::Relaxed);
+        now_ms.saturating_sub(last) >= WINDOW_IDLE_EVICT_AFTER_MS
+    }
+
     /// True when this negotiated output cannot satisfy the requested size.
     ///
     /// See [`output_is_insufficient`] for the full contract. In short: upscales
@@ -1071,6 +1114,7 @@ fn build_window_path(
         decodebin,
         pad_handler: Mutex::new(Some(pad_handler)),
         queue,
+        last_served_at_ms: AtomicU64::new(now_unix_ms()),
         reader: Mutex::new(Some(reader)),
         shutdown,
         dead,
@@ -1135,6 +1179,7 @@ fn preview_reader_loop(
         // Bounded pull: no reader can block indefinitely. EOS and shutdown
         // are observed on every empty timeout.
         let epoch_before_pull = queue.segment_epoch.load(Ordering::Acquire);
+        let pull_t0 = Instant::now();
         let sample = sink.try_pull_sample(Some(ClockTime::from_mseconds(
             PULL_TIMEOUT.as_millis() as u64,
         )));
@@ -1183,6 +1228,10 @@ fn preview_reader_loop(
             }
             continue;
         };
+        queue.pull_wait_us_total.fetch_add(
+            pull_t0.elapsed().as_micros() as u64,
+            Ordering::Relaxed,
+        );
         // A seek landed while this sample was in flight: it belongs to the
         // superseded position, so dropping it is correct. Without this the
         // frame would be stamped with the NEW epoch and accepted as current
@@ -1285,6 +1334,7 @@ fn preview_reader_loop(
                     Ok(map) => map,
                     Err(_) => continue,
                 };
+                let copy_t0 = Instant::now();
                 let mut data = queue.take_buffer();
                 if data.len() != expected {
                     // Allocation failure or a malformed buffer: mark the
@@ -1305,6 +1355,11 @@ fn preview_reader_loop(
                     }
                 }
                 drop(map);
+                queue.copy_us_total.fetch_add(
+                    copy_t0.elapsed().as_micros() as u64,
+                    Ordering::Relaxed,
+                );
+                queue.timed_frames.fetch_add(1, Ordering::Relaxed);
 
                 let frame = VideoFrame {
                     width: w as u32,
@@ -1563,6 +1618,7 @@ impl GStreamerVideoProvider {
             let must_rebuild = window.dead.load(Ordering::Acquire) || insufficient;
             if !must_rebuild {
                 drop(windows);
+                window.touch_last_served();
                 let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
                 window.seek(target_ms, epoch)?;
                 self.restarts.fetch_add(1, Ordering::Relaxed);
@@ -1606,16 +1662,20 @@ impl GStreamerVideoProvider {
             // No victim needed; a new window will be appended.
         } else {
             // At capacity. An ended/dead window can never produce again, so it
-            // is recycled ahead of a never-served one; only when every window
-            // is live AND has served is the request deferred (stealing a
+            // is recycled ahead of a never-served one, and an IDLE served
+            // window (consumer gone quiet past the eviction horizon) is
+            // recycled ahead of deferring; only when every window is live,
+            // served AND recently used is the request deferred (stealing a
             // working cursor would starve its consumer instead).
-            let states: Vec<(bool, bool, u64)> = windows
+            let now_ms = now_unix_ms();
+            let states: Vec<(bool, bool, u64, bool)> = windows
                 .iter()
                 .map(|window| {
                     (
                         window.ended.load(Ordering::Acquire),
                         window.dead.load(Ordering::Acquire),
                         window.queue.served_count.load(Ordering::Relaxed),
+                        window.idle_for_eviction(now_ms),
                     )
                 })
                 .collect();
@@ -1652,6 +1712,7 @@ impl GStreamerVideoProvider {
                 window.queue.access_lease.fetch_add(1, Ordering::AcqRel);
                 match window.seek(target_ms, epoch) {
                     Ok(()) => {
+                        window.touch_last_served();
                         // The seek reset epoch, buffers and EOS; release the
                         // reader only after the pipeline is the new owner's.
                         {
@@ -1756,6 +1817,7 @@ impl GStreamerVideoProvider {
                         .covers(target_ms, fd, *window.first_ms.lock().unwrap()),
                 )
             {
+                window.touch_last_served();
                 return Ok(());
             }
             // Observability for the cold-start positioning defect: the window
@@ -1869,6 +1931,7 @@ impl FrameProvider for GStreamerVideoProvider {
                 .queue
                 .take_for_leased("", window.epoch.load(Ordering::Acquire), time_ms, fd, false, lease)
             {
+                window.touch_last_served();
                 self.memoize(time_ms, &frame);
                 return Ok(frame);
             }
@@ -1890,6 +1953,12 @@ impl FrameProvider for GStreamerVideoProvider {
 
     fn try_get_frame_for(&self, consumer: &str, time_ms: f64) -> Option<VideoFrame> {
         if let Some(frame) = self.memo_get(time_ms) {
+            // A memo hit is still USE of the consumer's window: without this
+            // touch a memo-heavy consumer looks idle and its window becomes
+            // evictable under an actively playing clip.
+            if let Some((window, _)) = self.window_for(consumer) {
+                window.touch_last_served();
+            }
             self.try_hits.fetch_add(1, Ordering::Relaxed);
             return Some(frame);
         }
@@ -1914,6 +1983,7 @@ impl FrameProvider for GStreamerVideoProvider {
             *self.last_miss_reason.lock().unwrap() = detail;
         }
         if let Some(frame) = &frame {
+            window.touch_last_served();
             // Retain frames the armed loop will request again after the wrap.
             // `take_for` already chose the newest frame due at `time_ms` and
             // `get_frame` keys its memo the same way, so the post-wrap hit is
@@ -1986,6 +2056,9 @@ impl FrameProvider for GStreamerVideoProvider {
         let mut last_consumed_at: Option<Instant> = None;
         let mut parked_windows = 0usize;
         let mut blocked_windows = 0usize;
+        let mut pull_wait_us_total = 0u64;
+        let mut copy_us_total = 0u64;
+        let mut timed_frames = 0u64;
         for window in windows.iter() {
             match ReaderState::load(&window.reader_state) {
                 ReaderState::Parked => parked_windows += 1,
@@ -1998,6 +2071,9 @@ impl FrameProvider for GStreamerVideoProvider {
             pushed += window.queue.produced.load(Ordering::Relaxed);
             let served = window.queue.served_count.load(Ordering::Relaxed);
             consumed += served;
+            pull_wait_us_total += window.queue.pull_wait_us_total.load(Ordering::Relaxed);
+            copy_us_total += window.queue.copy_us_total.load(Ordering::Relaxed);
+            timed_frames += window.queue.timed_frames.load(Ordering::Relaxed);
             if let Some(value) = *window.queue.last_produced_ms.lock().unwrap() {
                 last_produced = Some(value);
             }
@@ -2047,6 +2123,9 @@ impl FrameProvider for GStreamerVideoProvider {
             reassigned_windows: self.reassigned_windows.load(Ordering::Relaxed),
             parked_windows,
             blocked_windows,
+            pull_wait_us_total,
+            copy_us_total,
+            timed_frames,
             ..Default::default()
         };
         *LAST_DIAG.lock().unwrap() = Some(diagnostics.clone());
@@ -2486,19 +2565,19 @@ mod tests {
     fn capacity_recycles_an_ended_window_before_a_never_served_one() {
         // The ended window HAS served (rank 0) and still wins over a live
         // window that never served (rank 1): the ended one cannot produce.
-        let windows = [(false, false, 0), (true, false, 40)];
+        let windows = [(false, false, 0, false), (true, false, 40, false)];
         assert_eq!(choose_window_victim(&windows), Some(1));
     }
 
     #[test]
     fn capacity_recycles_a_never_served_window_before_a_serving_one() {
-        let windows = [(false, false, 12), (false, false, 0)];
+        let windows = [(false, false, 12, false), (false, false, 0, false)];
         assert_eq!(choose_window_victim(&windows), Some(1));
     }
 
     #[test]
     fn capacity_defers_when_every_window_is_live_and_has_served() {
-        let windows = [(false, false, 5), (false, false, 9)];
+        let windows = [(false, false, 5, false), (false, false, 9, false)];
         assert_eq!(
             choose_window_victim(&windows),
             None,
@@ -2507,12 +2586,26 @@ mod tests {
     }
 
     #[test]
+    fn capacity_recycles_an_idle_served_window_before_deferring() {
+        // XP-1/B5: a served window whose consumer went quiet is recyclable
+        // (rank 2) instead of blocking the pool forever.
+        let windows = [(false, false, 40, true), (false, false, 9, false)];
+        assert_eq!(choose_window_victim(&windows), Some(0));
+        // But a never-served window (rank 1) still wins over an idle one.
+        let windows = [(false, false, 40, true), (false, false, 0, false)];
+        assert_eq!(choose_window_victim(&windows), Some(1));
+        // And an ended window (rank 0) still wins over both.
+        let windows = [(false, false, 40, true), (true, false, 3, false)];
+        assert_eq!(choose_window_victim(&windows), Some(1));
+    }
+
+    #[test]
     fn capacity_recycles_a_dead_window_first_and_is_deterministic() {
-        let windows = [(false, false, 0), (false, true, 3)];
+        let windows = [(false, false, 0, false), (false, true, 3, false)];
         assert_eq!(choose_window_victim(&windows), Some(1));
         // Equal ranks keep the earliest index.
         assert_eq!(
-            choose_window_victim(&[(true, false, 1), (true, false, 2)]),
+            choose_window_victim(&[(true, false, 1, false), (true, false, 2, false)]),
             Some(0)
         );
         assert_eq!(choose_window_victim(&[]), None);
