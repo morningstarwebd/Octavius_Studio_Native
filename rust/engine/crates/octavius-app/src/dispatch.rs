@@ -907,6 +907,76 @@ mod tests {
         assert!(!s.in_batch());
     }
 
+    // -----------------------------------------------------------------------
+    // D10 measurement: keyframe gesture history fragmentation (2026-12-09)
+    // -----------------------------------------------------------------------
+
+    fn add_kf(s: &mut Store) -> f64 {
+        assert!(s.dispatch(EditorCommand::KeyframeAdd {
+            clipId: "a".into(),
+            property: "transform.x".into(),
+            timeMs: 0.0,
+            value: serde_json::json!(0.0),
+            interpolation: None,
+            keyframeId: Some("k1".into()),
+        }));
+        s.history.depth() as f64
+    }
+
+    fn move_kf(s: &mut Store, time_ms: f64) {
+        assert!(s.dispatch(EditorCommand::KeyframeMove {
+            clipId: "a".into(),
+            property: "transform.x".into(),
+            keyframeId: "k1".into(),
+            timeMs: time_ms,
+        }));
+    }
+
+    fn kf_time(s: &Store) -> f64 {
+        s.project.keyframes_by_clip["a"]["transform.x"]["keyframes"][0]["time"]
+            .as_f64()
+            .unwrap()
+    }
+
+    /// D10 measurement 1: N keyframe moves WITHOUT a native batch create N
+    /// undo units - one undo steps back a single move, not the gesture.
+    #[test]
+    fn unbatched_keyframe_moves_create_one_history_entry_each() {
+        let mut s = seeded();
+        add_kf(&mut s);
+        let base = s.history.depth();
+        const N: usize = 10;
+        for i in 1..=N {
+            move_kf(&mut s, (i * 10) as f64);
+        }
+        assert_eq!(s.history.depth(), base + N, "each move is its own undo unit");
+        // One undo steps back exactly one move: the gesture is fragmented.
+        assert!(s.undo());
+        assert_eq!(kf_time(&s), 90.0);
+    }
+
+    /// D10 measurement 2: the SAME N moves inside a native batch collapse to
+    /// ONE undo unit; one undo restores the pre-gesture state, redo the final.
+    #[test]
+    fn batched_keyframe_moves_collapse_to_one_undo_unit() {
+        let mut s = seeded();
+        add_kf(&mut s);
+        let base = s.history.depth();
+        let before = s.project.clone();
+        const N: usize = 10;
+        s.begin_batch();
+        for i in 1..=N {
+            move_kf(&mut s, (i * 10) as f64);
+        }
+        s.end_batch();
+        assert_eq!(s.history.depth(), base + 1, "the gesture is ONE undo unit");
+        assert!(s.undo());
+        assert_eq!(s.project.keyframes_by_clip, before.keyframes_by_clip);
+        assert_eq!(kf_time(&s), 0.0);
+        assert!(s.redo());
+        assert_eq!(kf_time(&s), 100.0);
+    }
+
     /// Reducer no-change dispatches push no history (TS `next === state`).
     /// Native `UNDO`/`REDO` are reducer no-ops like their TS counterparts.
     #[test]
