@@ -210,6 +210,18 @@ impl PreviewRenderHolder {
         }
         shared.last_cached_published_frame.load(Ordering::Acquire) == frame_index
     }
+
+    /// The frame index the reader most recently published (`u64::MAX` = none).
+    /// Diagnostic: the render loop logs cache-skip lag against this value.
+    pub fn last_cached_published(&self) -> u64 {
+        let Some(service) = self.0.get() else {
+            return u64::MAX;
+        };
+        service
+            .shared
+            .last_cached_published_frame
+            .load(Ordering::Acquire)
+    }
 }
 
 impl PreviewRenderService {
@@ -731,6 +743,15 @@ pub(super) fn rebuild_table(
                 continue;
             }
             if current.state == "failed" && current.expected_key_hash == key.short_hash() {
+                continue;
+            }
+            // A cancelled chunk of a cancelled job also stays visible
+            // until the job itself is replaced; the durable table state
+            // (missing) would erase the cancel evidence immediately.
+            if current.state == "cancelled"
+                && current.expected_key_hash == key.short_hash()
+                && chunk_state == PreviewSegmentState::Missing
+            {
                 continue;
             }
         }
