@@ -118,7 +118,12 @@ pub fn apply_ultra_key(
         }
     }
     if soften_pct > 0.0 {
-        alpha = blur_alpha_plane(&alpha, width, height, soften_pct / 100.0 * 10.0);
+        // Length guard: blur_alpha_plane returns empty only at hard
+        // exhaustion; keep the unsoftened matte instead of truncating it.
+        let softened = blur_alpha_plane(&alpha, width, height, soften_pct / 100.0 * 10.0);
+        if softened.len() == alpha.len() {
+            alpha = softened;
+        }
     }
     // Donor `color.rs:319-322`: matte contrast after blur cleanup.
     let (contrast_f, mid_f) = (
@@ -179,9 +184,13 @@ pub fn apply_ultra_key(
 /// feather and alpha-glow fields).
 pub(crate) fn blur_alpha_plane(alpha: &[f32], width: u32, height: u32, radius_px: f32) -> Vec<f32> {
     let Ok(len) = rgba8_len(width, height) else {
-        return alpha.to_vec();
+        // Dimension overflow: return an (unblurred) fallible clone; empty
+        // only at hard exhaustion (callers zip/guard by length).
+        return try_clone_f32("cpu_alpha_plane_clone", alpha).unwrap_or_default();
     };
-    let mut buf = vec![0u8; len];
+    let Ok(mut buf) = try_zeroed_rgba("cpu_alpha_plane", len) else {
+        return try_clone_f32("cpu_alpha_plane_clone", alpha).unwrap_or_default();
+    };
     for (i, a) in alpha.iter().enumerate() {
         let v = (a.clamp(0.0, 1.0) * 255.0) as u8;
         buf[i * 4] = v;
@@ -281,11 +290,13 @@ pub fn apply_luma_key(pixels: &mut [u8], threshold_pct: f32, cutoff_pct: f32) {
 ///
 /// Media that DOES carry alpha (a PNG with transparency) keeps the donor's
 /// behaviour: the buffer's own alpha wins and the matte is not used.
-pub fn subject_matte(pixels: &[u8], width: u32, height: u32) -> Vec<f32> {
+pub fn subject_matte(pixels: &[u8], width: u32, height: u32) -> Option<Vec<f32>> {
     let n = (width as usize) * (height as usize);
-    let mut out = vec![0.0f32; n];
+    // Fallible: allocation pressure yields None (callers skip the shadow
+    // cast) instead of aborting the process.
+    let mut out = try_zeroed_f32("cpu_subject_matte", n).ok()?;
     if n == 0 || pixels.len() < n * 4 {
-        return out;
+        return Some(out);
     }
     let luma =
         |p: &[u8]| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0;
@@ -303,7 +314,7 @@ pub fn subject_matte(pixels: &[u8], width: u32, height: u32) -> Vec<f32> {
         let t = ((*v - lo) / (hi - lo)).clamp(0.0, 1.0);
         *v = t * t * (3.0 - 2.0 * t);
     }
-    out
+    Some(out)
 }
 
 /// `true` when every pixel of the buffer is fully opaque.
