@@ -55,7 +55,7 @@ impl RenderGraphExecutor {
                             let texture = match self.matte_textures.get(&key) {
                                 Some(existing) => Arc::clone(existing),
                                 None => {
-                                    let uploaded = Arc::new(self.upload_matte(frame));
+                                    let uploaded = Arc::new(self.upload_matte(frame)?);
                                     self.matte_textures.insert(key, Arc::clone(&uploaded));
                                     uploaded
                                 }
@@ -87,7 +87,7 @@ impl RenderGraphExecutor {
         Ok(bindings)
     }
 
-    fn upload_matte(&self, frame: &MatteFrame) -> wgpu::Texture {
+    fn upload_matte(&self, frame: &MatteFrame) -> Result<wgpu::Texture> {
         let format = match frame.format {
             MatteFormat::R8Unorm => wgpu::TextureFormat::R8Unorm,
             MatteFormat::R16Float => wgpu::TextureFormat::R16Float,
@@ -113,7 +113,26 @@ impl RenderGraphExecutor {
         let (data, bytes_per_row) = if padded_row == row_bytes {
             (std::borrow::Cow::Borrowed(frame.data.as_slice()), row_bytes)
         } else {
-            let mut padded = vec![0u8; padded_row * frame.height as usize];
+            // Fallible allocation: an infallible `vec!` here aborts the
+            // process under commit exhaustion. Failing the upload fails the
+            // frame (Err) instead — never a silently wrong matte.
+            let needed = padded_row.checked_mul(frame.height as usize).ok_or_else(|| {
+                ner_protocol::resource_pressure::record_allocation_pressure(
+                    ner_protocol::resource_pressure::AllocationPressure {
+                        tag: "gpu_matte_upload",
+                        requested_bytes: usize::MAX,
+                    },
+                );
+                anyhow::anyhow!("checked size overflow in matte upload padding")
+            })?;
+            let mut padded =
+                ner_protocol::resource_pressure::try_zeroed_bytes("gpu_matte_upload", needed)
+                    .map_err(|p| {
+                        anyhow::anyhow!(
+                            "allocation pressure allocating matte padding ({} bytes)",
+                            p.requested_bytes
+                        )
+                    })?;
             for (row, dst) in padded.chunks_mut(padded_row).enumerate() {
                 let start = row * row_bytes;
                 dst[..row_bytes].copy_from_slice(&frame.data[start..start + row_bytes]);
@@ -140,6 +159,6 @@ impl RenderGraphExecutor {
                 depth_or_array_layers: 1,
             },
         );
-        texture
+        Ok(texture)
     }
 }
