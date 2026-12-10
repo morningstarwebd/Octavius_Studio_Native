@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { engineStore, type Project, type Clip } from "../engine/engine-core";
 import { planRippleDelete, type RipplePlan } from "../engine/ripple-delete";
 import { rippleDelete } from "../engine/commands";
+import { rippleDeleteIntent } from "./timeline-delete-ownership";
 
 interface UseTimelineRippleActionsParams {
   dispatch: (command: any) => void;
@@ -68,7 +69,7 @@ export function useTimelineRippleActions({
   // Shift+Delete → canonical ripple delete
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Delete" || !e.shiftKey) return;
+      if (!rippleDeleteIntent(e.key, e.shiftKey)) return;
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (
         tag === "input" ||
