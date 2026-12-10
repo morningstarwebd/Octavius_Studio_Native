@@ -116,7 +116,11 @@ pub(crate) fn paint(canvas: &mut [u8], width: u32, height: u32, clip: &Evaluated
     else {
         return;
     };
-    let mut scratch = window.scratch();
+    // Allocation pressure: skip the clipped-cursor pass this frame (the
+    // helper already recorded pressure); never abort the process.
+    let Ok(mut scratch) = window.scratch() else {
+        return;
+    };
     overlay::paint_cursor(
         &mut scratch,
         window.width,
