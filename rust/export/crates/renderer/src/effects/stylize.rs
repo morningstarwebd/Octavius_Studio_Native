@@ -55,8 +55,10 @@ pub fn apply_logo_cutout(
 
 /// Load a straight sRGB `u8` buffer into linear-light premultiplied
 /// `f32` (donor `Image` convention via `dec` on unpremultiplied colour).
-pub(crate) fn load_linear_premult(pixels: &[u8]) -> Vec<f32> {
-    let mut buf = vec![0.0f32; pixels.len()];
+/// Fallible: allocation pressure returns Err (callers skip the effect)
+/// instead of aborting the process.
+pub(crate) fn load_linear_premult(pixels: &[u8]) -> anyhow::Result<Vec<f32>> {
+    let mut buf = try_zeroed_f32("cpu_linear_premult", pixels.len())?;
     buf.par_chunks_exact_mut(4)
         .zip(pixels.par_chunks_exact(4))
         .for_each(|(out, p)| {
@@ -71,7 +73,7 @@ pub(crate) fn load_linear_premult(pixels: &[u8]) -> Vec<f32> {
             out[2] = c[2] * a;
             out[3] = a;
         });
-    buf
+    Ok(buf)
 }
 
 /// Store a linear-light premultiplied `f32` buffer back to straight sRGB
@@ -132,7 +134,7 @@ pub fn apply_brush_strokes(
     let cell = (length.max(2.0) / density).max(2.0);
     let steps = (length.ceil() as usize).clamp(2, 24);
     let (w, h) = (width as usize, height as usize);
-    let src = load_linear_premult(pixels);
+    let Ok(src) = load_linear_premult(pixels) else { return; };
     let mut out = src.clone();
     for y in 0..h {
         for x in 0..w {
@@ -195,7 +197,7 @@ pub fn apply_color_emboss(
     let blend = (blend_pct / 100.0).clamp(0.0, 1.0);
     let (dx, dy) = emboss_offset(dir_deg.to_radians(), relief);
     let (w, h) = (width as usize, height as usize);
-    let src = load_linear_premult(pixels);
+    let Ok(src) = load_linear_premult(pixels) else { return; };
     let mut out = src.clone();
     for y in 0..h {
         for x in 0..w {
@@ -270,7 +272,7 @@ pub fn apply_roughen_edges(
         ner_effects::blur::gaussian_blur(&mut plane, width, height, r);
         depth = plane.chunks_exact(4).map(|p| p[0] as f32 / 255.0).collect();
     }
-    let mut src = load_linear_premult(pixels);
+    let Ok(mut src) = load_linear_premult(pixels) else { return; };
     for y in 0..h {
         for x in 0..w {
             let i = y * w + x;
@@ -405,7 +407,7 @@ pub fn apply_find_edges(pixels: &mut [u8], width: u32, height: u32, invert: bool
     }
     let blend = (blend_pct / 100.0).clamp(0.0, 1.0);
     let (w, h) = (width as usize, height as usize);
-    let src = load_linear_premult(pixels);
+    let Ok(src) = load_linear_premult(pixels) else { return; };
     let get = |x: isize, y: isize| {
         let x = x.clamp(0, w as isize - 1) as usize;
         let y = y.clamp(0, h as isize - 1) as usize;
@@ -447,7 +449,7 @@ pub fn apply_strobe(pixels: &mut [u8], strobe_on: bool, color_255: [f32; 3], ble
         color_255[1] / 255.0,
         color_255[2] / 255.0,
     ]);
-    let mut src = load_linear_premult(pixels);
+    let Ok(mut src) = load_linear_premult(pixels) else { return; };
     for px in src.chunks_exact_mut(4) {
         let o = [px[0], px[1], px[2]];
         let m = strobe_mix(o, lc, blend);
@@ -494,7 +496,7 @@ pub fn apply_stroke(
     let outside: Vec<bool> = inside.iter().map(|b| !b).collect();
     let d_out = distance_to(&inside, pw, ph);
     let d_in = distance_to(&outside, pw, ph);
-    let mut src = load_linear_premult(pixels);
+    let Ok(mut src) = load_linear_premult(pixels) else { return; };
     for y in 0..h {
         for x in 0..w {
             let i = (y + 1) * pw + x + 1;
