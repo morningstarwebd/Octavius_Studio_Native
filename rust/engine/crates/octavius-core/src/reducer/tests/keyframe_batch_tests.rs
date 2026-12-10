@@ -10,6 +10,7 @@
 //! reverts, as a single state change.
 
 use super::super::*;
+use super::helpers::clip;
 use crate::commands::*;
 use crate::model::{create_empty_project, Project};
 use serde_json::json;
@@ -34,6 +35,19 @@ fn affine_tracks(seed: f64) -> serde_json::Value {
 
 fn tracked_clip_project() -> Project {
     let mut p = create_empty_project("t");
+    // The keyframe owner must be a REAL clip: the reducer refuses phantom
+    // keyframe bags (regression: missing-clip write), and these tests are
+    // about channel isolation, not about writing to nonexistent ids.
+    let lane = p
+        .tracks
+        .values()
+        .next()
+        .expect("cold project has a track")
+        .id
+        .clone();
+    let mut owner = clip("a", 0.0, 1000.0);
+    owner.track_id = lane;
+    p.clips.insert("a".into(), owner);
     reduce(&mut p, EditorCommand::SetKeyframeTrack {
         clipId: "a".into(),
         property: "mask.m1.tx".into(),
