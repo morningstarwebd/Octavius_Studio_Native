@@ -1666,7 +1666,7 @@ impl RenderGraphExecutor {
         let w = width.max(1);
         let h = height.max(1);
 
-        let make_src = |exec: &RenderGraphExecutor, r: u8, g: u8, b: u8| -> Arc<wgpu::Texture> {
+        let make_src = |exec: &RenderGraphExecutor, r: u8, g: u8, b: u8| -> Result<Arc<wgpu::Texture>> {
             let tex = exec.device.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("parity_src"),
                 size: wgpu::Extent3d {
@@ -1683,7 +1683,28 @@ impl RenderGraphExecutor {
                     | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
-            let mut data = vec![0u8; (w * h * 4) as usize];
+            // Fallible allocation (see create_solid_color): never abort.
+            let len = ner_protocol::resource_pressure::checked_rgba_bytes(
+                "gpu_transition_parity_src",
+                w,
+                h,
+            )
+            .map_err(|p| {
+                anyhow::anyhow!(
+                    "allocation pressure allocating transition parity source ({} bytes)",
+                    p.requested_bytes
+                )
+            })?;
+            let mut data = ner_protocol::resource_pressure::try_zeroed_bytes(
+                "gpu_transition_parity_src",
+                len,
+            )
+            .map_err(|p| {
+                anyhow::anyhow!(
+                    "allocation pressure allocating transition parity source ({} bytes)",
+                    p.requested_bytes
+                )
+            })?;
             for px in data.chunks_mut(4) {
                 px[0] = r;
                 px[1] = g;
@@ -1691,11 +1712,11 @@ impl RenderGraphExecutor {
                 px[3] = 255;
             }
             exec.write_texture_aligned(&tex, &data, w, h, "parity_src");
-            Arc::new(tex)
+            Ok(Arc::new(tex))
         };
 
-        let a = make_src(self, 255, 0, 0);
-        let b = make_src(self, 0, 0, 255);
+        let a = make_src(self, 255, 0, 0)?;
+        let b = make_src(self, 0, 0, 255)?;
         let mut previous: HashMap<String, Arc<wgpu::Texture>> = HashMap::new();
         previous.insert("a".to_string(), a);
         previous.insert("b".to_string(), b);
