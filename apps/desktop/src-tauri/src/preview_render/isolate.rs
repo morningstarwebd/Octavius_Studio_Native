@@ -114,7 +114,10 @@ pub fn projection_for(
     assets_base: &Path,
 ) -> Result<octavius_preview_cache::deps::ChunkProjection, String> {
     let assets = build_asset_index(state, assets_base);
-    project_chunk(state, frames, fps, assets, default_footprint()).map_err(|e| e.to_string())
+    let projection = project_chunk(state, frames, fps, assets, default_footprint())
+        .map_err(|e| e.to_string())?;
+    crate::preview_render::keydiff::log_projection_digest("projection", &projection, frames);
+    Ok(projection)
 }
 
 /// The isolated render inputs for one chunk, CLONED ONCE.
