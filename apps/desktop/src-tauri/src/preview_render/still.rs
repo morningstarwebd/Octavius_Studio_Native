@@ -46,14 +46,46 @@ pub fn cached_still(
     // landed). A lagging table describes PRE-EDIT pixels — refuse rather
     // than hand a stale frame to the monitor.
     if table.snapshot_revision != current_revision {
+        tracing::debug!(
+            target: "preview_render",
+            frame = frame_index,
+            table_rev = table.snapshot_revision,
+            current_rev = current_revision,
+            "cached_still refused: stale table revision",
+        );
         return None;
     }
     let store = shared.store.clone();
     let hit = match super::resolver::resolve(frame_index, &table, |key| store.lookup(key)) {
         super::resolver::FrameSource::Cached(hit) if !hit.artifact_relative_path.is_empty() => hit,
-        _ => return None,
+        super::resolver::FrameSource::Cached(_) => {
+            tracing::debug!(
+                target: "preview_render",
+                frame = frame_index,
+                "cached_still refused: empty artifact path",
+            );
+            return None;
+        }
+        super::resolver::FrameSource::Live => {
+            tracing::debug!(
+                target: "preview_render",
+                frame = frame_index,
+                chunks = table.chunks.len(),
+                "cached_still refused: live (no ready chunk covers frame)",
+            );
+            return None;
+        }
     };
     if hit.width != width || hit.height != height {
+        tracing::debug!(
+            target: "preview_render",
+            frame = frame_index,
+            hit_w = hit.width,
+            hit_h = hit.height,
+            want_w = width,
+            want_h = height,
+            "cached_still refused: size mismatch",
+        );
         return None;
     }
     let path = store.root().join(&hit.artifact_relative_path);
