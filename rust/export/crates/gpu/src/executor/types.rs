@@ -216,6 +216,14 @@ pub enum GpuFetchFailureReason {
 pub struct GpuNodeTimings {
     /// `Media` nodes: provider `get_frame` + decode + texture upload.
     pub media_us: u64,
+    /// Sub-span of `media_us`: provider fetch only (`try_get_frame_for` /
+    /// `get_frame`, incl. payload validation).
+    pub media_fetch_us: u64,
+    /// Sub-span of `media_us`: render-target texture creation (pool pop or
+    /// device allocation).
+    pub media_alloc_us: u64,
+    /// Sub-span of `media_us`: CPU->GPU texture upload (`write_texture_aligned`).
+    pub media_upload_us: u64,
     /// `EffectStack` / `Adjustment` / `MaskNode` nodes.
     pub effect_us: u64,
     /// `Transition` nodes (both media legs + blend).
@@ -729,7 +737,11 @@ pub(crate) fn crop_rgba(
     let cw = (x1 - x0) as u32;
     let ch = (y1 - y0) as u32;
     let row_bytes = cw as usize * 4;
-    let mut crop = vec![0u8; row_bytes * ch as usize];
+    // Fallible allocation: forensic-only, so pressure degrades to `None`
+    // (no crop recorded) instead of aborting the process.
+    let total = row_bytes.checked_mul(ch as usize)?;
+    let mut crop = ner_protocol::resource_pressure::try_zeroed_bytes("gpu_crop_rgba", total)
+        .ok()?;
     for row in 0..ch as usize {
         let src_start = ((y0 + row) * frame_w as usize + x0) * 4;
         let dst_start = row * row_bytes;
