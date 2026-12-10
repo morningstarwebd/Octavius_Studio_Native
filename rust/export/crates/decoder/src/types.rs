@@ -736,6 +736,14 @@ pub struct StreamDiagnostics {
     /// Windows whose reader is blocked on a full queue: backpressure, NOT
     /// parked - the current owner may still need the buffered frames.
     pub blocked_windows: usize,
+    /// Total appsink pull wait (µs) over timed frames. Measurement only:
+    /// separates sample acquisition from the stride copy below.
+    pub pull_wait_us_total: u64,
+    /// Total RGBA stride-copy time (µs) over timed frames, including the
+    /// pooled-buffer acquisition. Measurement only.
+    pub copy_us_total: u64,
+    /// Frames that contributed pull+copy timing samples.
+    pub timed_frames: u64,
 }
 
 /// Marker text for preview-generation cancellation errors.
