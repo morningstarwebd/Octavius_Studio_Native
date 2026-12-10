@@ -30,6 +30,12 @@ pub struct PreviewTiming {
     /// GPU→CPU readback span (GPU path; 0 on CPU). The one cost every GPU
     /// frame pays that no graph node owns.
     pub(crate) readback_us: u64,
+    /// Sub-span of `decode_us` (GPU path): media texture creation.
+    pub(crate) alloc_us: u64,
+    /// Sub-span of `decode_us` (GPU path): CPU->GPU media texture upload.
+    pub(crate) upload_us: u64,
+    /// Sub-span of `decode_us` (GPU path): provider fetch only.
+    pub(crate) fetch_only_us: u64,
     /// Desired-frame publish → worker pickup delay, measured by the worker.
     /// Answers "the frame was slow, or it was delayed behind another
     /// request": a large queue with a small total is scheduler contention,
@@ -87,6 +93,9 @@ impl PreviewTiming {
             scale_us: stages.scale_us,
             transition_us: stages.raster.transition_us,
             readback_us: stages.raster.readback_us,
+            alloc_us: stages.raster.alloc_us,
+            upload_us: stages.raster.upload_us,
+            fetch_only_us: stages.raster.fetch_only_us,
             queue_us: 0,
             frame_total_us: 0,
             backend: stages.backend,
@@ -277,7 +286,7 @@ impl PreviewTiming {
     /// one snapshot should carry the whole frame story, and a caller comparing
     /// `render.frame.total.p95` against a budget needs the raster size that
     /// budget was spent on.
-    pub(crate) fn counter_samples(&self) -> [(&'static str, u64); 17] {
+    pub(crate) fn counter_samples(&self) -> [(&'static str, u64); 20] {
         [
             ("render.scene.snapshot", self.snapshot_us),
             ("render.scene.project-to-state", self.project_to_state_us),
@@ -288,6 +297,9 @@ impl PreviewTiming {
             ("render.scene.composite", self.composite_us),
             ("render.scene.grading", self.grading_us),
             ("render.scene.readback", self.readback_us),
+        ("render.scene.alloc", self.alloc_us),
+        ("render.scene.upload", self.upload_us),
+        ("render.scene.fetch", self.fetch_only_us),
             ("render.scene.scale", self.scale_us),
             ("render.frame.queue", self.queue_us),
             ("render.frame.total", self.frame_total_us),
