@@ -87,7 +87,25 @@ impl SegmentSequentialReader {
         let stdout = self.stdout.as_mut().ok_or_else(|| {
             PreviewError::DecoderFailed("the decoder stdout was already closed".into())
         })?;
-        let mut buffer = vec![0u8; self.frame_bytes];
+        // Fallible allocation (same defect class as the shell-side
+        // preview_cache_read/insert copies): an infallible
+        // `vec![0u8; frame_bytes]` aborts the process under memory
+        // pressure (panic=abort). Reserve first; on failure surface a
+        // decode error the caller already handles as "serve live".
+        let mut buffer: Vec<u8> = Vec::new();
+        if let Err(err) = buffer.try_reserve_exact(self.frame_bytes) {
+            ner_protocol::resource_pressure::record_allocation_pressure(
+                ner_protocol::resource_pressure::AllocationPressure {
+                    tag: "preview_reader_decode",
+                    requested_bytes: self.frame_bytes,
+                },
+            );
+            return Err(PreviewError::DecoderFailed(format!(
+                "frame buffer allocation failed ({err}); {} bytes requested",
+                self.frame_bytes
+            )));
+        }
+        buffer.resize(self.frame_bytes, 0);
         let mut filled = 0usize;
         while filled < self.frame_bytes {
             let read = stdout
