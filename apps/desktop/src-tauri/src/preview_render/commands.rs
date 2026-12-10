@@ -13,6 +13,7 @@ use tauri::State;
 use windows::core::PCWSTR;
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 
+use octavius_preview_cache::manifest::PreviewSegmentState;
 use octavius_preview_cache::profile::PreviewQualityTier;
 use octavius_preview_cache::table::ChunkStatusTable;
 
@@ -89,12 +90,28 @@ pub async fn octavius_preview_render_status(
     let segments = table
         .chunks
         .iter()
-        .map(|(range, status)| SegmentStatusWire {
-            start_frame: range.start_inclusive,
-            end_frame_exclusive: range.end_exclusive,
-            state: super::status::state_to_wire(status.state).to_string(),
-            expected_key_hash: status.key.short_hash().to_string(),
-            total_frames: range.len().max(0) as u64,
+        .map(|(range, status)| {
+            // The table only knows durable states (ready/missing/failed
+            // artifact). Live worker states (queued/rendering/stale/
+            // cancelled/failed for THIS key) exist only in the broadcaster
+            // map, so a pull must overlay them — otherwise every live bake
+            // reads as permanently "missing" here. A ready artifact always
+            // wins: committed work is the truth.
+            let wire_state = if status.state == PreviewSegmentState::Ready {
+                super::status::state_to_wire(status.state).to_string()
+            } else {
+                match service.shared.status.current_status(range) {
+                    Some(live) if live.expected_key_hash == status.key.short_hash() => live.state,
+                    _ => super::status::state_to_wire(status.state).to_string(),
+                }
+            };
+            SegmentStatusWire {
+                start_frame: range.start_inclusive,
+                end_frame_exclusive: range.end_exclusive,
+                state: wire_state,
+                expected_key_hash: status.key.short_hash().to_string(),
+                total_frames: range.len().max(0) as u64,
+            }
         })
         .collect();
     Ok(PreviewRenderStatusWire {
