@@ -47,6 +47,9 @@ test("receive, parse, enqueue and canvas rAF are separate correlated events", ()
 	sample!.parse_us = 120;
 	sample!.padding_us = 30;
 	sample!.enqueue_us = 250;
+	// Track B: ack round trip starts at zero and records independently.
+	assert.equal(sample!.ack_rtt_us, 0);
+	sample!.ack_rtt_us = 310;
 	// GPU completion is unmeasurable in a WebView2 WebGPU canvas: stays 0.
 	assert.equal(sample!.gpu_complete_us, 0);
 	sample!.canvas_raf_observed_us = 6_800;
@@ -57,6 +60,7 @@ test("receive, parse, enqueue and canvas rAF are separate correlated events", ()
 	assert.equal(out.parse_us, 120);
 	assert.equal(out.padding_us, 30);
 	assert.equal(out.enqueue_us, 250);
+	assert.equal(out.ack_rtt_us, 310);
 	assert.equal(out.gpu_complete_us, 0);
 	assert.equal(out.canvas_raf_observed_us, 6_800);
 	// Correlated by the full ORPV identity.
