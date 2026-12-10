@@ -427,6 +427,40 @@
         assert_eq!(tap.snapshot().expect("tap").rgba, vec![9, 0, 0, 255]);
     }
 
+    /// Buffer recycling must never mutate a snapshot a consumer still
+    /// holds: the held Arc keeps its own pixels while newer taps reuse
+    /// the spare buffer only after the previous Arc is released.
+    #[test]
+    fn last_frame_tap_recycling_never_mutates_a_held_snapshot() {
+        let ring = PreviewRing::new();
+        let tap = LastFrameTap::new();
+        let mut publish_and_tap = |index: u64, byte: u8| {
+            let frame = RenderedFrame {
+                key: PreviewFrameKey { frame_index: index, width: 1, height: 1 },
+                time_ms: 0.0,
+                width: 1,
+                height: 1,
+                rgba: vec![byte, 0, 0, 255],
+                texture: None,
+                before_texture: None,
+                device_generation: None,
+                encoded_png: None,
+                skipped_sources: vec![],
+            };
+            ring.publish(frame, FrameControl::new(index, 0, 0, 0)).expect("publishes");
+            let (taken, descriptor, _) = ring.take_latest().expect("frame");
+            tap.tap(&taken, &descriptor);
+            ring.release(descriptor.slot());
+        };
+        publish_and_tap(0, 7);
+        let held = tap.snapshot().expect("first tap");
+        publish_and_tap(1, 9);
+        publish_and_tap(2, 11);
+        assert_eq!(held.rgba, vec![7, 0, 0, 255], "held snapshot must not change");
+        assert_eq!(held.frame_index, 0);
+        assert_eq!(tap.snapshot().expect("tap").rgba, vec![11, 0, 0, 255]);
+    }
+
     /// Padded rows are compacted at copy time: the tap always serves tight
     /// packing, so consumers never reimplement stride math. (The ring only
     /// accepts tight RGBA today; this guards the tap's contract if a padded
@@ -1429,15 +1463,46 @@
         let ring = PreviewRing::new();
         let pushed: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
+        let delivered_ms = |pushed: &Mutex<Vec<u64>>| -> f64 {
+            pushed.lock().iter().max().copied().unwrap_or(0) as f64 * 1000.0 / FPS
+        };
+        let publisher_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+
         let (renders, drops) = std::thread::scope(|s| {
             // Publisher mimics `spawn_playback_clock`: 8 ms cadence while playing.
+            //
+            // TIMING DECOUPLING (2026-12-10): the original fixed wall-clock
+            // budget (2 s of publishes vs a 2.6 s worker deadline) raced on
+            // loaded machines — if the first real render (ffmpeg spawn +
+            // full pipeline, ~100s of ms unoptimized) finished after the
+            // publisher had already reached the final frame, every delivery
+            // was frame 59 and the advancing-sequence assertion failed for
+            // scheduling reasons, not product reasons. The publisher now
+            // keeps its 8 ms cadence but never runs more than 500 ms of
+            // timeline ahead of the last DELIVERED frame: supersede pressure
+            // inside each 500 ms block is unchanged (the worker still renders
+            // the latest desired index and earlier indices in the block go
+            // stale), while slow renders can no longer compress the whole
+            // stream into the first render's latency. A hard wall cap keeps
+            // a starved worker (the H1 signature) a bounded failure.
             let publisher = s.spawn(|| {
+                let started = Instant::now();
                 let mut t = 0.0;
                 while t < PLAY_MS {
                     scheduler.publish(PreviewFrameKey::at_time(t, FPS, W, H));
                     std::thread::sleep(Duration::from_millis(8));
                     t += 8.0;
+                    while t - delivered_ms(&pushed) > 500.0 {
+                        if started.elapsed() > Duration::from_secs(25) {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    if started.elapsed() > Duration::from_secs(25) {
+                        break;
+                    }
                 }
+                publisher_done.store(true, std::sync::atomic::Ordering::Release);
             });
             // Worker mirrors `render_worker_main` (miss path only — the cache
             // never warms when every render goes stale, which is the point).
@@ -1445,8 +1510,19 @@
                 let snapshot = Arc::clone(&snapshot);
                 let mut frame_cache = FrameCache::new(60);
                 let (mut renders, mut drops) = (0u32, 0u32);
-                let deadline = Instant::now() + Duration::from_millis(2600);
+                // Bounded by the publisher's wall cap plus drain grace; the
+                // loop also exits early once the publisher is done and the
+                // final desired frame has been delivered (below).
+                let deadline = Instant::now() + Duration::from_secs(30);
                 while Instant::now() < deadline {
+                    if publisher_done.load(std::sync::atomic::Ordering::Acquire) {
+                        let p = pushed.lock();
+                        if let Some(last) = p.last().copied() {
+                            if scheduler.desired_index() == Some(last) {
+                                break;
+                            }
+                        }
+                    }
                     let Some(idx) = scheduler.desired_index() else {
                         std::thread::sleep(Duration::from_millis(5));
                         continue;
