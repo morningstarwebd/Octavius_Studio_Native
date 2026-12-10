@@ -236,6 +236,30 @@ function classifyEditorCommand(command: EditorCommand): {
  * source text for `invoke("<command>")`, so routing it through a constants map
  * would make the tripwire blind to this surface.
  */
+/**
+ * D16: the IPC payload is serialized when the mailbox drains, not when the
+ * command is dispatched. The command object is captured by reference, so a
+ * caller that mutates a payload after dispatching would change what Rust
+ * receives while the local reducer already applied the original. Snapshot at
+ * dispatch time. Commands are plain JSON data by contract; an exotic payload
+ * that cannot be cloned keeps the old reference instead of failing the edit.
+ */
+function snapshotArgs<T extends Record<string, unknown>>(args: T): T {
+	try {
+		return structuredClone(args);
+	} catch {
+		return args;
+	}
+}
+
+function snapshotCommand(command: EditorCommand): EditorCommand {
+	try {
+		return structuredClone(command) as EditorCommand;
+	} catch {
+		return command;
+	}
+}
+
 export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeContentRouter {
 	const mailbox = new CommandMailbox();
 	const invoke = <T>(
@@ -295,9 +319,9 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 			const classification = classifyEditorCommand(command);
 			const pending = invoke<boolean>(
 				"octavius_dispatch",
-				{
+				snapshotArgs({
 					command: command as unknown as Record<string, unknown>,
-				},
+				}),
 				classification,
 			);
 			return pending ?? Promise.resolve(null);
@@ -306,7 +330,9 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 		// call on purpose: verify/bridge-wiring-gate.mjs scans source text for
 		// invoke("<command>"), and routing through a helper would blind it.
 		batchCommands: (commands) => {
-			const routable = commands.filter((command) => !isNativeUiOnly(command) && !isBlockedDuringPreview(command.type));
+			const routable = commands
+				.filter((command) => !isNativeUiOnly(command) && !isBlockedDuringPreview(command.type))
+				.map(snapshotCommand);
 			if (routable.length === 0) return Promise.resolve(null);
 			return mailbox.enqueue(
 				async () => {
