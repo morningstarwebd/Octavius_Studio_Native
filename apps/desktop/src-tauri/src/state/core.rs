@@ -230,6 +230,10 @@ pub struct AppState {
     /// reads it instead of inventing a drift value. A dropped/held video frame
     /// never writes this and never touches the audio session.
     pub(crate) av_drift_us: std::sync::atomic::AtomicI64,
+    /// True only on ticks where a real audio clock sample existed this
+    /// tick. Separates a measured zero drift from an absent sample so a
+    /// gauge poller never reads "no data" as perfect sync.
+    pub(crate) av_drift_valid: AtomicBool,
     /// P0 deadline integration: true only while a usable audio device clock is
     /// available (session playing at 1x, non-looping, before content end).
     /// Cleared on any tick where no valid clock sample exists, so a stale drift
@@ -305,6 +309,14 @@ pub struct AppState {
     /// attaches it; the ORPV/WebView path stays authoritative otherwise.
     pub(crate) preview_surface: Mutex<crate::preview_surface::PreviewSurfaceState>,
     pub(crate) frame_stream: crate::frame_stream::FrameStream,
+    /// XP-2/B6 hardware-decoder safety: the startup policy summary
+    /// (`ner_decoder::resolve_decoder_safety`), for diagnostics.
+    pub(crate) decoder_policy: Mutex<String>,
+    /// XP-2/B6: true when this session armed the crash marker (clean
+    /// shutdown may clear it; a demoted session must keep it).
+    pub(crate) hw_decode_armed: Mutex<bool>,
+    /// XP-2/B6: crash-marker path resolved at startup.
+    pub(crate) decoder_marker_path: Mutex<Option<PathBuf>>,
     /// Idle waker for the preview workers (freeze fix). The playback clock
     /// and the render worker park on this instead of waking every 8/33 ms
     /// while there is nothing to do (preview disabled or transport paused).
@@ -484,6 +496,7 @@ impl AppState {
             presentation_sidecar: Arc::new(crate::monitor_presentation::PresentationSidecar::default()),
             deadline_counters: Mutex::new(crate::monitor_presentation::DeadlineCounters::default()),
             av_drift_us: std::sync::atomic::AtomicI64::new(0),
+            av_drift_valid: AtomicBool::new(false),
             audio_clock_master: AtomicBool::new(false),
             initial_still_pending: AtomicBool::new(true),
             preview_raster_scale_milli: AtomicU32::new(1000),
@@ -525,6 +538,9 @@ impl AppState {
             recovery_session: Mutex::new(None),
             preview_surface: Mutex::new(crate::preview_surface::PreviewSurfaceState::default()),
             frame_stream: crate::frame_stream::FrameStream::new(),
+            decoder_policy: Mutex::new("unresolved".to_string()),
+            hw_decode_armed: Mutex::new(false),
+            decoder_marker_path: Mutex::new(None),
         }
     }
 
