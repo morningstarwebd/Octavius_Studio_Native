@@ -807,17 +807,28 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             property,
             track,
         } => {
-            let clip_entry = project
-                .keyframes_by_clip
-                .entry(clipId)
-                .or_insert(Value::Object(Map::new()));
-            if !clip_entry.is_object() {
-                *clip_entry = Value::Object(Map::new());
+            // Never mint keyframe data for a clip that does not exist (the TS
+            // mirror enforces the same rule), and never report a no-op write as
+            // a change - that would cost an undo entry for nothing.
+            if !project.clips.contains_key(&clipId) {
+                false
+            } else {
+                let clip_entry = project
+                    .keyframes_by_clip
+                    .entry(clipId)
+                    .or_insert(Value::Object(Map::new()));
+                if !clip_entry.is_object() {
+                    *clip_entry = Value::Object(Map::new());
+                }
+                match clip_entry.as_object_mut() {
+                    Some(obj) if obj.get(&property) == Some(&track) => false,
+                    Some(obj) => {
+                        obj.insert(property, track);
+                        true
+                    }
+                    None => false,
+                }
             }
-            if let Some(obj) = clip_entry.as_object_mut() {
-                obj.insert(property, track);
-            }
-            true
         }
         EditorCommand::RemoveKeyframeTrack { clipId, property } => {
             if let Some(entry) = project.keyframes_by_clip.get_mut(&clipId) {
