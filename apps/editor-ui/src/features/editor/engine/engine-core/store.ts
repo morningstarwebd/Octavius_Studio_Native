@@ -39,6 +39,49 @@ interface ParamDiffHistoryEntry {
 
 type HistoryEntry = SnapshotHistoryEntry | ParamDiffHistoryEntry;
 
+/** D6: did the command change anything besides `ui` state? */
+function isUiOnlyChange(before: Project, after: Project): boolean {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  for (const key of keys) {
+    if (key === "ui") continue;
+    if (!Object.is((before as unknown as Record<string, unknown>)[key], (after as unknown as Record<string, unknown>)[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * D19: true only when the ENTIRE difference between `before` and `after` is
+ * the params of one effect on one clip. The param-diff undo entry restores
+ * nothing else, so it may only be used when nothing else changed.
+ */
+function onlyEffectParamsChanged(
+  before: Project,
+  after: Project,
+  clipId: string,
+  effectId: string,
+): boolean {
+  const normalize = (p: Project): string | null => {
+    const c = p.clips?.[clipId];
+    if (!c) return null;
+    return JSON.stringify({
+      ...p,
+      clips: {
+        ...p.clips,
+        [clipId]: {
+          ...c,
+          appliedEffects: (c.appliedEffects ?? []).map((e) =>
+            e.id === effectId ? { ...e, params: null } : e,
+          ),
+        },
+      },
+    });
+  };
+  const a = normalize(before);
+  return a !== null && a === normalize(after);
+}
+
 // Web-build undo cap, pinned by tests/history-depth-contract.test.ts (Lock 2).
 // Native authority uses 120 (octavius-core history.rs, user decision 2026-09-19).
 // Change neither without a plan amendment.
@@ -219,6 +262,21 @@ export class EngineStore {
   private past: HistoryEntry[] = [];
   private future: HistoryEntry[] = [];
   /**
+   * D6: under native authority Rust owns undo/redo, so the local stacks are a
+   * preview-only mirror and must not grow. Wired once at boot
+   * (`editor.tsx`); web and tests keep recording.
+   */
+  private recordHistory = true;
+
+  /** D6: enable/disable local history recording (authority is a bridge fact). */
+  setHistoryRecording(record: boolean): void {
+    this.recordHistory = record;
+  }
+
+  canRecordHistory(): boolean {
+    return this.recordHistory;
+  }
+  /**
    * Listeners keyed by function identity (a Set's uniqueness) with the
    * attribution metadata as the value. A `Map` rather than a `Set` purely so
    * `dispatch` can name the listener it is timing.
@@ -308,7 +366,16 @@ export class EngineStore {
       command.type === "SET_EXPORT_STATE" ||
       command.type === "SET_SELECTION" ||
       command.type === "SET_PLAYHEAD";
-    if (!opts?.skipHistory && this.batchDepth === 0 && !isNonTimelineUI) {
+    // D6: a command that changed ONLY `ui` state (zoom, tool, marks, layout)
+    // is not an edit. The explicit list above names the original offenders;
+    // this rule covers the class without another list to keep in sync.
+    if (
+      this.recordHistory &&
+      !opts?.skipHistory &&
+      this.batchDepth === 0 &&
+      !isNonTimelineUI &&
+      !isUiOnlyChange(this.state, next)
+    ) {
       if (command.type === "UPDATE_EFFECT" && effectBeforeParams) {
         const nextClip = next.clips?.[command.payload.clipId];
         const nextEff = nextClip?.appliedEffects?.find((e: AppliedEffect) => e.id === command.payload.effectId);
@@ -433,16 +500,37 @@ export class EngineStore {
       }
       }
 
-      this.past.push(
-        diffEntry ?? {
-          before: this.batchBefore,
-          after: this.state,
-          command: { type: "LOAD_PROJECT", payload: { project: this.state } },
-          description,
-        }
-      );
-      if (this.past.length > MAX_HISTORY) this.past.shift();
-      this.future = [];
+      // D19: the param-diff shortcut restores ONLY this effect's params. It is
+      // valid only when nothing else in the project changed during the batch;
+      // otherwise undo would silently drop the other edit.
+      if (
+        diffEntry &&
+        diffEntry.kind === "param_diff" &&
+        !onlyEffectParamsChanged(
+          this.batchBefore,
+          this.state,
+          diffEntry.clipId,
+          diffEntry.effectId,
+        )
+      ) {
+        diffEntry = null;
+      }
+
+      // D6: under native authority Rust owns the undo stack; the local one is
+      // a preview mirror and must not grow (a stale local undo could restore a
+      // project Rust has already superseded).
+      if (this.recordHistory) {
+        this.past.push(
+          diffEntry ?? {
+            before: this.batchBefore,
+            after: this.state,
+            command: { type: "LOAD_PROJECT", payload: { project: this.state } },
+            description,
+          }
+        );
+        if (this.past.length > MAX_HISTORY) this.past.shift();
+        this.future = [];
+      }
       this.batchBefore = null;
     }
     if (this.batchDepth === 0) this.batchBefore = null;
