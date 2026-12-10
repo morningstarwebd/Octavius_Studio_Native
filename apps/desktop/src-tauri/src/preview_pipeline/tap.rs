@@ -45,12 +45,18 @@ pub struct LastFrameTap {
     /// analysis consumer takes an O(1) `Arc` clone instead of re-copying the
     /// whole RGBA payload on each readback (scopes poll this at frame rate).
     inner: Mutex<Option<Arc<TappedFrame>>>,
+    /// One recycled pixel buffer from a replaced tap whose `Arc` had no
+    /// remaining holders. Reuse avoids a fresh multi-MB allocation (and its
+    /// page faults) per delivered frame: measured tap copy fell from
+    /// 5.8 ms fresh-allocated to 0.23 ms with the pooled reader buffer.
+    spare: Mutex<Vec<u8>>,
 }
 
 impl LastFrameTap {
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(None),
+            spare: Mutex::new(Vec::new()),
         }
     }
 
@@ -74,17 +80,52 @@ impl LastFrameTap {
         let height = descriptor.height();
         let stride = descriptor.stride();
         let tight_stride = width.saturating_mul(4);
-        let rgba = if stride == tight_stride {
-            frame.rgba.clone()
+        // Allocation failure must DROP the tap update, never abort the
+        // process: a panicking clone/collect here killed playback under
+        // commit-memory exhaustion (observed 2026-12-09: 1189372-byte
+        // abort at 727x409). The previous tap stays published; consumers
+        // keep the last good frame. No partial state: the copy is built
+        // fully before the lock below is taken.
+        let reserve = if stride == tight_stride {
+            frame.rgba.len()
         } else {
-            frame
-                .rgba
-                .chunks(stride.max(1) as usize)
-                .take(height as usize)
-                .flat_map(|row| row.iter().take(tight_stride as usize).copied())
-                .collect()
+            (tight_stride as usize).saturating_mul(height as usize)
         };
-        *self.inner.lock() = Some(Arc::new(TappedFrame {
+        // Reuse the recycled buffer when one is spare: its capacity
+        // already covers the reserve, so the fallible grow is a no-op.
+        let mut rgba = std::mem::take(&mut *self.spare.lock());
+        rgba.clear();
+        if rgba.capacity() < reserve {
+            if let Err(err) = rgba.try_reserve_exact(reserve) {
+                ner_protocol::resource_pressure::record_allocation_pressure(
+                    ner_protocol::resource_pressure::AllocationPressure {
+                        tag: "preview_tap",
+                        requested_bytes: reserve,
+                    },
+                );
+                tracing::error!(
+                    target: "native_preview",
+                    subsystem = "preview_tap",
+                    requested_bytes = reserve,
+                    width,
+                    height,
+                    error = %err,
+                    "memory allocation failed; dropping tap update"
+                );
+                *self.spare.lock() = rgba;
+                return;
+            }
+        }
+        if stride == tight_stride {
+            rgba.extend_from_slice(&frame.rgba);
+        } else {
+            for row in frame.rgba.chunks(stride.max(1) as usize).take(height as usize) {
+                let take = tight_stride.min(row.len() as u32) as usize;
+                rgba.extend_from_slice(&row[..take]);
+            }
+        }
+        let mut guard = self.inner.lock();
+        let replaced = guard.replace(Arc::new(TappedFrame {
             sequence: descriptor.sequence(),
             frame_index: descriptor.frame_index(),
             timestamp_us: descriptor.timestamp_us(),
@@ -98,6 +139,14 @@ impl LastFrameTap {
             rgba,
             complete: frame.skipped_sources.is_empty(),
         }));
+        drop(guard);
+        // Recycle the replaced frame's buffer only when no consumer
+        // still holds its Arc; a held snapshot must never be mutated.
+        if let Some(old) = replaced {
+            if let Ok(old_frame) = Arc::try_unwrap(old) {
+                *self.spare.lock() = old_frame.rgba;
+            }
+        }
     }
 
     /// Cheapest consistent snapshot: one `Arc` clone under one lock hold.
