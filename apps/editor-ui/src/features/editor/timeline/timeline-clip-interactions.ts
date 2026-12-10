@@ -15,6 +15,7 @@ import {
 import { setSelection, splitClip } from "../engine/commands";
 import { trackForwardSelection } from "../engine/track-forward-selection";
 import { startClipTrimDrag } from "./timeline-trim-handler";
+import { toggleLinkedSelection } from "./clip-selection";
 
 interface ClipInteractionsParams {
   activeTool: string;
@@ -116,13 +117,9 @@ export function useTimelineClipInteractions({
         const getLinkedGroup = (id: string): string[] => getLinkedClipIds(engineStore.getState(), id);
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
           const currentSelection = engineStore.getState().ui?.selection ?? [];
-          if (currentSelection.includes(clipId)) {
-            dispatch(setSelection(currentSelection.filter((id) => id !== clipId)));
-          } else {
-            const linkedIds = getLinkedGroup(clipId);
-            const newSel = [...new Set([...currentSelection, ...linkedIds])];
-            dispatch(setSelection(newSel));
-          }
+          // D23: add and toggle-off both operate on the linked group - the
+          // old toggle-off left the companion selected.
+          dispatch(setSelection(toggleLinkedSelection(currentSelection, clipId, getLinkedGroup(clipId))));
         } else {
           dispatch(setSelection(getLinkedGroup(clipId)));
         }
