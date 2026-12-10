@@ -84,6 +84,13 @@ pub(crate) fn compute_trim_edge(
         clone_with_time(&primary, TimeRange { from, to }, new_display),
     );
     let delta = new_display.to - primary.display.to;
+    // D20: a head trim keeps the tail anchored, so the tail delta is zero -
+    // the linked companion must follow the HEAD delta instead.
+    let link_delta = if matches!(edge, TrimEdge::Left) {
+        new_display.from - primary.display.from
+    } else {
+        delta
+    };
 
     if let Some(group) = &primary.link_group_id {
         for (id, other) in &project.clips {
@@ -98,7 +105,7 @@ pub(crate) fn compute_trim_edge(
             if matches!(edge, TrimEdge::Left) {
                 ofrom = clamp_trim_value(
                     TimeRange {
-                        from: other.trim.from + delta,
+                        from: other.trim.from + link_delta,
                         to: other.trim.to,
                     },
                     b.0,
@@ -110,7 +117,7 @@ pub(crate) fn compute_trim_edge(
                 oto = clamp_trim_value(
                     TimeRange {
                         from: other.trim.from,
-                        to: other.trim.to + delta,
+                        to: other.trim.to + link_delta,
                     },
                     b.0,
                     b.1,
