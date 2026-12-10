@@ -43,6 +43,13 @@ Audit date: 2026-12-08 · Repository `D:/Octavius_Studio_Native` @ `c91a09312` (
    mailbox. (Independently corroborated by PR-2.)
 4. **XP-2 (P1, known limitation)** Hardware-decoder crash (`0xC0000005` in
    `igd12dxva64.dll`) reproduced tonight; software decode is stable.
+   *Update 2026-12-08 (document 22): crash-marker demotion + software fallback
+   implemented and runtime-verified — a machine whose driver crashes once is
+   demoted automatically on the next launch. The driver defect itself remains
+   (first hardware session on an affected machine can still crash; operator
+   override `OCTAVIUS_HW_DECODE=force-sw` available).* TL-D1, TL-D4 and TL-D14
+   from this list are likewise fixed (documents 16–19); this assessment's
+   original wording is preserved above for the record.
 5. **PV-1 (P2)** Manual pause can leave the transport mirror `playing:true`, so paused
    edits do not refresh the monitor.
 6. **XP-1 (P2)** Decoder-window capacity defers requests during multi-clip playback
