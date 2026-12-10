@@ -593,7 +593,10 @@ impl RateStage {
         if off + ch > self.in_buf.len() {
             return None;
         }
-        Some(self.in_buf.iter().skip(off).take(ch).copied().collect())
+        // Direct indexing: the buffer keeps a consumed prefix between
+        // threshold drains (see drop_before), so an iterator skip would
+        // rescan up to the drain threshold on every frame.
+        Some((0..ch).map(|i| self.in_buf[off + i]).collect())
     }
 
     fn drop_before(&mut self, frame: u64) {
@@ -603,7 +606,14 @@ impl RateStage {
             return;
         }
         let drop = (((frame - buffered_start) as usize) * ch).min(self.in_buf.len());
-        self.in_buf.drain(..drop);
+        // Draining a VecDeque front is O(buffer len); doing it per frame
+        // moved ~64 KiB per output frame. Drain only once a full chunk
+        // has been consumed (or at the tail): frame_at derives the front
+        // from in_fed - len, so a logically-dropped prefix is invisible
+        // to every reader and the values are unchanged.
+        if drop >= 16_384 || drop == self.in_buf.len() {
+            self.in_buf.drain(..drop);
+        }
     }
 
     /// Next post-rate interleaved frame, exactly as the whole-buffer rate
@@ -819,6 +829,8 @@ impl ClipVoice {
         assets_dir: &Path,
         failures: &mut Vec<AudioClipFailure>,
         warnings: &mut Vec<AudioClipFailure>,
+        range_end_virtual: Option<u64>,
+        skipped_floor: &mut u64,
     ) -> Result<Option<Self>> {
         let is_video = clip.clip_type == "video";
         if clip.clip_type != "audio" && !is_video {
@@ -913,6 +925,23 @@ impl ClipVoice {
             }
         };
         let sr = mixer.target_sample_rate as f64;
+        // Post-range clip: starts at/after the export range end, so no
+        // sample (and no causal rack tail) can land inside the range.
+        // Skip the measurement decode entirely; the header-open and
+        // asset-resolution failures above still record exactly as
+        // before. The caller floors the total length by the skipped
+        // start so range slicing keeps its exact end.
+        if let Some(range_end) = range_end_virtual {
+            let ch = mixer.target_channels.max(1) as u64;
+            let stride: u64 = if ch == 1 { 1 } else { 2 };
+            let start_sample = ((clip.display.from / 1000.0) * sr) as u64;
+            if start_sample.saturating_mul(stride) >= range_end {
+                if start_sample > *skipped_floor {
+                    *skipped_floor = start_sample;
+                }
+                return Ok(None);
+            }
+        }
         let mut post_rate_len: u64 = 0;
         let mut peak_l = 0.0f32;
         let mut peak_r = 0.0f32;
@@ -1754,6 +1783,17 @@ impl AudioMixer {
         let sr = self.target_sample_rate as f64;
         let channels = self.target_channels.max(1) as usize;
         let window_frames = window_frames.max(1);
+        // Nominal (unclamped) export-range end in virtual samples — the
+        // same formula the range slice below applies, minus the
+        // total-length clamp. Voices starting at/after it cannot
+        // contribute samples to the range (see ClipVoice::new).
+        let range_end_virtual: Option<u64> = export_range.map(|(start_frame, end_frame, fps)| {
+            let fps = f64::from(fps.max(1));
+            let rate = sr.max(1.0);
+            let end_ms = (end_frame.max(start_frame.max(1)) as f64 / fps) * 1000.0;
+            (((end_ms / 1000.0) * rate) as usize * channels) as u64
+        });
+        let mut skipped_floor: u64 = 0;
 
         // ── Build voices (pre-pass per clip: frame count + measurements) ──
         struct TrackGroup {
@@ -1775,7 +1815,7 @@ impl AudioMixer {
         let mut warnings: Vec<AudioClipFailure> = Vec::new();
         for clip in &snapshot.clips {
             let Some(voice) =
-                ClipVoice::new(self, snapshot, clip, assets_dir, &mut failures, &mut warnings)?
+                ClipVoice::new(self, snapshot, clip, assets_dir, &mut failures, &mut warnings, range_end_virtual, &mut skipped_floor)?
             else {
                 continue;
             };
@@ -1871,6 +1911,11 @@ impl AudioMixer {
 
         let tail_seconds = clip_tail + track_tail;
         let total_frames = ((max_duration_secs + tail_seconds) * sr) as u64;
+        // Skipped post-range voices still bounded the old total length;
+        // floor by their starts so the range slice end is unchanged.
+        if skipped_floor > all_l_len {
+            all_l_len = skipped_floor;
+        }
         // P0-5: virtual samples per frame — mono emits the L/R mean (1 per
         // frame); stereo emits pairs. Range math below is in these units.
         let stride: u64 = if channels == 1 { 1 } else { 2 };
