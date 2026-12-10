@@ -587,7 +587,10 @@ impl VideoProvider {
 
             let data = output.stdout;
             if data.len() == expected {
-                let frame_data = data[..expected].to_vec();
+                // Move the owned buffer (no duplicate frame-sized copy; a
+                // `to_vec()` here is an infallible allocation that aborts
+                // under commit exhaustion).
+                let frame_data = data;
                 diag_capture_rgba(
                     &frame_data,
                     self.width,
@@ -647,10 +650,14 @@ impl VideoProvider {
             if tail_zone {
                 self.tail_resolves.fetch_add(1, Ordering::Relaxed);
             }
+            // Truncate in place (data already owns its allocation; a
+            // `to_vec()` copy here is an infallible frame-sized allocation).
+            let mut data = data;
+            data.truncate(expected);
             let served = VideoFrame {
                 width: self.width,
                 height: self.height,
-                data: data[..expected].to_vec(),
+                data,
                 pts_ms: target_ms,
                 synthetic: false,
             };
@@ -753,7 +760,8 @@ impl VideoProvider {
                         let served = VideoFrame {
                             width: self.width,
                             height: self.height,
-                            data: output.stdout[..expected].to_vec(),
+                            // len == expected (guard above): move, do not copy.
+                            data: output.stdout,
                             pts_ms: retry_ms,
                             synthetic: false,
                         };
@@ -819,7 +827,8 @@ impl VideoProvider {
                     return Ok(VideoFrame {
                         width: self.width,
                         height: self.height,
-                        data: output.stdout[..expected].to_vec(),
+                        // len == expected (guard above): move, do not copy.
+                        data: output.stdout,
                         pts_ms: target_ms,
                         synthetic: false,
                     });
