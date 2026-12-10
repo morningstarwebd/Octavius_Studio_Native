@@ -109,7 +109,12 @@ impl PreviewRenderProfile {
         w.u64(self.height as u64);
         w.u64(self.fps.bits());
         w.tag(self.tier_code());
-        w.u64(self.max_edge as u64);
+        // `max_edge` is intentionally NOT hashed: it is a derivation clamp
+        // used to SIZE the output, not a property of the rendered pixels.
+        // Including it split one rendered output (e.g. 1280x720 Full) into
+        // two identities (fallback max_edge=1280 vs monitor max_edge=3840),
+        // so monitor-configured sessions could never resolve artifacts
+        // baked under the fallback derivation (proven by flip-flop test).
         w.str(&self.pixel_format);
         w.str(&self.color_space);
         w.str(&self.codec_id);
@@ -237,6 +242,49 @@ mod tests {
         .unwrap();
         assert_eq!(p.width % 2, 0);
         assert_eq!(p.height % 2, 0);
+    }
+
+    #[test]
+    fn a_max_edge_change_alone_does_not_change_the_profile_hash() {
+        // The 2026-12-10 channel-A defect: fallback derivation
+        // (canvas 1920x1080 clamped by max_edge=1280) and monitor
+        // derivation (exact 1280x720 with max_edge=3840) render IDENTICAL
+        // pixels but hashed differently while max_edge was an identity
+        // input. Output properties stay hashed; the clamp must not.
+        let codec = PreviewCodecPolicy::ProxyH264 { crf: 18 };
+        let fallback = build_profile(
+            PreviewQualityTier::Full,
+            (1920, 1080),
+            30.0,
+            &codec,
+            DEFAULT_PROFILE_MAX_EDGE,
+            "test-v1",
+        )
+        .unwrap();
+        let monitor = build_profile(
+            PreviewQualityTier::Full,
+            (1280, 720),
+            30.0,
+            &codec,
+            3840,
+            "test-v1",
+        )
+        .unwrap();
+        assert_eq!((fallback.width, fallback.height), (1280, 720));
+        assert_eq!((monitor.width, monitor.height), (1280, 720));
+        assert_ne!(fallback.max_edge, monitor.max_edge);
+        assert_eq!(fallback.profile_hash(), monitor.profile_hash());
+        // A genuine output difference still changes the hash.
+        let other_size = build_profile(
+            PreviewQualityTier::Full,
+            (1920, 1080),
+            30.0,
+            &codec,
+            3840,
+            "test-v1",
+        )
+        .unwrap();
+        assert_ne!(other_size.profile_hash(), fallback.profile_hash());
     }
 
     #[test]
