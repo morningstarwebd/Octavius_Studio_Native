@@ -512,6 +512,17 @@ impl PreviewDiag {
                 .map(|v| v.to_string())
                 .unwrap_or_else(|| "none".into()),
         );
+        // MEASUREMENT ONLY: reader pull/copy averages (totals ÷ timed frames).
+        let timed = diag.timed_frames.max(1);
+        m.insert(
+            "gst.pull_wait_us_avg".into(),
+            (diag.pull_wait_us_total / timed).to_string(),
+        );
+        m.insert(
+            "gst.copy_us_avg".into(),
+            (diag.copy_us_total / timed).to_string(),
+        );
+        m.insert("gst.timed_frames".into(), diag.timed_frames.to_string());
         *self.gstreamer_stream.lock() = m;
     }
 
