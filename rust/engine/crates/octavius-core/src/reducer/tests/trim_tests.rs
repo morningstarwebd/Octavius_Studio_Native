@@ -205,6 +205,226 @@ fn trim_edge_shrinks_touching_transition_but_never_grows_it() {
     assert_eq!(transitions["T1"].duration_ms, 1000.0);
 }
 
+// ── F-01: split/trim source-time mapping (rate + reverse) ──────────────────
+
+fn sped_clip(
+    id: &str,
+    display: (f64, f64),
+    trim: (f64, f64),
+    details: serde_json::Value,
+) -> Clip {
+    let mut c = trim_clip(id, display, trim);
+    c.details = details;
+    c
+}
+
+fn split_pieces(p: &Project, prefix: &str) -> Vec<Clip> {
+    let mut v: Vec<Clip> = p
+        .clips
+        .values()
+        .filter(|c| c.name.starts_with(prefix))
+        .cloned()
+        .collect();
+    v.sort_by(|a, b| a.display.from.partial_cmp(&b.display.from).unwrap());
+    v
+}
+
+#[test]
+fn f01_split_1x_forward_unchanged() {
+    let mut p = create_empty_project("t");
+    p.clips
+        .insert("A".into(), trim_clip("A", (0.0, 10000.0), (0.0, 10000.0)));
+    assert!(crate::reducer::clips::split_clip(&mut p, "A", 4000.0));
+    let pieces = split_pieces(&p, "A");
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0].trim, TimeRange { from: 0.0, to: 4000.0 });
+    assert_eq!(pieces[1].trim, TimeRange { from: 4000.0, to: 10000.0 });
+}
+
+#[test]
+fn f01_split_2x_maps_display_delta_through_rate() {
+    let mut p = create_empty_project("t");
+    p.clips.insert(
+        "A".into(),
+        sped_clip("A", (0.0, 5000.0), (0.0, 10000.0), json!({"playbackRate": 2.0})),
+    );
+    assert!(crate::reducer::clips::split_clip(&mut p, "A", 2000.0));
+    let pieces = split_pieces(&p, "A");
+    assert_eq!(pieces[0].trim, TimeRange { from: 0.0, to: 4000.0 });
+    assert_eq!(pieces[0].display, TimeRange { from: 0.0, to: 2000.0 });
+    assert_eq!(pieces[1].trim, TimeRange { from: 4000.0, to: 10000.0 });
+    assert_eq!(pieces[1].display, TimeRange { from: 2000.0, to: 5000.0 });
+}
+
+#[test]
+fn f01_split_half_speed_maps_display_delta_through_rate() {
+    let mut p = create_empty_project("t");
+    p.clips.insert(
+        "A".into(),
+        sped_clip("A", (0.0, 10000.0), (0.0, 5000.0), json!({"playbackRate": 0.5})),
+    );
+    assert!(crate::reducer::clips::split_clip(&mut p, "A", 4000.0));
+    let pieces = split_pieces(&p, "A");
+    assert_eq!(pieces[0].trim, TimeRange { from: 0.0, to: 2000.0 });
+    assert_eq!(pieces[1].trim, TimeRange { from: 2000.0, to: 5000.0 });
+}
+
+#[test]
+fn f01_split_reverse_mirrors_boundary_inside_trim_window() {
+    let mut p = create_empty_project("t");
+    p.clips.insert(
+        "A".into(),
+        sped_clip("A", (0.0, 10000.0), (0.0, 10000.0), json!({"reverse": true})),
+    );
+    assert!(crate::reducer::clips::split_clip(&mut p, "A", 4000.0));
+    let pieces = split_pieces(&p, "A");
+    // Display head plays the source tail: first piece keeps [6000,10000],
+    // second keeps [0,6000] — both still reversed.
+    assert_eq!(pieces[0].trim, TimeRange { from: 6000.0, to: 10000.0 });
+    assert_eq!(pieces[0].display, TimeRange { from: 0.0, to: 4000.0 });
+    assert_eq!(pieces[1].trim, TimeRange { from: 0.0, to: 6000.0 });
+    assert_eq!(pieces[1].display, TimeRange { from: 4000.0, to: 10000.0 });
+}
+
+#[test]
+fn f01_split_reverse_at_2x_combines_rate_and_mirror() {
+    let mut p = create_empty_project("t");
+    p.clips.insert(
+        "A".into(),
+        sped_clip(
+            "A",
+            (0.0, 5000.0),
+            (0.0, 10000.0),
+            json!({"reverse": true, "playbackRate": 2.0}),
+        ),
+    );
+    assert!(crate::reducer::clips::split_clip(&mut p, "A", 2000.0));
+    let pieces = split_pieces(&p, "A");
+    assert_eq!(pieces[0].trim, TimeRange { from: 6000.0, to: 10000.0 });
+    assert_eq!(pieces[1].trim, TimeRange { from: 0.0, to: 6000.0 });
+}
+
+#[test]
+fn f01_split_at_exact_boundaries_is_declined() {
+    let mut p = create_empty_project("t");
+    p.clips.insert(
+        "A".into(),
+        sped_clip("A", (0.0, 5000.0), (0.0, 10000.0), json!({"playbackRate": 2.0})),
+    );
+    assert!(!crate::reducer::clips::split_clip(&mut p, "A", 0.0));
+    assert!(!crate::reducer::clips::split_clip(&mut p, "A", 5000.0));
+    assert!(p.clips.contains_key("A"), "boundary splits leave the clip intact");
+}
+
+#[test]
+fn f01_trim_right_2x_derives_display_through_rate() {
+    let mut p = create_empty_project("t");
+    p.clips.insert(
+        "A".into(),
+        sped_clip("A", (0.0, 5000.0), (0.0, 10000.0), json!({"playbackRate": 2.0})),
+    );
+    let (clips, _, _) = compute_trim_edge(
+        &p,
+        "A",
+        TrimEdge::Right,
+        TimeRange {
+            from: 0.0,
+            to: 6000.0,
+        },
+        false,
+        None,
+    );
+    assert_eq!(clips["A"].trim, TimeRange { from: 0.0, to: 6000.0 });
+    assert_eq!(clips["A"].display, TimeRange { from: 0.0, to: 3000.0 });
+}
+
+#[test]
+fn f01_trim_left_2x_head_moves_source_in_by_rate_scaled_delta() {
+    let mut p = create_empty_project("t");
+    p.clips.insert(
+        "A".into(),
+        sped_clip("A", (0.0, 5000.0), (0.0, 10000.0), json!({"playbackRate": 2.0})),
+    );
+    // Head drag +2000ms display → source in +4000 (handler contract: newTrim
+    // already carries source times; reducer derives display via rate).
+    let (clips, _, _) = compute_trim_edge(
+        &p,
+        "A",
+        TrimEdge::Left,
+        TimeRange {
+            from: 4000.0,
+            to: 10000.0,
+        },
+        false,
+        None,
+    );
+    assert_eq!(clips["A"].trim, TimeRange { from: 4000.0, to: 10000.0 });
+    assert_eq!(clips["A"].display, TimeRange { from: 2000.0, to: 5000.0 });
+}
+
+#[test]
+fn f01_trim_reverse_head_and_tail_follow_display_edges() {
+    // Head (display-left) drag on a reversed clip moves the SOURCE tail.
+    let mut p = create_empty_project("t");
+    p.clips.insert(
+        "A".into(),
+        sped_clip("A", (0.0, 10000.0), (0.0, 10000.0), json!({"reverse": true})),
+    );
+    let (clips, _, _) = compute_trim_edge(
+        &p,
+        "A",
+        TrimEdge::Left,
+        TimeRange {
+            from: 0.0,
+            to: 8000.0,
+        },
+        false,
+        None,
+    );
+    assert_eq!(clips["A"].trim, TimeRange { from: 0.0, to: 8000.0 });
+    assert_eq!(clips["A"].display, TimeRange { from: 2000.0, to: 10000.0 });
+
+    // Tail (display-right) drag on reversed moves the SOURCE head.
+    let (clips, _, _) = compute_trim_edge(
+        &p,
+        "A",
+        TrimEdge::Right,
+        TimeRange {
+            from: 2000.0,
+            to: 10000.0,
+        },
+        false,
+        None,
+    );
+    assert_eq!(clips["A"].trim, TimeRange { from: 2000.0, to: 10000.0 });
+    assert_eq!(clips["A"].display, TimeRange { from: 0.0, to: 8000.0 });
+}
+
+#[test]
+fn f01_trim_linked_partner_uses_its_own_rate() {
+    let mut p = create_empty_project("t");
+    let mut v = sped_clip("V", (0.0, 5000.0), (0.0, 10000.0), json!({"playbackRate": 2.0}));
+    v.link_group_id = Some("g1".into());
+    let mut a = sped_clip("A", (0.0, 5000.0), (0.0, 10000.0), json!({"playbackRate": 2.0}));
+    a.link_group_id = Some("g1".into());
+    p.clips.insert("V".into(), v);
+    p.clips.insert("A".into(), a);
+    let (clips, _, _) = compute_trim_edge(
+        &p,
+        "V",
+        TrimEdge::Right,
+        TimeRange {
+            from: 0.0,
+            to: 6000.0,
+        },
+        false,
+        None,
+    );
+    assert_eq!(clips["V"].display.to, 3000.0);
+    assert_eq!(clips["A"].trim.to, 6000.0, "partner source follows at its own rate");
+    assert_eq!(clips["A"].display.to, 3000.0, "partner display stays in sync");
+}
+
 #[test]
 fn trim_edge_left_reveal_never_produces_negative_display() {
     let mut p = create_empty_project("t");
