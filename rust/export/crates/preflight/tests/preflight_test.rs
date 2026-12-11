@@ -1270,14 +1270,13 @@ fn test_shape_clip_is_only_a_warning() {
 
 #[test]
 fn test_batch_bc_kinds_are_gpu_supported() {
-    // The Batch B/C + Wave 1 kinds are CPU-Implemented / GPU-supported after full shader coverage: the
-    // analyzer must report GPU unable, CPU able, and prefer CPU — the same
-    // branch job.rs uses to force `Backend::Cpu`. No silent GPU substitution.
+    // F-08-Alias: the plain alias kinds in this batch (bokeh-blur,
+    // focus-blur) are PINNED CPU-only — the generic GPU shader rendered
+    // them as identity because their donor params never reach the fx_*
+    // pack. The remaining Batch B/C kinds keep real GPU family shaders.
     let kinds = [
-        "bokeh-blur",
         "channel-blur",
         "compound-blur",
-        "focus-blur",
         "ultra-key",
         "color-key",
         "luma-key",
@@ -1291,6 +1290,7 @@ fn test_batch_bc_kinds_are_gpu_supported() {
         "vertical-flip",
         "logo-cutout",
     ];
+    let alias_kinds = ["bokeh-blur", "focus-blur"];
     let cpu = CapabilityRegistry::cpu_supported();
     let gpu = CapabilityRegistry::gpu_supported();
     for kind in kinds {
@@ -1303,8 +1303,19 @@ fn test_batch_bc_kinds_are_gpu_supported() {
             "{kind} must claim GPU support after full shader coverage"
         );
     }
+    for kind in alias_kinds {
+        assert!(cpu.is_effect_supported(kind), "{kind} must be CPU-supported");
+        assert!(
+            !gpu.is_effect_supported(kind),
+            "{kind} must NOT claim GPU support (F-08-Alias: pinned CPU-only)"
+        );
+        assert!(
+            ner_protocol::effect_backends::is_gpu_unsupported_effect(kind),
+            "{kind} must be pinned CPU-only"
+        );
+    }
     let mut snapshot = make_sample_snapshot();
-    for kind in kinds {
+    for kind in kinds.iter().chain(alias_kinds.iter()) {
         snapshot.clips[0].applied_effects.push(Effect {
             id: format!("effect-{kind}"),
             kind: kind.to_string(),
@@ -1313,10 +1324,14 @@ fn test_batch_bc_kinds_are_gpu_supported() {
         });
     }
     let report = analyze_project_requirements(&snapshot, &gpu, &cpu);
-    assert!(report.gpu_supported, "GPU must now cover every batch B/C kind");
+    assert!(!report.gpu_supported, "GPU gaps remain for the pinned aliases");
     assert!(report.cpu_supported, "CPU must also cover every kind");
-    assert_eq!(report.preferred_backend(), Some("gpu"));
-    assert!(report.gpu_unsupported.is_empty());
+    assert_eq!(report.preferred_backend(), Some("cpu"));
+    assert_eq!(report.gpu_unsupported.len(), alias_kinds.len());
+    assert!(
+        report.gpu_gaps_are_per_frame_cpu_capabilities(),
+        "alias gaps route per-frame to the CPU compositor (hybrid session)"
+    );
     assert!(report.cpu_unsupported.is_empty());
 }
 
@@ -1329,10 +1344,45 @@ fn test_wave3_stylize_kinds_are_gpu_supported() {
         "brush-strokes",
         "color-emboss",
         "roughen-edges",
-        "mosaic",
         "find-edges",
         "strobe",
-        "stroke",
+    ];
+    // F-08-Alias: plain aliases are pinned CPU-only (see effect_backends).
+    let alias_kinds = ["mosaic", "stroke"];
+    let cpu = CapabilityRegistry::cpu_supported();
+    let gpu = CapabilityRegistry::gpu_supported();
+    for kind in kinds {
+        assert!(
+            cpu.is_effect_supported(kind),
+            "{kind} must be CPU-supported"
+        );
+        assert!(
+            gpu.is_effect_supported(kind),
+            "{kind} must claim GPU support after full shader coverage"
+        );
+    }
+    for kind in alias_kinds {
+        assert!(cpu.is_effect_supported(kind), "{kind} must be CPU-supported");
+        assert!(!gpu.is_effect_supported(kind), "{kind} must NOT claim GPU support (F-08-Alias)");
+        assert!(ner_protocol::effect_backends::is_gpu_unsupported_effect(kind));
+    }
+}
+
+#[test]
+fn test_wave3_lights_kinds_are_gpu_supported() {
+    // The Wave 3 lights kinds are CPU-Implemented / GPU-supported after full shader coverage
+    // (vendor/lights.rs): same forcing contract. No silent substitution.
+    let kinds = ["lens-flare"];
+    // F-08-Alias: plain lights aliases are pinned CPU-only (donor kernels
+    // in vendor/lights.rs; the generic shader rendered them as identity).
+    let alias_kinds = [
+        "echo-glow",
+        "edge-glow",
+        "glint",
+        "light-leaks",
+        "rgb-split",
+        "volumetric-rays",
+        "wonder-glow",
     ];
     let cpu = CapabilityRegistry::cpu_supported();
     let gpu = CapabilityRegistry::gpu_supported();
@@ -1346,33 +1396,10 @@ fn test_wave3_stylize_kinds_are_gpu_supported() {
             "{kind} must claim GPU support after full shader coverage"
         );
     }
-}
-
-#[test]
-fn test_wave3_lights_kinds_are_gpu_supported() {
-    // The Wave 3 lights kinds are CPU-Implemented / GPU-supported after full shader coverage
-    // (vendor/lights.rs): same forcing contract. No silent substitution.
-    let kinds = [
-        "echo-glow",
-        "edge-glow",
-        "glint",
-        "light-leaks",
-        "rgb-split",
-        "volumetric-rays",
-        "wonder-glow",
-        "lens-flare",
-    ];
-    let cpu = CapabilityRegistry::cpu_supported();
-    let gpu = CapabilityRegistry::gpu_supported();
-    for kind in kinds {
-        assert!(
-            cpu.is_effect_supported(kind),
-            "{kind} must be CPU-supported"
-        );
-        assert!(
-            gpu.is_effect_supported(kind),
-            "{kind} must claim GPU support after full shader coverage"
-        );
+    for kind in alias_kinds {
+        assert!(cpu.is_effect_supported(kind), "{kind} must be CPU-supported");
+        assert!(!gpu.is_effect_supported(kind), "{kind} must NOT claim GPU support (F-08-Alias)");
+        assert!(ner_protocol::effect_backends::is_gpu_unsupported_effect(kind));
     }
 }
 
@@ -1384,10 +1411,11 @@ fn test_wave3_generate_perspective_kinds_are_gpu_supported() {
     let kinds = [
         "gradient",
         "four-color-gradient",
-        "long-shadow",
         "drop-shadow",
         "basic-3d",
     ];
+    // F-08-Alias: plain long-shadow is pinned CPU-only (donor shadow cast).
+    let alias_kinds = ["long-shadow"];
     let cpu = CapabilityRegistry::cpu_supported();
     let gpu = CapabilityRegistry::gpu_supported();
     for kind in kinds {
@@ -1400,6 +1428,11 @@ fn test_wave3_generate_perspective_kinds_are_gpu_supported() {
             "{kind} must claim GPU support after full shader coverage"
         );
     }
+    for kind in alias_kinds {
+        assert!(cpu.is_effect_supported(kind), "{kind} must be CPU-supported");
+        assert!(!gpu.is_effect_supported(kind), "{kind} must NOT claim GPU support (F-08-Alias)");
+        assert!(ner_protocol::effect_backends::is_gpu_unsupported_effect(kind));
+    }
 }
 
 #[test]
@@ -1408,13 +1441,13 @@ fn test_wave3_batch4_kinds_are_gpu_supported() {
     // vendor/rounded_crop.rs, vendor/clone.rs and vendor/auto_align.rs —
     // CPU-Implemented / GPU-supported after full shader coverage. No silent GPU substitution.
     let kinds = [
-        "vignette",
         "cineon-converter",
         "noise",
-        "rounded-crop",
         "clone",
         "auto-align",
     ];
+    // F-08-Alias: plain vignette/rounded-crop are pinned CPU-only.
+    let alias_kinds = ["vignette", "rounded-crop"];
     let cpu = CapabilityRegistry::cpu_supported();
     let gpu = CapabilityRegistry::gpu_supported();
     for kind in kinds {
@@ -1426,6 +1459,11 @@ fn test_wave3_batch4_kinds_are_gpu_supported() {
             gpu.is_effect_supported(kind),
             "{kind} must claim GPU support after full shader coverage"
         );
+    }
+    for kind in alias_kinds {
+        assert!(cpu.is_effect_supported(kind), "{kind} must be CPU-supported");
+        assert!(!gpu.is_effect_supported(kind), "{kind} must NOT claim GPU support (F-08-Alias)");
+        assert!(ner_protocol::effect_backends::is_gpu_unsupported_effect(kind));
     }
     // The registry round-trips every kind through EffectKind.
     for kind in kinds {
