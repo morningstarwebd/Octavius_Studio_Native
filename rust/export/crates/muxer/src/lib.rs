@@ -37,7 +37,10 @@ pub fn find_ffprobe() -> Result<String> {
 pub struct Mp4Muxer {
     width: u32,
     height: u32,
-    fps: u32,
+    /// Exact frame rate (EA-02): ffmpeg receives `num/den` (e.g. 24000/1001)
+    /// instead of a rounded integer.
+    fps_num: u32,
+    fps_den: u32,
     color_range: ColorRange,
     /// The resolved export target. Defaults to H.264/AAC in MP4, which is
     /// exactly what this type produced before the profile existed.
@@ -120,12 +123,32 @@ impl AudioSource {
 
 impl Mp4Muxer {
     pub fn new(width: u32, height: u32, fps: u32) -> Self {
+        Self::new_with_frame_rate(width, height, fps.max(1), 1)
+    }
+
+    /// Exact-rational frame rate constructor (EA-02). The pair is
+    /// canonicalized; invalid input falls back to the legacy 30/1 default
+    /// behaviour of `new(.., 0)` callers via `fps.max(1)` upstream.
+    pub fn new_with_frame_rate(width: u32, height: u32, fps_num: u32, fps_den: u32) -> Self {
+        let (fps_num, fps_den) = ner_protocol::messages::canonical_frame_rate(fps_num, fps_den);
         Self {
             width,
             height,
-            fps,
+            fps_num,
+            fps_den,
             color_range: ColorRange::Full,
             profile: default_profile(),
+        }
+    }
+
+    /// ffmpeg `-framerate`/`-r` argument for this muxer: the canonical
+    /// rational (`24000/1001`), or a plain integer when the rate is whole —
+    /// keeping integer-rate command lines byte-identical to before (EA-02).
+    pub fn fps_arg(&self) -> String {
+        if self.fps_den == 1 {
+            self.fps_num.to_string()
+        } else {
+            format!("{}/{}", self.fps_num, self.fps_den)
         }
     }
 
@@ -501,7 +524,7 @@ impl Mp4Muxer {
             .arg("-f")
             .arg("h264")
             .arg("-framerate")
-            .arg(self.fps.to_string())
+            .arg(self.fps_arg())
             .arg("-i")
             .arg(&elementary);
         if let Some(audio) = &audio_file {
@@ -628,7 +651,7 @@ impl Mp4Muxer {
             .arg("-s")
             .arg(format!("{}x{}", self.width, self.height))
             .arg("-framerate")
-            .arg(self.fps.to_string())
+            .arg(self.fps_arg())
             .arg("-i")
             .arg("pipe:0");
         // `-start_number 0` is what makes the run start at frame 0, which is
@@ -703,7 +726,7 @@ impl Mp4Muxer {
         let mut cmd = Command::new(ffmpeg_path);
         cmd.arg("-y")
             .arg("-framerate")
-            .arg(self.fps.to_string())
+            .arg(self.fps_arg())
             .arg("-start_number")
             .arg("0")
             .arg("-i")
@@ -742,7 +765,7 @@ impl Mp4Muxer {
             .arg("-s")
             .arg(format!("{}x{}", self.width, self.height))
             .arg("-framerate")
-            .arg(self.fps.to_string())
+            .arg(self.fps_arg())
             .arg("-i")
             .arg("pipe:0");
 
@@ -813,7 +836,7 @@ impl Mp4Muxer {
         let mut cmd = Command::new(ffmpeg_path);
         cmd.arg("-y")
             .arg("-framerate")
-            .arg(self.fps.to_string())
+            .arg(self.fps_arg())
             .arg("-i")
             .arg(frames_dir.join("frame_%06d.png"));
 
@@ -924,7 +947,7 @@ impl Mp4Muxer {
             .arg("-s")
             .arg(format!("{}x{}", self.width, self.height))
             .arg("-framerate")
-            .arg(self.fps.to_string())
+            .arg(self.fps_arg())
             .arg("-i")
             .arg("pipe:0");
         if let Some(audio) = &source {
@@ -1151,7 +1174,7 @@ impl Mp4Muxer {
             .arg("-s")
             .arg(format!("{}x{}", self.width, self.height))
             .arg("-framerate")
-            .arg(self.fps.to_string())
+            .arg(self.fps_arg())
             .arg("-i")
             .arg("pipe:0");
         for arg in prores_profile().video_args() {
@@ -1203,7 +1226,7 @@ impl Mp4Muxer {
         let mut cmd = Command::new(ffmpeg_path);
         cmd.arg("-y")
             .arg("-framerate")
-            .arg(self.fps.to_string())
+            .arg(self.fps_arg())
             .arg("-i")
             .arg(frames_dir.join("frame_%06d.png"));
         for arg in prores_profile().video_args() {
@@ -1261,4 +1284,24 @@ fn write_wav(path: &Path, samples: &[f32], sample_rate: u32, channels: u16) -> R
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod frame_rate_tests {
+    use super::*;
+
+    #[test]
+    fn fractional_rates_reach_ffmpeg_as_exact_rationals_ea02() {
+        assert_eq!(Mp4Muxer::new_with_frame_rate(1280, 720, 24000, 1001).fps_arg(), "24000/1001");
+        assert_eq!(Mp4Muxer::new_with_frame_rate(1280, 720, 30000, 1001).fps_arg(), "30000/1001");
+        assert_eq!(Mp4Muxer::new_with_frame_rate(1280, 720, 60000, 1001).fps_arg(), "60000/1001");
+    }
+
+    #[test]
+    fn integer_rates_keep_plain_ffmpeg_args_ea02() {
+        assert_eq!(Mp4Muxer::new_with_frame_rate(1280, 720, 24, 1).fps_arg(), "24");
+        assert_eq!(Mp4Muxer::new(1280, 720, 30).fps_arg(), "30");
+        // Unreduced pairs canonicalize before reaching ffmpeg.
+        assert_eq!(Mp4Muxer::new_with_frame_rate(1280, 720, 30000, 1000).fps_arg(), "30");
+    }
 }
