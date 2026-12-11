@@ -468,12 +468,24 @@ impl Default for SourceDecodePolicy {
 
 /// Codecs each named backend is known to decode. An unknown codec never gets
 /// implicit hardware decode; it falls back to software.
+///
+/// AV1 is deliberately absent (F-12): the only capability signals available
+/// here — this static table and the FFmpeg build's `-hwaccels` advertisement
+/// — are per-backend-name, not per-device. Executed verification on the
+/// target machine (GTX 1650 + Intel UHD Graphics, FFmpeg 8.1.2) showed all
+/// three advertised backends refusing AV1 (`cuda`: "Hardware is lacking
+/// required capabilities"; `d3d11va`: hwaccel init failure; `qsv`: MFX
+/// unsupported), while software AV1 decoded cleanly. Selecting HW there was
+/// a false "capability confirmed" that the streaming path then respawned
+/// against until its stall cap, never demoting to software. With no
+/// per-device AV1 probe available, AV1 stays software — consistent with the
+/// RGBA-transport economics above (HW measured 0.21x end-to-end anyway).
 fn hw_backend_supports_codec(backend: &str, codec: &str) -> bool {
     let codec = codec.trim().to_ascii_lowercase();
     match backend {
         "cuda" | "nvdec" | "d3d11va" | "qsv" => matches!(
             codec.as_str(),
-            "h264" | "hevc" | "av1" | "mpeg2video" | "vp9" | "vc1"
+            "h264" | "hevc" | "mpeg2video" | "vp9" | "vc1"
         ),
         "videotoolbox" => matches!(codec.as_str(), "h264" | "hevc"),
         _ => false,
@@ -585,6 +597,20 @@ mod source_decode_policy_tests {
             choose_source_decode_policy(&info("h264", 8, 640), &caps, Some("cuda")).hwaccel,
             None
         );
+    }
+
+    /// F-12: AV1 must never select hardware from build advertisement alone.
+    /// Executed target-machine probes (GTX 1650 / Intel UHD) showed cuda,
+    /// d3d11va and qsv all refusing AV1 while software decoded cleanly, so
+    /// every backend's AV1 policy is the bounded software fallback even
+    /// under an explicit override.
+    #[test]
+    fn av1_never_selects_hardware_on_advertisement_alone() {
+        for backend in ["cuda", "d3d11va", "qsv"] {
+            let caps: HashSet<String> = [backend.to_string()].into_iter().collect();
+            let p = choose_source_decode_policy(&info("av1", 8, 1920), &caps, Some(backend));
+            assert_eq!(p.hwaccel, None, "av1 must stay software for {backend}");
+        }
     }
 
     #[test]
