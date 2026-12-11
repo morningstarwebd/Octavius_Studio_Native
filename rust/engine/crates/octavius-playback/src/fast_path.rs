@@ -267,6 +267,15 @@ pub fn compile_fast_plan(
     if !state.transitions.is_empty() || state.global_grading.enabled {
         return None;
     }
+    // F-08: the generic path composites the clip over the scene background
+    // (`evaluated.background_color`); this path presents raw decoded texels.
+    // Those agree only for an opaque-black background — for any other color,
+    // an image background, or an unparseable value, an alpha-bearing source
+    // would composite over the monitor's clear color here instead of the
+    // scene background (and export). Refuse and let the generic path own it.
+    if ner_evaluation::parse_hex_color(&state.background.value) != Some([0, 0, 0, 255]) {
+        return None;
+    }
     // An adjustment-layer clip paints nothing directly, but its effects apply
     // to EVERYTHING below it (the evaluator/compositor run them against the
     // accumulated composite). This path presents raw decoded pixels, so any
@@ -642,7 +651,12 @@ mod tests {
             height: 1280,
             fps: 30.0,
             duration_ms: 10_000.0,
-            background: ner_protocol::snapshot::Background::default(),
+            // Opaque black: the only background the fast path may assume
+            // (see compile_fast_plan F-08 gate). Matches createEmptyProject.
+            background: ner_protocol::snapshot::Background {
+                bg_type: "color".to_string(),
+                value: "#000000".to_string(),
+            },
             tracks,
             clips,
             transitions: Vec::new(),
@@ -689,6 +703,30 @@ mod tests {
         out_of_range.transform.anchor_x = 1.5;
         let state = state_with(vec![out_of_range], vec![track("t1", false)]);
         assert!(compile_fast_plan(&state, 360, 640).is_none());
+    }
+
+    #[test]
+    fn non_black_backgrounds_refuse_the_fast_path_f08() {
+        // Generic preview/export composite over the scene background; the
+        // fast path presents raw texels. Any background that is not opaque
+        // black would diverge for alpha-bearing sources.
+        for value in ["#112233", "#00000080", "C:\\images\\bg.png", ""] {
+            let mut state = state_with(vec![video_clip("v1", "t1")], vec![track("t1", false)]);
+            state.background.value = value.to_string();
+            assert!(
+                compile_fast_plan(&state, 360, 640).is_none(),
+                "background {value:?} must refuse the fast path"
+            );
+        }
+        // Opaque black in either hex spelling stays eligible.
+        for value in ["#000000", "#000000FF"] {
+            let mut state = state_with(vec![video_clip("v1", "t1")], vec![track("t1", false)]);
+            state.background.value = value.to_string();
+            assert!(
+                compile_fast_plan(&state, 360, 640).is_some(),
+                "opaque black {value:?} stays eligible"
+            );
+        }
     }
 
     #[test]
