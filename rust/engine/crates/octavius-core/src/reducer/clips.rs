@@ -125,12 +125,43 @@ pub(crate) fn soft_bounds_ms(clip: &Clip) -> (f64, f64) {
 }
 
 pub(crate) fn clamp_trim_value(trim: TimeRange, lo: f64, hi: f64) -> TimeRange {
-    let to = trim.to.max(trim.from + MIN_CLIP_MS).min(hi);
-    let from = trim.from.max(lo).min(to - MIN_CLIP_MS);
+    clamp_trim_value_min(trim, lo, hi, MIN_CLIP_MS)
+}
+
+/// F-01: clamp with an explicit minimum SOURCE window. Speed-adjusted clips
+/// need `MIN_CLIP_MS * rate` of source to yield `MIN_CLIP_MS` of display.
+pub(crate) fn clamp_trim_value_min(trim: TimeRange, lo: f64, hi: f64, min_window: f64) -> TimeRange {
+    let to = trim.to.max(trim.from + min_window).min(hi);
+    let from = trim.from.max(lo).min(to - min_window);
     TimeRange {
         from,
-        to: to.max(from + MIN_CLIP_MS),
+        to: to.max(from + min_window),
     }
+}
+
+/// F-01: authoritative static source rate, mirroring evaluation's
+/// `resolve_source_time` (source_time.rs): timeRemap% × playbackRate,
+/// floored at 0.0625. Keyframed speed tracks (>1 key) are NOT represented
+/// here — split/trim of keyframed-speed clips remains a documented gap.
+pub(crate) fn clip_source_rate(clip: &Clip) -> f64 {
+    let time_remap_pct = clip
+        .details
+        .get("timeRemap")
+        .and_then(Value::as_f64)
+        .unwrap_or(100.0);
+    let playback_rate = clip
+        .details
+        .get("playbackRate")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0);
+    ((time_remap_pct / 100.0) * playback_rate.max(0.0)).max(0.0625)
+}
+
+/// F-01: reverse playback flag, same predicate as evaluation
+/// (`resolve_source_time`): details.reverse === true over a real window.
+pub(crate) fn clip_is_reversed(clip: &Clip) -> bool {
+    clip.details.get("reverse").and_then(Value::as_bool) == Some(true)
+        && clip.trim.to > clip.trim.from
 }
 
 pub(crate) fn clip_playback_rate(clip: &Clip) -> f64 {
@@ -388,16 +419,43 @@ pub(crate) fn split_clip(project: &mut Project, clip_id: &str, split_time_ms: f6
         };
         let (first_id, second_id) = piece_ids[index].clone();
         let delta = split_time_ms - original.display.from;
+        // F-01: the split boundary is a SOURCE time. Timeline deltas map
+        // through the clip's rate, mirrored inside the trim window when
+        // reversed — the inverse of resolve_source_time (source_time.rs).
+        // Keyframe partitioning below stays in display-local time (delta).
+        let src_delta = delta * clip_source_rate(&original);
+        let (first_trim, second_trim) = if clip_is_reversed(&original) {
+            let boundary = original.trim.to - src_delta;
+            (
+                TimeRange {
+                    from: boundary,
+                    to: original.trim.to,
+                },
+                TimeRange {
+                    from: original.trim.from,
+                    to: boundary,
+                },
+            )
+        } else {
+            let boundary = original.trim.from + src_delta;
+            (
+                TimeRange {
+                    from: original.trim.from,
+                    to: boundary,
+                },
+                TimeRange {
+                    from: boundary,
+                    to: original.trim.to,
+                },
+            )
+        };
         let first = Clip {
             id: first_id.clone(),
             display: TimeRange {
                 from: original.display.from,
                 to: split_time_ms,
             },
-            trim: TimeRange {
-                from: original.trim.from,
-                to: original.trim.from + delta,
-            },
+            trim: first_trim,
             name: format!("{} (1)", original.name),
             link_group_id: left_group.clone().or(original.link_group_id.clone()),
             ..original.clone()
@@ -408,10 +466,7 @@ pub(crate) fn split_clip(project: &mut Project, clip_id: &str, split_time_ms: f6
                 from: split_time_ms,
                 to: original.display.to,
             },
-            trim: TimeRange {
-                from: original.trim.from + delta,
-                to: original.trim.to,
-            },
+            trim: second_trim,
             name: format!("{} (2)", original.name),
             link_group_id: right_group.clone().or(original.link_group_id),
             ..original
