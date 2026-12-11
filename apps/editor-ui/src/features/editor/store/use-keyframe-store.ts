@@ -41,6 +41,7 @@ import { engineStore } from "../engine";
 import { setKeyframeTrack, removeKeyframeTrack, removeKeyframeTracks, clearKeyframesForClip } from "../engine/commands";
 import { nativeContentRouter } from "../bridge/native-content-driver";
 import { createGestureBatch } from "../bridge/native-gesture-batch";
+import { isNativeShell } from "../bridge/native-event-bridge";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import { isNativeAuthority } from "../bridge/native-authority";
 import { syncAudioClipKeyframes } from "../bridge/audio-param-sync";
@@ -233,17 +234,49 @@ function trackKey(track: KeyframeTrack | undefined, id: string) {
 }
 
 /**
+ * EA-05 recovery for a failed per-key native leg: put the pre-op track back
+ * — but ONLY when the singleton still holds exactly the track this op
+ * installed. The identity check is the rapid-edit guard: a newer op on the
+ * same track replaces the object, so a late failure from an older op can
+ * never overwrite a newer (possibly successful) edit. If the newer op also
+ * failed, its own recovery restores this op's `applied` track first, and
+ * this op's check then passes and restores its own `previous` — the chain
+ * unwinds in order. Runs at most once per failed op: promise settlement
+ * handlers are mutually exclusive.
+ */
+function rollbackKeyframeTrack(
+  clipId: string,
+  property: PropertyId,
+  restore: { previous: KeyframeTrack; applied: KeyframeTrack } | undefined,
+): void {
+  if (!restore) return;
+  if (_keyframesByClip[clipId]?.[property] !== restore.applied) return;
+  _keyframesByClip = {
+    ..._keyframesByClip,
+    [clipId]: { ..._keyframesByClip[clipId], [property]: restore.previous },
+  };
+  emitChange();
+  syncToEngine(clipId, property, true);
+}
+
+/**
  * Mirror one per-key edit natively (plan V2 Phase 5). The local leg already
  * ran via syncToEngine; this is the fire-and-forget native leg over the
  * matching octavius_keyframe_* endpoint. Whole-track ops (handles, presets,
  * enable/disable, clip removal) have no per-key native counterpart and ride
  * SET_KEYFRAME_TRACK-family commands through the dispatch facade instead.
+ *
+ * EA-05: every outcome is handled. `true` keeps the optimistic edit;
+ * `false` (declined) and in-shell `null` (not sent) roll the track back via
+ * `restore`; a rejection reports and rolls back the same way. Off-shell
+ * `null` is the web build's local-only contract and is ignored.
  */
 function mirrorKeyframeOp(
   leg: "add" | "remove" | "move" | "update",
   clipId: string,
   property: PropertyId,
   key?: { id: string; time: number; value: KeyValue; interpolation: InterpolationType },
+  restore?: { previous: KeyframeTrack; applied: KeyframeTrack },
 ) {
   const base = { clipId, property: property as string };
   const pending = (() => {
@@ -273,7 +306,23 @@ function mirrorKeyframeOp(
         });
     }
   })();
-  if (pending) void pending.catch(reportMirrorError(`keyframe-${leg}`));
+  if (!pending) return;
+  void pending.then(
+    (result) => {
+      if (result === true) return;
+      if (result === null && !isNativeShell()) return; // web local-only
+      reportMirrorError(`keyframe-${leg}`)(
+        new Error(
+          `native keyframe-${leg} ${result === false ? "declined" : "did not apply"} (${clipId}.${property})`,
+        ),
+      );
+      rollbackKeyframeTrack(clipId, property, restore);
+    },
+    (error: unknown) => {
+      reportMirrorError(`keyframe-${leg}`)(error);
+      rollbackKeyframeTrack(clipId, property, restore);
+    },
+  );
 }
 
 /** Dispatch the updated track to the engine store (immediate, no closure issues) */
@@ -551,7 +600,7 @@ export function useKeyframeStore() {
         time: created.time,
         value: created.value,
         interpolation: created.interpolation,
-      });
+      }, { previous: track, applied: updated });
     }
   }, []);
 
@@ -576,7 +625,7 @@ export function useKeyframeStore() {
       time: 0,
       value: 0,
       interpolation: "linear",
-    });
+    }, { previous: track, applied: updated });
   }, []);
 
   const moveKeyframe = useCallback((
@@ -603,7 +652,7 @@ export function useKeyframeStore() {
         time: moved.time,
         value: moved.value,
         interpolation: moved.interpolation,
-      });
+      }, { previous: track, applied: updated });
     }
   }, []);
 
@@ -631,7 +680,7 @@ export function useKeyframeStore() {
         time: edited.time,
         value: edited.value,
         interpolation: edited.interpolation,
-      });
+      }, { previous: track, applied: updated });
     }
   }, []);
 
@@ -659,7 +708,7 @@ export function useKeyframeStore() {
         time: edited.time,
         value: edited.value,
         interpolation: edited.interpolation,
-      });
+      }, { previous: track, applied: updated });
     }
   }, []);
 
