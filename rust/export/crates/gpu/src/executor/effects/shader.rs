@@ -880,23 +880,11 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
             | "fi-light-leaks-fx"
             | "fi-volumetric-rays-fx"
             | "fi-wonder-glow-fx"
-            // Plain aliases of the same CSS-FX kernel (Phase 1).
-            | "edge-glow"
-            | "wonder-glow"
-            | "bokeh-blur"
-            | "focus-blur"
-            | "glint"
-            | "light-leaks"
-            | "rgb-split"
-            | "volumetric-rays"
-            | "echo-glow"
-            | "camera-shake"
-            | "long-shadow"
-            | "mosaic"
-            | "stroke"
-            | "rounded-crop"
-            | "vignette"
-            | "alpha-glow" => {
+            // F-08-Alias: plain alias kinds are NOT routed here anymore —
+            // their donor parameters never reach the fx_* pack, so this
+            // body rendered them as identity. They are pinned CPU-only in
+            // ner_protocol::effect_backends and routed per frame instead.
+            => {
                 r"
     let tex = vec2<f32>(textureDimensions(input_texture));
     var uv = input.uv;
