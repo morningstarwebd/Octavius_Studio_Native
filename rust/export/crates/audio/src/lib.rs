@@ -816,6 +816,9 @@ struct ClipVoice {
     ranges: Vec<RangeVoice>,
     volume_auto: Option<crate::automation::ParamAutomation>,
     static_volume: f64,
+    /// F-08: static clip pan from details.pan (preview applies it via
+    /// `apply_pan` after volume; export must match — see set_clip_pan).
+    pan: f64,
     fade_in_ms: f64,
     fade_out_ms: f64,
     clip_id: String,
@@ -1062,6 +1065,11 @@ impl ClipVoice {
             .get("volume")
             .and_then(|v| v.as_f64())
             .unwrap_or(1.0);
+        let pan: f64 = clip
+            .details
+            .get("pan")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
         let fade_in_ms = clip
             .details
             .get("fadeInMs")
@@ -1102,6 +1110,7 @@ impl ClipVoice {
             ranges,
             volume_auto,
             static_volume,
+            pan,
             fade_in_ms,
             fade_out_ms,
             clip_id: clip.id.clone(),
@@ -1218,6 +1227,9 @@ impl ClipVoice {
             self.volume_auto.as_ref(),
             sr,
         );
+        // F-08: static clip pan, same placement as preview (after volume,
+        // before fades). No-op at center.
+        rack::automation_helpers::apply_pan(&mut l, &mut r, self.pan);
         if self.fade_in_ms > 0.0 || self.fade_out_ms > 0.0 {
             rack::automation_helpers::apply_fades_block(
                 &mut l,
@@ -1532,6 +1544,13 @@ impl AudioMixer {
                                 self.target_sample_rate as f64,
                             );
 
+                            // F-08: static clip pan from details.pan — preview
+                            // applies it after volume (audio_session render_clip);
+                            // export previously ignored it entirely.
+                            if let Some(pan) = clip.details.get("pan").and_then(|v| v.as_f64()) {
+                                rack::automation_helpers::apply_pan(&mut l, &mut r, pan);
+                            }
+
                             // 7. Bound contribution to the timeline window.
                             let source_duration_secs =
                                 (clip.trim.to - clip.trim.from) / 1000.0 / static_effective;
@@ -1775,7 +1794,7 @@ impl AudioMixer {
         &self,
         snapshot: &ExportSnapshot,
         assets_dir: &Path,
-        export_range: Option<(u64, u64, u32)>,
+        export_range: Option<(u64, u64, u32, u32)>,
         window_frames: usize,
         cancel: &dyn Fn() -> bool,
         on_window: &mut dyn FnMut(&[f32]) -> Result<()>,
@@ -1787,11 +1806,14 @@ impl AudioMixer {
         // same formula the range slice below applies, minus the
         // total-length clamp. Voices starting at/after it cannot
         // contribute samples to the range (see ClipVoice::new).
-        let range_end_virtual: Option<u64> = export_range.map(|(start_frame, end_frame, fps)| {
-            let fps = f64::from(fps.max(1));
-            let rate = sr.max(1.0);
-            let end_ms = (end_frame.max(start_frame.max(1)) as f64 / fps) * 1000.0;
-            (((end_ms / 1000.0) * rate) as usize * channels) as u64
+        let rate_hz = self.target_sample_rate.max(1) as u64;
+        let range_end_virtual: Option<u64> = export_range.map(|(start_frame, end_frame, fps_num, fps_den)| {
+            // EA-02: exact integer sample math — frames * den * rate / num.
+            let num = u64::from(fps_num.max(1));
+            let den = u64::from(fps_den.max(1));
+            let end = end_frame.max(start_frame.max(1));
+            ((end as u128 * den as u128 * rate_hz as u128 / num as u128) as u64)
+                .saturating_mul(channels as u64)
         });
         let mut skipped_floor: u64 = 0;
 
@@ -1923,16 +1945,20 @@ impl AudioMixer {
             .saturating_mul(channels as u64)
             .max(all_l_len.saturating_mul(stride));
         let (range_start, range_end) = match export_range {
-            Some((start_frame, end_frame, fps)) => {
-                let fps = f64::from(fps.max(1));
-                let rate = sr.max(1.0);
+            Some((start_frame, end_frame, fps_num, fps_den)) => {
+                // EA-02: exact integer sample math (floor semantics match the
+                // previous float truncation at integer rates).
+                let num = u64::from(fps_num.max(1)) as u128;
+                let den = u64::from(fps_den.max(1)) as u128;
+                let rate = rate_hz as u128;
+                let ch = channels as u128;
                 let s = if start_frame > 0 {
-                    ((start_frame as f64 / fps) * rate) as usize * channels
+                    ((start_frame as u128 * den * rate / num) * ch) as usize
                 } else {
                     0
                 };
-                let end_ms = (end_frame.max(start_frame.max(1)) as f64 / fps) * 1000.0;
-                let e = (((end_ms / 1000.0) * rate) as usize * channels).min(total_virtual as usize);
+                let end = end_frame.max(start_frame.max(1));
+                let e = (((end as u128 * den * rate / num) * ch) as usize).min(total_virtual as usize);
                 let s = s.min(e);
                 (s as u64, e as u64)
             }
@@ -3465,7 +3491,7 @@ mod tests {
             .render_audio_streaming(
                 &snapshot,
                 &dir,
-                Some((sf, ef, fps)),
+                Some((sf, ef, fps, 1)),
                 4096,
                 &|| false,
                 &mut |chunk: &[f32]| {
@@ -3481,5 +3507,80 @@ mod tests {
             &streamed,
             &reference.samples[start_idx.min(end_idx)..end_idx],
         );
+    }
+
+    /// F-08: export must apply static clip pan (details.pan) exactly like
+    /// preview (`audio_session::render_clip` → `apply_pan` after volume).
+    /// Constant-power law: pan −1 ⇒ L×1/R×0, pan +1 ⇒ L×0/R×1, pan 0 ⇒ identity.
+    #[test]
+    fn export_applies_clip_pan_like_preview_f08() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-pan-f08");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone.wav");
+        write_sine_wav(&wav);
+        let src = wav.to_string_lossy().into_owned();
+        let mixer = AudioMixer::new(48000, 2);
+        let render = |pan: Option<f64>| {
+            let mut snap = mix_snapshot_with_src(&src);
+            if let Some(p) = pan {
+                snap.clips[0]
+                    .details
+                    .insert("pan".into(), serde_json::json!(p));
+            }
+            mixer.render_audio(&snap, &dir).expect("render")
+        };
+        let chan_peak = |mixed: &MixedAudio, ch: usize| -> f32 {
+            mixed
+                .samples
+                .iter()
+                .skip(ch)
+                .step_by(2)
+                .fold(0.0f32, |m, s| m.max(s.abs()))
+        };
+        let center = render(None);
+        let cl = chan_peak(&center, 0);
+        let cr = chan_peak(&center, 1);
+        assert!(cl > 0.1 && cr > 0.1, "center render audible both channels");
+
+        let left = render(Some(-1.0));
+        assert!(chan_peak(&left, 1) < 1e-6, "hard-left pan silences R in export");
+        assert!(
+            (chan_peak(&left, 0) - cl).abs() < cl * 0.02 + 1e-6,
+            "hard-left keeps L at unity"
+        );
+
+        let right = render(Some(1.0));
+        assert!(chan_peak(&right, 0) < 1e-6, "hard-right pan silences L in export");
+        assert!(
+            (chan_peak(&right, 1) - cr).abs() < cr * 0.02 + 1e-6,
+            "hard-right keeps R at unity"
+        );
+
+        // Streaming path (ClipVoice) must pan identically.
+        let mut snap = mix_snapshot_with_src(&src);
+        snap.clips[0]
+            .details
+            .insert("pan".into(), serde_json::json!(-1.0));
+        let mut streamed: Vec<f32> = Vec::new();
+        mixer
+            .render_audio_streaming(
+                &snap,
+                &dir,
+                None,
+                4096,
+                &|| false,
+                &mut |chunk: &[f32]| {
+                    streamed.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .expect("streaming render");
+        let streamed_peak_r = streamed
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(streamed_peak_r < 1e-6, "streaming export path pans too");
     }
 }
