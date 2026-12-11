@@ -1,14 +1,91 @@
 param(
     [string]$Configuration = "release",
-    [string]$Version = "0.2.0"
+    [string]$Version = "0.2.0",
+    # F-04: explicit ZIP-only mode. Without this switch a release MUST
+    # produce both the portable ZIP (with FFmpeg/FFprobe bundled) and the
+    # MSI; missing tools fail the build instead of silently downgrading.
+    [switch]$SkipMsi
 )
 
 $ErrorActionPreference = "Stop"
+
+# ── F-04 helpers (unit-testable via dot-sourcing; see build-release.Tests.ps1) ──
+
+function Assert-RequiredFile {
+    param([string]$Path, [string]$Label)
+    if (-not (Test-Path $Path)) { throw "required artifact missing: $Label ($Path)" }
+    if ((Get-Item $Path).Length -eq 0) { throw "required artifact is empty: $Label ($Path)" }
+}
+
+function Resolve-RequiredCommand {
+    param([string]$Name, [string]$Label)
+    $cmd = Get-Command $Name -ErrorAction SilentlyContinue
+    if (-not $cmd) {
+        throw "required release tool not found on PATH: $Name ($Label). Install it or add its directory to PATH, then rerun."
+    }
+    return $cmd.Source
+}
+
+function Assert-WixTools {
+    param($Candle, $Light)
+    if (-not $Candle -or -not $Light) {
+        throw "WiX v3 (candle.exe/light.exe) is required for the MSI release artifact but was not found on PATH. Install WiX Toolset v3.11+ or pass -SkipMsi for an explicit ZIP-only release."
+    }
+}
+
+function Get-ReleaseMode {
+    param([switch]$SkipMsi)
+    if ($SkipMsi) { return "ZIP-only (MSI skipped by explicit -SkipMsi)" }
+    return "full (ZIP + MSI)"
+}
+
+function Assert-ZipContains {
+    param([string]$ZipPath, [string[]]$Entries)
+    Assert-RequiredFile $ZipPath "release ZIP"
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $names = @($zip.Entries | ForEach-Object { $_.FullName })
+        foreach ($entry in $Entries) {
+            if ($names -notcontains $entry) {
+                throw "release ZIP $ZipPath is missing required entry '$entry' (contains: $($names -join ', '))"
+            }
+        }
+    } finally {
+        $zip.Dispose()
+    }
+}
+
+function Invoke-ReleaseBuild {
+    param(
+        [string]$Configuration = "release",
+        [string]$Version = "0.2.0",
+        [switch]$SkipMsi
+    )
+
 $Root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $OutDir = Join-Path $Root "dist"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 Write-Host "=== Octavius Studio Native - Release Build $Version ($Configuration) ===" -ForegroundColor Cyan
+Write-Host "Release mode: $(Get-ReleaseMode -SkipMsi:$SkipMsi)" -ForegroundColor Cyan
+
+# 0. F-04 preflight: mandatory tools resolve BEFORE the expensive Cargo build,
+# so a missing dependency fails fast and clearly instead of warning through.
+Write-Host "[0/6] Preflight: resolving required release tools..." -ForegroundColor Yellow
+$Ffmpeg  = Resolve-RequiredCommand "ffmpeg"  "FFmpeg is bundled in every release ZIP/MSI"
+$Ffprobe = Resolve-RequiredCommand "ffprobe" "FFprobe is bundled in every release ZIP/MSI"
+Write-Host "  Found ffmpeg:  $Ffmpeg"
+Write-Host "  Found ffprobe: $Ffprobe"
+if (-not $SkipMsi) {
+    Assert-WixTools (Get-Command candle.exe -ErrorAction SilentlyContinue) (Get-Command light.exe -ErrorAction SilentlyContinue)
+    # PRG-04: heat harvests the full staged runtime (DLLs, gstreamer-runtime\,
+    # browser\) into the MSI; without it the installed app cannot launch.
+    if (-not (Get-Command heat.exe -ErrorAction SilentlyContinue)) {
+        throw "WiX heat.exe is required to harvest runtime dependencies into the MSI but was not found on PATH."
+    }
+    Write-Host "  Found WiX v3: candle.exe + light.exe + heat.exe"
+}
 
 # 1. Build desktop binary. The Cargo manifest lives in src-tauri and the bin
 # target is octavius-tauri-shell (the shipped file is renamed on staging).
@@ -26,22 +103,16 @@ if ($Configuration -eq "release") {
 } else {
     cargo build --manifest-path $Manifest --bin octavius-tauri-shell
 }
+if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
 $Exe = Join-Path $TargetDir "$ProfileDir\octavius-tauri-shell.exe"
 if (-not (Test-Path $Exe)) { throw "Build failed - $Exe not found" }
 Copy-Item $Exe -Destination (Join-Path $OutDir "OctaviusStudio.exe") -Force
 Write-Host "  OK: $Exe -> dist\OctaviusStudio.exe" -ForegroundColor Green
 
-# 2. Locate or stage FFmpeg
+# 2. Stage FFmpeg/FFprobe (resolved and required in preflight step 0).
 Write-Host "[2/6] Staging FFmpeg..." -ForegroundColor Yellow
-$Ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
-$Ffprobe = (Get-Command ffprobe -ErrorAction SilentlyContinue).Source
-if (-not $Ffmpeg -or -not $Ffprobe) {
-    Write-Host "  WARNING: ffmpeg/ffprobe not on PATH - ZIP/MSI will NOT bundle them." -ForegroundColor Yellow
-    Write-Host "  A clean machine then needs ffmpeg.exe/ffprobe.exe next to OctaviusStudio.exe." -ForegroundColor Yellow
-} else {
-    Write-Host "  Found ffmpeg:  $Ffmpeg"
-    Write-Host "  Found ffprobe: $Ffprobe"
-}
+Assert-RequiredFile $Ffmpeg "ffmpeg executable"
+Assert-RequiredFile $Ffprobe "ffprobe executable"
 
 # 2b. Stage the GStreamer runtime. It is MANDATORY: GStreamer is the only
 # video decoder in the program-monitor preview path and there is no FFmpeg
@@ -82,9 +153,12 @@ Write-Host "[3/6] Creating portable ZIP..." -ForegroundColor Yellow
 $StageDir = Join-Path $OutDir "OctaviusStudio-$Version-windows-x64"
 if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
-Copy-Item $Exe -Destination $StageDir
-if ($Ffmpeg)  { Copy-Item $Ffmpeg  -Destination $StageDir }
-if ($Ffprobe) { Copy-Item $Ffprobe -Destination $StageDir }
+Copy-Item $Exe -Destination (Join-Path $StageDir "OctaviusStudio.exe")
+Copy-Item $Ffmpeg  -Destination $StageDir
+Copy-Item $Ffprobe -Destination $StageDir
+Assert-RequiredFile (Join-Path $StageDir "OctaviusStudio.exe") "staged application executable"
+Assert-RequiredFile (Join-Path $StageDir (Split-Path $Ffmpeg -Leaf)) "staged ffmpeg executable"
+Assert-RequiredFile (Join-Path $StageDir (Split-Path $Ffprobe -Leaf)) "staged ffprobe executable"
 $GstStage = Join-Path $TauriDir "gstreamer-runtime"
 if (-not (Test-Path (Join-Path $GstStage 'bin\gstreamer-1.0-0.dll'))) {
     throw "staged GStreamer runtime missing before ZIP packaging: $GstStage"
@@ -132,29 +206,49 @@ Write-Host "  OK: browser runtime $($Manifest.browser.product) $($Manifest.brows
 $ZipPath = Join-Path $OutDir "OctaviusStudio-$Version-windows-x64.zip"
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
 Compress-Archive -Path "$StageDir\*" -DestinationPath $ZipPath -Force
+if ($LASTEXITCODE -ne 0) { throw "ZIP creation failed ($LASTEXITCODE): $ZipPath" }
+# F-04 post-packaging validation: prove the shipped ZIP actually contains the
+# executable and both bundled media tools — staging intent is not evidence.
+Assert-ZipContains $ZipPath @(
+    "OctaviusStudio.exe",
+    (Split-Path $Ffmpeg -Leaf),
+    (Split-Path $Ffprobe -Leaf)
+)
 Write-Host "  OK: $ZipPath" -ForegroundColor Green
 
-# 4. MSI (requires WiX v3 candle/light)
+# 4. MSI (requires WiX v3 candle/light). F-04: the MSI is a mandatory release
+# artifact unless the caller explicitly passes -SkipMsi. Missing WiX fails
+# the release in preflight; it never silently downgrades to ZIP-only here.
 Write-Host "[4/6] Building MSI (requires WiX v3)..." -ForegroundColor Yellow
 $WixProduct = Join-Path $Root "packaging\wix\Product.wxs"
 $MsiPath = Join-Path $OutDir "OctaviusStudio-$Version-windows-x64.msi"
-$candle = (Get-Command candle.exe -ErrorAction SilentlyContinue)
-$light  = (Get-Command light.exe  -ErrorAction SilentlyContinue)
-if ($candle -and $light -and $Ffmpeg -and $Ffprobe) {
+if ($SkipMsi) {
+    Write-Host "  SKIP (explicit -SkipMsi): ZIP-only release, no MSI will be produced." -ForegroundColor Yellow
+} else {
+    $candle = (Get-Command candle.exe -ErrorAction SilentlyContinue)
+    $light  = (Get-Command light.exe  -ErrorAction SilentlyContinue)
+    $heat   = (Get-Command heat.exe -ErrorAction SilentlyContinue)
+    Assert-WixTools $candle $light
+    if (-not $heat) { throw "WiX heat.exe is required to harvest runtime dependencies into the MSI but was not found on PATH." }
     if (Test-Path $MsiPath) { Remove-Item -Force $MsiPath }
     $WixOut = Join-Path $OutDir "wixobj"
     New-Item -ItemType Directory -Force -Path $WixOut | Out-Null
-    & $candle.Source $WixProduct -o (Join-Path $WixOut "Product.wixobj") `
+    # PRG-04: harvest the complete staged runtime layout (co-located DLLs,
+    # gstreamer-runtime\, browser\) into PackageFiles. The XSL filter drops
+    # the three files Product.wxs declares explicitly (no duplicates).
+    $HarvestWxs = Join-Path $WixOut "Harvest.wxs"
+    & $heat.Source dir $StageDir -out $HarvestWxs -cg PackageFiles -dr INSTALLFOLDER `
+        -srd -sreg -ag -var var.SourceDir -nologo `
+        -t (Join-Path $Root "packaging\wix\harvest-filter.xsl")
+    if ($LASTEXITCODE -ne 0) { throw "heat.exe harvest failed ($LASTEXITCODE)" }
+    & $candle.Source $WixProduct $HarvestWxs -o "$WixOut\" `
         "-dSourceDir=$StageDir" "-dProductVersion=$Version"
     if ($LASTEXITCODE -ne 0) { throw "candle.exe failed ($LASTEXITCODE)" }
-    & $light.Source (Join-Path $WixOut "Product.wixobj") -o $MsiPath -ext WixUIExtension -cultures:en-us `
+    & $light.Source (Join-Path $WixOut "Product.wixobj") (Join-Path $WixOut "Harvest.wixobj") -o $MsiPath -ext WixUIExtension -cultures:en-us `
         -sice:ICE08 2> $null
     if ($LASTEXITCODE -ne 0) { throw "light.exe failed ($LASTEXITCODE)" }
+    Assert-RequiredFile $MsiPath "MSI artifact"
     Write-Host "  OK: $MsiPath" -ForegroundColor Green
-} elseif (-not ($candle -and $light)) {
-    Write-Host "  SKIP: WiX v3 (candle/light) not on PATH - install WiX Toolset v3.11+ to build MSI. ZIP still valid." -ForegroundColor Yellow
-} else {
-    Write-Host "  SKIP: ffmpeg/ffprobe missing - MSI requires them staged. ZIP still valid." -ForegroundColor Yellow
 }
 
 # 5. Version info & checksums
@@ -162,17 +256,20 @@ Write-Host "[5/6] Writing version info + SHA256SUMS..." -ForegroundColor Yellow
 $Commit = (git -C $Root rev-parse --short HEAD 2>$null); if (-not $Commit) { $Commit = "unknown" }
 $ExeHash    = (Get-FileHash $Exe -Algorithm SHA256).Hash
 $ZipHash    = (Get-FileHash $ZipPath -Algorithm SHA256).Hash
-$FfmpegHash = if ($Ffmpeg)  { (Get-FileHash $Ffmpeg  -Algorithm SHA256).Hash } else { "(absent)" }
-$FfprobeHash= if ($Ffprobe) { (Get-FileHash $Ffprobe -Algorithm SHA256).Hash } else { "(absent)" }
+$FfmpegHash = (Get-FileHash $Ffmpeg  -Algorithm SHA256).Hash
+$FfprobeHash= (Get-FileHash $Ffprobe -Algorithm SHA256).Hash
+$MsiStatus  = if ($SkipMsi) { "(skipped by explicit -SkipMsi)" } else { (Get-FileHash $MsiPath -Algorithm SHA256).Hash }
 
 @"
 Octavius Studio Native $Version
 Build:    $Configuration
+Mode:     $(Get-ReleaseMode -SkipMsi:$SkipMsi)
 Date:     $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")
 Commit:   $Commit
-Exe:      $(Split-Path $Exe -Leaf)
+Exe:      OctaviusStudio.exe
 Exe SHA256:      $ExeHash
 ZIP SHA256:      $ZipHash
+MSI SHA256:      $MsiStatus
 FFmpeg SHA256:   $FfmpegHash
 FFprobe SHA256:  $FfprobeHash
 "@ | Set-Content (Join-Path $OutDir "VERSION.txt") -Encoding UTF8
@@ -181,12 +278,36 @@ FFprobe SHA256:  $FfprobeHash
 $s = @()
 $s += "$ExeHash     OctaviusStudio.exe"
 $s += "$ZipHash     $(Split-Path $ZipPath -Leaf)"
-if ($Ffmpeg)  { $s += "$FfmpegHash     ffmpeg.exe" }
-if ($Ffprobe) { $s += "$FfprobeHash     ffprobe.exe" }
-if (Test-Path $MsiPath) { $s += "$((Get-FileHash $MsiPath -Algorithm SHA256).Hash)     $(Split-Path $MsiPath -Leaf)" }
+$s += "$FfmpegHash     ffmpeg.exe"
+$s += "$FfprobeHash     ffprobe.exe"
+if (-not $SkipMsi) { $s += "$MsiStatus     $(Split-Path $MsiPath -Leaf)" }
 $s | Set-Content (Join-Path $OutDir "SHA256SUMS.txt") -Encoding UTF8
 Write-Host "  OK: VERSION.txt + SHA256SUMS.txt" -ForegroundColor Green
 
-# 6. Summary
-Write-Host "[6/6] Artifacts in $OutDir" -ForegroundColor Cyan
+# 6. Final validation + summary (F-04: artifacts are proven, not assumed).
+Write-Host "[6/6] Validating artifacts in $OutDir" -ForegroundColor Cyan
+Assert-RequiredFile (Join-Path $OutDir "OctaviusStudio.exe") "portable executable"
+Assert-RequiredFile $ZipPath "release ZIP"
+Assert-ZipContains $ZipPath @(
+    "OctaviusStudio.exe",
+    (Split-Path $Ffmpeg -Leaf),
+    (Split-Path $Ffprobe -Leaf)
+)
+if (-not $SkipMsi) { Assert-RequiredFile $MsiPath "MSI artifact" }
+Write-Host "  ZIP artifact: $ZipPath ($((Get-Item $ZipPath).Length) bytes)" -ForegroundColor Green
+if ($SkipMsi) {
+    Write-Host "  MSI artifact: SKIPPED by explicit -SkipMsi (ZIP-only release)" -ForegroundColor Yellow
+} else {
+    Write-Host "  MSI artifact: $MsiPath ($((Get-Item $MsiPath).Length) bytes)" -ForegroundColor Green
+}
+Write-Host "  ffmpeg bundled from: $Ffmpeg"
+Write-Host "  ffprobe bundled from: $Ffprobe"
 Get-ChildItem $OutDir | Where-Object { -not $_.PSIsContainer } | Format-Table Name, Length, LastWriteTime -AutoSize
+Write-Host "=== Release complete: $(Get-ReleaseMode -SkipMsi:$SkipMsi) ===" -ForegroundColor Green
+}
+
+# Entry point: dot-sourcing defines the helpers without running a release
+# (used by build-release.Tests.ps1); direct execution runs the build.
+if ($MyInvocation.InvocationName -ne '.') {
+    Invoke-ReleaseBuild -Configuration $Configuration -Version $Version -SkipMsi:$SkipMsi
+}
