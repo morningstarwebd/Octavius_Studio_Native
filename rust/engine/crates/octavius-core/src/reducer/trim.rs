@@ -25,32 +25,46 @@ pub(crate) fn compute_trim_edge(
         _ => soft_bounds_ms(&primary),
     };
     let anchor_left = matches!(edge, TrimEdge::Right);
-    let mut from;
-    let mut to;
-    if matches!(edge, TrimEdge::Left) {
-        from = clamp_trim_value(
-            TimeRange {
-                from: new_trim.from,
-                to: primary.trim.to,
-            },
-            bounds.0,
-            bounds.1,
+    // F-01: `edge` is the DISPLAY edge dragged; the moved SOURCE edge follows
+    // direction — reversed playback swaps them (display head = source tail).
+    // Display duration derives from the source window through the rate, the
+    // inverse of resolve_source_time (source_time.rs). At 1x forward every
+    // value below reduces to the previous behaviour.
+    let rate = clip_source_rate(&primary);
+    let reversed = clip_is_reversed(&primary);
+    let edge_left = matches!(edge, TrimEdge::Left);
+    let moved_from = edge_left != reversed;
+    let min_src = MIN_CLIP_MS * rate;
+    let (mut from, mut to) = if moved_from {
+        (
+            clamp_trim_value_min(
+                TimeRange {
+                    from: new_trim.from,
+                    to: primary.trim.to,
+                },
+                bounds.0,
+                bounds.1,
+                min_src,
+            )
+            .from,
+            primary.trim.to,
         )
-        .from;
-        to = primary.trim.to;
     } else {
-        to = clamp_trim_value(
-            TimeRange {
-                from: primary.trim.from,
-                to: new_trim.to,
-            },
-            bounds.0,
-            bounds.1,
+        (
+            primary.trim.from,
+            clamp_trim_value_min(
+                TimeRange {
+                    from: primary.trim.from,
+                    to: new_trim.to,
+                },
+                bounds.0,
+                bounds.1,
+                min_src,
+            )
+            .to,
         )
-        .to;
-        from = primary.trim.from;
-    }
-    let mut new_duration = (to - from).max(MIN_CLIP_MS);
+    };
+    let mut new_duration = ((to - from) / rate).max(MIN_CLIP_MS);
     let new_display = if anchor_left {
         TimeRange {
             from: primary.display.from,
@@ -60,17 +74,23 @@ pub(crate) fn compute_trim_edge(
         let max_window = primary.display.to;
         if new_duration > max_window {
             new_duration = max_window.max(MIN_CLIP_MS);
-            let re = clamp_trim_value(
-                TimeRange {
-                    from: to - new_duration,
-                    to,
-                },
+            // Shrink the SOURCE window to fit the display cap, moving the
+            // moved edge inward, then re-clamp for bounds/minimum.
+            let cap_src = new_duration * rate;
+            if moved_from {
+                from = to - cap_src;
+            } else {
+                to = from + cap_src;
+            }
+            let re = clamp_trim_value_min(
+                TimeRange { from, to },
                 bounds.0,
                 bounds.1,
+                min_src,
             );
             from = re.from;
             to = re.to;
-            new_duration = to - from;
+            new_duration = (to - from) / rate;
         }
         TimeRange {
             from: primary.display.to - new_duration,
@@ -101,54 +121,71 @@ pub(crate) fn compute_trim_edge(
                 Some(TrimRecovery::Full) => hard_bounds_ms(other),
                 _ => soft_bounds_ms(other),
             };
+            // F-01: linked sync goes through EACH partner's own rate/direction.
+            // The display delta is shared; the source delta is
+            // `link_delta * partner_rate` on the partner's moved source edge.
+            let orate = clip_source_rate(other);
+            let orev = clip_is_reversed(other);
+            let o_moved_from = edge_left != orev;
+            let o_min_src = MIN_CLIP_MS * orate;
+            let src_delta = link_delta * orate;
             let (mut ofrom, mut oto);
-            if matches!(edge, TrimEdge::Left) {
-                ofrom = clamp_trim_value(
+            if o_moved_from {
+                ofrom = clamp_trim_value_min(
                     TimeRange {
-                        from: other.trim.from + link_delta,
+                        from: other.trim.from + src_delta,
                         to: other.trim.to,
                     },
                     b.0,
                     b.1,
+                    o_min_src,
                 )
                 .from;
                 oto = other.trim.to;
             } else {
-                oto = clamp_trim_value(
+                oto = clamp_trim_value_min(
                     TimeRange {
                         from: other.trim.from,
-                        to: other.trim.to + link_delta,
+                        to: other.trim.to + src_delta,
                     },
                     b.0,
                     b.1,
+                    o_min_src,
                 )
                 .to;
                 ofrom = other.trim.from;
             }
-            let mut owin = (oto - ofrom).max(MIN_CLIP_MS);
+            let mut odur = ((oto - ofrom) / orate).max(MIN_CLIP_MS);
             let odisplay = if anchor_left {
                 TimeRange {
                     from: other.display.from,
-                    to: other.display.from + owin,
+                    to: other.display.from + odur,
                 }
             } else {
                 let max_w = other.display.to;
-                if owin > max_w {
-                    owin = max_w.max(MIN_CLIP_MS);
-                    let re = clamp_trim_value(
+                if odur > max_w {
+                    odur = max_w.max(MIN_CLIP_MS);
+                    let cap_src = odur * orate;
+                    if o_moved_from {
+                        ofrom = oto - cap_src;
+                    } else {
+                        oto = ofrom + cap_src;
+                    }
+                    let re = clamp_trim_value_min(
                         TimeRange {
-                            from: oto - owin,
+                            from: ofrom,
                             to: oto,
                         },
                         b.0,
                         b.1,
+                        o_min_src,
                     );
                     ofrom = re.from;
                     oto = re.to;
-                    owin = oto - ofrom;
+                    odur = (oto - ofrom) / orate;
                 }
                 TimeRange {
-                    from: other.display.to - owin,
+                    from: other.display.to - odur,
                     to: other.display.to,
                 }
             };
