@@ -66,25 +66,11 @@ impl CapabilityRegistry {
         reg.effects.insert(EffectKind::FiWonderGlowFx);
         reg.effects.insert(EffectKind::FiCameraShakeFx);
 
-        // Full GPU coverage. The 16 plain aliases share the CSS-FX shader;
-        // the remaining 54 kinds have family shaders in ner_gpu's coverage
-        // module. Six temporal/text kinds stay CPU-only (pinned in protocol).
-        reg.effects.insert(EffectKind::EdgeGlow);
-        reg.effects.insert(EffectKind::WonderGlow);
-        reg.effects.insert(EffectKind::BokehBlur);
-        reg.effects.insert(EffectKind::FocusBlur);
-        reg.effects.insert(EffectKind::Glint);
-        reg.effects.insert(EffectKind::LightLeaks);
-        reg.effects.insert(EffectKind::RgbSplit);
-        reg.effects.insert(EffectKind::VolumetricRays);
-        reg.effects.insert(EffectKind::EchoGlow);
-        reg.effects.insert(EffectKind::CameraShake);
-        reg.effects.insert(EffectKind::LongShadow);
-        reg.effects.insert(EffectKind::Mosaic);
-        reg.effects.insert(EffectKind::Stroke);
-        reg.effects.insert(EffectKind::RoundedCrop);
-        reg.effects.insert(EffectKind::Vignette);
-        reg.effects.insert(EffectKind::AlphaGlow);
+        // Full GPU coverage. The remaining 54 kinds have family shaders in
+        // ner_gpu's coverage module. Temporal/text kinds and (F-08-Alias)
+        // the 16 plain alias kinds stay CPU-only (pinned in protocol):
+        // their donor kernels have no equivalent generic-shader semantics,
+        // and claiming GPU support rendered them as identity on GPU paths.
         reg.effects.insert(EffectKind::BlackWhite);
         reg.effects.insert(EffectKind::ColorPass);
         reg.effects.insert(EffectKind::GammaCorrection);
