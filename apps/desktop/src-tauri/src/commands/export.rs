@@ -155,6 +155,188 @@ mod path_tests {
         assert!(leftovers.is_empty(), "failed promotion must clean up temp");
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    // ── EA-01: queued exports render the submitted snapshot ────────────────
+
+    fn ea01_project() -> octavius_core::model::Project {
+        use octavius_core::model::{create_empty_project, Clip, ClipType, TimeRange};
+        let mut project = create_empty_project("ea01");
+        project.ui.mark_in = Some(1000.0);
+        project.ui.mark_out = Some(3000.0);
+        let clip = Clip {
+            id: "clip-a".into(),
+            clip_type: ClipType::Video,
+            track_id: "v1".into(),
+            asset_id: None,
+            name: "submitted".into(),
+            display: TimeRange {
+                from: 0.0,
+                to: 10_000.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 10_000.0,
+            },
+            transform: Default::default(),
+            details: serde_json::json!({}),
+            applied_effects: vec![],
+            effect_ids: vec![],
+            keyframe_ids: vec![],
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: Some("set-1".into()),
+            rotoscope_matte_version: Some(2),
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        };
+        project.clips.insert("clip-a".into(), clip);
+        project
+    }
+
+    fn ea01_request(
+        submitted_project: octavius_core::model::Project,
+        range_in_ms: Option<f64>,
+        range_out_ms: Option<f64>,
+    ) -> ExportRequest {
+        ExportRequest {
+            output_path: "/tmp/out.mp4".to_string(),
+            asset_dir: PathBuf::from("/tmp"),
+            range_in_ms,
+            range_out_ms,
+            fps_num: 30,
+            fps_den: 1,
+            width: 0,
+            height: 0,
+            codec: VideoCodec::H264,
+            container: Container::Mp4,
+            audio_codec: AudioCodec::Aac,
+            quality: Quality::High,
+            submitted_project,
+            config: None,
+        }
+    }
+
+    #[test]
+    fn queued_export_uses_submitted_snapshot_after_live_edit_ea01() {
+        let state = AppState::new();
+        state.store.lock().project = ea01_project();
+        let frozen = freeze_submission_project(&state, None);
+        let job_id = {
+            let mut q = state.export.lock();
+            let id = q.manager.submit_range("out.mp4", None, None);
+            q.requests.insert(id.clone(), ea01_request(frozen, None, None));
+            id
+        };
+        // Edit the live project while the job waits in the queue: marks,
+        // clip identity and matte revision all move.
+        {
+            let mut live = state.store.lock();
+            live.project.ui.mark_in = Some(5000.0);
+            live.project.ui.mark_out = Some(9000.0);
+            let clip = live.project.clips.get_mut("clip-a").expect("seeded clip");
+            clip.name = "edited-live".into();
+            clip.rotoscope_matte_version = Some(9);
+        }
+        assert_eq!(
+            state.store.lock().project.ui.mark_in,
+            Some(5000.0),
+            "sanity: the live edit really happened"
+        );
+        let (job, _req, claimed) = {
+            let mut q = state.export.lock();
+            claim_next_export(&mut q).expect("queued job is claimed")
+        };
+        assert_eq!(job.id, job_id);
+        // Contents, marks and matte revision are the submitted revision.
+        assert_eq!(claimed.ui.mark_in, Some(1000.0));
+        assert_eq!(claimed.ui.mark_out, Some(3000.0));
+        let clip = claimed.clips.get("clip-a").expect("submitted clip");
+        assert_eq!(clip.name, "submitted");
+        assert_eq!(clip.rotoscope_matte_version, Some(2));
+        let versions = crate::commands::mattes::collect_matte_versions(&claimed)
+            .expect("submitted matte references");
+        assert_eq!(versions.get("set-1"), Some(&2));
+        // Range resolves from the submitted marks (1000–3000ms @30fps),
+        // not the live-edited marks (5000–9000ms would give 150..270).
+        let window =
+            resolve_export_window(&claimed, job.range_in_ms, job.range_out_ms, 30, 1, 0.0);
+        assert_eq!(window, (30, 90, 60));
+    }
+
+    #[test]
+    fn queued_export_without_edits_renders_submission_revision_ea01() {
+        let state = AppState::new();
+        state.store.lock().project = ea01_project();
+        let frozen = freeze_submission_project(&state, None);
+        {
+            let mut q = state.export.lock();
+            let id = q.manager.submit_range("out.mp4", Some(0.0), Some(1000.0));
+            q.requests
+                .insert(id.clone(), ea01_request(frozen, Some(0.0), Some(1000.0)));
+        }
+        let (job, _req, claimed) = {
+            let mut q = state.export.lock();
+            claim_next_export(&mut q).expect("queued job is claimed")
+        };
+        assert_eq!(claimed.clips.get("clip-a").expect("clip").name, "submitted");
+        assert_eq!(claimed.ui.mark_in, Some(1000.0));
+        // Explicit submitted range wins over marks: 0–1000ms @30fps.
+        let window =
+            resolve_export_window(&claimed, job.range_in_ms, job.range_out_ms, 30, 1, 0.0);
+        assert_eq!(window, (0, 30, 30));
+    }
+
+    #[test]
+    fn historical_override_is_frozen_as_the_submitted_snapshot_ea01() {
+        let state = AppState::new();
+        state.store.lock().project = ea01_project();
+        let mut historical = ea01_project();
+        historical
+            .clips
+            .get_mut("clip-a")
+            .expect("clip")
+            .rotoscope_matte_version = Some(7);
+        let frozen = freeze_submission_project(&state, Some(historical));
+        assert_eq!(
+            frozen.clips.get("clip-a").expect("clip").rotoscope_matte_version,
+            Some(7),
+            "the override wins over the live project at submission"
+        );
+    }
+
+    // ── EA-02: fractional rates resolve exact frame windows ────────────────
+
+    #[test]
+    fn export_window_preserves_fractional_rates_ea02() {
+        let project = ea01_project();
+        // 1001ms is exactly one second at */1001 rates: at 24000/1001 that
+        // is frame 24 (integer 24fps would floor to 23 — the EA-02 defect).
+        assert_eq!(
+            resolve_export_window(&project, Some(1001.0), Some(2002.0), 24000, 1001, 0.0),
+            (24, 48, 24)
+        );
+        assert_eq!(
+            resolve_export_window(&project, Some(1001.0), Some(2002.0), 30000, 1001, 0.0),
+            (30, 60, 30)
+        );
+        assert_eq!(
+            resolve_export_window(&project, Some(1001.0), Some(2002.0), 60000, 1001, 0.0),
+            (60, 120, 60)
+        );
+        // Integer rates unchanged: 1000ms @24/1 = frame 24 exactly.
+        assert_eq!(
+            resolve_export_window(&project, Some(1000.0), Some(2000.0), 24, 1, 0.0),
+            (24, 48, 24)
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -183,7 +365,9 @@ pub struct ExportRequest {
     /// Explicit work-area range; `None` means use the project's in/out marks.
     pub range_in_ms: Option<f64>,
     pub range_out_ms: Option<f64>,
-    pub fps: u32,
+    /// Exact rational frame rate (EA-02), canonicalized at submission.
+    pub fps_num: u32,
+    pub fps_den: u32,
     pub width: u32,
     pub height: u32,
     /// The output format the user asked for. Resolved at the command boundary
@@ -193,7 +377,11 @@ pub struct ExportRequest {
     pub container: ner_protocol::messages::Container,
     pub audio_codec: ner_protocol::messages::AudioCodec,
     pub quality: ner_protocol::messages::Quality,
-    pub project_override: Option<octavius_core::model::Project>,
+    /// Immutable project snapshot captured at submission (EA-01). The worker
+    /// renders exactly this revision — project contents, export range, marks
+    /// and matte references all derive from it — and must never substitute
+    /// the live project when the queued job is claimed later.
+    pub submitted_project: octavius_core::model::Project,
     /// The canonical config from the export workspace. When present it is
     /// authoritative; the flat fields above remain for legacy callers.
     pub config: Option<ner_protocol::export_config::ExportConfiguration>,
@@ -208,6 +396,92 @@ pub struct ExportQueue {
     /// Live pipeline cancellation tokens, so cancel works even when the job is
     /// stuck between progress callbacks (e.g. in the audio mix).
     pub cancel_tokens: HashMap<String, tokio_util::sync::CancellationToken>,
+}
+
+/// Freeze the project revision a queued export will render (EA-01).
+///
+/// An explicit override (historical-version export) is used as-is; otherwise
+/// the live store project is cloned HERE, at submission. The worker must
+/// never re-read the live project at claim time: edits made while a job
+/// waits in the queue would otherwise silently change the rendered content
+/// away from the range/mattes calculated at submission.
+pub(crate) fn freeze_submission_project(
+    state: &AppState,
+    project_override: Option<octavius_core::model::Project>,
+) -> octavius_core::model::Project {
+    match project_override {
+        Some(project) => project,
+        None => state.store.lock().project.clone(),
+    }
+}
+
+/// Resolve the export frame window from ONE project revision (EA-01).
+///
+/// Explicit caller range wins over the project's marks; both are clamped to
+/// the project's natural end. Callers pass the submitted snapshot, so range,
+/// contents and matte timing all describe the same revision.
+pub(crate) fn resolve_export_window(
+    project: &octavius_core::model::Project,
+    range_in_ms: Option<f64>,
+    range_out_ms: Option<f64>,
+    fps_num: u32,
+    fps_den: u32,
+    fallback_duration_ms: f64,
+) -> (u32, u32, u32) {
+    // EA-02: exact rational rate. Frame indices come from integer
+    // microsecond math — (us * num) / (1_000_000 * den) — never a rounded fps.
+    // (PRG-02: the divisor was 1000× too small — µs→frames needs 1e6 —
+    // returning millisecond-scale values as frame indices; first execution
+    // of the EA-01/EA-02 window tests caught it.)
+    let (fps_num, fps_den) =
+        ner_protocol::messages::canonical_frame_rate(fps_num.max(1), fps_den.max(1));
+    let num = i128::from(fps_num);
+    let den = i128::from(fps_den);
+    let natural_end_ms = project
+        .clips
+        .values()
+        .map(|c| c.display.to)
+        .fold(0.0, f64::max)
+        .round();
+    let window_end_ms = if natural_end_ms > 0.0 {
+        natural_end_ms
+    } else {
+        fallback_duration_ms
+    };
+    let start_ms = range_in_ms.or(project.ui.mark_in).unwrap_or(0.0);
+    let end_ms = range_out_ms.or(project.ui.mark_out).unwrap_or(window_end_ms);
+    let start_ms = start_ms.max(0.0).min(window_end_ms);
+    let end_ms = end_ms.max(start_ms).min(window_end_ms);
+    let start_us = (start_ms.max(0.0) * 1000.0).round() as i128;
+    let end_us = (end_ms.max(0.0) * 1000.0).round() as i128;
+    let frame_floor = |us: i128| -> i128 { (us * num) / (1_000_000 * den) };
+    let frame_ceil = |us: i128| -> i128 {
+        let d = 1_000_000 * den;
+        let n = us * num;
+        if n <= 0 { 0 } else { (n + d - 1) / d }
+    };
+    let start_frame = frame_floor(start_us).clamp(0, i128::from(u32::MAX)) as u32;
+    let end_frame = (frame_ceil(end_us).clamp(0, i128::from(u32::MAX)) as u32).max(start_frame);
+    let total = end_frame.saturating_sub(start_frame).max(1);
+    (start_frame, end_frame, total)
+}
+
+/// Claim the next queued job together with its submitted snapshot (EA-01).
+///
+/// The returned project is the frozen submission revision — there is
+/// deliberately no live-store fallback here.
+pub(crate) fn claim_next_export(
+    q: &mut ExportQueue,
+) -> Option<(
+    octavius_app::export_manager::ExportJob,
+    ExportRequest,
+    octavius_core::model::Project,
+)> {
+    let id = q.manager.start_next()?;
+    let job = q.manager.get(&id).cloned()?;
+    let req = q.requests.get(&id).cloned()?;
+    let project = req.submitted_project.clone();
+    Some((job, req, project))
 }
 
 /// Emitted on `octavius://export-progress` as frames are encoded.
@@ -350,6 +624,10 @@ pub(crate) fn octavius_export_start(
     output_path: String,
     asset_dir: String,
     fps: u32,
+    // Exact rational rate (EA-02). Absent on legacy clients → derived from
+    // `fps`/`config`/the frozen project sequence timebase.
+    fps_num: Option<u32>,
+    fps_den: Option<u32>,
     width: u32,
     height: u32,
     container: Option<String>,
@@ -366,6 +644,8 @@ pub(crate) fn octavius_export_start(
         output_path,
         asset_dir,
         fps,
+        fps_num,
+        fps_den,
         width,
         height,
         container,
@@ -385,6 +665,8 @@ pub(crate) fn queue_native_export(
     output_path: String,
     asset_dir: String,
     fps: u32,
+    fps_num: Option<u32>,
+    fps_den: Option<u32>,
     width: u32,
     height: u32,
     container: Option<String>,
@@ -484,7 +766,17 @@ pub(crate) fn queue_native_export(
     let mut chosen_codec = parse_codec(&codec)?;
     let mut chosen_audio = parse_audio(&audio_codec)?;
     let mut chosen_quality = parse_quality(&quality)?;
-    let mut effective_fps = fps.max(1);
+    // EA-02: exact rational rate resolution. Precedence: explicit
+    // fps_num/fps_den > canonical config > legacy integer fps (the frozen
+    // project's own sequence timebase is applied for historical overrides
+    // after freezing, below). Never a rounded float.
+    let explicit_rate = match (fps_num, fps_den) {
+        (Some(n), Some(d)) if n > 0 && d > 0 => {
+            Some(ner_protocol::messages::canonical_frame_rate(n, d))
+        }
+        _ => None,
+    };
+    let mut effective_rate = explicit_rate.unwrap_or((fps.max(1), 1));
     let mut effective_width = width;
     let mut effective_height = height;
 
@@ -500,7 +792,9 @@ pub(crate) fn queue_native_export(
             ner_protocol::messages::AudioCodec::None
         };
         chosen_quality = c.to_settings().quality;
-        effective_fps = c.video.frame_rate.round().max(1.0) as u32;
+        if explicit_rate.is_none() {
+            effective_rate = ner_protocol::messages::rational_from_f64(c.video.frame_rate);
+        }
         effective_width = c.video.width;
         effective_height = c.video.height;
     }
@@ -560,6 +854,31 @@ pub(crate) fn queue_native_export(
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "export.mp4".to_string());
 
+    // EA-01: freeze the project revision NOW, at submission. Everything the
+    // queued job renders (contents, marks/range derivation, matte references)
+    // comes from this snapshot, never from the live store at claim time.
+    let had_override = project_override.is_some();
+    let submitted_project = freeze_submission_project(&state, project_override);
+
+    // EA-02: a historical export carries no explicit rate and no config; its
+    // exact rate is the frozen snapshot's own sequence timebase.
+    if had_override && explicit_rate.is_none() && config.is_none() {
+        if let Some(seq) = submitted_project
+            .sequences
+            .get(&submitted_project.root_sequence_id)
+        {
+            if let Ok(rate) = seq.timebase() {
+                if rate.num > 0 && rate.den > 0 {
+                    effective_rate = ner_protocol::messages::canonical_frame_rate(
+                        rate.num as u32,
+                        rate.den as u32,
+                    );
+                }
+            }
+        }
+    }
+    let (effective_fps_num, effective_fps_den) = effective_rate;
+
     let request = ExportRequest {
         output_path: output_path.clone(),
         asset_dir: if asset_dir.is_empty() {
@@ -569,14 +888,15 @@ pub(crate) fn queue_native_export(
         },
         range_in_ms,
         range_out_ms,
-        fps: effective_fps,
+        fps_num: effective_fps_num,
+        fps_den: effective_fps_den,
         width: effective_width,
         height: effective_height,
         codec: chosen_codec,
         container: chosen_container,
         audio_codec: chosen_audio,
         quality: chosen_quality,
-        project_override,
+        submitted_project,
         config,
     };
 
@@ -603,23 +923,13 @@ pub(crate) fn queue_native_export(
 fn spawn_export_worker(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         // Claim the next job and take its render params under one lock.
+        // EA-01: the claimed project is the immutable submission snapshot;
+        // the live store is never consulted here, so edits made while the
+        // job waited cannot change what it renders.
         let next = {
             let st = app.state::<AppState>();
             let mut q = st.export.lock();
-            match q.manager.start_next() {
-                Some(id) => {
-                    let job = q.manager.get(&id).cloned();
-                    let req = q.requests.get(&id).cloned();
-                    // The project is snapshotted now, or uses historical snapshot if provided:
-                    // an isolated historical export never mutates the active store.
-                    let project = req
-                        .as_ref()
-                        .and_then(|r| r.project_override.clone())
-                        .unwrap_or_else(|| st.store.lock().project.clone());
-                    job.zip(req).map(|(job, req)| (job, req, project))
-                }
-                None => None,
-            }
+            claim_next_export(&mut q)
         };
         let Some((job, req, project)) = next else {
             break;
@@ -641,7 +951,12 @@ fn spawn_export_worker(app: tauri::AppHandle) {
         // drops them); the audio snapshot feeds the mixer + preflight audit.
         // fps/dims are unified here so `snapshot.total_frames` matches the
         // rendered frame count.
-        let fps = req.fps.max(1);
+        // EA-02: exact rational rate frozen at submission.
+        let (fps_num, fps_den) = ner_protocol::messages::canonical_frame_rate(
+            req.fps_num.max(1),
+            req.fps_den.max(1),
+        );
+        let fps_f64 = f64::from(fps_num) / f64::from(fps_den);
         let mut state = octavius_playback::scene::project_to_state(&project);
         let mut snapshot = octavius_playback::audio_export::project_to_audio_snapshot(&project);
         let width = if req.width > 0 {
@@ -660,47 +975,33 @@ fn spawn_export_worker(app: tauri::AppHandle) {
         // unified fps. The runtime loop offsets evaluation time by
         // `start_frame` and the audio mix is sliced to the same window, so the
         // exported duration is the marked range, not the full project.
-        let natural_end_ms = project
-            .clips
-            .values()
-            .map(|c| c.display.to)
-            .fold(0.0, f64::max)
-            .round();
-        let window_end_ms = if natural_end_ms > 0.0 {
-            natural_end_ms
-        } else {
-            state.duration_ms
-        };
-        // An explicit work-area range from the caller wins over the project's
-        // stored marks; both are clamped below so a stale mark cannot expand it.
-        let start_ms = job.range_in_ms.or(project.ui.mark_in).unwrap_or(0.0);
-        let end_ms = job
-            .range_out_ms
-            .or(project.ui.mark_out)
-            .unwrap_or(window_end_ms);
-        let start_ms = start_ms.max(0.0).min(window_end_ms);
-        let end_ms = end_ms.max(start_ms).min(window_end_ms);
-        let start_frame = ((start_ms / 1000.0) * f64::from(fps))
-            .floor()
-            .max(0.0)
-            .min(f64::from(u32::MAX)) as u32;
-        let end_frame = (((end_ms / 1000.0) * f64::from(fps))
-            .ceil()
-            .max(0.0)
-            .min(f64::from(u32::MAX)) as u32)
-        .max(start_frame);
-        let total = end_frame.saturating_sub(start_frame).max(1);
-        snapshot.fps = f64::from(fps);
+        // EA-01: the window resolves from the submitted snapshot above
+        // (explicit range, else that snapshot's marks, clamped to its
+        // natural end) — never from live project state.
+        let (start_frame, end_frame, total) = resolve_export_window(
+            &project,
+            job.range_in_ms,
+            job.range_out_ms,
+            fps_num,
+            fps_den,
+            state.duration_ms,
+        );
+        // Derived exact-ratio float for the snapshot/evaluator surfaces; the
+        // authoritative rate remains (fps_num, fps_den) in settings (EA-02).
+        snapshot.fps = fps_f64;
         snapshot.start_frame = start_frame;
         snapshot.end_frame = end_frame;
         snapshot.total_frames = total;
         snapshot.width = width;
         snapshot.height = height;
-        state.fps = f64::from(fps);
+        state.fps = fps_f64;
         let settings = ner_protocol::messages::ExportSettings {
             width,
             height,
-            fps,
+            // Legacy rounded integer for older consumers; pair is authoritative.
+            fps: fps_f64.round().max(1.0) as u32,
+            fps_num,
+            fps_den,
             // The format the user chose at the command boundary, not a
             // hardcoded H.264/MP4. This is the line that makes the choice real.
             codec: req.codec,
