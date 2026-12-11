@@ -36,7 +36,10 @@ import {
 } from "../engine/engine-core";
 import { addTrack, moveClip, resolveOverwrite, updateTrack } from "../engine/commands";
 import { snapEngine } from "../engine/subsystems/snap-engine";
-import { nativeContentRouter } from "../bridge/native-content-driver";
+import {
+	nativeContentRouter,
+	type NativeContentRouter,
+} from "../bridge/native-content-driver";
 import { nativePersistenceClient } from "../bridge/native-persistence-client";
 import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { isNativeShell } from "../bridge/native-event-bridge";
@@ -91,26 +94,67 @@ export interface TimelineDragApi {
 // the preview strip's DOM rect. The strip is a pointer-events-none overlay
 // and must not be able to become the commit signal.
 
+/** Test seams for the drag-commit mirror (EA-04); production uses singletons. */
+export interface DragMirrorDeps {
+	router: Pick<
+		NativeContentRouter,
+		"dispatch" | "batchBegin" | "batchEnd" | "batchCancel"
+	>;
+	getProject: () => Promise<Record<string, unknown> | null>;
+	hydrate: (project: Record<string, unknown>) => Promise<void>;
+	reportError: (error: unknown) => void;
+}
+
+/**
+ * Mirror the committed gesture to Rust as one undoable batch.
+ *
+ * EA-04: every dispatch result is inspected. `false` (Rust declined) or
+ * `null` (not sent) means Rust did not apply a command the local mirror
+ * already applied — throwing routes into the single recovery below
+ * (cancel-with-restore + hydrate from Rust truth) instead of reaching
+ * `batchEnd` and committing a partial batch. The throw unwinds the loop,
+ * so recovery runs at most once per failed drag. Success (all `true`)
+ * reaches `batchEnd` with no recovery and no refresh.
+ */
+export async function mirrorGestureToNativeWithDeps(
+	commands: EditorCommand[],
+	deps: DragMirrorDeps,
+): Promise<void> {
+	try {
+		await deps.router.batchBegin();
+		for (const command of commands) {
+			const applied = await deps.router.dispatch(command);
+			if (applied !== true) {
+				throw new Error(
+					`native drag commit ${applied === false ? "declined" : "did not apply"} ${command.type}`,
+				);
+			}
+		}
+		await deps.router.batchEnd();
+	} catch (error) {
+		deps.reportError(error);
+		try { await deps.router.batchCancel(true); } catch { /* reported above */ }
+		// The local projection is optimistic; restore it from Rust truth so
+		// a failed commit cannot leave the two stores describing different
+		// timelines. Best-effort: the original failure is already reported.
+		try {
+			const project = await deps.getProject();
+			if (project) await deps.hydrate(project);
+		} catch { /* recovery is best-effort; see above */ }
+	}
+}
+
 /** Mirror the committed gesture to Rust as one undoable batch. */
 function mirrorGestureToNative(commands: EditorCommand[]): void {
 	if (commands.length === 0 || !isNativeShell()) return;
-	void (async () => {
-		try {
-			await nativeContentRouter.batchBegin();
-			for (const command of commands) await nativeContentRouter.dispatch(command);
-			await nativeContentRouter.batchEnd();
-		} catch (error) {
+	void mirrorGestureToNativeWithDeps(commands, {
+		router: nativeContentRouter,
+		getProject: () => nativePersistenceClient.getProject(),
+		hydrate: hydrateFromNativeProject,
+		reportError: (error) => {
 			console.error("[timeline] native drag commit failed", error);
-			try { await nativeContentRouter.batchCancel(true); } catch { /* reported above */ }
-			// The local projection is optimistic; restore it from Rust truth so
-			// a failed commit cannot leave the two stores describing different
-			// timelines.
-			void (async () => {
-				const project = await nativePersistenceClient.getProject();
-				if (project) await hydrateFromNativeProject(project);
-			})().catch(() => {});
-		}
-	})();
+		},
+	});
 }
 
 export function useTimelineDragSession(options: TimelineDragOptions): TimelineDragApi {
