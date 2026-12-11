@@ -46,6 +46,8 @@ fn unopened_provider() -> StreamingVideoProvider {
         frame_index: AtomicU64::new(0),
         consecutive_stall_respawns: std::sync::atomic::AtomicU32::new(0),
         stall_respawns: AtomicU64::new(0),
+        hw_demoted: AtomicBool::new(false),
+        hw_demotions: AtomicU64::new(0),
         last_reanchor_at: Mutex::new(None),
     }
 }
@@ -309,6 +311,8 @@ fn stream_tail_provider() -> StreamingVideoProvider {
         frame_index: AtomicU64::new(0),
         consecutive_stall_respawns: std::sync::atomic::AtomicU32::new(0),
         stall_respawns: AtomicU64::new(0),
+        hw_demoted: AtomicBool::new(false),
+        hw_demotions: AtomicU64::new(0),
         last_reanchor_at: Mutex::new(None),
     }
 }
@@ -627,6 +631,68 @@ fn detect_stream_stall_distinguishes_startup_runtime_and_backoff_cap() {
     assert_eq!(
         StreamingVideoProvider::detect_stream_stall(&shared, 0),
         Some("runtime-stall")
+    );
+}
+
+/// HW demotion predicate: only repeated zero-frame startup DEATHS at the
+/// established cap demote. A live-but-slow child (not dead) never demotes,
+/// however long it has been silent; frames pushed reset eligibility; a
+/// software policy has nothing to demote.
+#[test]
+fn hw_demotion_requires_repeated_startup_death_at_cap() {
+    let cap = MAX_CONSECUTIVE_STALL_RESPAWNS;
+    assert!(should_demote_hw(Some("cuda"), 0, true, cap));
+    assert!(should_demote_hw(Some("cuda"), 0, true, cap + 5));
+    assert!(!should_demote_hw(Some("cuda"), 0, true, cap - 1), "below cap: keep retrying HW");
+    assert!(!should_demote_hw(Some("cuda"), 0, false, cap + 99), "live slow child: never demote");
+    assert!(!should_demote_hw(Some("cuda"), 1, true, cap + 99), "frames pushed: HW startup worked");
+    assert!(!should_demote_hw(None, 0, true, cap + 99), "already software: nothing to demote");
+}
+
+/// The latch is provider-lifetime: first qualifying call latches and counts
+/// once; later qualifying calls do not re-fire; non-qualifying calls
+/// (slow live child, below cap, frames pushed) never latch.
+#[test]
+fn hw_demotion_latches_once_for_provider_lifetime() {
+    let cap = MAX_CONSECUTIVE_STALL_RESPAWNS;
+    let mut provider = unopened_provider();
+    provider.decode_policy = crate::SourceDecodePolicy {
+        hwaccel: Some("cuda"),
+        threads: 2,
+        transport: crate::PreviewFrameTransport::RawRgbaStdout,
+        reason: "test",
+    };
+
+    assert!(!provider.maybe_demote_hw(0, true, cap - 1), "below cap must not latch");
+    assert!(!provider.hw_demoted());
+    assert!(!provider.maybe_demote_hw(0, false, cap + 99), "live slow child must not latch");
+    assert!(!provider.maybe_demote_hw(3, true, cap + 99), "pushed frames must not latch");
+    assert!(!provider.hw_demoted());
+
+    assert!(provider.maybe_demote_hw(0, true, cap), "first qualifying death at cap latches");
+    assert!(provider.hw_demoted());
+    assert_eq!(provider.hw_demotions(), 1);
+
+    assert!(!provider.maybe_demote_hw(0, true, cap + 99), "latched: never re-fires");
+    assert_eq!(provider.hw_demotions(), 1, "demotion counted exactly once");
+}
+
+/// Spawn-time selection: demotion overrides the original opt-in; without
+/// demotion the policy's explicit HW choice passes through unchanged.
+#[test]
+fn effective_hwaccel_prefers_latch_over_policy() {
+    let hw_policy = crate::SourceDecodePolicy {
+        hwaccel: Some("d3d11va"),
+        threads: 2,
+        transport: crate::PreviewFrameTransport::RawRgbaStdout,
+        reason: "test",
+    };
+    assert_eq!(effective_hwaccel(&hw_policy, false), Some("d3d11va"));
+    assert_eq!(effective_hwaccel(&hw_policy, true), None);
+    assert_eq!(
+        effective_hwaccel(&crate::SourceDecodePolicy::default(), false),
+        None,
+        "software policy stays software"
     );
 }
 

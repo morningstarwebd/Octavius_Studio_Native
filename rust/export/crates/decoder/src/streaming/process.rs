@@ -108,13 +108,19 @@ impl StreamingVideoProvider {
         // source's codec/profile/pixel format/geometry, the resolved FFmpeg
         // build's advertised `-hwaccels` and an explicit override. Respawns
         // reuse it: no repeated device probing, no blind hardware selection.
+        // Sole exception: the HW→SW demotion latch (`maybe_demote_hw`),
+        // which after repeated zero-frame startup deaths at the stall cap
+        // forces software for this provider's lifetime.
         //
         // The frame contract is `-f rawvideo -pix_fmt rgba` on stdout, so a HW
         // surface must be downloaded to CPU — the measured reason HW decode
         // ran at 0.21x end-to-end. Software is therefore the default for every
         // source; HW is only reachable via an explicit, capability-validated
         // override (see `choose_source_decode_policy`).
-        match self.decode_policy.hwaccel {
+        // HW→SW demotion latch wins over the original policy selection:
+        // after repeated zero-frame startup deaths at the stall cap, every
+        // later spawn in this provider's lifetime is software.
+        match effective_hwaccel(&self.decode_policy, self.hw_demoted.load(Ordering::Relaxed)) {
             Some(backend) => {
                 cmd.arg("-hwaccel").arg(backend);
                 tracing::info!(

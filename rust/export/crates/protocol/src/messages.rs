@@ -112,7 +112,17 @@ pub struct ExportSubmit {
 pub struct ExportSettings {
     pub width: u32,
     pub height: u32,
+    /// Legacy integer frame rate, kept for older clients. NOT authoritative
+    /// when `fps_num`/`fps_den` are set: 23.976 fps must travel as
+    /// 24000/1001, never rounded to 24 (EA-02).
     pub fps: u32,
+    /// Exact rational frame-rate numerator. `0` (or a zero denominator)
+    /// means "unset — derive from the legacy integer `fps`".
+    #[serde(default)]
+    pub fps_num: u32,
+    /// Exact rational frame-rate denominator. See `fps_num`.
+    #[serde(default)]
+    pub fps_den: u32,
     pub codec: VideoCodec,
     pub container: Container,
     pub quality: Quality,
@@ -138,11 +148,84 @@ impl Default for ExportSettings {
             width: 0,
             height: 0,
             fps: 30,
+            fps_num: 30,
+            fps_den: 1,
             codec: VideoCodec::H264,
             container: Container::Mp4,
             quality: Quality::High,
             color_range: ColorRange::Full,
             audio: AudioCodec::Unknown,
+        }
+    }
+}
+
+/// Greatest common divisor (Euclid), for canonicalizing frame rates.
+pub fn gcd_u32(mut a: u32, mut b: u32) -> u32 {
+    while b != 0 {
+        let t = b;
+        b = a % b;
+        a = t;
+    }
+    if a == 0 { 1 } else { a }
+}
+
+/// Canonical `(num, den)` for a rational frame rate: reduced to lowest
+/// terms, both positive. Invalid input falls back to the legacy 30/1.
+pub fn canonical_frame_rate(num: u32, den: u32) -> (u32, u32) {
+    if num == 0 || den == 0 {
+        return (30, 1);
+    }
+    let g = gcd_u32(num, den);
+    (num / g, den / g)
+}
+
+/// Exact rational frame rate for a floating-point FPS value (EA-02).
+///
+/// Standard broadcast rates snap to their exact rationals (23.976 → 24000/1001,
+/// 29.97 → 30000/1001, 59.94 → 60000/1001); anything else becomes a
+/// gcd-reduced millihertz rational (e.g. 25.5 → 51/2). The float is only an
+/// input convenience at legacy boundaries — downstream timing uses the
+/// returned pair. Non-finite/non-positive input falls back to 24/1, matching
+/// `octavius_core::time::FrameRate::from_f64`.
+pub fn rational_from_f64(fps: f64) -> (u32, u32) {
+    if !fps.is_finite() || fps <= 0.0 {
+        return (24, 1);
+    }
+    const PRESETS: [(f64, u32, u32); 12] = [
+        (24.0, 24, 1),
+        (25.0, 25, 1),
+        (25.5, 51, 2),
+        (30.0, 30, 1),
+        (48.0, 48, 1),
+        (50.0, 50, 1),
+        (60.0, 60, 1),
+        (120.0, 120, 1),
+        (23.976, 24000, 1001),
+        (29.97, 30000, 1001),
+        (59.94, 60000, 1001),
+        (23.98, 24000, 1001),
+    ];
+    for &(preset_fps, num, den) in &PRESETS {
+        if (preset_fps - fps).abs() < 0.0005 || ((num as f64 / den as f64) - fps).abs() < 1e-6 {
+            return (num, den);
+        }
+    }
+    let scaled = (fps * 1000.0).round();
+    if !(scaled >= 1.0 && scaled <= u32::MAX as f64) {
+        return (24, 1);
+    }
+    canonical_frame_rate(scaled as u32, 1000)
+}
+
+impl ExportSettings {
+    /// The authoritative exact frame rate `(num, den)`, canonicalized.
+    /// Uses the rational pair when set; otherwise the legacy integer `fps`
+    /// as `(fps, 1)` — so pre-EA-02 clients keep their exact behaviour.
+    pub fn frame_rate_rational(&self) -> (u32, u32) {
+        if self.fps_num > 0 && self.fps_den > 0 {
+            canonical_frame_rate(self.fps_num, self.fps_den)
+        } else {
+            (self.fps.max(1), 1)
         }
     }
 }
@@ -431,13 +514,32 @@ pub struct BakeSettings {
     pub bake_id: String,
     pub width: u32,
     pub height: u32,
+    /// Legacy integer fps; see `ExportSettings.fps` (EA-02).
     pub fps: u32,
+    /// Exact rational rate numerator; 0 = unset, derive from `fps`.
+    #[serde(default)]
+    pub fps_num: u32,
+    /// Exact rational rate denominator; 0 = unset, derive from `fps`.
+    #[serde(default)]
+    pub fps_den: u32,
     /// Window in milliseconds [from, to)
     pub window_ms: [u64; 2],
     pub handles: u32,
     pub alpha: bool,
     #[serde(default)]
     pub codec: BakeCodec,
+}
+
+impl BakeSettings {
+    /// Authoritative exact frame rate `(num, den)` (EA-02), canonicalized;
+    /// falls back to the legacy integer `fps` as `(fps, 1)`.
+    pub fn frame_rate_rational(&self) -> (u32, u32) {
+        if self.fps_num > 0 && self.fps_den > 0 {
+            canonical_frame_rate(self.fps_num, self.fps_den)
+        } else {
+            (self.fps.max(1), 1)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -506,5 +608,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(settings.color_range, ColorRange::Full);
+    }
+
+    #[test]
+    fn rational_from_f64_snaps_standard_rates_exactly_ea02() {
+        assert_eq!(rational_from_f64(24000.0 / 1001.0), (24000, 1001));
+        assert_eq!(rational_from_f64(30000.0 / 1001.0), (30000, 1001));
+        assert_eq!(rational_from_f64(60000.0 / 1001.0), (60000, 1001));
+        assert_eq!(rational_from_f64(23.976), (24000, 1001));
+        assert_eq!(rational_from_f64(29.97), (30000, 1001));
+        assert_eq!(rational_from_f64(59.94), (60000, 1001));
+        assert_eq!(rational_from_f64(24.0), (24, 1));
+        assert_eq!(rational_from_f64(30.0), (30, 1));
+        assert_eq!(rational_from_f64(25.5), (51, 2));
+    }
+
+    #[test]
+    fn rational_pair_wins_over_legacy_integer_fps_ea02() {
+        let mut settings = ExportSettings::default();
+        settings.fps = 24; // legacy rounded value a pre-EA-02 client would send
+        settings.fps_num = 24000;
+        settings.fps_den = 1001;
+        assert_eq!(settings.frame_rate_rational(), (24000, 1001));
+        // Unset pair derives from the integer (existing clients unchanged).
+        let legacy = ExportSettings { fps_num: 0, fps_den: 0, ..ExportSettings::default() };
+        assert_eq!(legacy.frame_rate_rational(), (30, 1));
+        // Non-canonical pairs reduce.
+        let unreduced = ExportSettings { fps: 30, fps_num: 30000, fps_den: 1000, ..ExportSettings::default() };
+        assert_eq!(unreduced.frame_rate_rational(), (30, 1));
     }
 }

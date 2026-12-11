@@ -232,23 +232,9 @@ impl RenderGraphExecutor {
             | "fi-light-leaks-fx"
             | "fi-volumetric-rays-fx"
             | "fi-wonder-glow-fx"
-            // Plain aliases of the same CSS-FX kernel (Phase 1).
-            | "edge-glow"
-            | "wonder-glow"
-            | "bokeh-blur"
-            | "focus-blur"
-            | "glint"
-            | "light-leaks"
-            | "rgb-split"
-            | "volumetric-rays"
-            | "echo-glow"
-            | "camera-shake"
-            | "long-shadow"
-            | "mosaic"
-            | "stroke"
-            | "rounded-crop"
-            | "vignette"
-            | "alpha-glow" => {
+            // F-08-Alias: plain alias kinds intentionally absent — pinned
+            // CPU-only in ner_protocol::effect_backends (see coverage.rs).
+            => {
                 params[0] = p.fx_opacity;
                 params[1] = p.fx_scale;
                 params[2] = if p.fx_flip_x { 1.0 } else { 0.0 };

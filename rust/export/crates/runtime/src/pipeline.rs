@@ -114,8 +114,15 @@ fn progress(
 /// G-A: evaluation time of output frame `frame_idx`. Output frame 0 IS
 /// timeline frame `start_frame`, so the window OFFSETS evaluation time
 /// (`(start_frame + frame_idx) / fps`) rather than counting from 0.
-pub fn frame_time_ms(start_frame: u64, frame_idx: u64, fps: u32) -> f64 {
-    ((start_frame + frame_idx) as f64 / f64::from(fps.max(1))) * 1000.0
+///
+/// EA-02: the rate is the exact rational `fps_num/fps_den`. The timestamp is
+/// computed per frame from integer frame indices (i128 numerator), never
+/// accumulated and never from a rounded integer fps — frame 24000 at
+/// 24000/1001 lands at exactly 1,001,000 ms.
+pub fn frame_time_ms(start_frame: u64, frame_idx: u64, fps_num: u32, fps_den: u32) -> f64 {
+    let frames = (start_frame + frame_idx) as i128;
+    let numer = frames * i128::from(fps_den.max(1)) * 1000;
+    numer as f64 / f64::from(fps_num.max(1))
 }
 
 /// Slice an interleaved mix to the export window `[start_frame, end_frame)`
@@ -129,18 +136,22 @@ pub fn slice_audio_to_window(
     mixed: ner_audio::MixedAudio,
     start_frame: u64,
     end_frame: u64,
-    fps: u32,
+    fps_num: u32,
+    fps_den: u32,
 ) -> ner_audio::MixedAudio {
-    let fps = f64::from(fps.max(1));
+    // EA-02: exact integer sample math — frames * den * rate / num (floor
+    // semantics identical to the previous float truncation at integer fps).
     let channels = usize::from(mixed.channels.max(1));
-    let rate = f64::from(mixed.sample_rate.max(1));
+    let num = u128::from(fps_num.max(1));
+    let den = u128::from(fps_den.max(1));
+    let rate = u128::from(mixed.sample_rate.max(1));
     let start_idx = if start_frame > 0 {
-        ((start_frame as f64 / fps) * rate) as usize * channels
+        ((start_frame as u128 * den * rate / num) as usize) * channels
     } else {
         0
     };
-    let end_ms = (end_frame.max(start_frame.max(1)) as f64 / fps) * 1000.0;
-    let end_idx = ((end_ms / 1000.0) * rate) as usize * channels;
+    let end = end_frame.max(start_frame.max(1));
+    let end_idx = ((end as u128 * den * rate / num) as usize) * channels;
     let len = mixed.samples.len();
     let start_idx = start_idx.min(len);
     let end_idx = end_idx.clamp(start_idx, len);
@@ -206,7 +217,8 @@ pub async fn run_export_job(
     }
 
     let total_frames = snapshot.total_frames as u64;
-    let fps = settings.fps.max(1);
+    // EA-02: authoritative exact rational rate for every timing use below.
+    let (fps_num, fps_den) = settings.frame_rate_rational();
     // G-A: `start_frame` is the first frame of the requested export window
     // (mark-in). Frame 0 of the output file IS this timeline frame, so every
     // evaluation below must run at absolute timeline time, offset by it.
@@ -215,9 +227,10 @@ pub async fn run_export_job(
     let output_str = output_path.to_string_lossy().into_owned();
 
     tracing::info!(
-        "Starting export: {} frames at {}fps ({}x{}) -> {}",
+        "Starting export: {} frames at {}/{}fps ({}x{}) -> {}",
         total_frames,
-        fps,
+        fps_num,
+        fps_den,
         settings.width,
         settings.height,
         output_str
@@ -382,7 +395,7 @@ pub async fn run_export_job(
         let stats = mixer.render_audio_streaming(
             &snapshot,
             &assets_dir,
-            Some((start_frame, u64::from(snapshot.end_frame), fps)),
+            Some((start_frame, u64::from(snapshot.end_frame), fps_num, fps_den)),
             ner_audio::AUDIO_EXPORT_WINDOW_FRAMES,
             &|| cancel.is_cancelled(),
             &mut |chunk: &[f32]| {
@@ -479,7 +492,8 @@ pub async fn run_export_job(
         total_frames,
         "Rendering timeline",
     );
-    let mut encoder = VideoEncoder::new(settings.width, settings.height, fps);
+    let mut encoder =
+        VideoEncoder::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
     let eval_engine = EvaluationEngine::new();
 
     ner_forensic::property_trace::begin_job(&job_id);
@@ -653,7 +667,7 @@ pub async fn run_export_job(
     // Out-of-range clips cannot appear in this export, so their sources are
     // reported as warnings above but do not block.
     if !failed_sources.is_empty() {
-        let export_ms = (total_frames as f64 / fps as f64) * 1000.0;
+        let export_ms = total_frames as f64 * f64::from(fps_den) * 1000.0 / f64::from(fps_num);
         let mut blocking: Vec<String> = failed_sources
             .into_iter()
             .filter(|src| {
@@ -681,7 +695,8 @@ pub async fn run_export_job(
     // the user actually asked for are the ones used. The illegal-pairing
     // sentence surfaces as a Mux error naming both sides BEFORE the first
     // frame renders.
-    let muxer_base = Mp4Muxer::new(settings.width, settings.height, fps);
+    let muxer_base =
+        Mp4Muxer::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
     let muxer = match &config {
         Some(c) => muxer_base
             .try_with_config(c)
@@ -732,8 +747,10 @@ pub async fn run_export_job(
         (c.video.backend.as_deref() == Some("native-h264")).then(|| EncoderRequest {
             width: settings.width,
             height: settings.height,
-            fps_num: (fps as f64 * 1000.0).round().max(1.0) as u32,
-            fps_den: 1000,
+            // EA-02: the exact settings rate (e.g. 24000/1001), not a
+            // millisecond rational re-derived from a rounded integer.
+            fps_num,
+            fps_den,
             profile: c.video.profile.clone(),
             level: c.video.level.clone(),
             rate_control: match c.video.rate_control {
@@ -806,11 +823,13 @@ pub async fn run_export_job(
         // must offset evaluation time — not just shorten the loop. Without
         // this, markIn=5s produced a file of the right LENGTH holding the
         // FIRST 5s of the timeline instead of the marked range.
-        let time_ms = frame_time_ms(start_frame, frame_idx, fps);
+        let time_ms = frame_time_ms(start_frame, frame_idx, fps_num, fps_den);
         let ctx = FrameContext {
             frame_index: frame_idx,
             time_ms,
-            fps: fps as f64,
+            // Derived exact-ratio float for evaluator internals; frame
+            // timestamps themselves come from `frame_time_ms` above (EA-02).
+            fps: f64::from(fps_num) / f64::from(fps_den),
             width: settings.width,
             height: settings.height,
             cancellation: EvalCancellationToken::new(),
@@ -1012,7 +1031,7 @@ pub async fn run_export_job(
     }
     // Reopen with the native decoding stack and prove picture + sound before
     // the file is allowed to become the job's output.
-    let total_ms = (total_frames as f64 / fps as f64) * 1000.0;
+    let total_ms = total_frames as f64 * f64::from(fps_den) * 1000.0 / f64::from(fps_num);
     {
         let _timer = crate::profile::StageGuard::new("ffprobe_validate");
         crate::validate::validate_export_output(
@@ -1020,7 +1039,8 @@ pub async fn run_export_job(
             &crate::validate::ExportExpectation {
                 width: settings.width,
                 height: settings.height,
-                fps,
+                fps_num,
+                fps_den,
                 total_ms,
                 expected_frames: total_frames as u64,
                 expect_audio: audio_stats.frames_written > 0,
@@ -1149,6 +1169,8 @@ mod tests {
             width: w,
             height: h,
             fps,
+            fps_num: fps,
+            fps_den: 1,
             codec: VideoCodec::H264,
             container: Container::Mp4,
             quality: Quality::Low,
@@ -2120,7 +2142,8 @@ mod tests {
         let exp = crate::validate::ExportExpectation {
             width: 64,
             height: 64,
-            fps: 30,
+            fps_num: 30,
+            fps_den: 1,
             total_ms: 1000.0,
             expected_frames: 30,
             expect_audio: false,
@@ -2160,13 +2183,32 @@ mod tests {
     fn frame_time_offsets_evaluation_into_the_marked_window() {
         let start_frame = 150; // markIn 5s @30fps
         let total_frames = 60; // 2s window
-        assert_eq!(frame_time_ms(start_frame, 0, 30), 5000.0);
+        assert_eq!(frame_time_ms(start_frame, 0, 30, 1), 5000.0);
         assert!(
-            (frame_time_ms(start_frame, total_frames - 1, 30) - 6966.666666666667).abs() < 1e-4
+            (frame_time_ms(start_frame, total_frames - 1, 30, 1) - 6966.666666666667).abs() < 1e-4
         );
         // No marks: window starts at frame 0 — unchanged legacy behavior.
-        assert_eq!(frame_time_ms(0, 0, 30), 0.0);
-        assert!((frame_time_ms(0, 29, 30) - 966.6666666666666).abs() < 1e-4);
+        assert_eq!(frame_time_ms(0, 0, 30, 1), 0.0);
+        assert!((frame_time_ms(0, 29, 30, 1) - 966.6666666666666).abs() < 1e-4);
+    }
+
+    /// EA-02: fractional rates keep exact frame timestamps — no integer
+    /// rounding anywhere in the progression.
+    #[test]
+    fn frame_time_preserves_fractional_rates_ea02() {
+        // 24000 frames at 24000/1001 = exactly 1001 seconds. Integer 24fps
+        // would land at 1,000,000ms — a full second of drift per 1000s.
+        assert_eq!(frame_time_ms(0, 24000, 24000, 1001), 1_001_000.0);
+        assert!((frame_time_ms(0, 1001, 24000, 1001) - 41_750.041666666664).abs() < 1e-4);
+        // 30000/1001: frame 30000 = 1001s.
+        assert_eq!(frame_time_ms(0, 30000, 30000, 1001), 1_001_000.0);
+        // 60000/1001: frame 60000 = 1001s.
+        assert_eq!(frame_time_ms(0, 60000, 60000, 1001), 1_001_000.0);
+        // Integer rate unchanged.
+        assert_eq!(frame_time_ms(0, 24000, 24, 1), 1_000_000.0);
+        // Offset windows stay exact at fractional rates: frame 24000 is the
+        // 1001s mark regardless of where the window starts.
+        assert_eq!(frame_time_ms(24000, 0, 24000, 1001), 1_001_000.0);
     }
 
     /// G-A: an offset window trims BOTH ends of the interleaved mix — no
@@ -2186,7 +2228,7 @@ mod tests {
     fn audio_window_slice_trims_both_ends() {
         // 100 Hz mono, fps 10 → 10 samples per frame, 100 samples of timeline.
         let mixed = window_mix(100, 1, 100);
-        let sliced = slice_audio_to_window(mixed, 2, 8, 10);
+        let sliced = slice_audio_to_window(mixed, 2, 8, 10, 1);
         assert_eq!(sliced.samples.len(), 60, "frames [2,8) = 6 frames of audio");
         assert_eq!(
             sliced.samples[0], 20.0,
@@ -2199,7 +2241,7 @@ mod tests {
     #[test]
     fn audio_window_slice_is_noop_without_mark_in() {
         let mixed = window_mix(100, 1, 100);
-        let untouched = slice_audio_to_window(mixed, 0, 10, 10);
+        let untouched = slice_audio_to_window(mixed, 0, 10, 10, 1);
         assert_eq!(
             untouched.samples.len(),
             100,
@@ -2211,7 +2253,7 @@ mod tests {
     #[test]
     fn audio_window_slice_clamps_to_the_actual_mix() {
         // Window starts past the mixed content → empty audio, no panic.
-        let sliced = slice_audio_to_window(window_mix(100, 1, 100), 50, 60, 10);
+        let sliced = slice_audio_to_window(window_mix(100, 1, 100), 50, 60, 10, 1);
         assert!(sliced.samples.is_empty());
         assert_eq!(sliced.duration_secs, 0.0);
     }

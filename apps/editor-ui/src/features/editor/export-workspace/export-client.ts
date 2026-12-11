@@ -52,6 +52,9 @@ export interface StartExportArgs {
   outputPath: string;
   assetDir: string;
   fps: number;
+  /** Exact rational frame rate (EA-02); authoritative over `fps`. */
+  fpsNum: number;
+  fpsDen: number;
   width: number;
   height: number;
   container: string;
@@ -74,16 +77,61 @@ export function qualityLabel(config: ExportConfiguration, caps: ExportCapabiliti
   return "ultra";
 }
 
+function gcd(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+
+/**
+ * Exact rational for a float frame rate (EA-02): broadcast presets snap to
+ * their exact rationals, anything else becomes a millihertz rational.
+ * Mirrors `ner_protocol::messages::rational_from_f64`.
+ */
+export function rationalFromFrameRate(fps: number): { num: number; den: number } {
+  if (!Number.isFinite(fps) || fps <= 0) return { num: 24, den: 1 };
+  const presets: Array<[number, number, number]> = [
+    [24, 24, 1],
+    [25, 25, 1],
+    [25.5, 51, 2],
+    [30, 30, 1],
+    [48, 48, 1],
+    [50, 50, 1],
+    [60, 60, 1],
+    [120, 120, 1],
+    [23.976, 24000, 1001],
+    [29.97, 30000, 1001],
+    [59.94, 60000, 1001],
+    [23.98, 24000, 1001],
+  ];
+  for (const [preset, num, den] of presets) {
+    if (Math.abs(preset - fps) < 0.0005 || Math.abs(num / den - fps) < 1e-6) {
+      return { num, den };
+    }
+  }
+  const scaled = Math.round(fps * 1000);
+  const g = gcd(scaled, 1000);
+  return { num: scaled / g, den: 1000 / g };
+}
+
 /** Build start arguments from the canonical config; no second source of truth. */
 export function startArgsFromConfig(
   config: ExportConfiguration,
   source: { width: number | null; height: number | null; fps: number | null; durationMs: number | null },
   caps: ExportCapabilities | null,
 ): StartExportArgs {
+  const rate = rationalFromFrameRate(config.video.frameRate || source.fps || 30);
   return {
     outputPath: config.output.directory,
     assetDir: "",
-    fps: Math.max(1, Math.round(config.video.frameRate || source.fps || 30)),
+    fps: Math.max(1, Math.round(rate.num / rate.den)),
+    fpsNum: rate.num,
+    fpsDen: rate.den,
     width: config.video.width,
     height: config.video.height,
     container: config.container,

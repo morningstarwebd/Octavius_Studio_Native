@@ -13,6 +13,9 @@ export interface SourceMetadata {
   width: number | null;
   height: number | null;
   fps: number | null;
+  /** Exact rational frame rate (EA-02); null when fps is unknown. */
+  fpsNum: number | null;
+  fpsDen: number | null;
   durationMs: number | null;
   audioChannels: number | null;
   sampleRateHz: number | null;
@@ -23,6 +26,8 @@ export const EMPTY_SOURCE: SourceMetadata = {
   width: null,
   height: null,
   fps: null,
+  fpsNum: null,
+  fpsDen: null,
   durationMs: null,
   audioChannels: null,
   sampleRateHz: null,
@@ -64,11 +69,34 @@ export function readSourceMetadata(): SourceMetadata {
       if (audioChannels === null) audioChannels = 2; // stereo is the engine default
     }
 
+    // EA-02: exact rational rate from the persisted timebase when present;
+    // legacy float fps becomes a millihertz rational. Never rounded int.
+    const tb = root.timebase as { num?: unknown; den?: unknown } | undefined;
+    let fpsNum: number | null = null;
+    let fpsDen: number | null = null;
+    if (
+      tb &&
+      typeof tb.num === "number" &&
+      typeof tb.den === "number" &&
+      Number.isInteger(tb.num) &&
+      Number.isInteger(tb.den) &&
+      tb.num > 0 &&
+      tb.den > 0
+    ) {
+      fpsNum = tb.num;
+      fpsDen = tb.den;
+    } else if (finite(root.fps) !== null) {
+      fpsNum = Math.round((finite(root.fps) as number) * 1000);
+      fpsDen = 1000;
+    }
+
     return {
       name: project.name || null,
       width: finite(root.canvas?.width),
       height: finite(root.canvas?.height),
       fps: finite(root.fps),
+      fpsNum,
+      fpsDen,
       durationMs,
       audioChannels: hasAudio ? audioChannels : 0,
       sampleRateHz,

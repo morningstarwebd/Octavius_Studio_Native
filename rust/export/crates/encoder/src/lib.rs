@@ -28,16 +28,30 @@ pub struct EncodedChunk {
 pub struct VideoEncoder {
     width: u32,
     height: u32,
-    fps: u32,
+    /// Exact frame rate (EA-02), canonicalized num/den.
+    fps_num: u32,
+    fps_den: u32,
     frames: Vec<EncodedChunk>,
 }
 
 impl VideoEncoder {
     pub fn new(width: u32, height: u32, fps: u32) -> Self {
+        Self::new_with_frame_rate(width, height, fps.max(1), 1)
+    }
+
+    /// Exact-rational frame rate constructor (EA-02).
+    pub fn new_with_frame_rate(width: u32, height: u32, fps_num: u32, fps_den: u32) -> Self {
+        let (fps_num, fps_den) = if fps_num == 0 || fps_den == 0 {
+            (30, 1)
+        } else {
+            let g = gcd_u32(fps_num, fps_den);
+            (fps_num / g, fps_den / g)
+        };
         Self {
             width,
             height,
-            fps,
+            fps_num,
+            fps_den,
             frames: Vec::new(),
         }
     }
@@ -111,7 +125,27 @@ impl VideoEncoder {
         self.height
     }
 
+    /// Legacy integer frame rate (rounded). Prefer `fps_num`/`fps_den`.
     pub fn fps(&self) -> u32 {
-        self.fps
+        ((self.fps_num as f64 / self.fps_den.max(1) as f64).round().max(1.0)) as u32
     }
+
+    /// Exact rational frame rate numerator (EA-02).
+    pub fn fps_num(&self) -> u32 {
+        self.fps_num
+    }
+
+    /// Exact rational frame rate denominator (EA-02).
+    pub fn fps_den(&self) -> u32 {
+        self.fps_den
+    }
+}
+
+fn gcd_u32(mut a: u32, mut b: u32) -> u32 {
+    while b != 0 {
+        let t = b;
+        b = a % b;
+        a = t;
+    }
+    if a == 0 { 1 } else { a }
 }

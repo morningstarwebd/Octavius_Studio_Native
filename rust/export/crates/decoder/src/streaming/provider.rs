@@ -76,6 +76,8 @@ impl StreamingVideoProvider {
             frame_index: AtomicU64::new(0),
             consecutive_stall_respawns: std::sync::atomic::AtomicU32::new(0),
             stall_respawns: AtomicU64::new(0),
+            hw_demoted: std::sync::atomic::AtomicBool::new(false),
+            hw_demotions: AtomicU64::new(0),
             last_reanchor_at: Mutex::new(None),
         })
     }
@@ -135,6 +137,17 @@ impl StreamingVideoProvider {
     /// per large jump.
     pub fn stream_restarts(&self) -> u64 {
         self.restarts.load(Ordering::Relaxed)
+    }
+
+    /// True once HW→SW demotion has latched for this provider (repeated
+    /// startup deaths at the stall cap). Latched for provider lifetime.
+    pub fn hw_demoted(&self) -> bool {
+        self.hw_demoted.load(Ordering::Relaxed)
+    }
+
+    /// How many times the demotion latch fired (0 or 1 by construction).
+    pub fn hw_demotions(&self) -> u64 {
+        self.hw_demotions.load(Ordering::Relaxed)
     }
 
     /// The most recent peek-miss reason, as a short stable token.

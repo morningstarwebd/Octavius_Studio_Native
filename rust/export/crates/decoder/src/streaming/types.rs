@@ -51,6 +51,38 @@ pub(crate) const STREAM_RUNTIME_STALL: Duration = Duration::from_millis(2000);
 /// avoid an uncontrolled restart loop on genuinely slow/broken streams.
 pub(crate) const MAX_CONSECUTIVE_STALL_RESPAWNS: u32 = 3;
 
+/// HW→SW demotion predicate (provider-scoped, latched for provider lifetime).
+///
+/// Demotes only when ALL hold: the policy actually selected hardware, the
+/// child pushed ZERO frames, the child is DEAD (it exited — a refusal, not
+/// a slow-but-live startup), and zero-progress stall respawns reached the
+/// established cap. A live slow child can never satisfy `child_dead`, so
+/// elapsed time alone can never demote (condition: slow ≠ refused).
+pub(crate) fn should_demote_hw(
+    hwaccel: Option<&str>,
+    pushed: u64,
+    child_dead: bool,
+    consecutive_stalls: u32,
+) -> bool {
+    hwaccel.is_some()
+        && pushed == 0
+        && child_dead
+        && consecutive_stalls >= MAX_CONSECUTIVE_STALL_RESPAWNS
+}
+
+/// The backend a spawn should actually use: the latched demotion wins over
+/// the policy's original selection; otherwise unchanged opt-in semantics.
+pub(crate) fn effective_hwaccel<'a>(
+    policy: &'a SourceDecodePolicy,
+    demoted: bool,
+) -> Option<&'a str> {
+    if demoted {
+        None
+    } else {
+        policy.hwaccel
+    }
+}
+
 /// Byte budget for `StreamingVideoProvider::cache` (dead-tail/EOF memoization).
 pub(crate) const DEFAULT_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -366,6 +398,12 @@ pub struct StreamingVideoProvider {
     pub(crate) consecutive_stall_respawns: AtomicU32,
     /// Lifetime count of stall-triggered respawns for this provider.
     pub(crate) stall_respawns: AtomicU64,
+    /// HW→SW demotion latch: set once repeated startup deaths reach the
+    /// stall cap (`should_demote_hw`), never cleared for this provider's
+    /// lifetime. `spawn_stream` consults it via `effective_hwaccel`.
+    pub(crate) hw_demoted: AtomicBool,
+    /// Times the demotion latch fired (0 or 1 by construction; diagnostic).
+    pub(crate) hw_demotions: AtomicU64,
     /// Provider-wide re-anchor cooldown. Must not live on `Shared`: a fresh
     /// child would reset it and a decode-bound source would respawn ffmpeg
     /// every few render ticks.

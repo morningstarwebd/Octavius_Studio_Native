@@ -528,6 +528,54 @@ fn every_renderable_kind_has_gpu_shader_or_is_pinned_cpu_only() {
     assert!(both.is_empty(), "CPU-only kinds that also claim a GPU shader: {both:?}");
 }
 
+/// F-08-Alias: the 16 plain alias kinds have donor CPU kernels whose
+/// parameters the generic GPU shader cannot express (its pack reads only
+/// fx_* fields, which from_browser never fills for plain kinds), so GPU
+/// rendered them as identity. They are pinned CPU-only: no shader claim,
+/// no GPU registry entry, CPU-runnable, and routed per frame by the
+/// renderer. Re-adding GPU coverage requires a real WGSL donor port.
+#[test]
+fn plain_alias_kinds_are_pinned_cpu_only_f08_alias() {
+    const PLAIN_ALIASES: &[&str] = &[
+        "edge-glow",
+        "wonder-glow",
+        "bokeh-blur",
+        "focus-blur",
+        "glint",
+        "light-leaks",
+        "rgb-split",
+        "volumetric-rays",
+        "echo-glow",
+        "camera-shake",
+        "long-shadow",
+        "mosaic",
+        "stroke",
+        "rounded-crop",
+        "vignette",
+        "alpha-glow",
+    ];
+    let gpu = CapabilityRegistry::gpu_supported();
+    let cpu = CapabilityRegistry::cpu_supported();
+    for &kind in PLAIN_ALIASES {
+        assert!(
+            !ner_gpu::has_shader_for(kind),
+            "{kind} must not claim a GPU shader (generic body renders it as identity)"
+        );
+        assert!(
+            ner_protocol::effect_backends::is_gpu_unsupported_effect(kind),
+            "{kind} must be pinned CPU-only"
+        );
+        assert!(
+            cpu.is_effect_supported(kind),
+            "{kind} must stay CPU-supported (donor kernel exists)"
+        );
+        assert!(
+            !gpu.is_effect_supported(kind),
+            "{kind} must not claim GPU support in the registry"
+        );
+    }
+}
+
 /// The GPU capability registry must match the shader generator exactly: a
 /// registry entry without a shader aborts at frame 0, a shader without a
 /// registry entry silently forces whole-session CPU.

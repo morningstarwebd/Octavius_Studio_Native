@@ -106,9 +106,15 @@ async fn bake_inner(submit: ConnectorBakeSubmit) -> anyhow::Result<(String, Stri
             } else {
                 "color=black"
             };
+            let (fps_num, fps_den) = bake.frame_rate_rational();
+            let fps_arg = if fps_den == 1 {
+                fps_num.to_string()
+            } else {
+                format!("{fps_num}/{fps_den}")
+            };
             let lavfi = format!(
                 "{}:s={}x{}:r={}:d={}",
-                color, bake.width, bake.height, bake.fps, duration_secs
+                color, bake.width, bake.height, fps_arg, duration_secs
             );
             let mut cmd = std::process::Command::new(ffmpeg);
             cmd.arg("-y")
@@ -125,7 +131,7 @@ async fn bake_inner(submit: ConnectorBakeSubmit) -> anyhow::Result<(String, Stri
                 .arg("-t")
                 .arg(format!("{}", duration_secs))
                 .arg("-r")
-                .arg(bake.fps.to_string())
+                .arg(&fps_arg)
                 .arg(&output_path);
             let output = cmd.output()?;
             if !output.status.success() {
@@ -154,7 +160,8 @@ async fn render_bake_to_prores(
     bake: &BakeSettings,
     output_path: &PathBuf,
 ) -> anyhow::Result<()> {
-    let fps = bake.fps;
+    // EA-02: authoritative exact rational rate for frame times + muxing.
+    let (fps_num, fps_den) = bake.frame_rate_rational();
     let width = bake.width;
     let height = bake.height;
     // Total frames from snapshot (pruned duration) — should match window
@@ -190,7 +197,7 @@ async fn render_bake_to_prores(
         .await
         .with_font_store(font_store.clone());
 
-    let mut encoder = VideoEncoder::new(width, height, fps);
+    let mut encoder = VideoEncoder::new_with_frame_rate(width, height, fps_num, fps_den);
 
     // Build providers for all kept clips, keyed by each CLIP's provider key
     // (see `provider_map`): two clips of one file that conflict get
@@ -200,11 +207,11 @@ async fn render_bake_to_prores(
 
     // Frame loop — bake-local time 0 == original windowFrom (pruned display rebased)
     for frame_idx in 0..total_frames {
-        let time_ms = (frame_idx as f64 / fps as f64) * 1000.0;
+        let time_ms = frame_idx as f64 * f64::from(fps_den) * 1000.0 / f64::from(fps_num);
         let ctx = FrameContext {
             frame_index: frame_idx,
             time_ms,
-            fps: fps as f64,
+            fps: f64::from(fps_num) / f64::from(fps_den),
             width,
             height,
             cancellation: ner_evaluation::CancellationToken::new(),
@@ -221,7 +228,7 @@ async fn render_bake_to_prores(
     }
 
     // Mux to ProRes MOV with alpha preserved
-    let muxer = Mp4Muxer::new(width, height, fps);
+    let muxer = Mp4Muxer::new_with_frame_rate(width, height, fps_num, fps_den);
     muxer.mux_prores(&frames, &output_path.to_string_lossy(), None)?;
     Ok(())
 }
@@ -324,6 +331,8 @@ mod tests {
             width: 1920,
             height: 1080,
             fps: 30,
+            fps_num: 0,
+            fps_den: 0,
             window_ms: [0, 1000],
             handles: 24,
             alpha: true,
@@ -335,6 +344,8 @@ mod tests {
             width: 0,
             height: 1080,
             fps: 30,
+            fps_num: 0,
+            fps_den: 0,
             window_ms: [0, 1000],
             handles: 24,
             alpha: true,
@@ -383,6 +394,8 @@ mod tests {
                 width: 640,
                 height: 360,
                 fps: 30,
+                fps_num: 0,
+                fps_den: 0,
                 window_ms: [0, 1000],
                 handles: 0,
                 alpha: true,

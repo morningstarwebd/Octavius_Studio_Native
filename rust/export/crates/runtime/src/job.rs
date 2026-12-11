@@ -279,6 +279,8 @@ pub(crate) async fn run_export_pipeline(
 
     let total_frames = snapshot.total_frames as u64;
     let fps = settings.fps;
+    // EA-02: authoritative exact rational rate for all timing below.
+    let (fps_num, fps_den) = settings.frame_rate_rational();
     let start_time = std::time::Instant::now();
     let output_path = compute_output_path(&job_id);
     let download_url = compute_download_url(&job_id);
@@ -598,7 +600,7 @@ pub(crate) async fn run_export_pipeline(
         let stats = audio_mixer.render_audio_streaming(
             &snapshot,
             &assets_dir,
-            Some((start_frame, u64::from(snapshot.end_frame), fps)),
+            Some((start_frame, u64::from(snapshot.end_frame), fps_num, fps_den)),
             ner_audio::AUDIO_EXPORT_WINDOW_FRAMES,
             &|| cancellation.is_cancelled(),
             &mut |chunk: &[f32]| {
@@ -673,7 +675,8 @@ pub(crate) async fn run_export_pipeline(
 
     // Phase 3: Rendering frames
     // Renderer is created after font download (below).
-    let mut encoder = VideoEncoder::new(settings.width, settings.height, fps);
+    let mut encoder =
+        VideoEncoder::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
 
     send_progress(
         &progress_tx,
@@ -1083,7 +1086,7 @@ pub(crate) async fn run_export_pipeline(
         }
 
         // G-A: evaluation is absolute-timeline-time based; offset by start_frame
-        let time_ms = pipe::frame_time_ms(start_frame, frame_idx, fps);
+        let time_ms = pipe::frame_time_ms(start_frame, frame_idx, fps_num, fps_den);
 
         // DIAG: log complete timing chain
         info!(
@@ -1094,7 +1097,7 @@ pub(crate) async fn run_export_pipeline(
         let ctx = FrameContext {
             frame_index: frame_idx,
             time_ms,
-            fps: fps as f64,
+            fps: f64::from(fps_num) / f64::from(fps_den.max(1)),
             width: settings.width,
             height: settings.height,
             cancellation: EvalCancellationToken::new(),
@@ -1302,7 +1305,7 @@ pub(crate) async fn run_export_pipeline(
 
     let frames = encoder.take_frames();
     let encode_elapsed = encode_start.elapsed().as_millis();
-    let muxer = Mp4Muxer::new(settings.width, settings.height, fps)
+    let muxer = Mp4Muxer::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den)
         .try_with_settings(&settings)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
 

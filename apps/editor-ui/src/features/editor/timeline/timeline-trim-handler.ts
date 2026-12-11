@@ -7,6 +7,7 @@
 import React from "react";
 import { engineStore, type Clip } from "../engine/engine-core";
 import { trimClipEdge } from "../engine/commands";
+import { clipIsReversed, clipSourceRate } from "../engine/trim-logic";
 import { nativeContentRouter } from "../bridge/native-content-driver";
 
 interface StartClipTrimDragParams {
@@ -59,10 +60,16 @@ export function startClipTrimDrag({
     const frameMs = 1000 / fps;
     const rawDelta = (me.clientX - startClientX) / pixelsPerMs;
     const deltaMs = Math.round(rawDelta / frameMs) * frameMs;
-    const newTrim =
-      edge === "right"
-        ? { from: origTrim.from, to: origTrim.to + deltaMs }
-        : { from: origTrim.from + deltaMs, to: origTrim.to };
+    // F-01: the drag delta is DISPLAY time; the source edge moves by
+    // delta × rate, on the opposite source edge when reversed (display
+    // head = source tail). Mirrors resolve_source_time's inverse.
+    const srcDelta = deltaMs * clipSourceRate(clip);
+    const reversed = clipIsReversed(clip);
+    const edgeLeft = edge === "left";
+    const movedFrom = edgeLeft !== reversed;
+    const newTrim = movedFrom
+      ? { from: origTrim.from + srcDelta, to: origTrim.to }
+      : { from: origTrim.from, to: origTrim.to + srcDelta };
     pending = {
       clipId: clip.id,
       edge,

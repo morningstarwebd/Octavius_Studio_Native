@@ -43,12 +43,54 @@ function normalizeFamily(name: string): string {
   return lower;
 }
 
+function gcd(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+
+/**
+ * Exact rational frame rate of a sequence (EA-02): the persisted timebase
+ * when present, else the float fps as a gcd-reduced millihertz rational.
+ * The float `fps` stays as the legacy/display mirror only.
+ */
+function sequenceFrameRate(seq: {
+  fps?: number;
+  timebase?: { num: number; den: number };
+}): { fps: number; fpsNum: number; fpsDen: number } {
+  const tb = seq.timebase;
+  if (
+    tb &&
+    Number.isInteger(tb.num) &&
+    Number.isInteger(tb.den) &&
+    tb.num > 0 &&
+    tb.den > 0
+  ) {
+    const g = gcd(tb.num, tb.den);
+    const fpsNum = tb.num / g;
+    const fpsDen = tb.den / g;
+    return { fps: fpsNum / fpsDen, fpsNum, fpsDen };
+  }
+  const fpsFloat = seq.fps ?? 30;
+  if (!Number.isFinite(fpsFloat) || fpsFloat <= 0) {
+    return { fps: 30, fpsNum: 30, fpsDen: 1 };
+  }
+  const scaled = Math.round(fpsFloat * 1000);
+  const g = gcd(scaled, 1000);
+  return { fps: fpsFloat, fpsNum: scaled / g, fpsDen: 1000 / g };
+}
+
 export function createExportSnapshot(projectOverride?: Project): ExportSnapshot {
   const project: Project = projectOverride ?? engineStore.getState();
   const rootSeq = project.sequences[project.rootSequenceId];
   if (!rootSeq) throw new Error("No root sequence found");
 
-  const fps = rootSeq.fps ?? 30;
+  const { fps, fpsNum, fpsDen } = sequenceFrameRate(rootSeq);
   const { width, height } = rootSeq.canvas ?? { width: 1080, height: 1920 };
 
   // Compute frame range from mark in/out — use natural end (from clips) like the player does
@@ -63,8 +105,10 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
 
   const startMs = markIn ?? 0;
   const endMs = markOut ?? (naturalEndMs > 0 ? naturalEndMs : rootSeq.duration);
-  const startFrame = Math.floor((startMs / 1000) * fps);
-  const endFrame = Math.ceil((endMs / 1000) * fps);
+  // EA-02: frame indices from the exact rational rate (single division by
+  // fpsDen), never from a rounded integer fps.
+  const startFrame = Math.floor((startMs * fpsNum) / (1000 * fpsDen));
+  const endFrame = Math.ceil((endMs * fpsNum) / (1000 * fpsDen));
   const totalFrames = Math.max(0, endFrame - startFrame);
 
   // Copy tracks (filter hidden)
@@ -454,6 +498,8 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
     id: project.id,
     name: project.name,
     fps,
+    fpsNum,
+    fpsDen,
     width,
     height,
     durationMs: rootSeq.duration,

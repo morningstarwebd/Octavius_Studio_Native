@@ -19,6 +19,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { mirrorGestureToNativeWithDeps } from "../src/features/editor/timeline/timeline-drag-session";
+import { moveClip } from "../src/features/editor/engine/commands";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const code = readFileSync(
 	join(HERE, "../src/features/editor/timeline/timeline-drag-session.ts"),
@@ -35,6 +38,129 @@ test("D12: finalizeDrag closes the batch and mirrors inside a finally", () => {
 	const cleanup = finalize.slice(finalize.indexOf("} finally {"));
 	assert.match(cleanup, /engineStore\.endBatch\("Move clip"\)/, "batch always closes");
 	assert.match(cleanup, /mirrorGestureToNative\(commands\)/, "native mirror always runs");
+});
+
+// ── EA-04: drag-commit mirror recovery ─────────────────────────────────────
+//
+// mirrorGestureToNative used to ignore dispatch results: a `false`/`null`
+// still reached batchEnd (committing a partial batch natively) and the
+// cancel+hydrate recovery ran only on a thrown exception. The mirror now
+// inspects every result and routes failures into that same recovery, once.
+
+function makeMirrorDeps(results: Array<boolean | null | Error>) {
+	const events: string[] = [];
+	const reported: unknown[] = [];
+	const hydrated: Array<Record<string, unknown>> = [];
+	let dispatchCount = 0;
+	const deps = {
+		router: {
+			batchBegin: async () => {
+				events.push("begin");
+				return null;
+			},
+			batchEnd: async () => {
+				events.push("end");
+				return null;
+			},
+			batchCancel: async (restore: boolean) => {
+				events.push(`cancel:${restore}`);
+				return null;
+			},
+			dispatch: async (command: { type: string }) => {
+				events.push(`dispatch:${command.type}`);
+				const index = dispatchCount++;
+				const next = index < results.length ? results[index] : true;
+				if (next instanceof Error) throw next;
+				return next;
+			},
+		},
+		getProject: async () => {
+			events.push("getProject");
+			return { id: "rust-truth" };
+		},
+		hydrate: async (project: Record<string, unknown>) => {
+			events.push("hydrate");
+			hydrated.push(project);
+		},
+		reportError: (error: unknown) => {
+			reported.push(error);
+		},
+	};
+	return { deps, events, reported, hydrated };
+}
+
+const dragCmds = () => [moveClip("c1", 100), moveClip("c2", 200), moveClip("c3", 300)];
+
+test("EA-04: successful drag commits the batch and recovers nothing", async () => {
+	const { deps, events, reported, hydrated } = makeMirrorDeps([true, true, true]);
+	await mirrorGestureToNativeWithDeps(dragCmds(), deps as never);
+	assert.deepEqual(events, [
+		"begin",
+		"dispatch:MOVE_CLIP",
+		"dispatch:MOVE_CLIP",
+		"dispatch:MOVE_CLIP",
+		"end",
+	]);
+	assert.deepEqual(reported, []);
+	assert.deepEqual(hydrated, [], "no hydration on the success path");
+});
+
+test("EA-04: native false cancels with restore and hydrates exactly once", async () => {
+	const { deps, events, reported, hydrated } = makeMirrorDeps([true, false, true]);
+	await mirrorGestureToNativeWithDeps(dragCmds(), deps as never);
+	assert.deepEqual(events, [
+		"begin",
+		"dispatch:MOVE_CLIP",
+		"dispatch:MOVE_CLIP",
+		"cancel:true",
+		"getProject",
+		"hydrate",
+	], "no batchEnd on decline; later commands never dispatch");
+	assert.equal(reported.length, 1, "the decline is reported once");
+	assert.match(String((reported[0] as Error)?.message ?? reported[0]), /declined MOVE_CLIP/);
+	assert.equal(hydrated.length, 1, "recovery hydrates exactly once");
+});
+
+test("EA-04: native null cancels with restore and hydrates exactly once", async () => {
+	const { deps, events, reported, hydrated } = makeMirrorDeps([null, true, true]);
+	await mirrorGestureToNativeWithDeps(dragCmds(), deps as never);
+	assert.deepEqual(events, [
+		"begin",
+		"dispatch:MOVE_CLIP",
+		"cancel:true",
+		"getProject",
+		"hydrate",
+	], "null (not sent) must not reach batchEnd either");
+	assert.equal(reported.length, 1);
+	assert.equal(hydrated.length, 1);
+});
+
+test("EA-04: rejected dispatch cancels with restore and hydrates exactly once", async () => {
+	const boom = new Error("ipc down");
+	const { deps, events, reported, hydrated } = makeMirrorDeps([true, boom, true]);
+	await mirrorGestureToNativeWithDeps(dragCmds(), deps as never);
+	assert.deepEqual(events, [
+		"begin",
+		"dispatch:MOVE_CLIP",
+		"dispatch:MOVE_CLIP",
+		"cancel:true",
+		"getProject",
+		"hydrate",
+	]);
+	assert.equal(reported.length, 1);
+	assert.equal(reported[0], boom, "the original rejection is reported verbatim");
+	assert.equal(hydrated.length, 1, "recovery executes at most once per failed drag");
+});
+
+test("EA-04: a failing batchCancel does not block or repeat recovery", async () => {
+	const { deps, events, hydrated } = makeMirrorDeps([false]);
+	deps.router.batchCancel = async () => {
+		events.push("cancel:true");
+		throw new Error("cancel failed");
+	};
+	await mirrorGestureToNativeWithDeps(dragCmds(), deps as never);
+	assert.equal(hydrated.length, 1, "hydrate still runs exactly once after a failed cancel");
+	assert.equal(events.filter((e) => e.startsWith("cancel")).length, 1);
 });
 
 test("D12: cancelDrag rolls the batch back to the pre-drag snapshot", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { Check, Pipette, Plus, Minus, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -9,10 +9,20 @@ interface QualifierCardProps {
   onUpdate: (path: string, value: unknown) => void;
 }
 
-export function QualifierCard({ params: _params, onUpdate: _onUpdate }: QualifierCardProps) {
-  const [showMatte, setShowMatte] = useState(true);
-  const [blur, setBlur] = useState(2.0);
-  const [feather, setFeather] = useState(50.0);
+export function QualifierCard({ params, onUpdate }: QualifierCardProps) {
+  // F-05: read/write the canonical HSL-secondary refine contract
+  // (qualifier.refine.*, qualifier.correction.showMask — same paths the
+  // qualifier.tsx panel writes through the bridge PATH_MAP). Flattened
+  // params expose the qualifier slice as params.qualifier (hsl object)
+  // and refine/correction at top level; accept either shape.
+  const qualifier = (params.qualifier || {}) as Record<string, Record<string, unknown>>;
+  const refine = (qualifier.refine || (params.refine as Record<string, unknown>) || {}) as Record<string, unknown>;
+  const correction = (qualifier.correction || (params.correction as Record<string, unknown>) || {}) as Record<string, unknown>;
+  const getNum = (obj: Record<string, unknown>, key: string, fallback: number) =>
+    typeof obj[key] === "number" ? (obj[key] as number) : fallback;
+  const showMatte = typeof correction.showMask === "boolean" ? correction.showMask : true;
+  const blur = getNum(refine, "blur", 0);
+  const feather = getNum(refine, "feather", 2);
 
   return (
     <div className="w-[215px] flex-shrink-0 flex flex-col bg-[#12131a] border border-[#232532] rounded p-1.5 text-[8.5px] select-none">
@@ -20,7 +30,14 @@ export function QualifierCard({ params: _params, onUpdate: _onUpdate }: Qualifie
       <div className="flex items-center justify-between pb-1 border-b border-[#20222e]">
         <span className="font-semibold text-zinc-200">Qualifier (HSL)</span>
         <div className="flex items-center gap-1">
-          <button className="p-0.5 text-zinc-400 hover:text-zinc-200" title="Reset Qualifier">
+          <button
+            onClick={() => {
+              onUpdate("qualifier.refine.blur", 0);
+              onUpdate("qualifier.refine.feather", 2);
+            }}
+            className="p-0.5 text-zinc-400 hover:text-zinc-200"
+            title="Reset Qualifier"
+          >
             <RotateCcw className="w-2.5 h-2.5" />
           </button>
         </div>
@@ -81,7 +98,7 @@ export function QualifierCard({ params: _params, onUpdate: _onUpdate }: Qualifie
           <label className="flex items-center gap-1 cursor-pointer">
             <button
               type="button"
-              onClick={() => setShowMatte(!showMatte)}
+              onClick={() => onUpdate("qualifier.correction.showMask", !showMatte)}
               className={cn(
                 "w-2.5 h-2.5 rounded-[2px] flex items-center justify-center border",
                 showMatte ? "bg-[#9333ea] border-[#9333ea] text-white" : "border-[#3b3e4f] bg-[#191b24]"
@@ -106,7 +123,7 @@ export function QualifierCard({ params: _params, onUpdate: _onUpdate }: Qualifie
               max={10}
               step={0.1}
               value={blur}
-              onChange={(e) => setBlur(parseFloat(e.target.value))}
+              onChange={(e) => onUpdate("qualifier.refine.blur", parseFloat(e.target.value))}
               className="w-full h-1 bg-[#1f2230] rounded-lg appearance-none cursor-pointer accent-[#9333ea]"
             />
           </div>
@@ -122,7 +139,7 @@ export function QualifierCard({ params: _params, onUpdate: _onUpdate }: Qualifie
               max={100}
               step={1}
               value={feather}
-              onChange={(e) => setFeather(parseFloat(e.target.value))}
+              onChange={(e) => onUpdate("qualifier.refine.feather", parseFloat(e.target.value))}
               className="w-full h-1 bg-[#1f2230] rounded-lg appearance-none cursor-pointer accent-[#9333ea]"
             />
           </div>

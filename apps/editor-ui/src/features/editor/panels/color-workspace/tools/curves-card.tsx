@@ -9,14 +9,36 @@ interface CurvesCardProps {
   onUpdate: (path: string, value: unknown) => void;
 }
 
-export function CurvesCard({ params: _params, onUpdate: _onUpdate }: CurvesCardProps) {
+const CHANNEL_KEYS: Record<"RGB" | "R" | "G" | "B", string> = {
+  RGB: "master",
+  R: "red",
+  G: "green",
+  B: "blue",
+};
+
+const IDENTITY_POINTS = [
+  { x: 0, y: 0 },
+  { x: 255, y: 255 },
+];
+
+export function CurvesCard({ params, onUpdate }: CurvesCardProps) {
   const [channel, setChannel] = useState<"RGB" | "R" | "G" | "B">("RGB");
-  const [points, setPoints] = useState([
-    { x: 0, y: 1 },
-    { x: 0.25, y: 0.8 },
-    { x: 0.75, y: 0.2 },
-    { x: 1, y: 0 },
-  ]);
+  // F-05: points come from bridge params (canonical rgbCurves.<channel>
+  // 0..255 contract, same as curves.tsx). Stored shape is either a raw
+  // point array (panel writes) or {enabled, points} (model defaults).
+  const channelKey = CHANNEL_KEYS[channel];
+  const rgbCurves = (params.rgbCurves || {}) as Record<string, unknown>;
+  const rawPoints = rgbCurves[channelKey];
+  const storedPoints = Array.isArray(rawPoints)
+    ? rawPoints
+    : (rawPoints as { points?: unknown })?.points;
+  const points: { x: number; y: number }[] =
+    Array.isArray(storedPoints) && storedPoints.length >= 2
+      ? (storedPoints as { x: number; y: number }[])
+      : IDENTITY_POINTS;
+  const curvePath = points
+    .map((pt, i) => `${i === 0 ? "M" : "L"} ${(pt.x / 255) * 100} ${(1 - pt.y / 255) * 100}`)
+    .join(" ");
 
   return (
     <div className="w-[185px] flex-shrink-0 flex flex-col bg-[#12131a] border border-[#232532] rounded p-1.5 text-[8.5px] select-none">
@@ -28,14 +50,7 @@ export function CurvesCard({ params: _params, onUpdate: _onUpdate }: CurvesCardP
         </div>
 
         <button
-          onClick={() =>
-            setPoints([
-              { x: 0, y: 1 },
-              { x: 0.25, y: 0.8 },
-              { x: 0.75, y: 0.2 },
-              { x: 1, y: 0 },
-            ])
-          }
+          onClick={() => onUpdate(`rgbCurves.${channelKey}`, IDENTITY_POINTS)}
           className="p-0.5 text-zinc-400 hover:text-zinc-200"
           title="Reset Curve"
         >
@@ -81,9 +96,9 @@ export function CurvesCard({ params: _params, onUpdate: _onUpdate }: CurvesCardP
             <line x1="75" y1="0" x2="75" y2="100" stroke="rgba(255,255,255,0.06)" strokeWidth="0.8" />
             <line x1="0" y1="100" x2="100" y2="0" stroke="rgba(255,255,255,0.12)" strokeWidth="0.8" strokeDasharray="2,2" />
 
-            {/* Bezier S-Curve */}
+            {/* Curve through the param points (0..255 space, y-up) */}
             <path
-              d="M 0 100 C 25 90, 30 75, 50 50 C 70 25, 75 10, 100 0"
+              d={curvePath}
               fill="none"
               stroke="#ffffff"
               strokeWidth="1.8"
@@ -93,8 +108,8 @@ export function CurvesCard({ params: _params, onUpdate: _onUpdate }: CurvesCardP
             {points.map((pt, i) => (
               <circle
                 key={i}
-                cx={pt.x * 100}
-                cy={pt.y * 100}
+                cx={(pt.x / 255) * 100}
+                cy={(1 - pt.y / 255) * 100}
                 r="3"
                 fill="#9333ea"
                 stroke="#ffffff"

@@ -24,7 +24,9 @@ use crate::error::{ExportError, MuxError};
 pub(crate) struct ExportExpectation {
     pub width: u32,
     pub height: u32,
-    pub fps: u32,
+    /// Exact frame rate (EA-02).
+    pub fps_num: u32,
+    pub fps_den: u32,
     /// Timeline length in ms the job rendered.
     pub total_ms: f64,
     /// Number of frames the job actually rendered.
@@ -115,7 +117,7 @@ pub(crate) async fn validate_export_output(
     let dur_ms = probe.duration_ms.ok_or_else(|| {
         fail("ffprobe reported no finite, positive output duration".to_string())
     })?;
-    let frame_ms = 1000.0f64 / exp.fps.max(1) as f64;
+    let frame_ms = 1000.0f64 * exp.fps_den.max(1) as f64 / exp.fps_num.max(1) as f64;
     let duration_tolerance = (2.0f64 * frame_ms).max(exp.total_ms * 0.01);
     if (dur_ms - exp.total_ms).abs() > duration_tolerance {
         return Err(fail(format!(

@@ -1,0 +1,44 @@
+{
+  "bufClearedMs": 677,
+  "afterAdd": {
+    "buffering": false,
+    "noTl": false,
+    "currentTc": "00:00:00:00",
+    "totalTc": "00:11:03:00"
+  },
+  "beforePlay": {
+    "buffering": false,
+    "noTl": false,
+    "currentTc": "00:00:00:00",
+    "totalTc": "00:11:03:00"
+  },
+  "afterPlay": {
+    "buffering": false,
+    "noTl": false,
+    "currentTc": "00:00:02:16",
+    "totalTc": "00:11:03:00"
+  },
+  "playWallMs": 3109,
+  "idxBefore": {
+    "entries": 0,
+    "bytes": 0
+  },
+  "idxAfter": {
+    "entries": 0,
+    "bytes": 0
+  },
+  "bakeElapsedMs": 7374,
+  "consoleErrors": [
+    {
+      "ts": "2026-12-11T18:55:46.064Z",
+      "exception": "Uncaught"
+    },
+    {
+      "ts": "2026-12-11T18:55:46.067Z",
+      "args": [
+        "[Snapshot] Invalid clip state detected",
+        "Object"
+      ]
+    }
+  ]
+}

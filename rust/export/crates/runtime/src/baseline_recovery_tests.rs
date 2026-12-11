@@ -250,6 +250,8 @@ pub(crate) async fn export_with_config(
             width: W,
             height: H,
             fps: FPS,
+            fps_num: 0,
+            fps_den: 0,
             codec: VideoCodec::H264,
             container: Container::Mp4,
             quality: Quality::High,

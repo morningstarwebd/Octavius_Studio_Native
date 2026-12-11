@@ -384,9 +384,13 @@ pub fn apply_levels(
         let r = (chunk[0] as f32 / 255.0 - ib) / range;
         let g = (chunk[1] as f32 / 255.0 - ib) / range;
         let b = (chunk[2] as f32 / 255.0 - ib) / range;
-        let r = (r.powf(gamma_inv) * (ow - ob) + ob) * 255.0;
-        let g = (g.powf(gamma_inv) * (ow - ob) + ob) * 255.0;
-        let b = (b.powf(gamma_inv) * (ow - ob) + ob) * 255.0;
+        // F-07: clamp the normalized base at 0 before the fractional power,
+        // exactly like the GPU shader (`max(base, 0.0)` — WGSL pow is
+        // undefined for x < 0). Without this, below-black inputs produce
+        // NaN (→ 0 as u8) instead of the output-black level.
+        let r = (r.max(0.0).powf(gamma_inv) * (ow - ob) + ob) * 255.0;
+        let g = (g.max(0.0).powf(gamma_inv) * (ow - ob) + ob) * 255.0;
+        let b = (b.max(0.0).powf(gamma_inv) * (ow - ob) + ob) * 255.0;
         chunk[0] = r.clamp(0.0, 255.0) as u8;
         chunk[1] = g.clamp(0.0, 255.0) as u8;
         chunk[2] = b.clamp(0.0, 255.0) as u8;
@@ -1011,5 +1015,110 @@ mod directional_tests {
         let mut out = src.clone();
         apply_directional_blur(&mut out, 45.0, 0.0, w as u32, h as u32);
         assert_eq!(out, src);
+    }
+}
+
+#[cfg(test)]
+mod levels_tests {
+    use super::apply_levels;
+
+    /// The GPU shader's mathematical contract (executor/effects/shader.rs
+    /// "levels" arm), restated independently: normalized base clamped at 0
+    /// before pow, output remapped, final clamp 0..1. Params are given in
+    /// the shared 0..255 / gamma form both paths receive.
+    fn gpu_reference(c: u8, ib: f32, iw: f32, gamma: f32, ob: f32, ow: f32) -> f32 {
+        let ib = ib / 255.0;
+        let iw = iw / 255.0;
+        let range = (iw - ib).max(0.0001);
+        let ob = ob / 255.0;
+        let ow = ow / 255.0;
+        let gamma_inv = 1.0 / gamma.max(0.0001);
+        let base = ((c as f32 / 255.0) - ib) / range;
+        (base.max(0.0).powf(gamma_inv) * (ow - ob) + ob).clamp(0.0, 1.0) * 255.0
+    }
+
+    fn run_pixel(px: [u8; 4], ib: f32, iw: f32, gamma: f32, ob: f32, ow: f32) -> [u8; 4] {
+        let mut buf = px;
+        apply_levels(&mut buf, ib, iw, gamma, ob, ow);
+        buf
+    }
+
+    fn assert_close(out: u8, expected: f32, what: &str) {
+        let diff = (out as f32 - expected).abs();
+        assert!(diff <= 1.0, "{what}: cpu={out} gpu={expected:.2} diff={diff:.2} exceeds u8 truncation tolerance");
+    }
+
+    #[test]
+    fn negative_base_with_fractional_gamma_lands_on_output_black_f07() {
+        // ib=51 (0.2), channel 0 → normalized base −1/3. GPU clamps base to
+        // 0 → pow(0, 1/2.2) = 0 → output = outputBlack (51). Pre-fix CPU
+        // produced NaN → 0.
+        let out = run_pixel([0, 25, 50, 200], 51.0, 204.0, 2.2, 51.0, 204.0);
+        for &ch in &out[..3] {
+            assert_eq!(ch, 51, "below-black input must map to output black, not 0");
+        }
+        assert_eq!(out[3], 200, "alpha preserved");
+    }
+
+    #[test]
+    fn zero_base_at_input_black_maps_to_output_black() {
+        let out = run_pixel([51, 51, 51, 255], 51.0, 204.0, 0.5, 30.0, 220.0);
+        for &ch in &out[..3] {
+            assert_close(ch, gpu_reference(51, 51.0, 204.0, 0.5, 30.0, 220.0), "zero base");
+            assert_eq!(ch, 30, "pow(0, positive) = 0 → output black exactly");
+        }
+    }
+
+    #[test]
+    fn positive_and_above_white_inputs_match_gpu_contract() {
+        for &gamma in &[0.5f32, 1.0, 2.2, 4.0] {
+            for &c in &[128u8, 204, 255] {
+                let out = run_pixel([c, c, c, 77], 51.0, 204.0, gamma, 51.0, 204.0);
+                let expected = gpu_reference(c, 51.0, 204.0, gamma, 51.0, 204.0);
+                for &ch in &out[..3] {
+                    assert_close(ch, expected, &format!("c={c} gamma={gamma}"));
+                }
+                assert_eq!(out[3], 77, "alpha preserved");
+            }
+        }
+    }
+
+    #[test]
+    fn input_white_point_maps_to_output_white() {
+        let out = run_pixel([204, 204, 204, 255], 51.0, 204.0, 2.2, 30.0, 220.0);
+        for &ch in &out[..3] {
+            assert_eq!(ch, 220, "normalized 1.0 → pow = 1 → output white");
+        }
+    }
+
+    #[test]
+    fn identity_levels_are_a_no_op_at_any_gamma() {
+        for &gamma in &[0.5f32, 1.0, 2.2] {
+            let out = run_pixel([0, 128, 255, 90], 0.0, 255.0, gamma, 0.0, 255.0);
+            assert_eq!(out[3], 90);
+            assert_eq!(out[0], 0);
+            assert_eq!(out[2], 255);
+            assert_close(out[1], gpu_reference(128, 0.0, 255.0, gamma, 0.0, 255.0), "identity mid");
+        }
+    }
+
+    #[test]
+    fn full_byte_sweep_matches_gpu_contract_for_representative_params_f07() {
+        // Every input byte × representative (gamma, black point) combos —
+        // pins CPU==GPU-math including below-black negatives with ob > 0,
+        // where the pre-fix NaN→0 divergence lived.
+        for &(gamma, ib) in &[(0.5f32, 51.0f32), (1.0, 51.0), (2.2, 51.0), (4.0, 128.0), (2.2, 0.0)] {
+            let mut buf: Vec<u8> = (0u16..=255).flat_map(|c| [c as u8, c as u8, c as u8, 123]).collect();
+            apply_levels(&mut buf, ib, 204.0, gamma, 51.0, 220.0);
+            for c in 0u16..=255 {
+                let expected = gpu_reference(c as u8, ib, 204.0, gamma, 51.0, 220.0);
+                let got = buf[(c as usize) * 4] as f32;
+                assert!(
+                    (got - expected).abs() <= 1.0,
+                    "c={c} gamma={gamma} ib={ib}: cpu={got} gpu={expected:.2}"
+                );
+                assert_eq!(buf[(c as usize) * 4 + 3], 123, "alpha preserved");
+            }
+        }
     }
 }

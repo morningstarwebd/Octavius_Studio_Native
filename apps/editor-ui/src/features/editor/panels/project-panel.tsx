@@ -42,6 +42,7 @@ import { parseMediaDragPayload } from "@/components/shared/media-drop-contract";
 import { beginPointerMediaDrag, pointerMediaDragSession } from "../drag/pointer-media-drag";
 import EffectsTab from "./effects-tab";
 import { preferredMediaSrc } from "../bridge/native-asset-url";
+import { findMissingUploads, relinkUploadMedia } from "../bridge/media-reconciliation";
 import { MAX_NATIVE_BLOB_BYTES } from "../bridge/native-ingest";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { RecordScreenDialog } from "../recordly/ui/record-screen-dialog";
@@ -392,7 +393,10 @@ const AssetListItem: React.FC<{
   folders: ProjectFolder[];
   onShowFolderPicker: (x: number, y: number, fileId: string) => void;
   metadata?: MetadataFields;
-}> = ({ file, onAdd, onDelete, onMoveToFolder, selected, onSelect, folders, onShowFolderPicker, metadata }) => {
+  /** F-09: the row's source file no longer resolves. */
+  missing?: boolean;
+  onRelink?: (file: UploadedFile) => void;
+}> = ({ file, onAdd, onDelete, onMoveToFolder, selected, onSelect, folders, onShowFolderPicker, metadata, missing, onRelink }) => {
   const [showMenu, setShowMenu] = useState(false);
   const [menuPos, setMenuPos] = useState({ x: 0, y: 0 });
 
@@ -440,6 +444,11 @@ const AssetListItem: React.FC<{
           )}
         </div>
         <span className="flex-1 truncate text-foreground">{file.fileName}</span>
+        {missing && (
+          <span className="flex-none text-[9px] font-medium text-red-400" title="Source file not found — right-click to relink">
+            Missing
+          </span>
+        )}
         {file.type === "colormatte" && (
           <span className="text-[9px] text-muted-foreground font-mono">{file.color?.toUpperCase()}</span>
         )}
@@ -465,6 +474,7 @@ const AssetListItem: React.FC<{
           onClose={() => setShowMenu(false)}
           items={[
             { label: "Add to timeline", icon: <Plus className="w-3 h-3" />, onClick: () => onAdd(file) },
+            ...(onRelink ? [{ label: "Relink media…", icon: <Film className="w-3 h-3" />, onClick: () => onRelink(file) }] : []),
             { label: "Move to folder", icon: <FolderInput className="w-3 h-3" />, onClick: () => onShowFolderPicker(menuPos.x, menuPos.y, file.id) },
             ...(file.folderId ? [{ label: "Remove from folder", icon: <Folder className="w-3 h-3" />, onClick: () => onMoveToFolder(file.id, null) }] : []),
             { label: "Remove", icon: <Trash2 className="w-3 h-3" />, danger: true, onClick: () => onDelete(file.id) },
@@ -487,7 +497,10 @@ const AssetGridItem: React.FC<{
   folders: ProjectFolder[];
   onShowFolderPicker: (x: number, y: number, fileId: string) => void;
   metadata?: MetadataFields;
-}> = ({ file, onAdd, onDelete, onMoveToFolder, selected, onSelect, folders, onShowFolderPicker, metadata }) => {
+  /** F-09: the row's source file no longer resolves. */
+  missing?: boolean;
+  onRelink?: (file: UploadedFile) => void;
+}> = ({ file, onAdd, onDelete, onMoveToFolder, selected, onSelect, folders, onShowFolderPicker, metadata, missing, onRelink }) => {
   const [showMenu, setShowMenu] = useState(false);
   const [menuPos, setMenuPos] = useState({ x: 0, y: 0 });
 
@@ -567,6 +580,7 @@ const AssetGridItem: React.FC<{
         </div>
         <div className="px-1.5 py-1 text-[10px] truncate text-muted-foreground bg-card">
           {file.fileName}
+          {missing && <div className="text-[9px] font-medium text-red-400">Missing — right-click to relink</div>}
           {metadata && <div className="text-[9px] opacity-70">{formatAssetMeta(file, metadata)}</div>}
         </div>
       </div>
@@ -578,6 +592,7 @@ const AssetGridItem: React.FC<{
           onClose={() => setShowMenu(false)}
           items={[
             { label: "Add to timeline", icon: <Plus className="w-3 h-3" />, onClick: () => onAdd(file) },
+            ...(onRelink ? [{ label: "Relink media…", icon: <Film className="w-3 h-3" />, onClick: () => onRelink(file) }] : []),
             { label: "Move to folder", icon: <FolderInput className="w-3 h-3" />, onClick: () => onShowFolderPicker(menuPos.x, menuPos.y, file.id) },
             ...(file.folderId ? [{ label: "Remove from folder", icon: <Folder className="w-3 h-3" />, onClick: () => onMoveToFolder(file.id, null) }] : []),
             { label: "Remove", icon: <Trash2 className="w-3 h-3" />, danger: true, onClick: () => onDelete(file.id) },
@@ -604,7 +619,10 @@ const FolderItem: React.FC<{
   folders: ProjectFolder[];
   onShowFolderPicker: (x: number, y: number, fileId: string) => void;
   metadata?: MetadataFields;
-}> = ({ folder, files, onAdd, onDelete, onMoveToFolder, onRename, onDeleteFolder, selectedId, onSelect, view, folders, onShowFolderPicker, metadata }) => {
+  /** F-09: upload ids whose source file no longer resolves. */
+  missingIds?: ReadonlySet<string>;
+  onRelink?: (file: UploadedFile) => void;
+}> = ({ folder, files, onAdd, onDelete, onMoveToFolder, onRename, onDeleteFolder, selectedId, onSelect, view, folders, onShowFolderPicker, metadata, missingIds, onRelink }) => {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(folder.name);
@@ -677,6 +695,8 @@ const FolderItem: React.FC<{
                 folders={folders}
                 onShowFolderPicker={onShowFolderPicker}
                 metadata={metadata}
+                missing={missingIds?.has(f.id) ?? false}
+                onRelink={onRelink}
               />
             ))
           ) : (
@@ -692,6 +712,8 @@ const FolderItem: React.FC<{
                   onSelect={() => onSelect(f.id)}
                   folders={folders}
                   onShowFolderPicker={onShowFolderPicker}
+                  missing={missingIds?.has(f.id) ?? false}
+                  onRelink={onRelink}
                 />
               ))}
             </div>
@@ -733,6 +755,8 @@ const ProjectPanel: React.FC = () => {
   const [metadata, setMetadata] = useState<MetadataFields>({ duration: true, dimensions: true, fps: true, size: true });
   const [bins, setBins] = useState<{ id: string; name: string; query: string }[]>([]);
   const [activeBin, setActiveBin] = useState<string | null>(null);
+  // F-09: upload ids whose source file no longer resolves (probed natively).
+  const [missingIds, setMissingIds] = useState<ReadonlySet<string>>(new Set());
 
   // ── M1 one-surface opt-in (plan V2 Phase 7) ──────────────────────────
   // Native pick → probe → import behind an explicit toggle. Shell-only UI;
@@ -916,6 +940,61 @@ const ProjectPanel: React.FC = () => {
     moveFileToFolder(fileId, folderId);
   }, [moveFileToFolder]);
 
+  // F-09: re-probe missing media whenever the upload set or its paths change.
+  // Off-shell this is a no-op (probe resolves null → nothing marked missing).
+  const uploadsSig = useMemo(
+    () => uploads.map((u) => `${u.id}:${u.nativePath ?? ""}:${u.objectUrl ?? ""}`).join("|"),
+    [uploads],
+  );
+  useEffect(() => {
+    if (!isNativeShell()) return;
+    let live = true;
+    void findMissingUploads()
+      .then((missing) => {
+        if (live) setMissingIds(new Set(missing));
+      })
+      .catch(() => {
+        // Probe failure is reported by the relink path on demand; the
+        // panel simply shows no Missing badges.
+      });
+    return () => {
+      live = false;
+    };
+  }, [uploadsSig]);
+
+  // F-09: pick a replacement file and relink through the authoritative
+  // facade path (probe → import → row/asset/clip re-point). Cancellation
+  // of the picker is silent; success/failure is always toasted.
+  const handleRelink = useCallback(async (file: UploadedFile) => {
+    const toastId = `relink-${file.id}`;
+    let toast: any;
+    try {
+      ({ toast } = await import("sonner"));
+      const { nativeMediaClient } = await import(
+        "@/features/editor/bridge/native-media-client"
+      );
+      const picked = await nativeMediaClient.pickMedia();
+      if (!picked) return; // user cancelled the picker — nothing to do
+      toast.loading(`Relinking ${file.fileName}…`, { id: toastId });
+      const outcome = await relinkUploadMedia(file.id, picked);
+      if (outcome.ok) {
+        toast.success(
+          `Relinked ${file.fileName} (${outcome.relinkedClips} clip${outcome.relinkedClips === 1 ? "" : "s"} updated)`,
+          { id: toastId },
+        );
+      } else {
+        toast.error(`Could not relink ${file.fileName}: ${outcome.reason ?? "unknown error"}`, { id: toastId });
+      }
+    } catch (e) {
+      try {
+        const mod = await import("sonner");
+        ((toast as any) ?? mod.toast).error(e instanceof Error ? e.message : String(e), { id: toastId });
+      } catch {
+        console.error("[project-panel] relink failed and toast unavailable:", e);
+      }
+    }
+  }, []);
+
   const renderGroup = (label: string, items: UploadedFile[], icon: React.ReactNode) => {
     if (items.length === 0) return null;
     return (
@@ -938,6 +1017,8 @@ const ProjectPanel: React.FC = () => {
                 folders={folders}
                 onShowFolderPicker={handleShowFolderPicker}
                 metadata={metadata}
+                missing={missingIds.has(f.id)}
+                onRelink={handleRelink}
               />
             ))}
           </div>
@@ -955,6 +1036,8 @@ const ProjectPanel: React.FC = () => {
                 folders={folders}
                 onShowFolderPicker={handleShowFolderPicker}
                 metadata={metadata}
+                missing={missingIds.has(f.id)}
+                onRelink={handleRelink}
               />
             ))}
           </div>
@@ -1079,6 +1162,8 @@ const ProjectPanel: React.FC = () => {
                       folders={folders}
                       onShowFolderPicker={handleShowFolderPicker}
                       metadata={metadata}
+                      missingIds={missingIds}
+                      onRelink={handleRelink}
                     />
                   );
                 })}

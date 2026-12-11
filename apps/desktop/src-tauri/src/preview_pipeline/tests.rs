@@ -1215,6 +1215,48 @@
         assert!(!cache.is_fresh());
     }
 
+    /// F-03: an older-stamped build finishing late must never overwrite a
+    /// newer-stamped snapshot (monotonic publish), while an equal/newer
+    /// stamp replaces it.
+    #[test]
+    fn publish_monotonic_never_overwrites_newer_snapshot_f03() {
+        let cache = SnapshotCache::new();
+        assert!(cache.publish_monotonic(reuse_test_snapshot(5)));
+        assert_eq!(cache.current().expect("published").revision, 5);
+        assert!(
+            !cache.publish_monotonic(reuse_test_snapshot(3)),
+            "older build must not regress the cache"
+        );
+        assert_eq!(cache.current().expect("still rev5").revision, 5);
+        assert!(cache.publish_monotonic(reuse_test_snapshot(7)));
+        assert_eq!(cache.current().expect("rev7").revision, 7);
+    }
+
+    /// F-03 starvation relief: a build whose clone predates an invalidation
+    /// that landed DURING the build still publishes — honestly stamped with
+    /// its clone-era revision — so continuous editing advances the preview
+    /// in build-sized steps instead of discarding every build until the
+    /// gesture ends. It must simultaneously read as stale (never fresh).
+    #[test]
+    fn publish_monotonic_keeps_build_that_overlapped_invalidation_f03() {
+        let cache = SnapshotCache::new();
+        cache.publish(reuse_test_snapshot(0));
+        // Edit lands while the (clone-stamped rev 0) build is in flight.
+        cache.invalidate();
+        assert_eq!(cache.revision(), 1);
+        let mut overlapping = reuse_test_snapshot(0);
+        overlapping.complete = true;
+        assert!(
+            cache.publish_monotonic(overlapping),
+            "overlapping build publishes at its clone-era stamp"
+        );
+        let served = cache.current().expect("servable");
+        assert_eq!(served.revision, 0, "stamp stays at the clone era, never relabelled");
+        assert!(!cache.is_fresh(), "overlapped build must not read as fresh");
+        assert!(cache.rebuild_due(), "next pass rebuilds to the newer revision");
+        assert!(snapshot_is_stale(&served, cache.revision()));
+    }
+
     /// A partial snapshot is servable but never fresh, and retries are paced
     /// so an unavailable source does not trigger a full rebuild every pass.
     #[test]

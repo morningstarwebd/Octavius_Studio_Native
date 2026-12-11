@@ -173,6 +173,34 @@ impl StreamingVideoProvider {
         .map(|_| ())
     }
 
+    /// Latch HW→SW demotion when repeated startup deaths reach the stall
+    /// cap (`should_demote_hw`). Provider-scoped and permanent for this
+    /// provider's lifetime: the same source/codec/backend would refuse in
+    /// every consumer window, so windows never demote independently.
+    /// Returns true exactly once — on the call that latches.
+    pub(crate) fn maybe_demote_hw(
+        &self,
+        pushed: u64,
+        child_dead: bool,
+        consecutive_stalls: u32,
+    ) -> bool {
+        if !should_demote_hw(self.decode_policy.hwaccel, pushed, child_dead, consecutive_stalls) {
+            return false;
+        }
+        if self.hw_demoted.swap(true, Ordering::Relaxed) {
+            return false; // already latched earlier in this provider's life
+        }
+        self.hw_demotions.fetch_add(1, Ordering::Relaxed);
+        tracing::warn!(
+            backend = ?self.decode_policy.hwaccel,
+            policy_reason = self.decode_policy.reason,
+            consecutive_stalls,
+            "video.hw-demoted: repeated zero-frame startup deaths at stall cap; \
+             falling back to software decode for this provider's lifetime"
+        );
+        true
+    }
+
     /// Detect whether an active stream window has stalled (either during
     /// startup before any frame is produced, or mid-stream when production
     /// stops while buffer slots are available). Respects
@@ -499,7 +527,7 @@ impl StreamingVideoProvider {
                 let owned_exists = !consumer.is_empty()
                     && streams.iter().any(|stream| stream.consumer == consumer);
                 let consecutive = self.consecutive_stall_respawns.load(Ordering::Relaxed);
-                let mut detected_stall: Option<(&'static str, u64)> = None;
+                let mut detected_stall: Option<(&'static str, u64, bool)> = None;
                 if let Some(stream) = streams
                     .iter()
                     .filter(|stream| !owned_exists || stream.consumer == consumer)
@@ -512,7 +540,7 @@ impl StreamingVideoProvider {
                             None
                         };
                         if let Some(reason) = stall_reason {
-                            detected_stall = Some((reason, pushed));
+                            detected_stall = Some((reason, pushed, dead));
                         }
                         // The coverage test is the ONE test — it knows the
                         // child's first frame, so it never claims to cover a
@@ -531,7 +559,7 @@ impl StreamingVideoProvider {
                     }
                     return Ok((Arc::clone(&stream.shared), true, 0, 0));
                 }
-                if let Some((reason, pushed)) = detected_stall {
+                if let Some((reason, pushed, child_dead)) = detected_stall {
                     let next_consecutive = if pushed == 0 {
                         self.consecutive_stall_respawns
                             .fetch_add(1, Ordering::Relaxed)
@@ -540,6 +568,11 @@ impl StreamingVideoProvider {
                         self.consecutive_stall_respawns.store(0, Ordering::Relaxed);
                         0
                     };
+                    // HW→SW demotion: only repeated zero-frame startup
+                    // DEATHS at the established cap latch it (a live slow
+                    // child never satisfies child_dead). Latched here, it
+                    // takes effect in this same call's slow-path spawn.
+                    self.maybe_demote_hw(pushed, child_dead, next_consecutive);
                     self.stall_respawns.fetch_add(1, Ordering::Relaxed);
                     tracing::warn!(
                         target: "native_preview",

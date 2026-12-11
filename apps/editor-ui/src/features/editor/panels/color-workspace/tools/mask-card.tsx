@@ -9,18 +9,32 @@ interface MaskCardProps {
   onUpdate: (path: string, value: unknown) => void;
 }
 
-export function MaskCard({ params: _params, onUpdate: _onUpdate }: MaskCardProps) {
+export function MaskCard({ params, onUpdate }: MaskCardProps) {
+  // F-05: feather/opacity/invert read+write the canonical Lumetri mask
+  // contract (flattened params.mask = LumetriMaskParams). Shape has no
+  // field in that contract, so it stays a local preview selection.
   const [shape, setShape] = useState<"rect" | "ellipse" | "pen">("ellipse");
-  const [invert, setInvert] = useState(false);
-  const [feather, setFeather] = useState(50.0);
-  const [opacity, setOpacity] = useState(100.0);
+  const mask = (params.mask || {}) as Record<string, unknown>;
+  const getNum = (key: string, fallback: number) =>
+    typeof mask[key] === "number" ? (mask[key] as number) : fallback;
+  const invert = typeof mask.inverted === "boolean" ? mask.inverted : false;
+  const feather = getNum("feather", 0);
+  const opacity = getNum("opacity", 100);
 
   return (
     <div className="w-[185px] flex-shrink-0 flex flex-col bg-[#12131a] border border-[#232532] rounded p-1.5 text-[8.5px] select-none">
       {/* Header */}
       <div className="flex items-center justify-between pb-1 border-b border-[#20222e]">
         <span className="font-semibold text-zinc-200">Mask & Window</span>
-        <button className="p-0.5 text-zinc-400 hover:text-zinc-200" title="Reset Mask">
+        <button
+          onClick={() => {
+            onUpdate("mask.feather", 0);
+            onUpdate("mask.opacity", 100);
+            onUpdate("mask.inverted", false);
+          }}
+          className="p-0.5 text-zinc-400 hover:text-zinc-200"
+          title="Reset Mask"
+        >
           <RotateCcw className="w-2.5 h-2.5" />
         </button>
       </div>
@@ -51,7 +65,7 @@ export function MaskCard({ params: _params, onUpdate: _onUpdate }: MaskCardProps
         <label className="flex items-center gap-1 cursor-pointer">
           <button
             type="button"
-            onClick={() => setInvert(!invert)}
+            onClick={() => onUpdate("mask.inverted", !invert)}
             className={cn(
               "w-2.5 h-2.5 rounded-[2px] flex items-center justify-center border",
               invert ? "bg-[#9333ea] border-[#9333ea] text-white" : "border-[#3b3e4f] bg-[#191b24]"
@@ -92,7 +106,7 @@ export function MaskCard({ params: _params, onUpdate: _onUpdate }: MaskCardProps
             min={0}
             max={100}
             value={feather}
-            onChange={(e) => setFeather(parseFloat(e.target.value))}
+            onChange={(e) => onUpdate("mask.feather", parseFloat(e.target.value))}
             className="w-full h-1 bg-[#1f2230] rounded-lg appearance-none cursor-pointer accent-[#9333ea]"
           />
         </div>
@@ -107,7 +121,7 @@ export function MaskCard({ params: _params, onUpdate: _onUpdate }: MaskCardProps
             min={0}
             max={100}
             value={opacity}
-            onChange={(e) => setOpacity(parseFloat(e.target.value))}
+            onChange={(e) => onUpdate("mask.opacity", parseFloat(e.target.value))}
             className="w-full h-1 bg-[#1f2230] rounded-lg appearance-none cursor-pointer accent-[#9333ea]"
           />
         </div>

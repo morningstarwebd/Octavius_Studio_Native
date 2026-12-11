@@ -259,6 +259,28 @@ impl SnapshotCache {
         self.publish_if_current(snap, self.revision.load(Ordering::Acquire));
     }
 
+    /// Publish a snapshot stamped (at project-clone time) with
+    /// `snap.revision`, provided no NEWER-stamped snapshot is cached.
+    ///
+    /// F-03: unlike `publish_if_current`, an edit landing DURING the build
+    /// does not discard the result outright — under continuous editing that
+    /// discarded every build and starved publication for the whole gesture.
+    /// The snapshot is stored honestly stamped with its clone-era revision:
+    /// `is_fresh`/`rebuild_due` still report it stale against the newer
+    /// cache revision, so the next pass rebuilds, but the preview advances
+    /// in build-sized steps instead of freezing. An older-stamped build
+    /// finishing late can never overwrite a newer-stamped one.
+    pub fn publish_monotonic(&self, snap: RenderSnapshot) -> bool {
+        let mut slot = self.inner.lock();
+        if let Some(existing) = slot.as_ref() {
+            if existing.revision > snap.revision {
+                return false;
+            }
+        }
+        *slot = Some(Arc::new(snap));
+        true
+    }
+
     /// Publish only when `expected_revision` is still current. Returns whether
     /// the snapshot was stored. A build that overlapped an invalidation is
     /// discarded instead of being stamped as the newer generation.

@@ -24,6 +24,25 @@ import {
 /** Minimum allowed clip length in ms. */
 export const MIN_CLIP_MS = 100;
 
+/**
+ * F-01: authoritative static source rate, mirroring evaluation's
+ * resolve_source_time (clip_eval/source_time.rs): timeRemap% × playbackRate,
+ * floored at 0.0625. Keyframed speed tracks (>1 key) are not represented —
+ * split/trim of keyframed-speed clips remains a documented gap.
+ */
+export function clipSourceRate(clip: Clip): number {
+  const d = (clip.details ?? {}) as Record<string, unknown>;
+  const tr = typeof d.timeRemap === "number" ? d.timeRemap : 100;
+  const pr = typeof d.playbackRate === "number" ? d.playbackRate : 1;
+  return Math.max(0.0625, (tr / 100) * Math.max(0, pr));
+}
+
+/** F-01: reverse playback flag, same predicate as evaluation. */
+export function clipIsReversed(clip: Clip): boolean {
+  return (clip.details as Record<string, unknown> | undefined)?.reverse === true
+    && clip.trim.to > clip.trim.from;
+}
+
 /** Whether this clip has no source media — its duration is arbitrary (text/caption/shape). */
 function isSyntheticClip(clip: Clip): boolean {
   return clip.type === "text" || clip.type === "caption";
@@ -62,10 +81,11 @@ export function clampTrim(
   trim: { from: number; to: number },
   lo: number,
   hi: number,
+  minWindow: number = MIN_CLIP_MS,
 ): { from: number; to: number } {
-  const to = Math.min(Math.max(trim.to, trim.from + MIN_CLIP_MS), hi);
-  const from = Math.min(Math.max(trim.from, lo), to - MIN_CLIP_MS);
-  return { from, to: Math.max(to, from + MIN_CLIP_MS) };
+  const to = Math.min(Math.max(trim.to, trim.from + minWindow), hi);
+  const from = Math.min(Math.max(trim.from, lo), to - minWindow);
+  return { from, to: Math.max(to, from + minWindow) };
 }
 
 export interface TrimEdgePayload {
@@ -92,8 +112,11 @@ export interface TrimEdgeResult {
  *
  * Behavior:
  *  - Clamp trim to soft or hard bound (never request frames outside source).
- *  - Recompute display from the clamped source window (speed = 1).
- *  - Linked-AV: link-group partners shift source + display by the same delta.
+ *  - Recompute display from the clamped source window through the clip's
+ *    rate (F-01: display = sourceWindow / rate; reversed clips move the
+ *    opposite source edge for a given display edge).
+ *  - Linked-AV: link-group partners follow the same display delta, each
+ *    converted through its own rate/direction.
  *  - Ripple: every other clip with display.from >= the trim anchor shifts by
  *    the display delta across ALL tracks (captions included).
  *  - Transitions touching the trimmed clip are shrunk to the new available
@@ -120,16 +143,25 @@ export function computeTrimEdge(
   //    remains a right-edge behavior, which matches user expectation.
   const anchorLeft = payload.edge === "right";
 
+  // F-01: `edge` is the DISPLAY edge dragged; the moved SOURCE edge follows
+  // direction (reversed swaps them). Display duration derives from the
+  // source window through the rate. At 1x forward this is unchanged.
+  const rate = clipSourceRate(clip);
+  const reversed = clipIsReversed(clip);
+  const edgeLeft = payload.edge === "left";
+  const movedFrom = edgeLeft !== reversed;
+  const minSrc = MIN_CLIP_MS * rate;
+
   let from: number;
   let to: number;
-  if (payload.edge === "left") {
-    from = clampTrim({ from: payload.newTrim.from, to: clip.trim.to }, bounds[0], bounds[1]).from;
+  if (movedFrom) {
+    from = clampTrim({ from: payload.newTrim.from, to: clip.trim.to }, bounds[0], bounds[1], minSrc).from;
     to = clip.trim.to;
   } else {
-    to = clampTrim({ from: clip.trim.from, to: payload.newTrim.to }, bounds[0], bounds[1]).to;
+    to = clampTrim({ from: clip.trim.from, to: payload.newTrim.to }, bounds[0], bounds[1], minSrc).to;
     from = clip.trim.from;
   }
-  let newDuration = Math.max(MIN_CLIP_MS, to - from);
+  let newDuration = Math.max(MIN_CLIP_MS, (to - from) / rate);
 
   let newDisplay: { from: number; to: number };
   if (anchorLeft) {
@@ -140,10 +172,13 @@ export function computeTrimEdge(
     const maxWindow = clip.display.to;
     if (newDuration > maxWindow) {
       newDuration = Math.max(MIN_CLIP_MS, maxWindow);
-      const re = clampTrim({ from: to - newDuration, to }, bounds[0], bounds[1]);
+      const capSrc = newDuration * rate;
+      if (movedFrom) from = to - capSrc;
+      else to = from + capSrc;
+      const re = clampTrim({ from, to }, bounds[0], bounds[1], minSrc);
       from = re.from;
       to = re.to;
-      newDuration = to - from;
+      newDuration = (to - from) / rate;
     }
     newDisplay = { from: clip.display.to - newDuration, to: clip.display.to };
   }
@@ -157,6 +192,10 @@ export function computeTrimEdge(
   const delta = newDisplay.to - clip.display.to;
 
   // ── Linked AV sync ──
+  // F-01: the shared quantity is the DISPLAY delta (head delta for a head
+  // trim — the tail delta is 0 there, D20); each partner converts it through
+  // its OWN rate/direction onto its moved source edge.
+  const linkDelta = edgeLeft ? newDisplay.from - clip.display.from : delta;
   const linkGroup = clip.linkGroupId;
   if (linkGroup) {
     for (const other of Object.values(clips)) {
@@ -164,32 +203,41 @@ export function computeTrimEdge(
       const b =
         payload.recovery === "full" ? hardBoundsMs(other) : softBoundsMs(other);
 
+      const orate = clipSourceRate(other);
+      const orev = clipIsReversed(other);
+      const oMovedFrom = edgeLeft !== orev;
+      const oMinSrc = MIN_CLIP_MS * orate;
+      const srcDelta = linkDelta * orate;
+
       let ofrom: number;
       let oto: number;
-      let owin: number;
+      let odur: number;
       let odisp: { from: number; to: number };
 
-      if (payload.edge === "left") {
-        ofrom = clampTrim({ from: other.trim.from + delta, to: other.trim.to }, b[0], b[1]).from;
+      if (oMovedFrom) {
+        ofrom = clampTrim({ from: other.trim.from + srcDelta, to: other.trim.to }, b[0], b[1], oMinSrc).from;
         oto = other.trim.to;
       } else {
-        oto = clampTrim({ from: other.trim.from, to: other.trim.to + delta }, b[0], b[1]).to;
+        oto = clampTrim({ from: other.trim.from, to: other.trim.to + srcDelta }, b[0], b[1], oMinSrc).to;
         ofrom = other.trim.from;
       }
-      owin = Math.max(MIN_CLIP_MS, oto - ofrom);
+      odur = Math.max(MIN_CLIP_MS, (oto - ofrom) / orate);
 
       if (anchorLeft) {
-        odisp = { from: other.display.from, to: other.display.from + owin };
+        odisp = { from: other.display.from, to: other.display.from + odur };
       } else {
         const maxW = other.display.to;
-        if (owin > maxW) {
-          owin = Math.max(MIN_CLIP_MS, maxW);
-          const re = clampTrim({ from: oto - owin, to: oto }, b[0], b[1]);
+        if (odur > maxW) {
+          odur = Math.max(MIN_CLIP_MS, maxW);
+          const capSrc = odur * orate;
+          if (oMovedFrom) ofrom = oto - capSrc;
+          else oto = ofrom + capSrc;
+          const re = clampTrim({ from: ofrom, to: oto }, b[0], b[1], oMinSrc);
           ofrom = re.from;
           oto = re.to;
-          owin = oto - ofrom;
+          odur = (oto - ofrom) / orate;
         }
-        odisp = { from: other.display.to - owin, to: other.display.to };
+        odisp = { from: other.display.to - odur, to: other.display.to };
       }
 
       updatedClips[other.id] = { ...other, trim: { from: ofrom, to: oto }, display: odisp };

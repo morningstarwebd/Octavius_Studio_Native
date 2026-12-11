@@ -109,7 +109,9 @@ mod effect_stack_regression_tests {
         let mut move_params = EffectParams::default();
         move_params.move_from_x = -100.0;
         move_params.move_to_x = 0.0;
-        move_params.move_progress = 0.5;        for &kind in &["posterize", "move", "gaussian-blur", "edge-glow"] {
+        move_params.move_progress = 0.5;        // F-08-Alias: plain "edge-glow" is pinned CPU-only now (donor kernel,
+        // no generic-shader equivalent); its fi-* sibling below still runs here.
+        for &kind in &["posterize", "move", "gaussian-blur", "fi-edge-glow-fx"] {
             let op = EffectOp {
                 effect_id: format!("test_{kind}"),
                 kind: kind.to_string(),

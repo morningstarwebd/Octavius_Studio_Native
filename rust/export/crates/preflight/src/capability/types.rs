@@ -104,8 +104,9 @@ impl CapabilityReport {
     }
 
     /// True when every GPU gap can be rendered by the CPU compositor on the
-    /// frame that carries it: adopted transitions and the six pinned CPU-only
-    /// effects (temporal / glyph rasterisation). This keeps the GPU session
+    /// frame that carries it: adopted transitions and the pinned CPU-only
+    /// effects (temporal / glyph rasterisation / plain alias donor kernels,
+    /// F-08-Alias). This keeps the GPU session
     /// alive and prevents one CPU-only clip from forcing the whole export to
     /// the CPU backend. Any other gap still forces whole-session CPU.
     pub fn gpu_gaps_are_per_frame_cpu_capabilities(&self) -> bool {

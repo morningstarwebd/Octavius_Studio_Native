@@ -283,6 +283,86 @@ test("native failure without a handler reaches the default reporter", async () =
 	assert.equal(reported.length, 1, "default reporter ran exactly once (never silent)");
 });
 
+test("EA-03: a rejected render-affecting dispatch reconciles exactly once", async () => {
+	// Regression: the catch path used to only report + return null, leaving
+	// the optimistic local edit on screen while Rust never applied it. A
+	// rejection must follow the same reconciliation path as a decline.
+	const reconciled: string[] = [];
+	const failing: FacadeDeps = {
+		isShell: () => true,
+		isAuthority: () => false,
+		router: {
+			dispatch: () => Promise.reject(new Error("ipc down")),
+		},
+		reportError: () => {
+			throw new Error("default reporter must not run when a handler is set");
+		},
+		reconcileDecline: (type) => {
+			reconciled.push(type);
+		},
+	};
+	const localCalls: LocalCall[] = [];
+	const dispatch = createEditorDispatcher(makeLocal(localCalls), failing);
+
+	let reported: unknown = null;
+	const outcome = await dispatch(updateTransition("tr-ea03", {}), {
+		onNativeError: (error) => {
+			reported = error;
+		},
+	});
+
+	assert.equal(localCalls.length, 1, "local optimistic leg ran first");
+	assert.equal(outcome, null, "rejection still resolves null (return semantics preserved)");
+	assert.ok(reported instanceof Error, "error reporting preserved");
+	assert.deepEqual(
+		reconciled,
+		["UPDATE_TRANSITION"],
+		"rejected render-affecting dispatch reconciles exactly once",
+	);
+});
+
+test("EA-03: a rejected harmless dispatch reconciles nothing", async () => {
+	const reconciled: string[] = [];
+	const failing: FacadeDeps = {
+		isShell: () => true,
+		isAuthority: () => false,
+		router: {
+			dispatch: () => Promise.reject(new Error("ipc down")),
+		},
+		reportError: () => {},
+		reconcileDecline: (type) => {
+			reconciled.push(type);
+		},
+	};
+	const dispatch = createEditorDispatcher(makeLocal([]), failing);
+
+	assert.equal(await dispatch(setPlayhead(500)), null);
+	assert.deepEqual(reconciled, [], "transport/view rejects stay quiet, matching declines");
+});
+
+test("EA-03: a rejected dispatch via the default reporter reconciles exactly once", async () => {
+	const reconciled: string[] = [];
+	const reported: unknown[] = [];
+	const failing: FacadeDeps = {
+		isShell: () => true,
+		isAuthority: () => false,
+		router: {
+			dispatch: () => Promise.reject(new Error("ipc down")),
+		},
+		reportError: (error) => {
+			reported.push(error);
+		},
+		reconcileDecline: (type) => {
+			reconciled.push(type);
+		},
+	};
+	const dispatch = createEditorDispatcher(makeLocal([]), failing);
+
+	assert.equal(await dispatch(updateTransition("tr-ea03-default", {})), null);
+	assert.equal(reported.length, 1, "default reporter ran exactly once");
+	assert.deepEqual(reconciled, ["UPDATE_TRANSITION"], "exactly one reconciliation");
+});
+
 test("the facade adds no new invoke literal (gate stays sighted)", async () => {
 	// The wiring gate scans for invoke("<command>") literals. Lock 1 forbids a
 	// second literal: all native traffic reuses the content router's literal.
@@ -521,6 +601,35 @@ test("batch: a native failure cancels with restore=true and is reported (Lock 7)
 	);
 	assert.equal(reported.length, 1, "the failure reached the reporter");
 	assert.equal(localCalls.length, 2, "the local leg already committed — divergence is explicit");
+});
+
+test("EA-03: a rejected batch dispatch rolls back AND reconciles exactly once", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps, events, reported } = makeBatchDeps({ failAt: 1 });
+	const reconciled: string[] = [];
+	deps.reconcileDecline = (type) => {
+		reconciled.push(type);
+	};
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	const track = batchTrack();
+	const outcome = await dispatchBatch([
+		addTrack(track),
+		addClip(stubClip("c1"), track.id),
+	]);
+
+	assert.equal(outcome, null, "a failed native leg resolves null, never throws");
+	assert.deepEqual(
+		events,
+		["begin", "dispatch:ADD_TRACK", "dispatch:ADD_CLIP", "cancel:true"],
+		"native batch still rolls back with restore",
+	);
+	assert.equal(reported.length, 1, "the failure is still reported exactly once");
+	assert.deepEqual(
+		reconciled,
+		["ADD_CLIP"],
+		"the optimistic local legs are reconciled once, naming the rejected command",
+	);
 });
 
 test("batch: UI-only commands stay out of the native leg but still apply locally", async () => {
