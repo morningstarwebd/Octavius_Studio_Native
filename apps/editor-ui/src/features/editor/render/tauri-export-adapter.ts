@@ -13,10 +13,10 @@
  *   black frames.
  * - No `download_url`: Rust returns a filesystem path; this adapter converts
  *   it to a playable asset-protocol URL via `nativeFileUrl`.
- * - The Tauri worker snapshots the live Store project at claim time, so the
- *   `snapshot` argument is used only for fps/dimensions (the render source of
- *   truth is the native project, which the shell keeps in sync via the native
- *   bridge).
+ * - This adapter sends only fps/dimensions/range; the shell freezes its
+ *   native project copy at submission (EA-01) and the worker renders that
+ *   immutable snapshot — edits made while a job waits in the queue never
+ *   change what it renders.
  * - The output format (container, video codec, audio codec, quality) travels in
  *   `octavius_export_start` and is validated by the Rust rulebook before any
  *   rendering happens. Omitted means H.264 in MP4 with AAC, which is what this
@@ -117,20 +117,40 @@ export async function tryTauriExport(
   // (`%TEMP%/native-export/{job_id}.mp4`); the UI copies to the user
   // destination afterwards via the save dialog.
   const chosen = coerceFormat(format ?? defaultFormat());
+  // EA-02: exact rational rate from the snapshot; legacy snapshots without
+  // fpsNum/fpsDen derive a millihertz rational from the float fps. The
+  // integer `fps` arg stays as the legacy mirror only — never authoritative.
+  const rateOf = (snap: ExportSnapshot): { num: number; den: number } => {
+    if (
+      snap.fpsNum &&
+      snap.fpsDen &&
+      Number.isInteger(snap.fpsNum) &&
+      Number.isInteger(snap.fpsDen) &&
+      snap.fpsNum > 0 &&
+      snap.fpsDen > 0
+    ) {
+      return { num: snap.fpsNum, den: snap.fpsDen };
+    }
+    const scaled = Math.max(1, Math.round((snap.fps || 30) * 1000));
+    return { num: scaled, den: 1000 };
+  };
+  const rate = rateOf(snapshot);
   const jobId = await invoke("octavius_export_start", {
     outputPath: "",
     assetDir: "",
-    fps: Math.max(1, Math.round(snapshot.fps)),
+    fps: Math.max(1, Math.round(rate.num / rate.den)),
+    fpsNum: rate.num,
+    fpsDen: rate.den,
     width: snapshot.width,
     height: snapshot.height,
     container: chosen.container,
     codec: chosen.codec,
     audioCodec: chosen.audio,
     quality: chosen.quality,
-    // Bound the render to the computed work area (frames -> ms) so the shell
-    // no longer exports the whole 4h30m sequence by default.
-    rangeInMs: (snapshot.startFrame / Math.max(1, snapshot.fps)) * 1000,
-    rangeOutMs: (snapshot.endFrame / Math.max(1, snapshot.fps)) * 1000,
+    // Bound the render to the computed work area (frames -> ms, exact
+    // rational rate) so the shell no longer exports the whole sequence.
+    rangeInMs: (snapshot.startFrame * rate.den * 1000) / rate.num,
+    rangeOutMs: (snapshot.endFrame * rate.den * 1000) / rate.num,
   });
   // Surfaced so the UI's Cancel action can reach `octavius_export_cancel`.
   onJobId?.(jobId);
