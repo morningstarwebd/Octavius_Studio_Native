@@ -297,6 +297,16 @@ export function createEditorDispatcher(
 		}).catch((error: unknown) => {
 			if (opts?.onNativeError) opts.onNativeError(error);
 			else deps.reportError(error);
+			// EA-03: a rejected native leg applied nothing in Rust — the
+			// same divergence as a decline. Reconcile the optimistic mirror
+			// from authoritative truth for render-affecting commands instead
+			// of leaving the rejected edit on screen; harmless
+			// transport/view commands stay quiet, matching the decline path.
+			// `.then` and `.catch` are mutually exclusive per promise, so
+			// reconciliation runs at most once per dispatch.
+			if (isRenderAffectingCommand(frozenCommand)) {
+				deps.reconcileDecline?.(frozenCommand.type);
+			}
 			return null;
 		}));
 	};
@@ -385,14 +395,25 @@ async function mirrorOrderedBatch(
 		} catch (error) {
 			if (opts?.onNativeError) opts.onNativeError(error);
 			else deps.reportError(error);
+			// EA-03: the driver already rolled the native batch back; the
+			// local legs applied optimistically, so reconcile the mirror —
+			// once, here in the catch (the success path never reconciles).
+			deps.reconcileDecline?.(
+				(commands[0] as { type?: unknown })?.type as string ?? "command",
+			);
 			return null;
 		}
 	}
+
+	let currentType: string =
+		(commands[0] as { type?: unknown })?.type as string ?? "command";
 
 	try {
 		await begin?.();
 		let last: boolean | null = null;
 		for (const command of commands) {
+			currentType =
+				(command as { type?: unknown }).type as string ?? currentType;
 			const applied = await router.dispatch(command);
 			// A decline is NOT a transport failure (no throw), but it is still
 			// a divergence: the local leg applied while Rust refused (e.g. an
@@ -432,6 +453,10 @@ async function mirrorOrderedBatch(
 		}
 		if (opts?.onNativeError) opts.onNativeError(error);
 		else deps.reportError(error);
+		// EA-03: native state rolled back (or never landed) while every
+		// local leg above already applied — reconcile the mirror once.
+		// The decline path returns earlier and never reaches this catch.
+		deps.reconcileDecline?.(currentType);
 		return null;
 	}
 }
