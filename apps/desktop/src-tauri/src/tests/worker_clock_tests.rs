@@ -263,7 +263,8 @@ fn export_queue_starts_empty_and_round_trips_a_job() {
                 asset_dir: PathBuf::from("/tmp"),
                 range_in_ms: None,
                 range_out_ms: None,
-                fps: 30,
+                fps_num: 30,
+                fps_den: 1,
                 width: 0,
                 height: 0,
                 // The historical default, spelled out because this test is
@@ -272,9 +273,9 @@ fn export_queue_starts_empty_and_round_trips_a_job() {
                 container: Container::Mp4,
                 audio_codec: AudioCodec::Aac,
                 quality: Quality::High,
-                // Pre-existing field added to ExportRequest after this test was
-                // written; this test is about queueing rather than formats.
-                project_override: None,
+                // EA-01: every queued request carries its frozen submission
+                // snapshot; this test is about queueing rather than formats.
+                submitted_project: octavius_core::model::create_empty_project("queue-test"),
                 config: None,
             },
         );
