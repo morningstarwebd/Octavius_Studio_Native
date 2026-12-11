@@ -200,7 +200,7 @@ async fn main() {
 
     let config = ExportConfiguration::from_settings(
         &ExportSettings {
-            width: w, height: h, fps, codec: VideoCodec::H264, container: Container::Mp4,
+            width: w, height: h, fps, fps_num: 0, fps_den: 0, codec: VideoCodec::H264, container: Container::Mp4,
             quality: Quality::High, color_range: ColorRange::Full, audio: AudioCodec::Aac,
         },
         w, h,
