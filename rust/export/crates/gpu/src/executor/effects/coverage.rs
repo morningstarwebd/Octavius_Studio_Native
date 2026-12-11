@@ -1,20 +1,22 @@
 //! Full GPU coverage for the effects that had no dedicated WGSL arm.
 //!
 //! The legacy generator in `shader.rs` owns the 52 original kinds. This module
-//! owns the remaining ones: 16 aliases of existing FilmImpact shaders and 54
-//! family shaders. Temporal and text-burn-in kinds stay CPU-only (see
+//! owns the remaining 54 family shaders. Temporal, text-burn-in and (F-08-Alias)
+//! plain alias kinds stay CPU-only (see
 //! `ner_protocol::effect_backends::GPU_UNSUPPORTED_EFFECT_KINDS`).
 
 use ner_evaluation::types::EffectParams;
 
-/// Plain kinds rendered by the generic CSS-FX shader already present in
-/// `shader.rs`. They are listed here as well so the registry/test guards see
-/// the same single source of truth as the dispatch code.
-pub(crate) const ALIAS_KINDS: &[&str] = &[
-    "edge-glow", "wonder-glow", "bokeh-blur", "focus-blur", "glint", "light-leaks",
-    "rgb-split", "volumetric-rays", "echo-glow", "camera-shake", "long-shadow",
-    "mosaic", "stroke", "rounded-crop", "vignette", "alpha-glow",
-];
+/// Plain alias kinds formerly routed to the generic CSS-FX shader.
+///
+/// F-08-Alias: emptied. The generic shader packs only `fx_*` fields, which
+/// `from_browser` never fills for plain kinds (it fills donor fields), so
+/// GPU rendered all 16 as identity while CPU donor kernels rendered them
+/// fully. They are now pinned CPU-only in
+/// `ner_protocol::effect_backends::GPU_UNSUPPORTED_EFFECTS` and routed to
+/// the CPU compositor per frame. Re-add a kind here only with a real WGSL
+/// donor port behind it.
+pub(crate) const ALIAS_KINDS: &[&str] = &[];
 
 /// The 54 kinds with a shader body in this module.
 pub(crate) const FAMILY_KINDS: &[&str] = &[
