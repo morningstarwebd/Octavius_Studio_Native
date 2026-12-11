@@ -3,22 +3,30 @@
 import React, { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { biasToWheelPosition, wheelPositionToBias } from "../../components/color-controls/part_01";
 
 interface ColorWheelsCardProps {
   params: Record<string, unknown>;
   onUpdate: (path: string, value: unknown) => void;
 }
 
-export function ColorWheelsCard({ params: _params, onUpdate: _onUpdate }: ColorWheelsCardProps) {
+type WheelName = "shadows" | "midtones" | "highlights";
+
+export function ColorWheelsCard({ params, onUpdate }: ColorWheelsCardProps) {
   const [subTab, setSubTab] = useState<"Log" | "Offset" | "Classic">("Classic");
-  const [wheels, setWheels] = useState({
-    shadows: { x: 0, y: 0, val: 0 },
-    midtones: { x: 0, y: 0, val: 0 },
-    highlights: { x: 0, y: 0, val: 0 },
-  });
+  // F-05: wheel state comes from the shared bridge params (canonical
+  // colorWheelsAndMatch.{name}.{r,g,b} contract, same as color-wheels.tsx),
+  // not local component state that reset on unmount and never persisted.
+  const wheelsParam = (params.colorWheelsAndMatch || {}) as Record<string, Record<string, unknown>>;
+  const getNum = (obj: Record<string, unknown> | undefined, key: string, fallback: number) =>
+    typeof obj?.[key] === "number" ? (obj[key] as number) : fallback;
+  const wheelPosition = (name: WheelName) => {
+    const w = wheelsParam[name] || {};
+    return biasToWheelPosition(getNum(w, "r", 0), getNum(w, "g", 0), getNum(w, "b", 0));
+  };
 
   const handleWheelDrag = (
-    name: "shadows" | "midtones" | "highlights",
+    name: WheelName,
     e: React.MouseEvent<HTMLDivElement>
   ) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -27,10 +35,10 @@ export function ColorWheelsCard({ params: _params, onUpdate: _onUpdate }: ColorW
     const nx = Math.max(-1, Math.min(1, (e.clientX - rect.left - cx) / (cx * 0.85)));
     const ny = Math.max(-1, Math.min(1, (e.clientY - rect.top - cy) / (cy * 0.85)));
 
-    setWheels((prev) => ({
-      ...prev,
-      [name]: { ...prev[name], x: parseFloat(nx.toFixed(2)), y: parseFloat(ny.toFixed(2)) },
-    }));
+    const rgb = wheelPositionToBias(nx, ny);
+    onUpdate(`colorWheelsAndMatch.${name}.r`, rgb.r);
+    onUpdate(`colorWheelsAndMatch.${name}.g`, rgb.g);
+    onUpdate(`colorWheelsAndMatch.${name}.b`, rgb.b);
   };
 
   return (
@@ -54,13 +62,7 @@ export function ColorWheelsCard({ params: _params, onUpdate: _onUpdate }: ColorW
             ))}
           </div>
           <button
-            onClick={() =>
-              setWheels({
-                shadows: { x: 0, y: 0, val: 0 },
-                midtones: { x: 0, y: 0, val: 0 },
-                highlights: { x: 0, y: 0, val: 0 },
-              })
-            }
+            onClick={() => onUpdate("colorWheelsAndMatch", {})}
             className="p-0.5 text-zinc-400 hover:text-zinc-200"
             title="Reset Wheels"
           >
@@ -72,7 +74,7 @@ export function ColorWheelsCard({ params: _params, onUpdate: _onUpdate }: ColorW
       {/* 3 Wheels: Shadows, Midtones, Highlights */}
       <div className="flex-1 flex items-center justify-between gap-1 pt-1.5">
         {(["shadows", "midtones", "highlights"] as const).map((name) => {
-          const w = wheels[name];
+          const w = wheelPosition(name);
           const label = name.charAt(0).toUpperCase() + name.slice(1);
           return (
             <div key={name} className="flex-1 flex flex-col items-center">
@@ -121,15 +123,15 @@ export function ColorWheelsCard({ params: _params, onUpdate: _onUpdate }: ColorW
       <div className="grid grid-cols-3 gap-1 pt-1 border-t border-[#1e202c] text-[7.5px] text-zinc-400 font-mono">
         <div className="flex flex-col items-center">
           <span>Lift</span>
-          <span className="text-zinc-200">0.000</span>
+          <span className="text-zinc-200">{getNum(wheelsParam, "shadowsAmount", 0).toFixed(3)}</span>
         </div>
         <div className="flex flex-col items-center">
           <span>Gamma</span>
-          <span className="text-zinc-200">0.000</span>
+          <span className="text-zinc-200">{getNum(wheelsParam, "midtonesAmount", 0).toFixed(3)}</span>
         </div>
         <div className="flex flex-col items-center">
           <span>Gain</span>
-          <span className="text-zinc-200">0.000</span>
+          <span className="text-zinc-200">{getNum(wheelsParam, "highlightsAmount", 0).toFixed(3)}</span>
         </div>
       </div>
     </div>
