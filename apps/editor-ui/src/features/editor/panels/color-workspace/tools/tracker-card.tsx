@@ -9,10 +9,16 @@ interface TrackerCardProps {
   onUpdate: (path: string, value: unknown) => void;
 }
 
-export function TrackerCard({ params: _params, onUpdate: _onUpdate }: TrackerCardProps) {
-  const [trackerMode, setTrackerMode] = useState<"Point" | "Planar" | "Object">("Point");
-  const [motion, setMotion] = useState("Perspective");
+export function TrackerCard({ params, onUpdate }: TrackerCardProps) {
+  // F-05: mode/motion now read+write bridge params (tracker.*) instead of
+  // local-only state. NOTE: no tracking engine consumes these yet — they
+  // persist in effect params as preference state (recorded residual).
+  // isTracking stays local: it is a transport-action state, not a param.
   const [isTracking, setIsTracking] = useState(false);
+  const tracker = (params.tracker || {}) as Record<string, unknown>;
+  const trackerMode =
+    tracker.mode === "Planar" || tracker.mode === "Object" ? tracker.mode : "Point";
+  const motion = typeof tracker.motion === "string" ? tracker.motion : "Perspective";
 
   return (
     <div className="w-[185px] flex-shrink-0 flex flex-col bg-[#12131a] border border-[#232532] rounded p-1.5 text-[8.5px] select-none">
@@ -23,7 +29,7 @@ export function TrackerCard({ params: _params, onUpdate: _onUpdate }: TrackerCar
           {(["Point", "Planar", "Object"] as const).map((mode) => (
             <button
               key={mode}
-              onClick={() => setTrackerMode(mode)}
+              onClick={() => onUpdate("tracker.mode", mode)}
               className={cn(
                 "px-1.5 py-0.2 rounded text-[7px] font-medium transition-colors",
                 trackerMode === mode ? "bg-[#9333ea] text-white" : "text-zinc-400 hover:text-zinc-200"
@@ -85,7 +91,7 @@ export function TrackerCard({ params: _params, onUpdate: _onUpdate }: TrackerCar
           <span className="text-zinc-400">Motion:</span>
           <select
             value={motion}
-            onChange={(e) => setMotion(e.target.value)}
+            onChange={(e) => onUpdate("tracker.motion", e.target.value)}
             className="bg-[#181a24] border border-[#2b2e3c] rounded px-1 text-[7.5px] text-zinc-300 outline-none"
           >
             <option value="Perspective">Perspective</option>
