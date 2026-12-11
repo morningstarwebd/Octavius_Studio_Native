@@ -213,6 +213,13 @@ pub(crate) fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::
     // (provider open, font download) happens on this thread WITHOUT the
     // store lock.
     let _clone_t0 = std::time::Instant::now();
+    // F-03: stamp from the revision read immediately BEFORE the clone. The
+    // clone (under the store lock) therefore always contains at least every
+    // edit that revision accounts for — stamp ≤ content — so the result is
+    // publishable via publish_monotonic even if edits land during the build,
+    // instead of being discarded wholesale (publication starvation under
+    // continuous editing).
+    let clone_revision = state.preview_snapshot.revision();
     let project_arc = {
         let s = state.store.lock();
         Arc::new(s.project.clone())
@@ -240,11 +247,10 @@ pub(crate) fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::
         preview_pipeline::SNAPSHOT_BUDGET,
         fallback_fonts,
     ) {
-        Ok(snap) => {
+        Ok(mut snap) => {
             trace_perf(state, "render.snapshot.build", t0);
-            let published = state
-                .preview_snapshot
-                .publish_if_current(snap, expected_revision);
+            snap.revision = clone_revision;
+            let published = state.preview_snapshot.publish_monotonic(snap);
             if published {
                 trace_counter(state, "render.snapshot.published");
             } else {
