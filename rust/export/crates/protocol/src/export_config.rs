@@ -259,7 +259,12 @@ impl ExportConfiguration {
                 level: None,
                 width,
                 height,
-                frame_rate: f64::from(settings.fps),
+                // EA-02: the exact rational rate, as a float for the config's
+                // display/legacy surface (24000/1001, not the rounded 24).
+                frame_rate: {
+                    let (num, den) = settings.frame_rate_rational();
+                    num as f64 / den as f64
+                },
                 rate_control: RateControl::Cq,
                 target_bitrate_kbps: None,
                 max_bitrate_kbps: None,
@@ -306,10 +311,15 @@ impl ExportConfiguration {
         } else {
             Quality::Ultra
         };
+        // EA-02: carry the exact rational rate (23.976 → 24000/1001); the
+        // legacy integer `fps` is derived from it for older consumers only.
+        let (fps_num, fps_den) = crate::messages::rational_from_f64(self.video.frame_rate);
         ExportSettings {
             width: self.video.width,
             height: self.video.height,
-            fps: self.video.frame_rate.round().max(1.0) as u32,
+            fps: ((fps_num as f64 / fps_den as f64).round().max(1.0)) as u32,
+            fps_num,
+            fps_den,
             codec: self.video.codec,
             container: self.container,
             quality,
