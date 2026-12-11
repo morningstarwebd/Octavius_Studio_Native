@@ -21,7 +21,7 @@ import {
   clampTransitionDuration, MIN_TRANSITION_DURATION_MS
 } from "../transition-overlap";
 import type { PreviewGuideState } from "../../scene/guides/types";
-import { computeTrimEdge } from "../trim-logic";
+import { computeTrimEdge, clipSourceRate, clipIsReversed } from "../trim-logic";
 import { planRippleDelete, applyRippleDeletePlan } from "../ripple-delete";
 import { planOverwriteCommands } from "../../timeline/timeline-overwrite";
 
@@ -777,14 +777,24 @@ export function reducer(state: Project, command: EditorCommand): Project {
       for (const c of groupClips) {
         delete newClips[c.id];
 
+        // F-01: split boundary is a SOURCE time — timeline delta through the
+        // clip's rate, mirrored in the trim window when reversed (inverse of
+        // evaluation's resolve_source_time). Keyframe partition below stays
+        // in display-local time.
+        const srcDelta = (splitPoint - c.display.from) * clipSourceRate(c);
+        const boundary = clipIsReversed(c) ? c.trim.to - srcDelta : c.trim.from + srcDelta;
+        const firstTrim = clipIsReversed(c)
+          ? { from: boundary, to: c.trim.to }
+          : { from: c.trim.from, to: boundary };
+        const secondTrim = clipIsReversed(c)
+          ? { from: c.trim.from, to: boundary }
+          : { from: boundary, to: c.trim.to };
+
         const firstClip: Clip = {
           ...c,
           id: nanoid(),
           display: { from: c.display.from, to: splitPoint },
-          trim: {
-            from: c.trim.from,
-            to: c.trim.from + (splitPoint - c.display.from),
-          },
+          trim: firstTrim,
           name: `${c.name} (1)`,
           linkGroupId: isMultiGroup ? leftGroupId : c.linkGroupId,
         };
@@ -793,10 +803,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
           ...c,
           id: nanoid(),
           display: { from: splitPoint, to: c.display.to },
-          trim: {
-            from: c.trim.from + (splitPoint - c.display.from),
-            to: c.trim.to,
-          },
+          trim: secondTrim,
           name: `${c.name} (2)`,
           linkGroupId: isMultiGroup ? rightGroupId : c.linkGroupId,
         };
