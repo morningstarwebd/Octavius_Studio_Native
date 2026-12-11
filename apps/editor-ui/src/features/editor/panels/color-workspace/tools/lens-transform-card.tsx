@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { Check, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -9,16 +9,25 @@ interface LensTransformCardProps {
   onUpdate: (path: string, value: unknown) => void;
 }
 
-export function LensTransformCard({ params: _params, onUpdate: _onUpdate }: LensTransformCardProps) {
-  const [lensCorr, setLensCorr] = useState(true);
-  const [distortion, setDistortion] = useState(0.0);
-  const [vertical, setVertical] = useState(0.0);
-  const [horizontal, setHorizontal] = useState(0.0);
-
-  const [chroma, setChroma] = useState(true);
-  const [chromaAmt, setChromaAmt] = useState(0.0);
-  const [redCyan, setRedCyan] = useState(0.0);
-  const [blueYellow, setBlueYellow] = useState(0.0);
+export function LensTransformCard({ params, onUpdate }: LensTransformCardProps) {
+  // F-05: values now read/write bridge params (lens.* / chromaticAberration.*)
+  // instead of component-local state. NOTE: the Lumetri model has no lens
+  // contract yet, so these persist in effect params but no renderer
+  // consumes them today — recorded residual, not silent local-only state.
+  const lens = (params.lens || {}) as Record<string, unknown>;
+  const chromaObj = (params.chromaticAberration || {}) as Record<string, unknown>;
+  const getNum = (obj: Record<string, unknown>, key: string, fallback: number) =>
+    typeof obj[key] === "number" ? (obj[key] as number) : fallback;
+  const getBool = (obj: Record<string, unknown>, key: string, fallback: boolean) =>
+    typeof obj[key] === "boolean" ? (obj[key] as boolean) : fallback;
+  const lensCorr = getBool(lens, "enabled", true);
+  const distortion = getNum(lens, "distortion", 0);
+  const vertical = getNum(lens, "vertical", 0);
+  const horizontal = getNum(lens, "horizontal", 0);
+  const chroma = getBool(chromaObj, "enabled", true);
+  const chromaAmt = getNum(chromaObj, "amount", 0);
+  const redCyan = getNum(chromaObj, "redCyan", 0);
+  const blueYellow = getNum(chromaObj, "blueYellow", 0);
 
   return (
     <div className="w-[185px] flex-shrink-0 flex flex-col bg-[#12131a] border border-[#232532] rounded p-1.5 text-[8.5px] select-none">
@@ -27,12 +36,12 @@ export function LensTransformCard({ params: _params, onUpdate: _onUpdate }: Lens
         <span className="font-semibold text-zinc-200">Lens & Transform</span>
         <button
           onClick={() => {
-            setDistortion(0);
-            setVertical(0);
-            setHorizontal(0);
-            setChromaAmt(0);
-            setRedCyan(0);
-            setBlueYellow(0);
+            onUpdate("lens.distortion", 0);
+            onUpdate("lens.vertical", 0);
+            onUpdate("lens.horizontal", 0);
+            onUpdate("chromaticAberration.amount", 0);
+            onUpdate("chromaticAberration.redCyan", 0);
+            onUpdate("chromaticAberration.blueYellow", 0);
           }}
           className="p-0.5 text-zinc-400 hover:text-zinc-200"
           title="Reset All"
@@ -46,7 +55,7 @@ export function LensTransformCard({ params: _params, onUpdate: _onUpdate }: Lens
         <label className="flex items-center gap-1.5 cursor-pointer">
           <button
             type="button"
-            onClick={() => setLensCorr(!lensCorr)}
+            onClick={() => onUpdate("lens.enabled", !lensCorr)}
             className={cn(
               "w-2.5 h-2.5 rounded-[2px] flex items-center justify-center border",
               lensCorr ? "bg-[#9333ea] border-[#9333ea] text-white" : "border-[#3b3e4f] bg-[#191b24]"
@@ -58,9 +67,9 @@ export function LensTransformCard({ params: _params, onUpdate: _onUpdate }: Lens
         </label>
 
         {[
-          { label: "Distortion", val: distortion, set: setDistortion },
-          { label: "Vertical", val: vertical, set: setVertical },
-          { label: "Horizontal", val: horizontal, set: setHorizontal },
+          { label: "Distortion", val: distortion, set: (v: number) => onUpdate("lens.distortion", v) },
+          { label: "Vertical", val: vertical, set: (v: number) => onUpdate("lens.vertical", v) },
+          { label: "Horizontal", val: horizontal, set: (v: number) => onUpdate("lens.horizontal", v) },
         ].map((item) => (
           <div key={item.label} className="flex flex-col">
             <div className="flex items-center justify-between text-zinc-400 text-[7.5px]">
@@ -85,7 +94,7 @@ export function LensTransformCard({ params: _params, onUpdate: _onUpdate }: Lens
         <label className="flex items-center gap-1.5 cursor-pointer">
           <button
             type="button"
-            onClick={() => setChroma(!chroma)}
+            onClick={() => onUpdate("chromaticAberration.enabled", !chroma)}
             className={cn(
               "w-2.5 h-2.5 rounded-[2px] flex items-center justify-center border",
               chroma ? "bg-[#9333ea] border-[#9333ea] text-white" : "border-[#3b3e4f] bg-[#191b24]"
@@ -97,9 +106,9 @@ export function LensTransformCard({ params: _params, onUpdate: _onUpdate }: Lens
         </label>
 
         {[
-          { label: "Amount", val: chromaAmt, set: setChromaAmt },
-          { label: "Red/Cyan", val: redCyan, set: setRedCyan },
-          { label: "Blue/Yellow", val: blueYellow, set: setBlueYellow },
+          { label: "Amount", val: chromaAmt, set: (v: number) => onUpdate("chromaticAberration.amount", v) },
+          { label: "Red/Cyan", val: redCyan, set: (v: number) => onUpdate("chromaticAberration.redCyan", v) },
+          { label: "Blue/Yellow", val: blueYellow, set: (v: number) => onUpdate("chromaticAberration.blueYellow", v) },
         ].map((item) => (
           <div key={item.label} className="flex flex-col">
             <div className="flex items-center justify-between text-zinc-400 text-[7.5px]">
