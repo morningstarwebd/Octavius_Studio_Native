@@ -109,6 +109,10 @@ export interface ExportSnapshot {
   id: string;
   name: string;
   fps: number;
+  /** Exact rational frame rate (EA-02). Absent on legacy snapshots: derive
+   *  from `fps` (millihertz) at the adapter boundary. */
+  fpsNum?: number;
+  fpsDen?: number;
   width: number;
   height: number;
   durationMs: number;
