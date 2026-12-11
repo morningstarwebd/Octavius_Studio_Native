@@ -400,6 +400,10 @@ pub(crate) fn octavius_vcs_historical_export(
         resolved_output,
         asset_dir,
         fps,
+        // EA-02: no explicit pair — the frozen historical snapshot's own
+        // sequence timebase supplies the exact rate in queue_native_export.
+        None,
+        None,
         width,
         height,
         container,
