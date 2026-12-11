@@ -12,6 +12,12 @@
  *     → Tauri IPC channel (`octavius_preview_attach_stream`)
  *     → this canvas → GPU blit
  *
+ * F-10: between receipt and blit sits a one-frame latest-wins mailbox
+ * (`preview-frame-mailbox.ts`): bursts of arrivals coalesce to the newest
+ * admitted frame per animation frame instead of uploading every queued
+ * frame. Receipt, fetched accounting and the admission gate stay
+ * synchronous; the upload+ack leg is deferred and re-gated at delivery.
+ *
  * The canvas lives INSIDE the React monitor, so CSS transforms (Genie/zoom),
  * rounded corners, stacking, modals, pointer hit-testing and overlays all
  * compose with it exactly as they do with any other DOM node. No native
@@ -89,7 +95,13 @@ import {
 	beginPresentationSample,
 	commitPresentationSample,
 	notePresentationTraceIncomplete,
+	type PresentationSample,
 } from "./presentation-trace";
+import {
+	createLatestFrameMailbox,
+	rafFrameScheduler,
+	type LatestFrameMailbox,
+} from "./preview-frame-mailbox";
 
 const FRAME_MAGIC = 0x5650_524f; // "ORPV" little-endian
 const HEADER_LEN = ORPV_HEADER_LEN;
@@ -115,6 +127,15 @@ interface ParsedFrame {
 	/** null for legacy v1 diagnostics frames, which are never painted. */
 	identity: FrameIdentity | null;
 	legacy: boolean;
+}
+
+/** A parsed frame that passed the legacy/null-identity guard. */
+type AdmittedFrame = ParsedFrame & { identity: FrameIdentity };
+
+/** One pending presentation: the admitted frame plus its trace sample. */
+interface PendingFrame {
+	frame: AdmittedFrame;
+	sample: PresentationSample | null;
 }
 
 /** Parse and validate a frame, or return null — never throws. */
@@ -203,6 +224,9 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 		}
 
 		let cancelled = false;
+		// F-10: the one-frame mailbox for this mount (created in init once
+		// the renderer and IPC bridge exist; cleared in cleanup below).
+		let frameMailbox: LatestFrameMailbox<PendingFrame> | null = null;
 		let renderer: BlitRenderer | null = null;
 		let retry: ReturnType<typeof setInterval> | null = null;
 		let resizeObserver: ResizeObserver | null = null;
@@ -270,6 +294,104 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					});
 				};
 
+				// F-10: one-frame latest-wins mailbox between channel receipt
+				// and GPU upload. Receipt (parse, fetched accounting, admission
+				// gate) stays synchronous in onFrame below; only the upload+ack
+				// presentation leg runs here, at the next animation frame. A
+				// burst of arrivals while the main thread is busy therefore
+				// costs one upload and one ack — for the newest frame only —
+				// instead of one per queued frame. Pending work is bounded by
+				// construction: at most one frame, ever. The Rust producer's
+				// own newest-wins ring and in-flight byte bound are unchanged.
+				const mailboxRenderer = renderer;
+				frameMailbox = createLatestFrameMailbox<PendingFrame>({
+					schedule: rafFrameScheduler,
+					onSuperseded: (item) => {
+						// A superseded frame is never presented; close its
+						// trace sample as incomplete (diagnostics only).
+						if (item.sample) notePresentationTraceIncomplete();
+					},
+					onDeliver: (item) => {
+						if (cancelled) return;
+						const r = rendererRef.current;
+						const frame = item.frame;
+						const sample = item.sample;
+						if (!r || r !== mailboxRenderer) {
+							if (sample) notePresentationTraceIncomplete();
+							return;
+						}
+						// Generation/session fence RE-checked at presentation:
+						// authority may have moved (detach, historical switch,
+						// newer binding) while this frame sat pending. A frame
+						// that no longer passes is dropped, never painted.
+						if (!evaluateFrame(frame.identity)) {
+							noteFrameRejectedStale();
+							if (sample) notePresentationTraceIncomplete();
+							return;
+						}
+						try {
+							// PRA-12: restore the padding/upload timing sink around
+							// the actual upload execution (null when not sampling,
+							// so the hot path stays one null check).
+							setPaddingTimingSink(
+								sample
+									? (us) => {
+											sample.padding_us = us;
+										}
+									: null,
+							);
+							const uploadT0 = sample ? performance.now() : 0;
+							r.upload(frame.w, frame.h, frame.pixels, computeBlitUniforms(canvas, refs.current));
+							setPaddingTimingSink(null);
+							if (sample) sample.enqueue_us = (performance.now() - uploadT0) * 1000;
+							noteUploaded();
+							// Liveness advances only after a successful presentation.
+							noteFramePresented(frame.identity);
+							noteFramePresentedToState(frame.identity.frame_index);
+							noteDiagnosticsPresented();
+							// Phase 5: acknowledge ONLY after a successful upload,
+							// carrying the exact (context_id, sequence) pair. Unknown,
+							// duplicate or expired acks are harmless natively.
+							// Track B diagnostics: time the existing invoke (no new
+							// call) into the trace sample when sampling.
+							const ackT0 = sample ? performance.now() : 0;
+							void internals
+								.invoke<{
+									valid_for_current_asset: boolean;
+									valid_for_current_request: boolean;
+									monitor_presentation:
+										| "never-received"
+										| "waiting"
+										| "displaying"
+										| "obsolete"
+										| "failed";
+								}>("octavius_preview_ack", {
+									contextId: frame.identity.context_id,
+									sequence: frame.identity.sequence,
+								})
+								.then((verdict) => {
+									if (sample) sample.ack_rtt_us = (performance.now() - ackT0) * 1000;
+									applyNativePresentationVerdict(verdict);
+								})
+								.catch(() => {
+									if (sample) sample.ack_rtt_us = (performance.now() - ackT0) * 1000;
+								});
+							// Later rAF observation: a proxy, NOT proof of physical display.
+							if (sample) {
+								requestAnimationFrame((rafTs) => {
+									sample.canvas_raf_observed_us = rafTs * 1000;
+									commitPresentationSample(sample);
+								});
+							}
+						} catch (error) {
+							setPaddingTimingSink(null);
+							if (sample) notePresentationTraceIncomplete();
+							setWebGPUPreviewStatus("failed", `upload: ${String(error)}`);
+							noteMonitorFailed(`upload: ${String(error)}`);
+						}
+					},
+				});
+
 				const onFrame = (data: unknown) => {
 					// Stage D: five distinct timing events, correlated by ORPV identity.
 					const receiveUs = performance.now() * 1000;
@@ -300,66 +422,19 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					// Sampling off => null and the remaining Stage D work is skipped.
 					const sample = beginPresentationSample(frame.identity, frame.pixels.byteLength, receiveUs);
 					if (sample) sample.parse_us = parseUs;
-					try {
-						// PRA-12: restore the padding/upload timing sink around
-						// the actual upload execution (null when not sampling,
-						// so the hot path stays one null check).
-						setPaddingTimingSink(
-							sample
-								? (us) => {
-										sample.padding_us = us;
-									}
-								: null,
-						);
-						const uploadT0 = sample ? performance.now() : 0;
-						r.upload(frame.w, frame.h, frame.pixels, computeBlitUniforms(canvas, refs.current));
-						setPaddingTimingSink(null);
-						if (sample) sample.enqueue_us = (performance.now() - uploadT0) * 1000;
-						noteUploaded();
-						// Liveness advances only after a successful presentation.
-						noteFramePresented(frame.identity);
-						noteFramePresentedToState(frame.identity.frame_index);
-						noteDiagnosticsPresented();
-						// Phase 5: acknowledge ONLY after a successful upload,
-						// carrying the exact (context_id, sequence) pair. Unknown,
-						// duplicate or expired acks are harmless natively.
-						// Track B diagnostics: time the existing invoke (no new
-						// call) into the trace sample when sampling.
-						const ackT0 = sample ? performance.now() : 0;
-						void internals
-							.invoke<{
-								valid_for_current_asset: boolean;
-								valid_for_current_request: boolean;
-								monitor_presentation:
-									| "never-received"
-									| "waiting"
-									| "displaying"
-									| "obsolete"
-									| "failed";
-							}>("octavius_preview_ack", {
-								contextId: frame.identity.context_id,
-								sequence: frame.identity.sequence,
-							})
-							.then((verdict) => {
-								if (sample) sample.ack_rtt_us = (performance.now() - ackT0) * 1000;
-								applyNativePresentationVerdict(verdict);
-							})
-							.catch(() => {
-								if (sample) sample.ack_rtt_us = (performance.now() - ackT0) * 1000;
-							});
-						// Later rAF observation: a proxy, NOT proof of physical display.
-						if (sample) {
-							requestAnimationFrame((rafTs) => {
-								sample.canvas_raf_observed_us = rafTs * 1000;
-								commitPresentationSample(sample);
-							});
-						}
-					} catch (error) {
-						setPaddingTimingSink(null);
-						if (sample) notePresentationTraceIncomplete();
-						setWebGPUPreviewStatus("failed", `upload: ${String(error)}`);
-						noteMonitorFailed(`upload: ${String(error)}`);
-					}
+					// F-10: hand the admitted frame to the mailbox. The
+					// upload+ack presentation leg runs in the mailbox's
+					// onDeliver at the next animation frame (above), which
+					// re-checks the admission gate before painting. The
+					// pixels view retains this message's buffer until then —
+					// at most one frame is ever retained. A superseded frame
+					// is never uploaded or acked; its fetched accounting
+					// already fired above, at receipt.
+					const identity = frame.identity;
+					frameMailbox?.offer({
+						frame: { w: frame.w, h: frame.h, pixels: frame.pixels, legacy: frame.legacy, identity },
+						sample,
+					});
 				};
 				const callbackId = internals.transformCallback(onFrame);
 				frameHandler.current = () => internals.unregisterCallback(callbackId);
@@ -431,6 +506,13 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 			resizeObserver?.disconnect();
 			frameHandler.current?.();
 			frameHandler.current = null;
+			// F-10: drop any mailbox-pending frame and cancel its scheduled
+			// delivery so nothing uploads into the destroyed renderer. The
+			// cancelled flag above is the second fence; the dropped frame's
+			// trace sample (if any) closes as incomplete.
+			const droppedPending = frameMailbox?.clear() ?? null;
+			if (droppedPending?.sample) notePresentationTraceIncomplete();
+			frameMailbox = null;
 			// Detach the native channel and drop authority so late frames from
 			// this attachment cannot be admitted by a remounted canvas.
 			detachHandler.current?.();
