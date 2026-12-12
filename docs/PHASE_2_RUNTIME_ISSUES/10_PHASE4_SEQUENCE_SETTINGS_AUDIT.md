@@ -312,3 +312,53 @@ Phase 3 observation work is proposed above. This stage made no source
 edits, builds, or launches; tracked state remains exactly the verified
 baseline. Implementation awaits explicit approval of D1–D11 dispositions
 (including the D5/D9 product decisions).
+
+## 7. P0 implementation record (D1/D2/D8/D11) — 2026-12-13
+
+Approved with amendments (PAR preserved end-to-end (Decision A); duration
+schema decision deferred pending H3/consumer investigation (Decision B);
+D4 designed alongside D1; order P0→P1→P2 with stop after each group).
+Discrepancy check vs the audit: none blocking — D3 routing moves to P2 per
+the approved order; load-boundary validation (D10) remains P2, so P0 wires
+validation at reducers/factories only.
+
+Implemented in `382a14d9f` (`fix(sequence): atomic validated fps/timebase
+writes with unified bounds`, 8 files, +254/−27):
+
+- **D1 joint boundary.** TS `SET_FPS` now derives the exact rational
+  (`rationalFromFpsInput`: preset snap, else continued fraction) and writes
+  `fps`+`timebase` atomically; invalid input leaves state untouched.
+  Rust `SetFps` mirrors this via `FrameRate::from_f64` (pre-validated, so
+  its invalid-input fallback is unreachable) + gcd canonicalisation.
+  Both factories (`setFps`/`set_fps`) no longer clamp.
+- **D2 production validation.** TS reducer validates `SET_CANVAS`
+  (positive ints, side ≤16384, area ≤33,177,600) and
+  `SET_SEQUENCE_SETTINGS` via the existing `validateSequenceSettings`
+  before any mutation. Rust reducer calls the previously dead
+  `validate_sequence_settings`; `SetCanvas` enforces the same limits.
+  Fail-closed: invalid commands return unchanged state / `false`.
+- **D8 canonicalisation.** Both reducers gcd-reduce fps and PAR rationals
+  on write (48/2 persists as 24/1).
+- **D11 unified bounds.** One policy everywhere now: fps finite, >0,
+  ≤1000 (factory 120-clamp removed in both languages; the pre-existing
+  Rust clamp test expectation was updated to the new policy).
+- **D4-lite (designed alongside D1).** VCS adapter `write` no longer
+  invents timebase 30/1 from partial payloads — missing/out-of-range
+  components yield `None` (no fabricated authority). Full ownership
+  completion remains P2.
+
+Red→green evidence: new TS tests failed 6/6 pre-fix (18 pre-existing
+already passed from the correct cwd) and pass post-fix; new Rust tests
+failed 5/5 pre-fix. Post-fix: TS `settings-system` +
+`clear-all-root-sequence` + `project-name-repair` + `selector-parity`
+**40/40 pass**; `pnpm typecheck` pass; Rust `settings_tests` 10/10,
+`state_tests` 11/11, full `octavius-core` suite **305 passed**;
+VCS adapter test + all `timebase`-filtered tests pass.
+
+Remaining concerns carried to P1/P2: legacy writers now produce atomic
+pairs but still route through float input (derivation tolerance applies);
+`SetFps` on missing root now returns `false` (was `true`) — no caller
+relied on the old value in focused tests; PAR still not wired downstream
+(D9/P1); duration semantics untouched (D5 investigation next group);
+edited reducer files are pre-existing oversized legacy files (no new
+line-limit debt introduced beyond the focused changes).
