@@ -183,7 +183,6 @@ fn test_builder_text_clip_preserves_words() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
@@ -383,7 +382,6 @@ fn test_builder_text_layer_dest_rect_matches_glyph_bounds() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
@@ -625,7 +623,6 @@ fn test_builder_transformed_text_emits_transform_node() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
