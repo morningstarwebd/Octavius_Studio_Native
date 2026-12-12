@@ -41,7 +41,7 @@ fn test_builder_colormatte_clip() {
             additive_blend: false,
             is_adjustment: false,
             is_colormatte: true,
-            colormatte_color: Some([255, 0, 0, 255]),
+            colormatte_color: Some([59, 130, 246, 255]),
             merged_clip_data: None,
             track_type: "video".to_string(),
             track_order: 0,
@@ -68,9 +68,9 @@ fn test_builder_colormatte_clip() {
 
     match matte_node {
         RenderNode::SolidColor { color, .. } => {
-            assert!((color[0] - 1.0).abs() < 0.01);
-            assert!((color[1] - 0.0).abs() < 0.01);
-            assert!((color[2] - 0.0).abs() < 0.01);
+            assert!((color[0] - 59.0 / 255.0).abs() < 0.01);
+            assert!((color[1] - 130.0 / 255.0).abs() < 0.01);
+            assert!((color[2] - 246.0 / 255.0).abs() < 0.01);
             assert!((color[3] - 0.8).abs() < 0.01); // opacity scaled
         }
         _ => panic!("Expected SolidColor node"),

@@ -128,6 +128,35 @@ async fn test_end_to_end_colormatte() {
 }
 
 #[tokio::test]
+async fn color_matte_selected_blue_survives_snapshot_reload_and_renders_pixels() {
+    let mut snapshot = make_colormatte_snapshot();
+    snapshot.clips[0]
+        .details
+        .insert("color".into(), serde_json::json!("#3B82F6"));
+    let saved = serde_json::to_vec(&snapshot).expect("serialize project snapshot");
+    let reopened: ExportSnapshot = serde_json::from_slice(&saved).expect("reopen project snapshot");
+    let project = ProjectState::from_snapshot(reopened).expect("valid matte project");
+    let eval = EvaluationEngine::new();
+    let ctx = FrameContext {
+        frame_index: 0,
+        time_ms: 0.0,
+        fps: 30.0,
+        width: 64,
+        height: 64,
+        cancellation: CancellationToken::new(),
+        measurer: None,
+    };
+    let evaluated = eval.evaluate(&project, &ctx);
+    let mut pipeline = RenderPipeline::with_backend(64, 64, Some(Backend::Cpu)).await;
+    let rendered = pipeline.render_frame(&evaluated, &HashMap::new()).expect("render matte");
+    for pixel in rendered.rgba.chunks_exact(4) {
+        for (actual, expected) in pixel.iter().zip([59_u8, 130, 246, 255]) {
+            assert!(actual.abs_diff(expected) <= 1, "matte pixel {:?} differs from #3B82F6", pixel);
+        }
+    }
+}
+
+#[tokio::test]
 async fn test_end_to_end_colormatte_gpu() {
     let snapshot = make_colormatte_snapshot();
     let project = ProjectState::from_snapshot(snapshot).unwrap();

@@ -251,6 +251,7 @@ const ColorPickerModal: React.FC<ColorPickerModalProps> = ({ onSelect, onClose }
         <div className="flex gap-2">
           <button
             onClick={() => onSelect(color)}
+            disabled={!/^#[0-9a-fA-F]{6}$/.test(color)}
             className="flex-1 h-8 text-xs bg-primary text-primary-foreground rounded font-medium hover:bg-primary/90"
           >
             Create
