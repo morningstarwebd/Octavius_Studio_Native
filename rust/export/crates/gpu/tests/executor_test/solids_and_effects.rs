@@ -89,6 +89,86 @@ async fn test_brightness_effect() {
 }
 
 #[tokio::test]
+async fn test_adjustment_layer_applies_full_frame_over_accumulator() {
+    // Phase 2 (Issue #3) regression: the render-graph builder emits an
+    // Adjustment node whose input is the "__composite_accumulator"
+    // placeholder (builder.rs Adjustment arm). The GPU executor used to
+    // resolve that port against its texture map verbatim, find nothing,
+    // and fail the whole graph — preview then fell back to a CPU frame
+    // that presented shrunk in the monitor. The adjustment must instead
+    // execute over the composite of the layers below it, full-frame.
+    let effects = vec![EffectOp {
+        effect_id: "adj1".into(),
+        kind: "brightness".into(),
+        params: EffectParams {
+            brightness: 0.5,
+            ..Default::default()
+        },
+        pipeline_stage: PipelineStage::PreCrop,
+        masks: Vec::new(),
+    }];
+    let graph = RenderGraph {
+        nodes: vec![
+            RenderNode::SolidColor {
+                node_id: "solid".into(),
+                color: [1.0, 0.0, 0.0, 1.0],
+                width: 4.0,
+                height: 4.0,
+            },
+            RenderNode::Adjustment {
+                node_id: "adj".into(),
+                input: Port::new("__composite_accumulator"),
+                effects,
+                opacity: 1.0,
+            },
+            RenderNode::Composite {
+                node_id: "comp".into(),
+                layers: vec![
+                    CompositeLayer {
+                        input: Port::new("solid"),
+                        opacity: 1.0,
+                        z_index: 0,
+                        ..Default::default()
+                    },
+                    CompositeLayer {
+                        input: Port::new("adj"),
+                        opacity: 1.0,
+                        z_index: 1500,
+                        ..Default::default()
+                    },
+                ],
+            },
+            RenderNode::Output {
+                node_id: "output".into(),
+                input: Port::new("comp"),
+            },
+        ],
+        output_node: "output".into(),
+        frame_width: 4,
+        frame_height: 4,
+        background_color: [0.0, 0.0, 0.0, 1.0],
+        alpha_mode: AlphaMode::Premultiplied,
+        color_space: ColorSpace::Srgb,
+    };
+    let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
+        return;
+    };
+    let pixels = executor
+        .execute(&graph, &HashMap::new(), 0, 0)
+        .expect("adjustment graph must execute (accumulator resolved)");
+    assert_eq!(pixels.len(), 4 * 4 * 4);
+    for chunk in pixels.chunks(4) {
+        assert!(
+            (100..=160).contains(&chunk[0]),
+            "every pixel must carry the brightness-effected red, got {}",
+            chunk[0]
+        );
+        assert!(chunk[1] < 10 && chunk[2] < 10, "effected red stays red-dominant: {chunk:?}");
+        assert_eq!(chunk[3], 255, "full-frame coverage — no shrink/transparent corners");
+    }
+}
+
+#[tokio::test]
 async fn test_tint_effect_duotone() {
     // Duotone mapping (preview parity): gray maps to mix(tintBlack, tintWhite, L).
     let effects = vec![EffectOp {
