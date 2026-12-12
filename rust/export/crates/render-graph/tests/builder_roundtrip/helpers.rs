@@ -76,7 +76,6 @@ pub(crate) fn simple_video_frame() -> EvaluatedFrame {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     }
