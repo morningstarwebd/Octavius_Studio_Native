@@ -20,7 +20,6 @@
 import React, { memo } from "react";
 import AudioWaveform from "./audio-waveform";
 import ClipSpectrogram from "./clip-spectrogram";
-import { ZoomRegionOverlay } from "./zoom-region-overlay";
 
 export interface TimelineClipProps {
 	clipId: string;
@@ -29,13 +28,6 @@ export interface TimelineClipProps {
 	width: number;
 	top: number;
 	height: number;
-	/**
-	 * Only the parent knows the pixel scale, and only a screen-recording clip
-	 * mounts the overlay: the parent resolves `hasRecordly` from the clip it
-	 * already holds so ordinary clips pay no subscriptions.
-	 */
-	pixelsPerMs: number;
-	hasRecordly: boolean;
 	/** Tailwind border class from clip type when no label color is set. */
 	typeColorClass: string;
 	/** LABEL_COLORS entry when the clip has a label color, else undefined. */
@@ -81,8 +73,6 @@ const TimelineClipComponent: React.FC<TimelineClipProps> = ({
 	width,
 	top,
 	height,
-	pixelsPerMs,
-	hasRecordly,
 	typeColorClass,
 	labelColor,
 	isAudio,
@@ -178,9 +168,6 @@ const TimelineClipComponent: React.FC<TimelineClipProps> = ({
 			)}
 			{isAudio && (!audioViewMode || audioViewMode === "waveform") && waveformWidth > 0 && (
 				<AudioWaveform clipId={clipId} width={waveformWidth} height={height} />
-			)}
-			{hasRecordly && !isAudio && (
-				<ZoomRegionOverlay clipId={clipId} pixelsPerMs={pixelsPerMs} />
 			)}
 			{width >= 40 && (
 				<div title={label} className="px-1.5 py-0.5 text-[9px] truncate font-medium leading-tight overflow-hidden relative z-10">
