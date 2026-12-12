@@ -364,23 +364,6 @@ macro_rules! octavius_registered_commands {
             octavius_ai_trace,
             octavius_ai_trace_path,
         octavius_ai_activate_provider,
-        octavius_recording_capabilities,
-        octavius_recording_sources,
-        octavius_recording_audio_devices,
-        #[cfg(not(test))]
-        octavius_recording_start,
-        #[cfg(not(test))]
-        octavius_recording_pause,
-        #[cfg(not(test))]
-        octavius_recording_resume,
-        #[cfg(not(test))]
-        octavius_recording_stop,
-        #[cfg(not(test))]
-        octavius_recording_cancel,
-        octavius_recording_status,
-        octavius_recording_discard,
-        octavius_recording_diagnostics,
-        octavius_recording_save_diagnostics,
         octavius_preview_surface_status,
         #[cfg(not(test))]
         octavius_preview_surface_attach,
