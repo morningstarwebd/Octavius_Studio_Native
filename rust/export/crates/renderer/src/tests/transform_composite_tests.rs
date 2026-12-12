@@ -634,7 +634,6 @@ fn video_clip_for_test(
         transition_kind: None,
         transition_params: std::collections::HashMap::new(),
         transition_is_incoming: false,
-        recordly: None,
         transition_pair_clip_id: None,
     }
 }

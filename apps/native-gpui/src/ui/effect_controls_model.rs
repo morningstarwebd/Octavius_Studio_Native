@@ -5,7 +5,7 @@
 
 use octavius_core::model::Clip;
 
-pub const EFFECT_CONTROLS_TABS: [&str; 4] = ["Effect Controls", "Text", "Subtitle", "Recording"];
+pub const EFFECT_CONTROLS_TABS: [&str; 3] = ["Effect Controls", "Text", "Subtitle"];
 
 // Section titles as rendered (StudioSection uppercases the `title` prop).
 pub const SECTION_MOTION: &str = "MOTION";

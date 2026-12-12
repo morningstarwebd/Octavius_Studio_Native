@@ -325,7 +325,7 @@ fn cpu_only_effect_in_frame(evaluated: &EvaluatedFrame) -> bool {
 /// Time Interpolation blends two decoded source frames before compositing.
 /// The GPU media executor decodes one frame per media node, so any frame with
 /// a non-sampling mode routes to the CPU compositor — the same mechanism used
-/// for recordly and CPU-only transitions.
+/// for CPU-only transitions.
 fn time_interpolation_requires_cpu(evaluated: &EvaluatedFrame) -> bool {
     evaluated.clips.iter().any(|clip| {
         clip.visible
@@ -949,18 +949,15 @@ impl RenderPipeline {
         // CPU fallback, which re-checks the same flag and returns the
         // cancellation error.
         let cancelled = self.is_cancelled();
-        // Two features are rasterised by the CPU compositor only: the
-        // screen-recording overlay (see `recordly::cpu_owns_frame`) and a
+        // Several features are rasterised by the CPU compositor only: a
         // transition with a donor CPU kernel but no WGSL shader
         // (see `cpu_only_transition_in_frame`), Time Interpolation (a
         // two-frame blend the GPU executor cannot express) and the FilmCraft
-        // Input LUT (no WGSL LUT stage). They route THIS
-        // frame there rather than to the executor, which would drop the
-        // cursor, the click effect and the backdrop, substitute cross-dissolve
-        // or ignore the blend. This is a routing decision, not a build
+        // Input LUT (no WGSL LUT stage). They route THIS frame there rather
+        // than to the executor, which would substitute cross-dissolve or
+        // ignore the blend. This is a routing decision, not a build
         // failure: it must not reach the error log below.
-        let cpu_only_features = crate::recordly::cpu_owns_frame(evaluated)
-            || cpu_only_transition_in_frame(evaluated)
+        let cpu_only_features = cpu_only_transition_in_frame(evaluated)
             || cpu_only_effect_in_frame(evaluated)
             || time_interpolation_requires_cpu(evaluated)
             || input_lut_requires_cpu(evaluated);

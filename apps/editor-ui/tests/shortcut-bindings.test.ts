@@ -1,7 +1,7 @@
 /**
- * Screen-recording shortcut bindings (parity row 11.6).
+ * Shortcut registry bindings.
  *
- * The recording actions must travel through the central shortcut registry, and
+ * Actions must travel through the central shortcut registry, and
  * a rebinding must survive a remount. Storage is injected so the test never
  * depends on a browser.
  */
@@ -76,33 +76,33 @@ test("key events become combos, modifier-only presses wait", () => {
 	assert.equal(formatCombo("space"), "Space");
 });
 
-test("a rebindable recording shortcut is listed and rebinds in place", () => {
+test("a rebindable shortcut is listed and rebinds in place", () => {
 	const unregister = registerShortcut({
-		id: "test.recording.addZoom",
+		id: "test.editor.addZoom",
 		keys: "z",
 		bindable: true,
 		description: "Add zoom at playhead",
 		handler: () => {},
 	});
 	const listed = getRegisteredShortcuts().find(
-		(s) => s.id === "test.recording.addZoom",
+		(s) => s.id === "test.editor.addZoom",
 	);
 	assert.equal(listed?.keys, "z");
 	assert.equal(listed?.defaultKeys, "z");
 	assert.equal(listed?.bindable, true);
 
-	const rebound = setShortcutBinding("test.recording.addZoom", "Shift+Z");
+	const rebound = setShortcutBinding("test.editor.addZoom", "Shift+Z");
 	assert.deepEqual(rebound, { ok: true });
 	assert.equal(
-		getRegisteredShortcuts().find((s) => s.id === "test.recording.addZoom")
+		getRegisteredShortcuts().find((s) => s.id === "test.editor.addZoom")
 			?.keys,
 		"shift+z",
 	);
 
-	const reset = setShortcutBinding("test.recording.addZoom", null);
+	const reset = setShortcutBinding("test.editor.addZoom", null);
 	assert.deepEqual(reset, { ok: true });
 	assert.equal(
-		getRegisteredShortcuts().find((s) => s.id === "test.recording.addZoom")
+		getRegisteredShortcuts().find((s) => s.id === "test.editor.addZoom")
 			?.keys,
 		"z",
 	);
@@ -111,60 +111,60 @@ test("a rebindable recording shortcut is listed and rebinds in place", () => {
 
 test("a recorded rebind survives unregister + register (remount)", () => {
 	const unregister = registerShortcut({
-		id: "test.recording.splitClip",
+		id: "test.editor.splitClip",
 		keys: "c",
 		bindable: true,
-		description: "Split recording at playhead",
+		description: "Split clip at playhead",
 		handler: () => {},
 	});
-	setShortcutBinding("test.recording.splitClip", "mod+b");
+	setShortcutBinding("test.editor.splitClip", "mod+b");
 	unregister();
 
 	const remount = registerShortcut({
-		id: "test.recording.splitClip",
+		id: "test.editor.splitClip",
 		keys: "c",
 		bindable: true,
-		description: "Split recording at playhead",
+		description: "Split clip at playhead",
 		handler: () => {},
 	});
 	assert.equal(
-		getRegisteredShortcuts().find((s) => s.id === "test.recording.splitClip")
+		getRegisteredShortcuts().find((s) => s.id === "test.editor.splitClip")
 			?.keys,
 		"mod+b",
 	);
-	setShortcutBinding("test.recording.splitClip", null);
+	setShortcutBinding("test.editor.splitClip", null);
 	remount();
 });
 
 test("a conflicting combo is refused and names the owner", () => {
 	const a = registerShortcut({
-		id: "test.recording.playPause",
+		id: "test.editor.playPause",
 		keys: "space",
 		bindable: true,
 		description: "Play or pause",
 		handler: () => {},
 	});
 	const b = registerShortcut({
-		id: "test.recording.deleteSelected",
+		id: "test.editor.deleteSelected",
 		keys: "mod+d",
 		bindable: true,
-		description: "Delete recording clip",
+		description: "Delete selected clip",
 		handler: () => {},
 	});
 
 	const result = setShortcutBinding(
-		"test.recording.deleteSelected",
+		"test.editor.deleteSelected",
 		"space",
 	);
 	assert.equal(result.ok, false);
-	assert.equal(result.ok ? null : result.conflict?.id, "test.recording.playPause");
+	assert.equal(result.ok ? null : result.conflict?.id, "test.editor.playPause");
 	assert.equal(
 		getRegisteredShortcuts().find(
-			(s) => s.id === "test.recording.deleteSelected",
+			(s) => s.id === "test.editor.deleteSelected",
 		)?.keys,
 		"mod+d",
 	);
-	assert.equal(findShortcutConflict("space", "test.recording.playPause"), null);
+	assert.equal(findShortcutConflict("space", "test.editor.playPause"), null);
 
 	a();
 	b();
@@ -172,12 +172,12 @@ test("a conflicting combo is refused and names the owner", () => {
 
 test("non-bindable shortcuts cannot be changed", () => {
 	const unregister = registerShortcut({
-		id: "test.recording.undo",
+		id: "test.editor.undo",
 		keys: "mod+z",
 		description: "Undo",
 		handler: () => {},
 	});
-	assert.deepEqual(setShortcutBinding("test.recording.undo", "mod+u"), {
+	assert.deepEqual(setShortcutBinding("test.editor.undo", "mod+u"), {
 		ok: false,
 	});
 	unregister();
@@ -185,21 +185,21 @@ test("non-bindable shortcuts cannot be changed", () => {
 
 test("overrides persist through storage and drop malformed entries", () => {
 	const storage = memoryStorage();
-	writeShortcutOverrides({ "recording.addZoom": "shift+z" }, storage);
+	writeShortcutOverrides({ "editor.addZoom": "shift+z" }, storage);
 	assert.deepEqual(readShortcutOverrides(storage), {
-		"recording.addZoom": "shift+z",
+		"editor.addZoom": "shift+z",
 	});
 
 	storage.setItem(
 		"octavius.shortcuts.v1",
 		JSON.stringify({
-			"recording.addZoom": "Ctrl+Z",
-			"recording.bad": 42,
-			"recording.empty": "",
+			"editor.addZoom": "Ctrl+Z",
+			"editor.bad": 42,
+			"editor.empty": "",
 		}),
 	);
 	assert.deepEqual(readShortcutOverrides(storage), {
-		"recording.addZoom": "mod+z",
+		"editor.addZoom": "mod+z",
 	});
 
 	storage.setItem("octavius.shortcuts.v1", "{not json");

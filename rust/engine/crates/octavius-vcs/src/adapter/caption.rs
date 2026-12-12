@@ -21,8 +21,8 @@
 //! conflicts; fine-grained `words[]`-union merging is deliberately NOT
 //! implemented (would be a separate explicit product decision).
 //!
-//! `clip.details.recordly.*` (screen-recording caption cues incl. word
-//! timings) ride the details bag — never parsed, byte-preserved.
+//! Opaque per-clip cue payloads in the details bag are never parsed and
+//! stay byte-preserved.
 
 use crate::adapter::error::AdapterError;
 use crate::adapter::traits::{CapabilitySet, SubsystemAdapter};

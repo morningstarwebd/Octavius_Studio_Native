@@ -42,11 +42,6 @@ pub const EXPORT_TEXT_HEX: u32 = 0x1B1430;
 pub const TREATMENT_CYAN_HEX: u32 = 0x00FFFF;
 pub const TREATMENT_YELLOW_HEX: u32 = 0xFFDE00;
 pub const TREATMENT_RED_HEX: u32 = 0xFF3333;
-/// `bg-foreground/10` — selected recording-tool button (recordly-inspector.tsx).
-pub const FOREGROUND_10_HEX: u32 = 0xE6E6EC1A;
-/// `bg-foreground/[0.08]` — default ActionButton (controls.tsx:247).
-pub const FOREGROUND_8_HEX: u32 = 0xE6E6EC14;
-
 pub fn background() -> Rgba {
     gpui::rgb(BACKGROUND_HEX)
 }
@@ -128,13 +123,6 @@ pub fn treatment_yellow() -> Rgba {
 pub fn treatment_red() -> Rgba {
     gpui::rgb(TREATMENT_RED_HEX)
 }
-pub fn foreground_10() -> Rgba {
-    gpui::rgba(FOREGROUND_10_HEX)
-}
-pub fn foreground_8() -> Rgba {
-    gpui::rgba(FOREGROUND_8_HEX)
-}
-
 /// Control text size from globals.css (10-11px range).
 pub const CONTROL_TEXT_PX: f32 = 11.0;
 /// Input text size from globals.css.
@@ -175,8 +163,6 @@ mod tests {
         assert_eq!(TREATMENT_CYAN_HEX, 0x00FFFF);
         assert_eq!(TREATMENT_YELLOW_HEX, 0xFFDE00);
         assert_eq!(TREATMENT_RED_HEX, 0xFF3333);
-        assert_eq!(FOREGROUND_10_HEX, 0xE6E6EC1A);
-        assert_eq!(FOREGROUND_8_HEX, 0xE6E6EC14);
     }
 
     #[test]

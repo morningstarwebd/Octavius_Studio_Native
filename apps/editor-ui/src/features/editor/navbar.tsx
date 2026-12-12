@@ -27,7 +27,6 @@ import { NativeExportSetupModal } from "./native-export-setup-modal";
 import DownloadProgressModal from "./download-progress-modal";
 import { ConnectorExportModal } from "./connector-export-modal";
 import AutosizeInput from "@/components/ui/autosize-input";
-import { debounce } from "lodash";
 import {
   useIsLargeScreen,
   useIsMediumScreen,
@@ -37,6 +36,7 @@ import {
 import { LogoIcons } from "@/components/shared/logos";
 import Link from "next/link";
 import MenuBar from "./menu-bar";
+import { ProjectNameLabel } from "./project-name-label";
 import { usePanelVisibility } from "./panel-visibility-context";
 import { handleFileUpload } from "@/store/upload-store";
 import { dispatchEditorCommand } from "./bridge/dispatch-facade";
@@ -65,7 +65,6 @@ export default function Navbar({
   setProjectName: (name: string) => void;
   projectName: string;
 }) {
-  const [title, setTitle] = useState(projectName);
   const isLargeScreen = useIsLargeScreen();
   const isMediumScreen = useIsMediumScreen();
   const isSmallScreen = useIsSmallScreen();
@@ -326,24 +325,6 @@ export default function Navbar({
 
   const handleCreateProject = async () => {};
 
-  // Create a debounced function for setting the project name
-  const debouncedSetProjectName = useCallback(
-    debounce((name: string) => {
-      console.log("Debounced setProjectName:", name);
-      setProjectName(name);
-    }, 2000), // 2 seconds delay
-    []
-  );
-
-  // Update the debounced function whenever the title changes
-  useEffect(() => {
-    debouncedSetProjectName(title);
-  }, [title, debouncedSetProjectName]);
-
-  const handleTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setTitle(e.target.value);
-  };
-
   return (
     <div
       style={{
@@ -368,8 +349,9 @@ export default function Navbar({
         <div className="pointer-events-auto flex h-10 w-8 items-center justify-center rounded-md invert dark:invert-0">
           <LogoIcons.editor />
         </div>
-        <div className="pointer-events-auto min-w-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">
-          Octavius Studio
+        <div className="pointer-events-auto min-w-0 tracking-[-0.01em] text-foreground">
+          <div className="text-[14px] font-semibold">Octavius Studio</div>
+          <ProjectNameLabel name={projectName} />
         </div>
 
         <div className=" pointer-events-auto hidden h-10 items-center px-1.5 opacity-70 2xl:flex">

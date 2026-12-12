@@ -25,8 +25,6 @@ pub mod panel_visibility;
 pub mod panel_48_menu_patch;
 pub mod panels;
 pub mod program_transport_model;
-pub mod recording_tab;
-pub mod recording_tab_model;
 pub mod scopes_model;
 pub mod source_monitor;
 pub mod source_monitor_model;

@@ -174,6 +174,45 @@ fn rs2_load_accepts_valid_legacy_project() {
 }
 
 #[test]
+fn project_name_survives_save_as_load_rename_and_repeat_save() {
+    let root = tmp_root("project-name-roundtrip");
+    let app = headless_app();
+    let state = app.state::<AppState>();
+    let file = root.join("named-project.octavius");
+
+    let mut project = state.store.lock().project.clone();
+    project.name = "First Cut".into();
+    state.store.lock().replace_project(project);
+    let save_token = issue(state.inner(), file.clone(), ProjectIoOperation::Save);
+    tauri::async_runtime::block_on(octavius_project_save(app.state::<AppState>(), save_token))
+        .expect("Save As must write the named native project");
+
+    let mut other = state.store.lock().project.clone();
+    other.name = "Temporary".into();
+    state.store.lock().replace_project(other);
+    let load_token = issue(state.inner(), file.clone(), ProjectIoOperation::Load);
+    octavius_project_load(app.handle().clone(), app.state::<AppState>(), load_token)
+        .expect("reopen saved project");
+    assert_eq!(state.store.lock().project.name, "First Cut");
+
+    let mut renamed = state.store.lock().project.clone();
+    renamed.name = "Second Cut".into();
+    state.store.lock().replace_project(renamed);
+    tauri::async_runtime::block_on(octavius_project_save_current(app.state::<AppState>()))
+        .expect("repeat save after rename")
+        .expect("loaded project has a current path");
+
+    let mut other = state.store.lock().project.clone();
+    other.name = "Temporary Again".into();
+    state.store.lock().replace_project(other);
+    let load_token = issue(state.inner(), file, ProjectIoOperation::Load);
+    octavius_project_load(app.handle().clone(), app.state::<AppState>(), load_token)
+        .expect("reopen renamed project");
+    assert_eq!(state.store.lock().project.name, "Second Cut");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn capability_token_contains_no_path_material() {
     let mut caps = ProjectIoCapabilities::new();
     let response = caps.issue(

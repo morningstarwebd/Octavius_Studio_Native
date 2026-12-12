@@ -39,7 +39,7 @@ pub const TRANSITION: &str = "Transitions";
 pub const EFFECT_CONTROLS: &str = "Effect Controls";
 pub const TIMECODE: &str = "00:00:00:00";
 
-pub const EFFECT_CONTROLS_TABS: [&str; 4] = ["Effect Controls", "Text", "Subtitle", "Recording"];
+pub const EFFECT_CONTROLS_TABS: [&str; 3] = ["Effect Controls", "Text", "Subtitle"];
 pub const EFFECT_CONTROLS_EMPTY: &str = "Select a clip to see properties";
 pub const EFFECT_SECTIONS_ORDER: [&str; 8] = [
     "Color",
@@ -122,7 +122,6 @@ pub struct InteractivePanel {
     pub source_mark_out: Option<f64>,
     /// Clip id the marks belong to; a different selection must not inherit them.
     pub source_marks_clip: Option<String>,
-    pub recording_section: usize,
     /// GPUI 0.2.2 has no text-input element; a focused div with key handling
     /// reproduces the React search box behaviour.
     pub search_focus: FocusHandle,
@@ -200,7 +199,6 @@ impl InteractivePanel {
             source_mark_in: None,
             source_mark_out: None,
             source_marks_clip: None,
-            recording_section: 0,
             // Effect Controls defaults: Adjustments and Crop default CLOSED; others OPEN.
             sec_color_open: true,
             sec_motion_open: true,
@@ -1275,17 +1273,6 @@ impl InteractivePanel {
                 |this, edit, cx| crate::ui::subtitle_editable::apply_subtitle_edits(&this.bridge, edit, cx),
             );
             body = body.child(sub_panel);
-        } else {
-            // Tab 3: Screen Recording
-            let rec_panel = crate::ui::recording_tab::render_recording_tab(
-                self.recording_section,
-                cx,
-                |this, index, cx| {
-                    this.recording_section = index;
-                    cx.notify();
-                },
-            );
-            body = body.child(rec_panel);
         }
         panel(body).into_any_element()
     }
@@ -1328,7 +1315,7 @@ mod tests {
 
     #[test]
     fn effect_controls_and_subpanels_constants() {
-        assert_eq!(EFFECT_CONTROLS_TABS, ["Effect Controls", "Text", "Subtitle", "Recording"]);
+        assert_eq!(EFFECT_CONTROLS_TABS, ["Effect Controls", "Text", "Subtitle"]);
         assert_eq!(EFFECT_CONTROLS_EMPTY, "Select a clip to see properties");
         assert_eq!(
             EFFECT_SECTIONS_ORDER,

@@ -13,6 +13,7 @@ import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { useEngineDispatch, useEngineSelector, EngineProvider } from "./engine/engine-provider";
 import { engineStore, createEmptyProject } from "./engine/engine-core";
 import { setGlobalGrading } from "./engine/commands";
+import { acceptProjectName } from "./project-name-action";
 import { isNativeShell, reportBootReady } from "./bridge/native-event-bridge";
 import { isNativeAuthority } from "./bridge/native-authority";
 import { stage5Telemetry } from "./bridge/stage5-telemetry";
@@ -82,6 +83,7 @@ function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
 function EditorShell() {
 	const dispatch = useEngineDispatch();
+	const projectName = useEngineSelector((state) => state.name);
 	const { setFonts } = useDataState();
 	const sceneRef = useRef<SceneRef>(null);
 	const isLargeScreen = useIsLargeScreen();
@@ -353,7 +355,8 @@ function EditorShell() {
 		}
 	}, [workspace, globalGradingEnabled, hasGradingParams, dispatch]);
 
-	const navbarProps = { projectName: "Untitled video", user: null, setProjectName: () => {} };
+	const setProjectName = (name: string) => { acceptProjectName(name, dispatch); };
+	const navbarProps = { projectName, user: null, setProjectName };
 	const leftMinSize = useMinSizePx(300);
 
 	if (workspace === "color" && isLargeScreen) {

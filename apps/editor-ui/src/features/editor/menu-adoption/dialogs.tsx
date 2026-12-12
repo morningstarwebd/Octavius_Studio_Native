@@ -65,7 +65,7 @@ export function NewProjectDialog({ onClose, onConfirm, kind }: {
       title={kind === "project" ? "New Project" : "New Sequence"}
       subtitle="Clears the current timeline after confirmation. Save first if you need it."
       onClose={onClose}
-      footer={<><button className={ghostCls} onClick={onClose}>Cancel</button><button className={btnCls} onClick={() => onConfirm(draft)}>Create</button></>}
+      footer={<><button className={ghostCls} onClick={onClose}>Cancel</button><button className={btnCls} disabled={!draft.name.trim()} onClick={() => onConfirm({ ...draft, name: draft.name.trim() })}>Create</button></>}
     >
       <label className="text-[11px] text-muted-foreground">Name<input className={inputCls} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
       <label className="text-[11px] text-muted-foreground">Preset<select className={inputCls} value={`${draft.width}x${draft.height}x${draft.fps}`} onChange={(e) => {
@@ -94,7 +94,7 @@ export function ProjectSettingsDialog({ onClose, name, fps, canvas, onConfirm }:
     <DialogShell
       title="Project Settings"
       onClose={onClose}
-      footer={<><button className={ghostCls} onClick={onClose}>Cancel</button><button className={btnCls} onClick={() => onConfirm(draft)}>OK</button></>}
+      footer={<><button className={ghostCls} onClick={onClose}>Cancel</button><button className={btnCls} disabled={!draft.name.trim()} onClick={() => onConfirm({ ...draft, name: draft.name.trim() })}>OK</button></>}
     >
       <div className="flex gap-1 border-b border-border/40">
         {(["general", "scratch", "ingest"] as const).map((t) => (
