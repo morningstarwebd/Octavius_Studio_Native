@@ -243,7 +243,6 @@ fn test_additive_dissolve_outgoing_stays_full_opacity() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }
     }
 
@@ -381,7 +380,6 @@ fn test_additive_dissolve_zero_handles_blends_at_midpoint() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }
     }
 
@@ -502,7 +500,6 @@ fn test_additive_dissolve_zero_handles_start_mid_end_weights() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }
     }
 
