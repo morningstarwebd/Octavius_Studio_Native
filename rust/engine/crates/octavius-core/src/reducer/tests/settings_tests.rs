@@ -141,6 +141,45 @@ fn set_sequence_settings_canonicalizes_rationals() {
 }
 
 #[test]
+fn delete_last_clip_does_not_shrink_stored_duration_d5() {
+    let mut p = create_empty_project("Test");
+    let seq_id = p.root_sequence_id.clone();
+    p.sequences.get_mut(&seq_id).unwrap().track_ids = vec!["t".into()];
+    p.tracks.insert(
+        "t".into(),
+        crate::model::Track {
+            id: "t".into(),
+            track_type: crate::model::TrackType::Video,
+            group: crate::model::TrackGroup::Video,
+            name: "V0".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec!["a".into()],
+            paired_track_id: None,
+            format: None,
+            solo: false,
+            applied_effects: vec![],
+        },
+    );
+    let mut c = crate::reducer::tests::helpers::clip("a", 0.0, 5000.0);
+    c.track_id = "t".into();
+    p.clips.insert("a".into(), c);
+    assert_eq!(p.sequences[&seq_id].duration, 10_000.0);
+    assert!(reduce(
+        &mut p,
+        EditorCommand::DeleteClip {
+            clipIds: vec!["a".into()]
+        }
+    ));
+    assert_eq!(
+        p.sequences[&seq_id].duration, 10_000.0,
+        "delete must never shrink the persisted duration (Option A)"
+    );
+}
+
+#[test]
 fn project_json_with_unknown_fields_still_hydrates() {
     let p = create_empty_project("Forward");
     let mut value = serde_json::to_value(&p).unwrap();

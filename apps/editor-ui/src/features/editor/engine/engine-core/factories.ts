@@ -196,8 +196,8 @@ export function createTrack(type: Track["type"], overrides?: Partial<Track>): Tr
 /**
  * Clamp a playhead position so it never exceeds the project's actual content.
  *
- * Upper bound = min(seq.duration, naturalEndMs), where naturalEndMs is the
- * max clip `display.to` across all clips in the project.  When no clips
+ * Upper bound = effective duration max(seq.duration, contentEnd) (D5), where contentEnd is the
+ * max clip `display.to` across clips on the root sequence's tracks.  When no clips
  * exist (early init before content is loaded), falls back to seq.duration
  * so the playhead isn't locked to 0.
  *
@@ -207,17 +207,24 @@ export function createTrack(type: Track["type"], overrides?: Partial<Track>): Tr
  */
 export function clampPlayheadToContent(project: Project, timeMs: number): number {
   const seq = project.sequences[project.rootSequenceId];
-  const seqDuration = seq?.duration ?? 10000;
-  const clipValues = Object.values(project.clips ?? {});
-  const naturalEnd = clipValues.length > 0
-    ? Math.max(...clipValues.map(c => c?.display?.to ?? 0))
-    : 0;
+  const seqDurationRaw = seq?.duration;
+  const seqDuration = typeof seqDurationRaw === "number" && Number.isFinite(seqDurationRaw) && seqDurationRaw > 0 ? seqDurationRaw : 0;
+  const rootTracks = new Set(seq?.trackIds ?? []);
+  let naturalEnd = 0;
+  for (const c of Object.values(project.clips ?? {})) {
+    if (!rootTracks.has(c?.trackId)) continue;
+    const to = c?.display?.to;
+    if (typeof to === "number" && to > naturalEnd) naturalEnd = to;
+  }
+  const contentEnd = naturalEnd > 0 ? Math.ceil(naturalEnd) : 0;
   // When timeline is empty, allow free playhead movement — don't lock to 10s.
   // User can scrub anywhere to inspect time; timeline will extend visually.
-  if (clipValues.length === 0 || naturalEnd === 0) {
+  if (contentEnd === 0) {
     return Math.max(0, timeMs);
   }
-  const upperBound = Math.min(seqDuration, naturalEnd);
+  // Phase 4 D5: bound is the effective duration max(stored, contentEnd) —
+  // a stale stored value must never cap scrubbing below real content.
+  const upperBound = Math.max(seqDuration, contentEnd);
   return Math.max(0, Math.min(upperBound, timeMs));
 }
 

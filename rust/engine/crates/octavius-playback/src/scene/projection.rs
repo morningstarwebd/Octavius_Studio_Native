@@ -55,39 +55,23 @@ pub fn scene_canvas(project: &Project) -> (u32, u32) {
     }
 }
 
-/// `selectDuration`: `seq?.duration ?? 10000`.
+/// Phase 4 D5: effective duration — `max(stored, contentEnd)` with the
+/// stored value preserved on empty timelines. Single authority lives in
+/// `octavius_core::selectors`.
 pub fn select_duration_ms(project: &Project) -> f64 {
-    root_sequence(project)
-        .map(|s| s.duration)
-        .unwrap_or(DEFAULT_DURATION_MS)
+    octavius_core::selectors::effective_duration_ms(project)
 }
 
-/// `selectNaturalEndMs`: rounded max `display.to`, `0` when empty.
+/// Content end: ceil of max `display.to` over root-sequence tracks.
 pub fn natural_end_ms(project: &Project) -> f64 {
-    let values: Vec<&octavius_core::model::Clip> = project.clips.values().collect();
-    if values.is_empty() {
-        return 0.0;
-    }
-    values
-        .iter()
-        .map(|c| c.display.to)
-        .fold(0.0f64, f64::max)
-        .round()
+    octavius_core::selectors::content_end_ms(project)
 }
 
-/// `player.tsx`: `naturalEndMs > 0 ? naturalEndMs : (duration > 0 ? duration :
-/// DEFAULT_DURATION)`.
+/// Effective duration (Phase 4 D5 unified semantics; formerly
+/// natural-first with stored fallback — equivalent whenever the
+/// stored ≥ contentEnd invariant holds).
 pub fn computed_duration_ms(project: &Project) -> f64 {
-    let natural = natural_end_ms(project);
-    if natural > 0.0 {
-        return natural;
-    }
-    let duration = select_duration_ms(project);
-    if duration > 0.0 {
-        duration
-    } else {
-        DEFAULT_DURATION_MS
-    }
+    octavius_core::selectors::effective_duration_ms(project)
 }
 
 /// Frame index for a timeline time, mirroring the preview's

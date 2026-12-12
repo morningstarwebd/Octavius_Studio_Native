@@ -58,13 +58,57 @@ pub fn select_playhead_time(project: &Project) -> f64 {
     project.ui.playhead_time
 }
 
-/// TS `selectDuration` — max `display.to` (= sequence duration).
-pub fn select_duration(project: &Project) -> f64 {
-    project
+/// Phase 4 D5: content end — maximum `display.to` over clips on the root
+/// sequence's tracks, rounded up to the next millisecond. Nested-sequence
+/// internal clips are not counted (their tracks are not root tracks; a
+/// nested sequence clip on a root track counts as one instance).
+pub fn content_end_ms(project: &Project) -> f64 {
+    let Some(root) = project.sequences.get(&project.root_sequence_id) else {
+        return 0.0;
+    };
+    let root_tracks: std::collections::HashSet<&str> =
+        root.track_ids.iter().map(|t| t.as_str()).collect();
+    let max_end = project
         .clips
         .values()
+        .filter(|c| root_tracks.contains(c.track_id.as_str()))
         .map(|c| c.display.to)
-        .fold(0.0, f64::max)
+        .fold(0.0, f64::max);
+    if max_end > 0.0 {
+        max_end.ceil()
+    } else {
+        0.0
+    }
+}
+
+/// Phase 4 D5 (Option A): effective sequence duration =
+/// `max(storedDuration, contentEnd)`, preserving the stored value on an
+/// empty timeline. The persisted field is grow-only (see
+/// `grow_sequence_duration`); this selector is its read-side authority.
+/// Missing root sequence or a zero result falls back to the 10000 ms
+/// creation default.
+pub fn effective_duration_ms(project: &Project) -> f64 {
+    let content = content_end_ms(project);
+    let stored = project
+        .sequences
+        .get(&project.root_sequence_id)
+        .map(|s| s.duration);
+    let eff = match stored {
+        Some(s) if s.is_finite() && s > 0.0 => s.max(content),
+        Some(_) => content,
+        None => content,
+    };
+    if eff > 0.0 {
+        eff
+    } else {
+        10_000.0
+    }
+}
+
+/// Effective sequence duration (Phase 4 D5 semantics; formerly raw
+/// max-clip-end). Work-area (mark in/out) is applied by consumers on top.
+pub fn select_duration(project: &Project) -> f64 {
+    effective_duration_ms(project)
 }
 
 /// TS `selectSelectedClips`.
@@ -264,7 +308,64 @@ mod tests {
     }
 
     #[test]
-    fn duration_is_max_display_to() {
+    fn effective_duration_empty_preserves_stored() {
+        let p = create_empty_project("t");
+        assert_eq!(select_duration(&p), 10_000.0);
+    }
+
+    #[test]
+    fn effective_duration_ceil_root_scoped() {
+        let mut p = create_empty_project("t");
+        let root_id = p.root_sequence_id.clone();
+        p.sequences.get_mut(&root_id).unwrap().duration = 2000.0;
+        p.sequences.get_mut(&root_id).unwrap().track_ids = vec!["t".into()];
+        p.tracks.insert(
+            "t".into(),
+            crate::model::Track {
+                id: "t".into(),
+                track_type: crate::model::TrackType::Video,
+                group: crate::model::TrackGroup::Video,
+                name: "V0".into(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+                format: None,
+                solo: false,
+                applied_effects: vec![],
+            },
+        );
+        p.clips.insert("a".into(), clip("a", 100.0, 5000.5));
+        assert_eq!(select_duration(&p), 5001.0);
+        // A clip on a non-root-sequence track must not count (Phase 4 D5 scoping).
+        p.tracks.insert(
+            "tx".into(),
+            crate::model::Track {
+                id: "tx".into(),
+                track_type: crate::model::TrackType::Video,
+                group: crate::model::TrackGroup::Video,
+                name: "VX".into(),
+                order: 1,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+                format: None,
+                solo: false,
+                applied_effects: vec![],
+            },
+        );
+        let mut stray = clip("x", 0.0, 9000.0);
+        stray.track_id = "tx".into();
+        p.clips.insert("x".into(), stray);
+        assert_eq!(select_duration(&p), 5001.0);
+    }
+
+    #[test]
+    fn effective_duration_is_max_of_stored_and_content_end() {
         let mut p = create_empty_project("t");
         reduce(
             &mut p,
@@ -299,7 +400,9 @@ mod tests {
                 trackId: Some("t".into()),
             },
         );
-        assert_eq!(select_duration(&p), 2500.0);
+        // Phase 4 D5: effective = max(stored 10000 default, contentEnd 2500).
+        assert_eq!(select_duration(&p), 10_000.0);
+        assert_eq!(content_end_ms(&p), 2500.0);
     }
 
     /// Parity contract (plan V2 Phase 1, Lock 2) — mirror of

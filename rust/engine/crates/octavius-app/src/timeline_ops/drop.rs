@@ -523,9 +523,8 @@ pub fn commit_external_drop(store: &mut Store, intent: &DropIntent) -> DropOutco
     //
     // There is no native command for this: `EditorCommand::LoadProject` is a
     // deliberate no-op in the reducer ("full replace handled by loader",
-    // reducer.rs:71) and the only writer of `seq.duration` is
-    // `refresh_sequence_duration`, which runs on clip DELETE and *clamps* the
-    // bound to the max clip end. So a grow-only extension is a store-level
+    // reducer.rs:71) and duration maintenance is grow-only
+    // (`grow_sequence_duration` post-step in `reduce`). So a grow-only extension is a store-level
     // post-step, exactly like the loader the TS skipHistory path stands in
     // for — and because the whole drop is inside the open batch, it is still
     // captured by the single undo entry.

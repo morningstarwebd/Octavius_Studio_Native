@@ -866,7 +866,10 @@ fn remaining_n36_gaps_have_direct_parity_evidence() {
         &mut p,
         EditorCommand::SetPlayhead { timeMs: 5000.0 }
     ));
-    assert_eq!(p.ui.playhead_time, 1000.0);
+    // Phase 4 D5: playhead bound is the effective duration
+    // max(stored 10000, contentEnd 1000) = 10000, so 5000 stands.
+    // (Pre-D5 min-bound clamped to the 1000 content end.)
+    assert_eq!(p.ui.playhead_time, 5000.0);
 
     let before_duration = p.sequences[&p.root_sequence_id].duration;
     assert!(reduce(

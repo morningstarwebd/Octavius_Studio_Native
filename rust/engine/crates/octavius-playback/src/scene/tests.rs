@@ -99,6 +99,15 @@ fn project_with_clip() -> Project {
         applied_effects: vec![],
         },
     );
+    // Phase 4 D5 fixture repair: register the lane on the root sequence.
+    // Content-end/duration selectors are root-track scoped; an unregistered
+    // track modeled the pre-D5 scan-all-clips world and yields contentEnd 0.
+    {
+        let root_id = p.root_sequence_id.clone();
+        if let Some(seq) = p.sequences.get_mut(&root_id) {
+            seq.track_ids = vec!["v1".to_string()];
+        }
+    }
     p.clips.insert(
         "c1".to_string(),
         Clip {
@@ -421,8 +430,8 @@ fn representative_warm_times_cover_effects_and_transition_midpoints() {
 #[test]
 fn duration_matches_player_computed_duration() {
     let p = project_with_clip();
-    // natural end 3000 > 0 → computed duration is the natural end.
-    assert_eq!(computed_duration_ms(&p), 3000.0);
+    // Phase 4 D5 Option A: effective = max(stored 10000, contentEnd 3000).
+    assert_eq!(computed_duration_ms(&p), 10_000.0);
     assert_eq!(natural_end_ms(&p), 3000.0);
     let empty = create_empty_project("empty");
     assert_eq!(natural_end_ms(&empty), 0.0);
@@ -436,7 +445,7 @@ fn bridge_maps_sequence_track_clip_like_live_input() {
     // TS `createEmptyProject` (engine-core.ts:499) is portrait 1080x1920.
     assert_eq!((s.width, s.height), (1080, 1920));
     assert_eq!(s.fps, 30.0);
-    assert_eq!(s.duration_ms, 3000.0);
+    assert_eq!(s.duration_ms, 10_000.0); // D5 effective duration (stored wins)
     assert_eq!(s.tracks.len(), 1);
     assert_eq!(s.tracks[0].track_type, "video");
     assert_eq!(s.clips.len(), 1);

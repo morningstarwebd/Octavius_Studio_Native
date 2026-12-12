@@ -552,14 +552,16 @@ fn copy_paste_offsets_from_playhead_and_strips_links() {
     s.dispatch(set_playhead(5000.0));
     let ids = paste_at_playhead(&mut s);
     assert_eq!(ids.len(), 2);
-    // Playhead clamps to content end (3000): minFrom was 0, so the group
-    // lands at 3000 and 5000 with links stripped (TS clamp parity).
+    // Phase 4 D5: the playhead bound is the effective duration
+    // max(stored 10000, contentEnd 3000), so set_playhead(5000) stands and
+    // the group lands at 5000 and 7000 with links stripped (TS clamp
+    // parity). Pre-D5 min-bound clamped the playhead to 3000.
     let mut froms: Vec<f64> = ids
         .iter()
         .map(|id| s.project.clips[id].display.from)
         .collect();
     froms.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    assert_eq!(froms, vec![3000.0, 5000.0]);
+    assert_eq!(froms, vec![5000.0, 7000.0]);
     assert!(ids
         .iter()
         .all(|id| s.project.clips[id].link_group_id.is_none()));

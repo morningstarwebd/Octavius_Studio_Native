@@ -173,16 +173,30 @@ pub fn clamp_playhead_to_content(
     clips: &HashMap<String, Clip>,
     time_ms: f64,
 ) -> f64 {
-    let sequence_duration = state
+    // Phase 4 D5: bound is the effective duration max(stored, contentEnd)
+    // over the candidate (post-ripple) clips on root-sequence tracks,
+    // mirroring `reducer::helpers::clamp_playhead_to_content`.
+    let root_tracks: std::collections::HashSet<&str> = state
+        .sequences
+        .get(&state.root_sequence_id)
+        .map(|s| s.track_ids.iter().map(|t| t.as_str()).collect())
+        .unwrap_or_default();
+    let max_end = clips
+        .values()
+        .filter(|c| root_tracks.contains(c.track_id.as_str()))
+        .map(|c| c.display.to)
+        .fold(0.0, f64::max);
+    let content_end = if max_end > 0.0 { max_end.ceil() } else { 0.0 };
+    if content_end == 0.0 {
+        return time_ms.max(0.0);
+    }
+    let stored = state
         .sequences
         .get(&state.root_sequence_id)
         .map(|s| s.duration)
-        .unwrap_or(10_000.0);
-    let natural_end = clips.values().map(|c| c.display.to).fold(0.0, f64::max);
-    if clips.is_empty() || natural_end == 0.0 {
-        return time_ms.max(0.0);
-    }
-    time_ms.max(0.0).min(sequence_duration.min(natural_end))
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .unwrap_or(0.0);
+    time_ms.max(0.0).min(stored.max(content_end))
 }
 
 pub fn nanoid() -> String {

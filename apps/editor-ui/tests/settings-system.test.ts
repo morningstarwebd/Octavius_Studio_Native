@@ -343,6 +343,60 @@ test("export snapshot snaps fps-only NTSC rates to exact rationals (D7)", async 
   assert.equal(snap.fpsDen, 1_001);
 });
 
+test("D5: ADD_CLIP/TRIM_CLIP grow stored duration; DELETE_CLIP never shrinks it", () => {
+  const base = createEmptyProject();
+  const rootId = base.rootSequenceId;
+  const withTrack = {
+    ...base,
+    tracks: {
+      ...base.tracks,
+      v1: { id: "v1", type: "video", group: "video", name: "V1", order: 0, locked: false, muted: false, hidden: false, clipIds: [] },
+    },
+    sequences: {
+      ...base.sequences,
+      [rootId]: { ...base.sequences[rootId], trackIds: ["v1"] },
+    },
+  } as typeof base;
+  const mkClip = (id: string, to: number) => ({
+    id, type: "video", trackId: "v1", assetId: null, name: id,
+    display: { from: 0, to }, trim: { from: 0, to },
+    transform: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotate: 0, opacity: 1, flipX: false, flipY: false, anchorX: 0.5, anchorY: 0.5 },
+    details: {}, appliedEffects: [], effectIds: [], keyframeIds: [], metadata: {},
+  }) as never;
+  const added = reducer(withTrack, { type: "ADD_CLIP", payload: { clip: mkClip("a", 15000), trackId: "v1" } } as never);
+  assert.equal(added.sequences[rootId].duration, 15000, "ADD_CLIP beyond stored must grow it");
+  const trimmed = reducer(added, {
+    type: "TRIM_CLIP",
+    payload: { clipId: "a", display: { from: 0, to: 20000 }, trim: { from: 0, to: 20000 } },
+  } as never);
+  assert.equal(trimmed.sequences[rootId].duration, 20000, "TRIM_CLIP beyond stored must grow it");
+  const deleted = reducer(trimmed, { type: "DELETE_CLIP", payload: { clipIds: ["a"] } } as never);
+  assert.equal(deleted.sequences[rootId].duration, 20000, "DELETE_CLIP must never shrink stored duration");
+});
+
+test("D5: LOAD_PROJECT normalizes stored duration up to content end (ledgered)", () => {
+  const base = createEmptyProject();
+  const rootId = base.rootSequenceId;
+  const payload = {
+    ...base,
+    sequences: { ...base.sequences, [rootId]: { ...base.sequences[rootId], duration: 2000, trackIds: ["v1"] } },
+    tracks: {
+      ...base.tracks,
+      v1: { id: "v1", type: "video", group: "video", name: "V1", order: 0, locked: false, muted: false, hidden: false, clipIds: ["a"] },
+    },
+    clips: {
+      a: {
+        id: "a", type: "video", trackId: "v1", assetId: null, name: "a",
+        display: { from: 0, to: 5000.5 }, trim: { from: 0, to: 5000 },
+        transform: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotate: 0, opacity: 1, flipX: false, flipY: false, anchorX: 0.5, anchorY: 0.5 },
+        details: {}, appliedEffects: [], effectIds: [], keyframeIds: [], metadata: {},
+      },
+    },
+  } as never;
+  const loaded = reducer(base, { type: "LOAD_PROJECT", payload: { project: payload } } as never);
+  assert.equal(loaded.sequences[rootId].duration, 5001);
+});
+
 test("SET_CANVAS rejects invalid dimensions without mutation", () => {
   const before = createEmptyProject();
   for (const [width, height] of [[0, 1080], [1920, 0], [20_000, 100], [16_384, 16_384]] as const) {

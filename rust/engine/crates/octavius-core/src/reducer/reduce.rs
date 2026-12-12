@@ -20,7 +20,17 @@ fn authored_keyframe_track_is_malformed(
 }
 
 /// Applies one command. Returns true if state changed.
+/// Phase 4 D5: after any successful command, grow-only maintenance keeps
+/// the persisted root duration >= content end (never shrinks).
 pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
+    let changed = reduce_inner(project, cmd);
+    if changed {
+        crate::reducer::helpers::grow_sequence_duration(project);
+    }
+    changed
+}
+
+fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
     // TL-D4/B9: a locked track is a promise its contents do not move. Reject
     // the whole command BEFORE any mutation; the TS reducer has per-case
     // guards, but this is the authoritative boundary and the facade mirrors

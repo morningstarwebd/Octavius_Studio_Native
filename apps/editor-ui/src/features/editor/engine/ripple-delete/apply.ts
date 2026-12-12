@@ -10,12 +10,21 @@ import type { RipplePlan } from "./plan";
 import { reLinkSplitGroups } from "./relationships";
 
 function clampPlayheadToContent(project: Project, timeMs: number): number {
-  const seq = (project as unknown as { sequences: Record<string, { duration: number }>; rootSequenceId: string }).sequences[(project as unknown as { rootSequenceId: string }).rootSequenceId];
-  const seqDuration = seq?.duration ?? 10000;
-  const clipValues = Object.values((project as unknown as { clips: Record<string, Clip> }).clips ?? {});
-  const naturalEnd = clipValues.length > 0 ? Math.max(...clipValues.map((c) => (c as Clip)?.display?.to ?? 0)) : 0;
-  if (clipValues.length === 0 || naturalEnd === 0) return Math.max(0, timeMs);
-  const upperBound = Math.min(seqDuration, naturalEnd);
+  // Phase 4 D5: bound is the effective duration max(stored, contentEnd)
+  // over root-sequence tracks, mirroring engine-core `clampPlayheadToContent`.
+  const seq = (project as unknown as { sequences: Record<string, { duration: number; trackIds?: string[] }>; rootSequenceId: string }).sequences[(project as unknown as { rootSequenceId: string }).rootSequenceId];
+  const storedRaw = seq?.duration;
+  const stored = typeof storedRaw === "number" && Number.isFinite(storedRaw) && storedRaw > 0 ? storedRaw : 0;
+  const rootTracks = new Set(seq?.trackIds ?? []);
+  let maxEnd = 0;
+  for (const c of Object.values((project as unknown as { clips: Record<string, Clip> }).clips ?? {})) {
+    if (!rootTracks.has((c as Clip)?.trackId)) continue;
+    const to = (c as Clip)?.display?.to;
+    if (typeof to === "number" && to > maxEnd) maxEnd = to;
+  }
+  const contentEnd = maxEnd > 0 ? Math.ceil(maxEnd) : 0;
+  if (contentEnd === 0) return Math.max(0, timeMs);
+  const upperBound = Math.max(stored, contentEnd);
   return Math.max(0, Math.min(upperBound, timeMs));
 }
 

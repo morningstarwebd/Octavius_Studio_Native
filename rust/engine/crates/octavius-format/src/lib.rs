@@ -182,8 +182,10 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
             let env: EnvelopeIn = serde_json::from_value(migrated_doc)
                 .map_err(|e| FormatError::Corrupt(format!("Envelope deserialization error: {e}")))?;
 
+            let mut project = env.project;
+            normalize_duration_on_load(&mut project);
             return Ok(LoadedProject {
-                project: env.project,
+                project,
                 schema_version: CURRENT_SCHEMA_VERSION,
                 format: Some(format_str.to_string()),
                 generator: env.generator,
@@ -201,8 +203,10 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
                 supported: CURRENT_SCHEMA_VERSION,
             });
         }
+        let mut project = legacy.project;
+        normalize_duration_on_load(&mut project);
         return Ok(LoadedProject {
-            project: legacy.project,
+            project,
             schema_version: legacy.schema_version,
             format: Some("legacy.octavius".to_string()),
             generator: legacy.octave_version,
@@ -211,8 +215,9 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
 
     // Case 3: Bare Project JSON
     migrate_legacy_transition_placement(&mut raw_val);
-    let project: Project = serde_json::from_value(raw_val)
+    let mut project: Project = serde_json::from_value(raw_val)
         .map_err(|e| FormatError::Corrupt(format!("Bare project parse failed: {e}")))?;
+    normalize_duration_on_load(&mut project);
 
     Ok(LoadedProject {
         project,
@@ -220,6 +225,22 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
         format: None,
         generator: None,
     })
+}
+
+/// Phase 4 D5 load normalization (explicit, documented): the persisted
+/// root duration is grow-only declared length. Legacy files may carry a
+/// stored value below their content end (delete-shrink era) — raise it to
+/// the ceiled content end on load. Never shrinks; empty timelines keep
+/// their stored value. Applied only at file decode, never to VCS snapshot
+/// bytes (historical snapshots stay byte-identical).
+fn normalize_duration_on_load(project: &mut Project) {
+    let content_end = octavius_core::selectors::content_end_ms(project);
+    let root_id = project.root_sequence_id.clone();
+    if let Some(seq) = project.sequences.get_mut(&root_id) {
+        if content_end > seq.duration {
+            seq.duration = content_end;
+        }
+    }
 }
 
 /// Older projects were written before `Transition.placement` became mandatory.
@@ -295,6 +316,35 @@ mod tests {
 
         assert_eq!(loaded.project.name, "Enveloped Test");
         assert_eq!(loaded.format, Some(FORMAT_PROJECT.to_string()));
+    }
+
+    /// Phase 4 D5: decode-time normalization raises a stored root duration
+    /// that is below the (ceiled, root-track-scoped) content end — the
+    /// delete-shrink-era legacy shape — and never shrinks a stored value
+    /// that already covers content.
+    #[test]
+    fn decode_normalizes_duration_up_to_content_end_d5() {
+        // `create_test_project` content end is 12000 (clip2 display.to),
+        // stored default is 10000.
+        let mut proj = create_test_project("D5 Normalize Test");
+        let root_id = proj.root_sequence_id.clone();
+        proj.sequences.get_mut(&root_id).unwrap().duration = 2_000.0;
+        let bytes = encode_project_file(&proj).expect("encode");
+        let loaded = decode(&bytes).expect("decode");
+        assert_eq!(
+            loaded.project.sequences[&root_id].duration, 12_000.0,
+            "stored below content end must be raised on load"
+        );
+
+        let mut proj = create_test_project("D5 Preserve Test");
+        let root_id = proj.root_sequence_id.clone();
+        proj.sequences.get_mut(&root_id).unwrap().duration = 42_000.0;
+        let bytes = encode_project_file(&proj).expect("encode");
+        let loaded = decode(&bytes).expect("decode");
+        assert_eq!(
+            loaded.project.sequences[&root_id].duration, 42_000.0,
+            "stored above content end must be preserved verbatim"
+        );
     }
 
     #[test]

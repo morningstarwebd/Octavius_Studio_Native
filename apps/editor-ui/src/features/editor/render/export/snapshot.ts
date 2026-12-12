@@ -510,7 +510,21 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
     fpsDen,
     width,
     height,
-    durationMs: rootSeq.duration,
+    // Phase 4 D5: wire carries the effective duration (max of stored and
+    // ceiled root-track content end), never the raw stored field alone.
+    durationMs: (() => {
+      const rootTracks = new Set(rootSeq.trackIds ?? []);
+      let maxEnd = 0;
+      for (const c of Object.values(project.clips ?? {})) {
+        if (!rootTracks.has(c?.trackId)) continue;
+        const to = c?.display?.to;
+        if (typeof to === "number" && to > maxEnd) maxEnd = to;
+      }
+      const contentEnd = maxEnd > 0 ? Math.ceil(maxEnd) : 0;
+      const stored = typeof rootSeq.duration === "number" && Number.isFinite(rootSeq.duration) && rootSeq.duration > 0 ? rootSeq.duration : 0;
+      const eff = Math.max(stored, contentEnd);
+      return eff > 0 ? eff : 10000;
+    })(),
     startFrame,
     endFrame,
     totalFrames,

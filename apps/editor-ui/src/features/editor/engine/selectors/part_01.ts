@@ -385,20 +385,31 @@ export function selectRootSequence(p: Project): Sequence | null {
   return getRootSequence(p);
 }
 
-export function selectDuration(p: Project): number {
-  // Parity with Rust select_duration (max display.to): sequence.duration is
-  // write-once at creation and never maintained by the reducer, so reading it
-  // returns stale length. Real content end wins; the sequence value (default
-  // 10000) survives only as the empty-project fallback (zoom-fit divides by it).
-  const clips = getClips(p);
+/** Phase 4 D5: content end — ceil of max `display.to` over clips on the
+ * root sequence's tracks (nested-sequence internals excluded). */
+export function selectContentEndMs(p: Project): number {
+  const seq = getRootSequence(p);
+  if (!seq) return 0;
+  const rootTracks = new Set(seq.trackIds ?? []);
   let max = 0;
-  for (const c of Object.values(clips)) {
+  for (const c of Object.values(getClips(p))) {
+    if (!rootTracks.has(c?.trackId)) continue;
     const to = c?.display?.to;
     if (typeof to === "number" && to > max) max = to;
   }
-  if (max > 0) return max;
+  return max > 0 ? Math.ceil(max) : 0;
+}
+
+/** Phase 4 D5 (Option A): effective duration = max(stored, contentEnd),
+ * preserving the stored value on empty timelines; 10000 floor when both
+ * are absent/zero. Mirrors Rust `effective_duration_ms`. */
+export function selectDuration(p: Project): number {
+  const content = selectContentEndMs(p);
   const seq = getRootSequence(p);
-  return seq?.duration ?? 10000;
+  const storedRaw = seq?.duration;
+  const stored = typeof storedRaw === "number" && Number.isFinite(storedRaw) && storedRaw > 0 ? storedRaw : 0;
+  const eff = Math.max(stored, content);
+  return eff > 0 ? eff : 10000;
 }
 
 export function selectFps(p: Project): number {
@@ -483,16 +494,9 @@ export function selectIsEmpty(p: Project): boolean {
   return Object.keys(getClips(p)).length === 0; 
 }
 
+/** Phase 4 D5: natural end is the content end (ceil, root-track scoped). */
 export function selectNaturalEndMs(p: Project): number {
-  const clips = getClips(p);
-  const clipValues = Object.values(clips);
-  
-  if (clipValues.length > 0) {
-    const maxDisplayTo = Math.max(...clipValues.map(c => c?.display?.to ?? 0));
-    return Math.round(maxDisplayTo);
-  }
-  
-  return 0;
+  return selectContentEndMs(p);
 }
 
 // ─── Transitions ─────────────────────────────────────────────────────────────
