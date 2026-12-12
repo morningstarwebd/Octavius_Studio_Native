@@ -57,7 +57,6 @@ mod preview_diag;
 pub mod gstreamer_runtime;
 mod preview_edit_trace;
 mod preview_scheduler;
-pub mod recording;
 pub mod research;
 mod startup_probe;
 use media_providers::MediaProviderCache;
