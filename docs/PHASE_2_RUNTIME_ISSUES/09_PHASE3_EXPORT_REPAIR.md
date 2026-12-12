@@ -171,6 +171,57 @@ From 2026-12-12 23:33:51 onward the baseline is `2329071A…E86CCDCA`,
 preserved unchanged through all Phase 3 work and re-verified at acceptance
 (2026-12-13). The UAT project hash `8814C4F0…` never changed in any hop.
 
+### Addendum (2026-12-13, after acceptance): manual desktop gate executed
+
+The outstanding Queue → Start desktop verification was executed on the diag
+build (operator-driven via Win32 input from the shell, screenshot-verified
+after every interaction, log-correlated; no human clicks). Screenshots
+`phase3gate-*.png` and log `tauri-phase3b.log` are in the diag folder.
+
+Fixture finding: the original diag copy `Phase2NameTest.octavius` cannot be
+opened by this build — fail-closed publication gate reports
+`MEDIA_REFERENCE_DANGLING` (its sole clip references media asset
+`u02e1q3hazk5m937kk84y`, absent from its empty `mediaAssets`). Per approved
+option B, a disposable copy `Phase3GateMatte.octavius` was repaired: exactly
+one `mediaAssets` entry added from the fixture's own metadata (name
+"Color Matte 1", kind `image`, 1920×1080, duration 5) and a fresh project
+ID `1fbd70c90e37d577e3cfe` assigned so the canonical store identity
+(`06ece8b5c37b441594848`) is untouched. Deep-diff vs the original proves
+only `id` + `mediaAssets` differ. Final SHA-256
+`9C404BC0DBABB775CE512E67D5B35D4133FC4BEDD349D5DEF6527901D8B60BAE`;
+original fixture hash unchanged (`7AF13BA7…`). The copy opened through the
+real publication gate ("Project opened"), blue matte, 5 s timeline.
+
+- **Test A**: Queue click 00:49:07 local (19:19:07Z) → panel entry
+  `MP4 · H264 1920×1080`, **Queued**, "Waiting — press Start to render with
+  these settings", Queue button shows `(1)`; after 10 s still no Running
+  job and no native export lines in the log. Start click 00:52:42.807
+  (19:22:42.807Z) → log `Starting export: 150 frames at 30/1fps (1920x1080)`
+  at 19:22:43.216Z; Running (80%) captured; Done 100%. Output
+  `…\Temp\native-export\c8a919e6…mp4` (15,369 bytes; copy
+  `Projects\phase3gate-testA-1920x1080.mp4`): ffprobe h264 **High**,
+  1920×1080, 30/1, **5.000 s, 150 frames**, video-only (project has no
+  audio); pixel @2.5 s (58,130,244). One operator mis-click hit Remove
+  instead of Start before the successful Start (entry deleted, nothing
+  launched, then re-queued) — an operator coordinate error, not app
+  behaviour.
+- **Test B**: Queue #1 (1920×1080), change Resolution to 1280×720, Queue #2
+  → both entries listed with independent names/configs; Start #1 click
+  00:56:28.843 (19:26:28.843Z) → log `Starting export … (1920x1080)` at
+  19:26:29.238Z while #2 remained **Queued**; #1 Done; output #2
+  (`283027ac…mp4`, copy `phase3gate-testB-snapshot1920x1080.mp4`) probes
+  **1920×1080** — the snapshot retained its own settings despite the live
+  config being 1280×720. Remove #2 (00:57:52) → entry gone.
+- Observations (recorded, not fixed here): the workspace initially showed
+  stale source metadata (1080×1920 / 10 s footer) from a hydration race —
+  resolution was set manually to 1920×1080; the worker still clamped the
+  exported range to the natural 5 s end. The preview pane kept showing
+  "Waiting for the native renderer…" in screenshots while backend preview
+  renders succeeded in the log.
+- Preservation after the gate: UAT `8814C4F0…` unchanged; real cache
+  `2329071A…` unchanged; original fixture `7AF13BA7…` unchanged; canonical
+  diag store `project-06ece…\assets` untouched (mtimes 2026-12-12 18:31).
+
 ## Limitations / documented, not fixed
 
 1. **Acceleration and GPU-encoder settings do not reach the encoder.**
@@ -184,12 +235,11 @@ preserved unchanged through all Phase 3 work and re-verified at acceptance
    scope rule this is documented here, not changed. Recommended follow-up:
    approval-gated change to honour accel/gpu in `resolve_encoder` with
    per-encoder preset translation, or honest UI gating until then.
-2. **Desktop UI click-through not verified.** Queue deferral and the buffer
-   gate are proven by contract/source tests and bundle inspection, and the
-   diag shell startup is verified, but no human click of Queue→Start was
-   recorded this phase. A two-minute manual check in the diag window
-   (Queue shows Queued with no Running job; Start renders) is recommended
-   before merging the codex baseline to main.
+2. **Desktop verification method.** Queue→Start was executed by the
+   implementer via Win32 input with screenshot/log correlation (see
+   addendum), not by a human hand. The buffer-size UI gate was verified at
+   contract/source level and in the built bundle, not by a dedicated
+   desktop toggle this session.
 3. **Mark in/out vs exported range (observed, not changed).** The frontend
    always sends explicit `rangeInMs: 0`, `rangeOutMs: source.durationMs`
    (`export-client.ts:141-142`), and the worker window resolves the explicit
@@ -209,6 +259,9 @@ preserved unchanged through all Phase 3 work and re-verified at acceptance
   production build).
 - **Integration/runtime-verified**: pipeline level (7 targeted ner-runtime
   tests + harness export + ffprobe matrix + external encode reference).
-- **Desktop-UI verified**: shell startup only; click-through pending (item 2).
+- **Desktop-UI verified**: Queue → Start → Done and second-snapshot
+  independence executed on the diag build with screenshot + log evidence
+  (addendum above). Completed-output verification is via the produced
+  files' ffprobe/pixel probes.
 - **Release-qualified**: no. This remains a codex-baseline repair commit
   (`3cd1d99b5`), not merged to main.
