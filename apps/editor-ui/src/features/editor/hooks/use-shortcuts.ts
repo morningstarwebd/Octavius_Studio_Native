@@ -16,7 +16,7 @@
  *
  * Usage:
  *   useShortcut("mod+z", () => engineStore.undo(), { description: "Undo" });
- *   useShortcut("z", addZoom, { id: "recording.addZoom", bindable: true, description: "Add zoom at playhead" });
+ *   useShortcut("mod+k", addMarker, { id: "timeline.addMarker", bindable: true, description: "Add marker at playhead" });
  *
  * Key syntax: "mod" = Ctrl (Win/Linux) or Cmd (macOS); combos are
  * space-separated modifiers + a single key, e.g. "mod+shift+z", "mod+alt+k".
