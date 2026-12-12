@@ -169,3 +169,15 @@ attributed by construction, not yet by captured numbers.
 Issue #1 is **not** declared fully production-qualified. The pending-intent and
 visibility defects are repaired and test-pinned; residual latency-after-seek
 remains open for a focused follow-up session. Stop here per programme — Issue #3 next, on approval.
+
+**Post-report hash check (2026-12-12 22:39):** Original UAT project still
+`8814C4F0…` ✅. Real shared-cache index changed again: `76E6B29F…` → `86B53FCD…`
+(same size 577,996 bytes, written 22:35:54). Correlation: a non-diagnostic
+`octavius-tauri-shell` instance (pid 26892, started 22:35:50, not launched by
+this phase's diag recipe) wrote the real index 4 s after start. The diag runs
+in this phase wrote only the diag index (7,185 bytes at 22:29:53). Current real
+cache baseline is therefore `86B53FCD58FC6CA7C422BD11DAD40DF5494F7DEB06554013E79134E88E4A3BEA`.
+Also note: the user's "fine now" desktop confirmation may have been given partly
+on that non-diagnostic instance rather than the fixed diag build (started
+22:35:50); treat desktop evidence accordingly — session 1 (fixed diag build)
+remains the primary runtime evidence for this fix.
