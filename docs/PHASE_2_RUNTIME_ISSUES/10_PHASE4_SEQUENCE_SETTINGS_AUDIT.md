@@ -362,3 +362,34 @@ relied on the old value in focused tests; PAR still not wired downstream
 (D9/P1); duration semantics untouched (D5 investigation next group);
 edited reducer files are pre-existing oversized legacy files (no new
 line-limit debt introduced beyond the focused changes).
+
+## 8. P1-D7 implementation record — unified export-rate derivation (2026-12-13)
+
+Implemented in `fd77c8cbc` (10 files, +123/−11), one issue, stopped for review:
+
+- TS export snapshot (`sequenceFrameRate`): fps-only fallback now snaps
+  standard rates via `rationalFromFpsInput` (23.976 → 24000/1001) before
+  millihertz fallback — no more 2997/125 divergence vs Rust.
+- Export workspace (`startArgsFromConfig`): exact source pair preserved
+  (gcd-canonicalized) whenever the config rate still mirrors it within
+  0.0005; explicitly changed config rates still win. Invalid-rate fallback
+  unified to 30/1.
+- WS native adapter: submit now carries `fps_num`/`fps_den` (0 = unset
+  legacy derivation) instead of only the rounded integer mirror; Rust
+  `ExportSettings.frame_rate_rational` already prefers the pair.
+- Tauri adapter `rateOf`: both branches gcd-canonicalized.
+- Rust protocol `rational_from_f64`: invalid/overflow fallback unified
+  24/1 → 30/1 (matches `canonical_frame_rate`); presets unchanged.
+- Connector: `isNtscFps`/`xmemlTimebase` now cover 59.94 (→60/TRUE);
+  XMEML integer timebase + NTSC flag remains the format's representation.
+
+Red→green: new TS tests (invalid fallback, exact-pair preservation,
+changed-rate override, WS pair source-pattern, snapshot NTSC snap),
+connector 59.94 case, and Rust protocol fallback test all failed pre-fix.
+Post-fix: TS focused suites 45/45 + adjacent 15/15, connector 40/40,
+`ner-protocol` lib 55/55, typecheck clean. Two `resource_pressure` tests
+failed once under full-parallel load and pass isolated (14/14) —
+pre-existing load flake in an unrelated module, documented not chased.
+
+Next per approved order: D5 duration-semantics investigation (report
+before any change), then D9 PAR. Neither started.
