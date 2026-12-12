@@ -3,7 +3,7 @@ import { LAYER_DELETE, ACTIVE_SPLIT, LAYER_CLONE, PLAYER_PAUSE, PLAYER_PLAY } fr
 import { getCurrentTime, formatTimecode } from "../utils/time";
 import { Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle, Scissors, Copy, Captions, Upload } from "lucide-react";
 import { fitZoom, ZOOM_MAX, ZOOM_MIN } from "../engine/time-scale";
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from "react";
 import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { useTimelineOffsetX } from "../hooks/use-timeline-offset";
 import { useEngineSelection, useEngineSelector, useEngineDispatch, useEngineZoom, useEnginePlayhead } from "../engine/engine-provider";
@@ -11,7 +11,7 @@ import { selectDuration, selectFps, selectNaturalEndMs, selectActiveClip } from 
 import { deleteClips, cloneClip, setZoom, clearAll, setPlayhead, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
 import { firstSelectedClipId, guardedSplitClip } from "../engine/split-guard";
 import { engineStore } from "../engine/engine-core";
-import { driveNativeTransport, isNativeTransportDriving, isNativeTransportPlayPending } from "../player/native-transport-driver";
+import { driveNativeTransport, isNativeTransportDriving, isNativeTransportPlayPending, subscribeNativePlayPending } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { loadFonts } from "../utils/fonts";
 import { createTrack, nanoid, type Clip, type EditorCommand } from "../engine/engine-core";
@@ -130,6 +130,13 @@ const Header = () => {
   
   // Derive playing state from engine store
   const isPlaying = useEngineSelector((s) => s.ui?.isPlaying ?? false);
+  // Issue #1: surface the native preroll window on the transport button
+  // instead of looking identical to an idle Play button for up to ~500 ms+.
+  const playPending = useSyncExternalStore(
+    subscribeNativePlayPending,
+    isNativeTransportPlayPending,
+    () => false,
+  );
   const markIn = useEngineSelector((s) => s.ui?.markIn ?? null);
   const markOut = useEngineSelector((s) => s.ui?.markOut ?? null);
   const [showAutoCaption, setShowAutoCaption] = useState(false);
@@ -764,10 +771,14 @@ return (
                 variant={"ghost"}
                 size={"icon"}
                 className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
-                title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+                title={playPending && !isPlaying ? "Buffering playback… press Space to cancel start" : isPlaying ? "Pause (Space)" : "Play (Space)"}
               >
                 {isPlaying ? (
                   <IconPlayerPauseFilled size={14} />
+                ) : playPending ? (
+                  <span className="inline-flex animate-pulse">
+                    <IconPlayerPlayFilled size={14} />
+                  </span>
                 ) : (
                   <IconPlayerPlayFilled size={14} />
                 )}
