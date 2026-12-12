@@ -362,7 +362,6 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 				const waveformWidth = isAudio
 					? Math.round(Math.max(width, 2) / 4) * 4
 					: 0;
-				const hasRecordly = !isAudio && clip.details?.recordly != null;
 
 				return (
 					<TimelineClip
@@ -372,8 +371,6 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 						width={width}
 						top={displayY}
 						height={clipHeight - 1}
-						pixelsPerMs={pixelsPerMs}
-						hasRecordly={hasRecordly}
 						typeColorClass={typeColorByClipId.get(clip.id) ?? "bg-gray-600/30 border-gray-500/50 text-gray-200"}
 						labelColor={clipLabelColor}
 						isAudio={isAudio}
