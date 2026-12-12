@@ -246,9 +246,17 @@ impl SubsystemAdapter for SequenceAdapter {
                 .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect());
             let timebase: Option<Option<SequenceTimebase>> = val.get("timebase").map(|tb| {
                 if tb.is_null() { None } else {
-                    let num = tb.get("num").and_then(|v| v.as_u64()).map(|n| n as u32).unwrap_or(30);
-                    let den = tb.get("den").and_then(|v| v.as_u64()).map(|d| d as u32).unwrap_or(1);
-                    Some(SequenceTimebase { num, den })
+                    // Phase 4 D4-lite (designed alongside D1): never invent a
+                    // rate from a partial payload. Missing/out-of-range
+                    // components mean "no timebase in this payload" (None),
+                    // leaving any existing candidate timebase untouched via
+                    // the outer Option. Full ownership completion is P2.
+                    let num = tb.get("num").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+                    let den = tb.get("den").and_then(|v| v.as_u64()).and_then(|d| u32::try_from(d).ok());
+                    match (num, den) {
+                        (Some(num), Some(den)) => Some(SequenceTimebase { num, den }),
+                        _ => None,
+                    }
                 }
             });
 

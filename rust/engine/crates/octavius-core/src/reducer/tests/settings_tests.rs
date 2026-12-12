@@ -1,4 +1,4 @@
-use crate::commands::{set_project_name, set_sequence_settings, EditorCommand};
+use crate::commands::{set_fps, set_project_name, set_sequence_settings, EditorCommand};
 use crate::model::create_empty_project;
 use crate::reducer::reduce;
 use crate::settings_validation::validate_sequence_settings;
@@ -62,6 +62,82 @@ fn legacy_project_json_without_new_fields_hydrates() {
     assert!(legacy.sequences[&seq_id].pixel_aspect.is_none());
     // The numeric fps fallback still gives the correct display rate.
     assert_eq!(legacy.sequences[&seq_id].fps, 30.0);
+}
+
+#[test]
+fn set_fps_updates_timebase_atomically() {
+    let mut p = create_empty_project("Test");
+    let seq_id = p.root_sequence_id.clone();
+    assert!(reduce(&mut p, set_fps(60.0)));
+    let seq = &p.sequences[&seq_id];
+    assert_eq!(seq.timebase.unwrap().num, 60);
+    assert_eq!(seq.timebase.unwrap().den, 1);
+    assert_eq!(seq.fps, 60.0);
+
+    assert!(reduce(&mut p, set_fps(23.976)));
+    let seq = &p.sequences[&seq_id];
+    assert_eq!(seq.timebase.unwrap().num, 24_000);
+    assert_eq!(seq.timebase.unwrap().den, 1_001);
+    assert!((seq.fps - 23.976).abs() < 0.001);
+}
+
+#[test]
+fn set_fps_rejects_invalid_rates_without_mutation() {
+    let mut p = create_empty_project("Test");
+    let seq_id = p.root_sequence_id.clone();
+    let before = p.sequences[&seq_id].clone();
+    for fps in [0.0, -5.0, f64::NAN, f64::INFINITY, 1001.0] {
+        assert!(
+            !reduce(&mut p, EditorCommand::SetFps { fps }),
+            "fps={fps} must be rejected"
+        );
+        assert_eq!(p.sequences[&seq_id], before, "fps={fps} must not mutate");
+    }
+}
+
+#[test]
+fn set_fps_factory_does_not_clamp_unified_bound() {
+    let mut p = create_empty_project("Test");
+    let seq_id = p.root_sequence_id.clone();
+    assert!(reduce(&mut p, set_fps(500.0)));
+    let seq = &p.sequences[&seq_id];
+    assert_eq!(seq.fps, 500.0);
+    assert_eq!(seq.timebase.unwrap().num, 500);
+    assert_eq!(seq.timebase.unwrap().den, 1);
+}
+
+#[test]
+fn set_sequence_settings_rejects_hostile_without_mutation() {
+    let mut p = create_empty_project("Test");
+    let seq_id = p.root_sequence_id.clone();
+    let before = p.sequences[&seq_id].clone();
+    for (w, h, n, d, pn, pd) in [
+        (1920, 1080, 24, 0, 1, 1),
+        (1920, 1080, 0, 1, 1, 1),
+        (0, 1080, 24, 1, 1, 1),
+        (20_000, 100, 24, 1, 1, 1),
+        (1920, 1080, 24, 1, 0, 1),
+        (1920, 1080, 2000, 1, 1, 1),
+    ] {
+        assert!(
+            !reduce(&mut p, set_sequence_settings(w, h, n, d, pn, pd)),
+            "{w}x{h} {n}/{d} PAR {pn}/{pd} must be rejected"
+        );
+        assert_eq!(p.sequences[&seq_id], before);
+    }
+}
+
+#[test]
+fn set_sequence_settings_canonicalizes_rationals() {
+    let mut p = create_empty_project("Test");
+    let seq_id = p.root_sequence_id.clone();
+    assert!(reduce(&mut p, set_sequence_settings(1920, 1080, 48, 2, 4, 2)));
+    let seq = &p.sequences[&seq_id];
+    assert_eq!(seq.timebase.unwrap().num, 24);
+    assert_eq!(seq.timebase.unwrap().den, 1);
+    assert_eq!(seq.pixel_aspect.unwrap().num, 2);
+    assert_eq!(seq.pixel_aspect.unwrap().den, 1);
+    assert_eq!(seq.fps, 24.0);
 }
 
 #[test]

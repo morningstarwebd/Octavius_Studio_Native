@@ -399,12 +399,14 @@ fn project_state_exactness_matches_ts_guards_and_clamps() {
     assert!(p.global_grading.enabled);
     assert_eq!(p.global_grading.params["kept"], 1);
 
+    // Phase 4 D11: factory no longer clamps to 120; the unified bound
+    // (<=1000, enforced in the reducer) accepts 500 verbatim.
     let EditorCommand::SetFps { fps } = crate::commands::set_fps(500.0) else {
         panic!("wrong factory")
     };
-    assert_eq!(fps, 120.0);
+    assert_eq!(fps, 500.0);
     assert!(reduce(&mut p, EditorCommand::SetFps { fps }));
-    assert_eq!(p.sequences[&p.root_sequence_id].fps, 120.0);
+    assert_eq!(p.sequences[&p.root_sequence_id].fps, 500.0);
 }
 
 #[test]

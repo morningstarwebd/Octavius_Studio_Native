@@ -23,7 +23,7 @@ import {
   parseAppPreferences,
 } from "../src/features/editor/settings/app-preferences";
 import { createEmptyProject, reducer } from "../src/features/editor/engine/engine-core";
-import { setProjectName, setSequenceSettings } from "../src/features/editor/engine/commands";
+import { setCanvas, setFps, setProjectName, setSequenceSettings } from "../src/features/editor/engine/commands";
 import { formatTimecode } from "../src/lib/format/time";
 import {
   selectCanvasSize,
@@ -271,4 +271,73 @@ test("native mirroring: Rust has both commands, validation and render invalidati
   );
   assert.match(validation, /MAX_CANVAS_PIXELS/);
   assert.match(validation, /fps_den == 0/);
+});
+
+// ── Phase 4 P0 (D1/D2/D8/D11): joint fps/timebase mutation boundary ──────────
+
+test("SET_FPS updates fps and timebase atomically (no desync)", () => {
+  const before = createEmptyProject();
+  const after60 = reducer(before, setFps(60));
+  const seq60 = after60.sequences[after60.rootSequenceId];
+  assert.deepEqual(seq60.timebase, { num: 60, den: 1 });
+  assert.equal(seq60.fps, 60);
+
+  const afterNtsc = reducer(before, setFps(23.976));
+  const seqNtsc = afterNtsc.sequences[afterNtsc.rootSequenceId];
+  assert.deepEqual(seqNtsc.timebase, { num: 24_000, den: 1_001 });
+  assert.ok(Math.abs(seqNtsc.fps - 23.976) < 0.001);
+});
+
+test("SET_FPS rejects invalid rates and leaves state untouched", () => {
+  const before = createEmptyProject();
+  for (const fps of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, 1001]) {
+    const after = reducer(before, { type: "SET_FPS", payload: { fps } });
+    assert.deepEqual(after.sequences, before.sequences, `fps=${fps} must not mutate sequence`);
+  }
+});
+
+test("setFps builder does not silently clamp (unified bound in reducer)", () => {
+  const before = createEmptyProject();
+  const after = reducer(before, setFps(500));
+  const seq = after.sequences[after.rootSequenceId];
+  assert.equal(seq.fps, 500);
+  assert.deepEqual(seq.timebase, { num: 500, den: 1 });
+});
+
+test("SET_SEQUENCE_SETTINGS rejects hostile payloads without mutation", () => {
+  const before = createEmptyProject();
+  const hostile = [
+    { width: 1920, height: 1080, fpsNum: 24, fpsDen: 0, parNum: 1, parDen: 1 },
+    { width: 1920, height: 1080, fpsNum: 0, fpsDen: 1, parNum: 1, parDen: 1 },
+    { width: 0, height: 1080, fpsNum: 24, fpsDen: 1, parNum: 1, parDen: 1 },
+    { width: 20_000, height: 100, fpsNum: 24, fpsDen: 1, parNum: 1, parDen: 1 },
+    { width: 1920, height: 1080, fpsNum: 24, fpsDen: 1, parNum: 0, parDen: 1 },
+    { width: 1920, height: 1080, fpsNum: 2000, fpsDen: 1, parNum: 1, parDen: 1 },
+  ];
+  for (const payload of hostile) {
+    const after = reducer(before, setSequenceSettings(payload));
+    assert.deepEqual(after.sequences, before.sequences, `${JSON.stringify(payload)} must be rejected`);
+  }
+});
+
+test("SET_SEQUENCE_SETTINGS canonicalizes rationals by gcd", () => {
+  const before = createEmptyProject();
+  const after = reducer(
+    before,
+    setSequenceSettings({ width: 1920, height: 1080, fpsNum: 48, fpsDen: 2, parNum: 4, parDen: 2 }),
+  );
+  const seq = after.sequences[after.rootSequenceId];
+  assert.deepEqual(seq.timebase, { num: 24, den: 1 });
+  assert.deepEqual(seq.pixelAspect, { num: 2, den: 1 });
+  assert.equal(seq.fps, 24);
+});
+
+test("SET_CANVAS rejects invalid dimensions without mutation", () => {
+  const before = createEmptyProject();
+  for (const [width, height] of [[0, 1080], [1920, 0], [20_000, 100], [16_384, 16_384]] as const) {
+    const after = reducer(before, setCanvas(width, height));
+    assert.deepEqual(after.sequences, before.sequences, `${width}x${height} must be rejected`);
+  }
+  const ok = reducer(before, setCanvas(1920, 1080));
+  assert.deepEqual(ok.sequences[ok.rootSequenceId].canvas, { width: 1920, height: 1080 });
 });

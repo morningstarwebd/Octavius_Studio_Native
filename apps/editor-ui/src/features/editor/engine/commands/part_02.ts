@@ -171,7 +171,9 @@ export function setCanvas(width: number, height: number): EditorCommand {
 }
 
 export function setFps(fps: number): EditorCommand {
-  return { type: "SET_FPS", payload: { fps: Math.max(1, Math.min(120, fps)) } };
+  // No silent clamping (Phase 4 D11): the reducer validates against the
+  // unified bound and derives the rational timebase atomically (D1).
+  return { type: "SET_FPS", payload: { fps } };
 }
 
 /**

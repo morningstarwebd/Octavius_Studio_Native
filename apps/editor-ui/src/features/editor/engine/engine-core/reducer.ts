@@ -23,6 +23,10 @@ import {
 import type { PreviewGuideState } from "../../scene/guides/types";
 import { computeTrimEdge, clipSourceRate, clipIsReversed } from "../trim-logic";
 import { planRippleDelete, applyRippleDeletePlan } from "../ripple-delete";
+import {
+  MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, MAX_FPS, canonicalRational, rationalFromFpsInput,
+  validateSequenceSettings,
+} from "../../settings/sequence-settings-model";
 import { planOverwriteCommands } from "../../timeline/timeline-overwrite";
 
 // ─── Reducer ──────────────────────────────────────────────────────────────────
@@ -1635,13 +1639,21 @@ export function reducer(state: Project, command: EditorCommand): Project {
     case "SET_CANVAS": {
       const seq = state.sequences[state.rootSequenceId];
       if (!seq) return state;
+      const { width, height } = command.payload;
+      // Phase 4 D2: validate before mutation; invalid dims leave state untouched.
+      if (
+        !Number.isInteger(width) || !Number.isInteger(height) ||
+        width <= 0 || height <= 0 ||
+        width > MAX_CANVAS_SIDE || height > MAX_CANVAS_SIDE ||
+        width * height > MAX_CANVAS_PIXELS
+      ) return state;
       return {
         ...state,
         sequences: {
           ...state.sequences,
           [state.rootSequenceId]: {
             ...seq,
-            canvas: { width: command.payload.width, height: command.payload.height },
+            canvas: { width, height },
           },
         },
       };
@@ -1650,13 +1662,21 @@ export function reducer(state: Project, command: EditorCommand): Project {
     case "SET_FPS": {
       const seq = state.sequences[state.rootSequenceId];
       if (!seq) return state;
+      const fps = command.payload.fps;
+      // Phase 4 D1/D2/D11: joint boundary — validate, derive the exact
+      // rational, and write fps+timebase atomically. Invalid input is
+      // rejected (state untouched), never clamped.
+      if (!Number.isFinite(fps) || fps <= 0 || fps > MAX_FPS) return state;
+      const timebase = rationalFromFpsInput(String(fps));
+      if (!timebase) return state;
       return {
         ...state,
         sequences: {
           ...state.sequences,
           [state.rootSequenceId]: {
             ...seq,
-            fps: command.payload.fps,
+            fps: timebase.num / timebase.den,
+            timebase,
           },
         },
       };
@@ -1666,6 +1686,14 @@ export function reducer(state: Project, command: EditorCommand): Project {
       const seq = state.sequences[state.rootSequenceId];
       if (!seq) return state;
       const { width, height, fpsNum, fpsDen, parNum, parDen } = command.payload;
+      // Phase 4 D2/D8: validate first (fail closed), then gcd-canonicalize.
+      if (validateSequenceSettings({
+        width, height,
+        fps: { num: fpsNum, den: fpsDen },
+        pixelAspect: { num: parNum, den: parDen },
+      }).length > 0) return state;
+      const fps = canonicalRational(fpsNum, fpsDen);
+      const pixelAspect = canonicalRational(parNum, parDen);
       return {
         ...state,
         sequences: {
@@ -1673,9 +1701,9 @@ export function reducer(state: Project, command: EditorCommand): Project {
           [state.rootSequenceId]: {
             ...seq,
             canvas: { width, height },
-            fps: fpsDen > 0 ? fpsNum / fpsDen : seq.fps,
-            timebase: { num: fpsNum, den: fpsDen },
-            pixelAspect: { num: parNum, den: parDen },
+            fps: fps.num / fps.den,
+            timebase: fps,
+            pixelAspect,
           },
         },
       };

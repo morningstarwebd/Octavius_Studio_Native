@@ -496,6 +496,17 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::SetCanvas { width, height } => {
+            // Phase 4 D2: validate before mutation (same limits as
+            // `settings_validation`); invalid dims leave state untouched.
+            if width == 0
+                || height == 0
+                || width > crate::settings_validation::MAX_CANVAS_SIDE
+                || height > crate::settings_validation::MAX_CANVAS_SIDE
+                || (width as u64) * (height as u64)
+                    > crate::settings_validation::MAX_CANVAS_PIXELS
+            {
+                return false;
+            }
             let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) else {
                 return false;
             };
@@ -504,9 +515,27 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::SetFps { fps } => {
-            if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
-                seq.fps = fps;
+            // Phase 4 D1/D2/D11: joint boundary — validate, derive the exact
+            // rational, write fps+timebase atomically. Invalid input is
+            // rejected (state untouched), never clamped.
+            if !fps.is_finite()
+                || fps <= 0.0
+                || fps > crate::settings_validation::MAX_FPS
+            {
+                return false;
             }
+            let rate = crate::time::FrameRate::from_f64(fps);
+            let (Ok(num), Ok(den)) = (u32::try_from(rate.num), u32::try_from(rate.den)) else {
+                return false;
+            };
+            let Ok(timebase) = crate::timebase::SequenceTimebase::canonical(num, den) else {
+                return false;
+            };
+            let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) else {
+                return false;
+            };
+            seq.fps = timebase.num as f64 / timebase.den as f64;
+            seq.timebase = Some(timebase);
             true
         }
         EditorCommand::SetSequenceSettings {
@@ -517,19 +546,31 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             par_num,
             par_den,
         } => {
+            // Phase 4 D2/D8: validate first (fail closed), then
+            // gcd-canonicalize both rationals before writing.
+            if crate::settings_validation::validate_sequence_settings(
+                width, height, fps_num, fps_den, par_num, par_den,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            let (Ok(fps_tb), Ok(par_tb)) = (
+                crate::timebase::SequenceTimebase::canonical(fps_num, fps_den),
+                crate::timebase::SequenceTimebase::canonical(par_num, par_den),
+            ) else {
+                return false;
+            };
             let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) else {
                 return false;
             };
             seq.canvas.width = width;
             seq.canvas.height = height;
-            seq.fps = fps_num as f64 / fps_den as f64;
-            seq.timebase = Some(crate::timebase::SequenceTimebase {
-                num: fps_num,
-                den: fps_den,
-            });
+            seq.fps = fps_tb.num as f64 / fps_tb.den as f64;
+            seq.timebase = Some(fps_tb);
             seq.pixel_aspect = Some(crate::model::PixelAspect {
-                num: par_num,
-                den: par_den,
+                num: par_tb.num,
+                den: par_tb.den,
             });
             true
         }
