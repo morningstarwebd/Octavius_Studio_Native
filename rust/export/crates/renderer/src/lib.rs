@@ -11,7 +11,6 @@ pub mod vendor;
 
 pub mod color;
 pub mod effects;
-mod recordly;
 pub mod timeline;
 pub mod transform;
 pub mod transitions;
