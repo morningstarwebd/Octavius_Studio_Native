@@ -134,7 +134,6 @@ pub fn make_eval_clip(id: &str, z: i32) -> ner_evaluation::EvaluatedClip {
         transition_pair_clip_id: None,
         transition_progress: 0.0,
         transition_is_incoming: false,
-        recordly: None,
     }
 }
 
