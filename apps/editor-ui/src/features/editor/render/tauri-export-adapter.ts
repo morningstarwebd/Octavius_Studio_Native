@@ -33,6 +33,7 @@ import type { ExportSnapshot } from "./export/types";
 import { coerceFormat, defaultFormat, type ExportFormat } from "./export/export-formats";
 import { invokeNative, isNativeShell, listenNativeEvent } from "../bridge/native-event-bridge";
 import { nativeFileUrl } from "../bridge/native-asset-url";
+import { canonicalRational } from "../settings/sequence-settings-model";
 import type {
   NativeExportProgress,
   NativeExportResult,
@@ -129,10 +130,10 @@ export async function tryTauriExport(
       snap.fpsNum > 0 &&
       snap.fpsDen > 0
     ) {
-      return { num: snap.fpsNum, den: snap.fpsDen };
+      return canonicalRational(snap.fpsNum, snap.fpsDen);
     }
     const scaled = Math.max(1, Math.round((snap.fps || 30) * 1000));
-    return { num: scaled, den: 1000 };
+    return canonicalRational(scaled, 1000);
   };
   const rate = rateOf(snapshot);
   const jobId = await invoke("octavius_export_start", {

@@ -185,11 +185,12 @@ pub fn canonical_frame_rate(num: u32, den: u32) -> (u32, u32) {
 /// 29.97 → 30000/1001, 59.94 → 60000/1001); anything else becomes a
 /// gcd-reduced millihertz rational (e.g. 25.5 → 51/2). The float is only an
 /// input convenience at legacy boundaries — downstream timing uses the
-/// returned pair. Non-finite/non-positive input falls back to 24/1, matching
-/// `octavius_core::time::FrameRate::from_f64`.
+/// returned pair. Non-finite/non-positive input falls back to the unified
+/// 30/1 (Phase 4 D7: one invalid-rate fallback across export derivations;
+/// mirrors `canonical_frame_rate`).
 pub fn rational_from_f64(fps: f64) -> (u32, u32) {
     if !fps.is_finite() || fps <= 0.0 {
-        return (24, 1);
+        return (30, 1);
     }
     const PRESETS: [(f64, u32, u32); 12] = [
         (24.0, 24, 1),
@@ -212,7 +213,7 @@ pub fn rational_from_f64(fps: f64) -> (u32, u32) {
     }
     let scaled = (fps * 1000.0).round();
     if !(scaled >= 1.0 && scaled <= u32::MAX as f64) {
-        return (24, 1);
+        return (30, 1);
     }
     canonical_frame_rate(scaled as u32, 1000)
 }
@@ -621,6 +622,15 @@ mod tests {
         assert_eq!(rational_from_f64(24.0), (24, 1));
         assert_eq!(rational_from_f64(30.0), (30, 1));
         assert_eq!(rational_from_f64(25.5), (51, 2));
+    }
+
+    #[test]
+    fn rational_from_f64_invalid_falls_back_to_30_unified_d7() {
+        // Phase 4 D7: one invalid-rate fallback across export derivations.
+        assert_eq!(rational_from_f64(0.0), (30, 1));
+        assert_eq!(rational_from_f64(-5.0), (30, 1));
+        assert_eq!(rational_from_f64(f64::NAN), (30, 1));
+        assert_eq!(rational_from_f64(f64::INFINITY), (30, 1));
     }
 
     #[test]

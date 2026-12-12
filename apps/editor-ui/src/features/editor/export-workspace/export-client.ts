@@ -94,7 +94,8 @@ function gcd(a: number, b: number): number {
  * Mirrors `ner_protocol::messages::rational_from_f64`.
  */
 export function rationalFromFrameRate(fps: number): { num: number; den: number } {
-  if (!Number.isFinite(fps) || fps <= 0) return { num: 24, den: 1 };
+  // Phase 4 D7: unified invalid fallback 30/1 (matches Rust protocol).
+  if (!Number.isFinite(fps) || fps <= 0) return { num: 30, den: 1 };
   const presets: Array<[number, number, number]> = [
     [24, 24, 1],
     [25, 25, 1],
@@ -122,10 +123,29 @@ export function rationalFromFrameRate(fps: number): { num: number; den: number }
 /** Build start arguments from the canonical config; no second source of truth. */
 export function startArgsFromConfig(
   config: ExportConfiguration,
-  source: { width: number | null; height: number | null; fps: number | null; durationMs: number | null },
+  source: {
+    width: number | null; height: number | null; fps: number | null; durationMs: number | null;
+    fpsNum?: number | null; fpsDen?: number | null;
+  },
   caps: ExportCapabilities | null,
 ): StartExportArgs {
-  const rate = rationalFromFrameRate(config.video.frameRate || source.fps || 30);
+  // Phase 4 D7: when the config rate still mirrors the source sequence's
+  // exact pair, preserve that pair verbatim (gcd-canonicalized) instead of
+  // re-deriving it from the rounded float shadow. An explicitly changed
+  // config rate wins over the source pair.
+  const configRate = config.video.frameRate || source.fps || 30;
+  const sn = source.fpsNum;
+  const sd = source.fpsDen;
+  const sourcePair =
+    sn != null && sd != null &&
+    Number.isInteger(sn) && Number.isInteger(sd) &&
+    sn > 0 && sd > 0
+      ? (() => { const g = gcd(sn, sd); return { num: sn / g, den: sd / g }; })()
+      : null;
+  const rate =
+    sourcePair && Math.abs(configRate - sourcePair.num / sourcePair.den) < 0.0005
+      ? sourcePair
+      : rationalFromFrameRate(configRate);
   return {
     outputPath: config.output.directory,
     assetDir: "",

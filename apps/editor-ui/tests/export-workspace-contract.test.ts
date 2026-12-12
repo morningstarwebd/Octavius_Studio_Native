@@ -38,6 +38,7 @@ import {
   cancelExport,
   fetchCapabilities,
   fetchExportStatus,
+  rationalFromFrameRate,
   renderPreviewFrame,
   startArgsFromConfig,
   startExport,
@@ -383,4 +384,52 @@ test("queue panel, bottom bar and video panel expose the deferred/unsupported st
   assert.match(video, /v\.backend === "native-h264"/);
   assert.match(video, /UnsupportedRow label="Buffer Size"/);
   assert.match(video, /Not supported by the native H\.264 encoder\./);
+});
+
+// ── Phase 4 P1 (D7): one rational-rate derivation for export ────────────────
+
+test("rationalFromFrameRate invalid input falls back to the unified 30/1", () => {
+  assert.deepEqual(rationalFromFrameRate(0), { num: 30, den: 1 });
+  assert.deepEqual(rationalFromFrameRate(-5), { num: 30, den: 1 });
+  assert.deepEqual(rationalFromFrameRate(Number.NaN), { num: 30, den: 1 });
+  assert.deepEqual(rationalFromFrameRate(Number.POSITIVE_INFINITY), { num: 30, den: 1 });
+});
+
+test("startArgsFromConfig preserves the exact source pair when config matches it", () => {
+  const config = coerceConfig(defaultConfig());
+  // Config float is the derived shadow of 48000/1001; millihertz rounding of
+  // the float (47952/1000 -> 5994/125) must NOT replace the exact pair.
+  const withShadow = {
+    ...config,
+    video: { ...config.video, frameRate: 48000 / 1001 },
+  };
+  const args = startArgsFromConfig(
+    withShadow,
+    { width: 1920, height: 1080, fps: 48000 / 1001, fpsNum: 48000, fpsDen: 1001, durationMs: 5000 },
+    null,
+  );
+  assert.equal(args.fpsNum, 48000);
+  assert.equal(args.fpsDen, 1001);
+  assert.equal(args.fps, 48);
+});
+
+test("startArgsFromConfig honours an explicitly changed config rate over the source pair", () => {
+  const config = coerceConfig(defaultConfig());
+  const changed = { ...config, video: { ...config.video, frameRate: 25 } };
+  const args = startArgsFromConfig(
+    changed,
+    { width: 1920, height: 1080, fps: 30, fpsNum: 30, fpsDen: 1, durationMs: 5000 },
+    null,
+  );
+  assert.equal(args.fpsNum, 25);
+  assert.equal(args.fpsDen, 1);
+});
+
+test("WS adapter submits the exact fps pair instead of a rounded integer only", () => {
+  const adapter = readFileSync(
+    join(HERE, "../src/features/editor/render/native-export-adapter/part_02.ts"),
+    "utf8",
+  );
+  assert.match(adapter, /fps_num: snapshot\.fpsNum \?\? 0/);
+  assert.match(adapter, /fps_den: snapshot\.fpsDen \?\? 0/);
 });

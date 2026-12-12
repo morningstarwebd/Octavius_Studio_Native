@@ -21,6 +21,7 @@ import { getFamily } from "../../transitions/family-map";
 import { resolveUniformBag } from "../../transitions/params";
 import { getTransitionDef } from "../../data/video-transitions";
 import { TRANSITION_DEFAULT_UNIFORMS } from "../../transitions/uniform-defaults";
+import { rationalFromFpsInput } from "../../settings/sequence-settings-model";
 
 const FONT_WEIGHT_SUFFIXES = [
   "regular", "bold", "light", "medium", "semibold", "demibold",
@@ -79,6 +80,13 @@ function sequenceFrameRate(seq: {
   const fpsFloat = seq.fps ?? 30;
   if (!Number.isFinite(fpsFloat) || fpsFloat <= 0) {
     return { fps: 30, fpsNum: 30, fpsDen: 1 };
+  }
+  // Phase 4 D7: snap standard broadcast rates to their exact rationals
+  // (23.976 -> 24000/1001) instead of millihertz (2997/125), matching the
+  // Rust protocol derivation on every export route.
+  const derived = rationalFromFpsInput(String(fpsFloat));
+  if (derived) {
+    return { fps: derived.num / derived.den, fpsNum: derived.num, fpsDen: derived.den };
   }
   const scaled = Math.round(fpsFloat * 1000);
   const g = gcd(scaled, 1000);

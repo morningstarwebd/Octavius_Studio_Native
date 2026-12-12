@@ -332,6 +332,17 @@ test("SET_SEQUENCE_SETTINGS canonicalizes rationals by gcd", () => {
   assert.equal(seq.fps, 24);
 });
 
+test("export snapshot snaps fps-only NTSC rates to exact rationals (D7)", async () => {
+  const { createExportSnapshot } = await import("../src/features/editor/render/export/snapshot");
+  const project = createEmptyProject();
+  const seq = project.sequences[project.rootSequenceId];
+  seq.fps = 23.976;
+  delete seq.timebase;
+  const snap = createExportSnapshot(project);
+  assert.equal(snap.fpsNum, 24_000);
+  assert.equal(snap.fpsDen, 1_001);
+});
+
 test("SET_CANVAS rejects invalid dimensions without mutation", () => {
   const before = createEmptyProject();
   for (const [width, height] of [[0, 1080], [1920, 0], [20_000, 100], [16_384, 16_384]] as const) {
