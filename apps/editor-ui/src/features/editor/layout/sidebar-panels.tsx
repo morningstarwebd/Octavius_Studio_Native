@@ -14,7 +14,6 @@ import ProjectPanel from "../panels/project-panel";
 import EffectControlsPanel from "../panels/effect-controls-panel";
 import TextPropertiesPanel from "../panels/text-properties-panel";
 import SubtitlePanel from "../panels/subtitle-panel";
-import { ScreenRecordingPanel } from "../recordly/ui/screen-recording-panel";
 import TransitionPanel from "../panels/transition-panel";
 import Timeline from "../timeline";
 import EditingToolbar from "../editing-toolbar";
@@ -101,9 +100,6 @@ export const RightSidebar = () => {
 							<TabsTrigger value="subtitle" className="text-[10px] h-full px-2 rounded-none font-medium shrink-0 whitespace-nowrap" title="Subtitle" onClick={() => setSelectedPanel("subtitle")}>
 								Subtitle
 							</TabsTrigger>
-							<TabsTrigger value="recording" className="text-[10px] h-full px-2 rounded-none font-medium shrink-0 whitespace-nowrap" title="Screen Recording" onClick={() => setSelectedPanel("recording")}>
-								Recording
-							</TabsTrigger>
 						</TabsList>
 						<TabsContent value="effects" className="flex-1 overflow-hidden mt-0">
 							{hasClipSelected ? <EffectControlsPanel /> : <EffectControlsEmptyState />}
@@ -113,9 +109,6 @@ export const RightSidebar = () => {
 						</TabsContent>
 						<TabsContent value="subtitle" className="flex-1 overflow-hidden mt-0">
 							<SubtitlePanel />
-						</TabsContent>
-						<TabsContent value="recording" className="flex-1 overflow-hidden mt-0">
-							<ScreenRecordingPanel />
 						</TabsContent>
 					</Tabs>
 				</div>
