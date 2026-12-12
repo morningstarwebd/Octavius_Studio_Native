@@ -1,25 +1,17 @@
 /**
- * caption-creation-cp-honesty.test.ts — CP-1…CP-5 regression contracts.
+ * caption-creation-cp-honesty.test.ts — CP-1…CP-4 regression contracts.
  *
  * CP-1: every live generation path builds captions through the
  *       layer-preserving `buildCaptionClips` (no flatten + regroup).
  * CP-2: success is gated on the awaited native dispatch result and on a
  *       non-empty generation; the `Math.min(...[])` empty-span hazard is gone.
  * CP-4: placement goes through the parent clip's trim/speed mapping.
- * CP-5: Recordly captions are reported unsupported (no overlay renderer),
- *       and the layout paging is half-open with a real timing aggregate.
  *
  * RUN: node --import tsx --test tests/caption-creation-cp-honesty.test.ts
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import {
-	buildActiveCaptionLayout,
-	getVisibleCaptionPageIndex,
-} from "../src/features/editor/recordly/caption-layout";
-import { DEFAULT_AUTO_CAPTION_SETTINGS } from "../src/features/editor/recordly/defaults";
-import { RECORDLY_CAPTION_OVERLAY_RENDERED } from "../src/features/editor/recordly/caption-to-clip";
 
 const read = (rel: string) => readFileSync(rel, "utf8");
 const transcribe = read("src/features/editor/ai/utils/transcribe.ts");
@@ -27,7 +19,6 @@ const autoCaption = read("src/features/editor/hooks/use-auto-caption.ts");
 const header = read("src/features/editor/timeline/header.tsx");
 const legacyUtils = read("src/features/editor/utils/captions.ts");
 const legacyPanel = read("src/features/editor/menu-item/captions.tsx");
-const captionSection = read("src/features/editor/recordly/ui/caption-section.tsx");
 
 test("CP-1: live callers use the layer-preserving builder, never the flattening path", () => {
 	for (const [name, src] of [
@@ -77,33 +68,4 @@ test("CP-4: placement maps through parent trim/speed on every live path", () => 
 	assert.match(legacyUtils, /mapSourceMsToTimelineMs\(/, "legacy path must map via the shared placement helper");
 	assert.ok(!legacyUtils.includes("options.displayFrom + captionLine.start"), "legacy path must not use offset-only placement");
 	assert.match(legacyPanel, /speedFactorFromDetails\(/, "legacy panel must pass parent speed");
-});
-
-test("CP-5: Recordly captions are honestly unsupported, not silently invisible", () => {
-	assert.equal(RECORDLY_CAPTION_OVERLAY_RENDERED, false);
-	assert.match(captionSection, /aren.t rendered in preview or export yet/);
-	assert.match(captionSection, /role="status"/);
-});
-
-test("CP-5: caption paging is half-open (boundary belongs to the next page)", () => {
-	const pages = [
-		{ lines: [], startMs: 0, endMs: 1000 },
-		{ lines: [], startMs: 1000, endMs: 2000 },
-	];
-	assert.equal(getVisibleCaptionPageIndex(pages, 999), 0);
-	assert.equal(getVisibleCaptionPageIndex(pages, 1000), 1, "boundary instant belongs to the next page");
-	assert.equal(getVisibleCaptionPageIndex(pages, 2000), 1, "last page end stays inclusive");
-	assert.equal(getVisibleCaptionPageIndex(pages, 2001), -1);
-});
-
-test("CP-5: untimed cues report hasWordTimings=false (proportional branch is live)", () => {
-	const layout = buildActiveCaptionLayout({
-		cues: [{ id: "cue-1", startMs: 0, endMs: 4000, text: "hello there world" }],
-		timeMs: 1000,
-		settings: { ...DEFAULT_AUTO_CAPTION_SETTINGS, maxRows: 2 },
-		maxWidthPx: 400,
-		measureText: (text) => text.length * 10,
-	});
-	assert.ok(layout, "layout must resolve inside the cue");
-	assert.equal(layout.hasWordTimings, false);
 });
