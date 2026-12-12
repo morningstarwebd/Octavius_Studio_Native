@@ -173,7 +173,6 @@ pub(crate) fn render_cpu_solid(color: [f32; 4], w: u32, h: u32) -> RenderedFrame
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }],
     };
     renderer.render_frame(&frame, &HashMap::new()).unwrap()
