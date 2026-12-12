@@ -175,7 +175,6 @@ fn parity_cpu_text_renders_glyphs() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
