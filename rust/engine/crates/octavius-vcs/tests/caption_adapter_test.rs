@@ -173,13 +173,13 @@ fn test_production_merge_deleted_caption_vs_unchanged_theirs() {
     }
 }
 
-// -- 6. Recordly cue data (screen-recording word timings) byte-preserved --
+// -- 6. Opaque per-clip cue data byte-preserved --
 
 #[test]
-fn test_recordly_cue_data_survives_read_and_clone_verbatim() {
+fn test_opaque_cue_data_survives_read_and_clone_verbatim() {
     let mut p = test_fixture();
     let c = p.clips.get_mut("clip-video-interview-1").unwrap();
-    c.details["recordly"] = json!({
+    c.details["opaqueCueData"] = json!({
         "version": 1,
         "enabled": true,
         "captions": {
@@ -197,13 +197,13 @@ fn test_recordly_cue_data_survives_read_and_clone_verbatim() {
             "settings": {"enabled": true, "language": "hi-en", "fontFamily": "Inter", "fontSize": 28, "bottomOffset": 8, "maxWidth": 80, "maxRows": 2, "animationStyle": "rise", "boxRadius": 8, "textColor": "#ffffff", "inactiveTextColor": "#888888", "backgroundOpacity": 0.5, "timelineQuickAdd": true}
         }
     });
-    let before = p.clips["clip-video-interview-1"].details["recordly"].clone();
+    let before = p.clips["clip-video-interview-1"].details["opaqueCueData"].clone();
     let bytes = serde_json::to_vec(&before).unwrap();
     let adapter = CaptionAdapter::new();
-    let _ = adapter; // adapter must not touch details.recordly
+    let _ = adapter; // adapter must not touch details.opaqueCueData
     let c = p.clips.get_mut("clip-video-interview-1").unwrap();
-    assert_eq!(serde_json::to_vec(&c.details["recordly"]).unwrap(), bytes,
-        "recordly cue data must be byte-identical after adapter round trips");
+    assert_eq!(serde_json::to_vec(&c.details["opaqueCueData"]).unwrap(), bytes,
+        "opaque cue data must be byte-identical after adapter round trips");
 }
 
 // -- 7. plan_restore + write round trip --
