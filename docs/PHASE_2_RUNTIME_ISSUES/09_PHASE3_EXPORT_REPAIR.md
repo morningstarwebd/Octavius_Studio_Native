@@ -142,6 +142,35 @@ not changed in this phase.
   this phase's diff (frontend-only fix), so Phase 2's executor correction is
   not regressed by construction; matte pixel re-verified above.
 
+### Addendum (2026-12-13, at Phase 3 acceptance): real-cache baseline chain
+
+The preserved baseline moved several times before this phase. Full chain for
+the real shared preview-cache index (`%LOCALAPPDATA%\OctaviusStudio\cache\
+preview-render\v1\index.json`, 577,996 bytes throughout the recorded hops):
+
+- `5551C9F6…` → `76E6B29F…` — changed 17:18 by an unidentified pre-handoff
+  run (`01_ISSUES_TRACKER.md:584-585`).
+- `76E6B29F…` → `86B53FCD…` — 22:35:54, non-diagnostic instance
+  (`07_PHASE1_PLAYBACK_REPAIR.md:174`).
+- `86B53FCD…` → `AFCA0255…F54A` — 23:04:54, the user's own bat launch on the
+  real profile, before the Phase 2 diag session
+  (`08_PHASE2_ADJUSTMENT_REPAIR.md:79-83`). This was the baseline recorded
+  at Phase 2 acceptance.
+- `AFCA0255…F54A` → `2329071A…E86CCDCA` — file mtime **2026-12-12 23:33:51**,
+  size unchanged. First recorded at the Phase 3 start checks (23:39, same
+  evening, Phase 2→3 handoff). **Attribution for this hop is inconclusive
+  from available evidence**: the diag index was last written 23:26:33 that
+  evening (Phase 2 diag session) and diag PID 28168 was no longer running
+  when checked, which is consistent with a brief real-profile launch around
+  the handoff but does not prove one. Diag runs otherwise write only the
+  diag index — re-verified during this phase (diag index rewritten
+  23:51:38 during the Phase 3 diag launch while the real index kept its
+  23:33:51 mtime and hash).
+
+From 2026-12-12 23:33:51 onward the baseline is `2329071A…E86CCDCA`,
+preserved unchanged through all Phase 3 work and re-verified at acceptance
+(2026-12-13). The UAT project hash `8814C4F0…` never changed in any hop.
+
 ## Limitations / documented, not fixed
 
 1. **Acceleration and GPU-encoder settings do not reach the encoder.**
