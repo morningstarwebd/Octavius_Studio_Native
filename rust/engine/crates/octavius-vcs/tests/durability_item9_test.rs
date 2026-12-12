@@ -1,7 +1,7 @@
 //! Phase 3, Item 9 durability: fresh-process proof that caption state
 //! (top-level `project.captions` with word-level timings, and
-//! `clip.details.recordly.captions.cues`) survives save → branch → merge →
-//! restore → fresh-process reopen byte-identically.
+//! opaque per-clip cue data in `clip.details`) survives save → branch →
+//! merge → restore → fresh-process reopen byte-identically.
 
 use octavius_core::fixtures::create_test_project;
 use octavius_core::model::Project;
@@ -26,9 +26,9 @@ fn fixture() -> Project {
             {"text": "हैं?", "startMs": 1700.0, "endMs": 2100.0, "leadingSpace": true}
         ]);
     }
-    // Recordly cue data carrying Hindi words (screen-recording path).
+    // Opaque per-clip cue data carrying Hindi words.
     let c = p.clips.get_mut(CLIP).unwrap();
-    c.details["recordly"] = json!({
+    c.details["opaqueCueData"] = json!({
         "version": 1,
         "enabled": true,
         "captions": {
@@ -52,7 +52,7 @@ fn canonical_entities(p: &Project) -> Value {
     let clip = p.clips.get(CLIP);
     json!({
         "captions": p.captions,
-        "recordly": clip.and_then(|c| c.details.get("recordly").cloned()).unwrap_or(Value::Null),
+        "opaqueCueData": clip.and_then(|c| c.details.get("opaqueCueData").cloned()).unwrap_or(Value::Null),
     })
 }
 
