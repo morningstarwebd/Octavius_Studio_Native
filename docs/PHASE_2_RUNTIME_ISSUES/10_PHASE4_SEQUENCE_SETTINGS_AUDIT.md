@@ -393,3 +393,104 @@ pre-existing load flake in an unrelated module, documented not chased.
 
 Next per approved order: D5 duration-semantics investigation (report
 before any change), then D9 PAR. Neither started.
+
+## 9. P1-D5 implementation record — grow-only persisted duration, effective-length semantics (Option A) — 2026-12-13
+
+Implemented in `f47f3465e` (23 files, +600/−204), one issue, stopped for
+review. Investigation: `11_PHASE4_D5_DURATION_INVESTIGATION.md`
+(`58a3bf537`). User-approved Option A: keep the persisted
+`Sequence.duration`; invariant `storedDuration >= contentEnd`;
+`effectiveDuration = max(storedDuration, contentEnd)`; empty timeline
+preserves stored; content end = exact max `display.to` over clips on the
+root sequence's tracks, then ceil to ms (nested internal clips excluded,
+a nested-sequence clip counts as one instance); work-area and
+source-media durations stay independent.
+
+- Rust core (`octavius-core`): `selectors::{content_end_ms,
+  effective_duration_ms}` are the single authority (`select_duration` =
+  effective; 10000 floor only when stored and content are both
+  absent/zero); `grow_sequence_duration` replaces the delete-shrink
+  `refresh_sequence_duration` (call removed from clip delete);
+  `reduce()` runs a grow-only post-step after any successful command;
+  playhead clamps (reducer + ripple-delete candidate clamp) use the
+  effective bound.
+- Rust playback (`octavius-playback`): `select_duration_ms` /
+  `natural_end_ms` / `computed_duration_ms` delegate to core;
+  `project_to_audio_snapshot` duration = effective (was natural-first).
+- Rust format (`octavius-format`): explicit decode normalization on all
+  three decode paths (envelope/legacy/bare) — raise stored to ceiled
+  content end, never shrink. File decode only; VCS snapshot bytes are
+  never rewritten.
+- TS (`editor-ui`): `selectContentEndMs` (new, exported), `selectDuration`
+  = effective, `selectNaturalEndMs` = content end (ceil; was round over
+  all clips); `clampPlayheadToContent` + ripple-delete local clamp =
+  effective bound; reducer `growRootDuration` wraps ADD_CLIP / MOVE_CLIP /
+  UPDATE_CLIP / TRIM_CLIP / TRIM_CLIP_EDGE and both clone paths;
+  `LOAD_PROJECT` normalization via `normalizeLoadedDuration`; export
+  snapshot wire `durationMs` = effective.
+- Asymmetry (documented, accepted): Rust grows centrally after every
+  successful command; TS grows on the content-extending paths above
+  (split/merge/unmerge/ripple-delete cannot extend content end; paste
+  enters via ADD_CLIP). Effective reads are correct on both sides
+  regardless; load normalization repairs any persisted lag.
+
+Red→green: new Rust selector/settings/format tests and TS
+selector/settings tests failed pre-fix (TS 4, Rust 4). Post-fix
+verification (sequential, isolated target dir): `octavius-core` lib
+308/308; `octavius-format` all suites pass incl. new
+`decode_normalizes_duration_up_to_content_end_d5`; `octavius-app` lib
+280/280 (1 ignored); `octavius-vcs` lib 47/47; workspace `cargo check`
+clean (2 pre-existing unused-import warnings in untouched files);
+`octavius-playback` lib 247 passed / 1 ignored / 1 failed (below), 4
+skipped (below); playback integration targets 21/21
+(no-project-rerender, track-chain, project-compatibility, scene-parity,
+export-mp4-audio-validation, export-parity — bench harness not run);
+TS focused suites 106/106 (selector-parity, settings-system,
+clear-all-root-sequence, project-name-repair, export-workspace-contract,
+engine-store, integrated-four-panel-workflow, ripple-delete); TS
+typecheck clean.
+
+Deliberate expectation changes (superseded pre-Option-A semantics,
+flagged for review): Rust selector duration test (stored 10000 wins);
+playback scene duration/bridge expectations 3000→10000; Rust
+`SetPlayhead` clamp expectation 1000→5000; TS engine-store clamp tests
+(4) min-bound→effective-bound; octavius-app copy/paste now lands at
+5000/7000 (was 3000/5000) because the playhead parks in the stored tail
+— the most user-visible consequence. Fixture repairs (register lanes on
+the root sequence, as real projects do): playback `project_with_clip`,
+`project_with_audio_clip`, TS settings LOAD fixture.
+
+Pre-existing failures proven on clean baseline `58a3bf537` (detached
+worktree, removed after; values bit-identical with/without this change,
+not chased): `deterministic_batch_7_preview_and_export_acceptance`
+(compressor peak-diff assertion); scene GPU-policy trio
+(rendered 1080×1920 vs requested 64×36 in this environment);
+`stage_e_seek_to_destination_matches_continuous_playback_across_chains`
+(fft-filter seek diff 0.019479126 vs tol 1e-4).
+
+Compatibility: no schema change; no VCS snapshot-byte changes (merge
+tests green; normalization at file decode / TS load only); undo/redo
+preserved (growth happens inside `reduce`, so history snapshots carry
+it); save/load round-trips the raised value; legacy files with
+stored < contentEnd are raised on load, stored ≥ contentEnd preserved
+verbatim. Export wire duration may differ from the raw stored field for
+legacy projects — intended (effective is the wire value).
+
+Behavioral consequences for reviewer attention: (1) playhead may park
+beyond the last clip up to the stored tail, and paste-at-playhead
+follows it; (2) a fresh project (stored 10000) with short content
+exports at effective length — this matches the prior TS stored-based
+wire and unifies the Rust audio-export natural-first outlier; (3) the
+stored tail after deleting tail clips persists by design (grow-only).
+
+Isolation after all runs: UAT project SHA-256 `8814C4F0…FDD0CA5`
+unchanged; real shared preview-cache index `2329071A…E86CCDCA`
+(577,996 B, mtime 2026-12-12 23:33:51) unchanged. The app was never
+launched in this phase — desktop verification NOT performed. Required
+before release qualification (diag build): trim/delete beyond stored
+keeps tail length; empty project preserves 10000; export duration
+(ffprobe) equals effective; save/load preserves the raised duration;
+playhead park + paste inside the stored tail.
+
+Next: STOP for D5 review. D9 (PAR, Decision A approved) not started —
+requires separate authorization after D5 review.
