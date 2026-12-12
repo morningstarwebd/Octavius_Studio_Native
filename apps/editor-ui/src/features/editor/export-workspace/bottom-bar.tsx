@@ -11,9 +11,9 @@ import type { WorkspaceController } from "./use-export-workspace";
 
 export function BottomBar({ controller }: { controller: WorkspaceController }) {
   const estimate = estimateSize(controller.config, controller.source.durationMs ?? 0);
-  const activeJobs = controller.jobs.filter(
-    (job) => job.status === "Queued" || job.status === "Running",
-  ).length;
+  const activeJobs =
+    controller.jobs.filter((job) => job.status === "Queued" || job.status === "Running").length +
+    controller.queuedJobs.length;
 
   return (
     <footer className="flex h-[104px] shrink-0 items-center border-t border-[#2A2A32] bg-[#101014] px-6">
@@ -32,7 +32,7 @@ export function BottomBar({ controller }: { controller: WorkspaceController }) {
       <div className="ml-auto flex shrink-0 items-center gap-3">
         <button
           type="button"
-          title={controller.native ? "Start export and open the queue" : "Export requires the native desktop shell."}
+          title={controller.native ? "Add current settings to the render queue (does not start rendering)" : "Export requires the native desktop shell."}
           disabled={controller.busy}
           className="flex h-[42px] w-[132px] items-center justify-center gap-2 rounded-[4px] border border-[#3A3A44] bg-[#1A1A20] text-[13px] font-medium text-[#DAD9E1] hover:bg-[#24242C] disabled:opacity-50"
           onClick={() => void controller.start("queue")}

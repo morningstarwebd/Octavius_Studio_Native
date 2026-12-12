@@ -42,6 +42,11 @@ import {
   startArgsFromConfig,
   startExport,
 } from "../src/features/editor/export-workspace/export-client";
+import {
+  dequeueJob,
+  enqueueJob,
+  type QueuedJob,
+} from "../src/features/editor/export-workspace/job-tracking";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "../src/features/editor");
@@ -292,4 +297,90 @@ test("wire literals stay visible for the bridge gate", () => {
   assert.match(page, /PreviewPanel/);
   assert.match(page, /SettingsPanel/);
   assert.match(page, /BottomBar/);
+});
+
+// ── Phase 3 / Issue #11: deferred queue + buffer gating ─────────────────────
+
+test("local queue helpers append and remove without mutating the source list", () => {
+  const config = coerceConfig(defaultConfig());
+  const first: QueuedJob = { id: "local-1", name: "MP4 · H264 1920×1080", config, queuedAt: 1 };
+  const second: QueuedJob = { id: "local-2", name: "MP4 · H264 1920×1080", config, queuedAt: 2 };
+  const empty: QueuedJob[] = [];
+  const one = enqueueJob(empty, first);
+  const two = enqueueJob(one, second);
+  assert.deepEqual(empty, []);
+  assert.deepEqual(one, [first]);
+  assert.deepEqual(two, [first, second]);
+  assert.deepEqual(dequeueJob(two, "local-1"), [second]);
+  assert.deepEqual(dequeueJob(two, "missing"), [first, second]);
+  assert.deepEqual(two, [first, second]);
+});
+
+test("coerceConfig drops bufferSizeKb for native-h264 but keeps it for ffmpeg", () => {
+  const base = defaultConfig();
+  const raw = (backend: string) => ({
+    ...base,
+    video: { ...base.video, backend, rateControl: "vbr", bufferSizeKb: 12345 },
+  });
+  const native = coerceConfig(raw("native-h264"));
+  assert.equal(native.video.backend, "native-h264");
+  assert.equal("bufferSizeKb" in native.video, false);
+  assert.equal(native.video.bufferSizeKb, undefined);
+
+  const ffmpeg = coerceConfig(raw("ffmpeg"));
+  assert.equal(ffmpeg.video.backend, "ffmpeg");
+  assert.equal(ffmpeg.video.bufferSizeKb, 12345);
+});
+
+test("Queue defers rendering; Start is the only path from a queued entry to launch", () => {
+  const workspace = readFileSync(
+    join(HERE, "../src/features/editor/export-workspace/use-export-workspace.ts"),
+    "utf8",
+  );
+  const queueBranch = workspace.slice(
+    workspace.indexOf('if (kind === "queue")'),
+    workspace.indexOf("await launchExport(chosen, false)"),
+  );
+  assert.ok(queueBranch.length > 0, "queue branch must exist before the immediate export launch");
+  assert.match(queueBranch, /enqueueJob\(previous, entry\)/);
+  assert.match(queueBranch, /setQueueOpen\(true\)/);
+  assert.doesNotMatch(queueBranch, /launchExport|startExport/);
+
+  const startQueued = workspace.slice(
+    workspace.indexOf("const startQueued"),
+    workspace.indexOf("const removeQueued"),
+  );
+  assert.ok(startQueued.length > 0);
+  assert.ok(
+    startQueued.indexOf("dequeueJob(previous, id)") < startQueued.indexOf("launchExport("),
+    "a queued entry must be dequeued before it is launched",
+  );
+  assert.match(startQueued, /coerceConfig\(entry\.config, capabilities\)/);
+});
+
+test("queue panel, bottom bar and video panel expose the deferred/unsupported states", () => {
+  const panel = readFileSync(
+    join(HERE, "../src/features/editor/export-workspace/queue-panel.tsx"),
+    "utf8",
+  );
+  assert.match(panel, /controller\.startQueued\(queued\.id\)/);
+  assert.match(panel, /controller\.removeQueued\(queued\.id\)/);
+  assert.match(panel, /Waiting — press Start to render/);
+  assert.match(panel, /controller\.queuedJobs\.length/);
+
+  const bar = readFileSync(
+    join(HERE, "../src/features/editor/export-workspace/bottom-bar.tsx"),
+    "utf8",
+  );
+  assert.match(bar, /does not start rendering/);
+  assert.match(bar, /controller\.queuedJobs\.length/);
+  assert.doesNotMatch(bar, /Start export and open the queue/);
+
+  const video = readFileSync(
+    join(HERE, "../src/features/editor/export-workspace/video-panel.tsx"),
+    "utf8",
+  );
+  assert.match(video, /v\.backend === "native-h264"/);
+  assert.match(video, /UnsupportedRow label="Buffer Size"/);
+  assert.match(video, /Not supported by the native H\.264 encoder\./);
 });
