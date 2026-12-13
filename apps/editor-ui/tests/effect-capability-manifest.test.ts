@@ -237,7 +237,7 @@ test("an unsupported kind resolves to an explicit unsupported result", () => {
 });
 
 test("a supported kind resolves to a native path, never to a fallback", () => {
-  const lumetri = resolveEffectCapability("lumetri-color");
+  const lumetri = resolveEffectCapability("ocx-color-grade");
   assert.equal(lumetri.supported, true);
   assert.ok(
     lumetri.path === "native-cpu" || lumetri.path === "native-gpu",
