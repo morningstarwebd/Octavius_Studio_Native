@@ -188,7 +188,7 @@ export function selectMarkerTimes(p: Project): number[] {
  * Select the Lumetri params from a specific clip's effect list
  */
 export function selectLumetriParams(clip: Clip): LumetriColorParams | null {
-  const lumetriEffect = clip.appliedEffects?.find((e) => e.kind === "lumetri-color");
+  const lumetriEffect = clip.appliedEffects?.find((e) => e.kind === "ocx-color-grade");
   if (!lumetriEffect) return null;
 
   const params = lumetriEffect.params as unknown as LumetriColorParams;
@@ -216,7 +216,7 @@ export function selectLumetriModule<K extends keyof LumetriColorParams>(
  * Check if a clip has the Lumetri color effect applied
  */
 export function selectHasLumetriEffect(clip: Clip): boolean {
-  return clip.appliedEffects?.some((e) => e.kind === "lumetri-color") ?? false;
+  return clip.appliedEffects?.some((e) => e.kind === "ocx-color-grade") ?? false;
 }
 
 
