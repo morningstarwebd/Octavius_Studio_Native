@@ -284,12 +284,14 @@ pub(crate) fn composite_blend(
         return (0.0, 0.0, 0.0, 0.0);
     }
 
-    if mode == BlendMode::Normal {
-        let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-        let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-        let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-        return (out_r, out_g, out_b, out_a);
-    }
+    // F-03 contract: Normal blends in LINEAR light, exactly like every
+    // other mode below and like the GPU fs_composite shader (Rgba8UnormSrgb
+    // textures auto-decode on sample and re-encode on write). The previous
+    // gamma-space Normal special case made semi-transparent Normal layers
+    // render differently on CPU (e.g. 50% red over blue = 0.50 encoded)
+    // than on GPU/the non-Normal CPU modes (0.7354 encoded). Normal now
+    // falls through: blend_channel(Normal) = src, so the generic W3C
+    // formula below reduces to linear source-over.
 
     // For non-Normal modes: convert sRGBâ†’linear, blend in linear, convert back.
     // This matches the GPU shader which receives linear values from Rgba8UnormSrgb sampling.

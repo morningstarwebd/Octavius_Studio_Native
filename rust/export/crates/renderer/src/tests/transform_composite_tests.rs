@@ -313,6 +313,112 @@ fn f02_anchor_corner_pivot_rotate90() {
     );
 }
 
+// ── F-03 regression: Normal blending colour space ──────────────────────
+// Contract (GPU fs_composite, gpu/shaders/composite.rs:157-185; pinned by
+// gpu executor_test compositing.rs "50% white over blue" ~= 188):
+// ALL blend modes composite in LINEAR light. Textures are Rgba8UnormSrgb,
+// so sampling auto-decodes to linear and writes re-encode. The CPU
+// composite_blend previously special-cased Normal in gamma space, so a
+// 50% red over blue gave (128,0,128) on CPU vs (~188,0,~188) on GPU.
+// Linear reference (Python): srgb_to_linear(1)=1; over(...)=0.5 linear;
+// linear_to_srgb(0.5)=0.73536 -> byte 188.
+
+#[test]
+fn f03_normal_blend_red_over_blue_is_linear() {
+    let (r, g, b, a) = composite_blend(
+        0.0, 0.0, 1.0, 1.0, // dst blue opaque (encoded)
+        1.0, 0.0, 0.0, 0.5, // src red alpha 0.5 (encoded)
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((r - 0.7354).abs() < 0.002, "R linear-over encoded: got {r}");
+    assert!(g.abs() < 0.002, "G: got {g}");
+    assert!((b - 0.7354).abs() < 0.002, "B linear-over encoded: got {b}");
+    assert!((a - 1.0).abs() < 1e-9, "A: got {a}");
+}
+
+#[test]
+fn f03_normal_blend_white_over_blue_matches_gpu_test() {
+    // CPU twin of the GPU executor test expectation (~188,~188,255).
+    let (r, g, b, a) = composite_blend(
+        0.0, 0.0, 1.0, 1.0,
+        1.0, 1.0, 1.0, 0.5,
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((r - 0.7354).abs() < 0.002, "R: got {r}");
+    assert!((g - 0.7354).abs() < 0.002, "G: got {g}");
+    assert!((b - 1.0).abs() < 0.002, "B: got {b}");
+    assert!((a - 1.0).abs() < 1e-9, "A: got {a}");
+}
+
+#[test]
+fn f03_normal_blend_opaque_and_transparent_identities() {
+    // Opaque source wins exactly (both spaces agree at alpha=1).
+    let (r, g, b, _a) = composite_blend(
+        0.2, 0.4, 0.6, 1.0,
+        0.9, 0.1, 0.3, 1.0,
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((r - 0.9).abs() < 0.002 && (g - 0.1).abs() < 0.002 && (b - 0.3).abs() < 0.002,
+        "opaque src must win: got ({r},{g},{b})");
+    // Transparent source leaves dst untouched.
+    let (r, g, b, a) = composite_blend(
+        0.2, 0.4, 0.6, 0.8,
+        0.9, 0.1, 0.3, 0.0,
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((r - 0.2).abs() < 0.002 && (g - 0.4).abs() < 0.002 && (b - 0.6).abs() < 0.002 && (a - 0.8).abs() < 1e-9,
+        "transparent src must keep dst: got ({r},{g},{b},{a})");
+    // Semi-transparent over semi-transparent (reference computed in linear):
+    // dst blue a=0.5, src red a=0.5 -> out_a=0.75,
+    // lin_r=(1*0.5)/0.75=0.667 -> enc 0.836; lin_b=(1*0.5*0.5)/0.75=0.333 -> enc 0.612.
+    let (r, g, b, a) = composite_blend(
+        0.0, 0.0, 1.0, 0.5,
+        1.0, 0.0, 0.0, 0.5,
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((a - 0.75).abs() < 1e-9, "out_a: got {a}");
+    assert!((r - 0.836).abs() < 0.003, "R semi/semi: got {r}");
+    assert!(g.abs() < 0.002, "G semi/semi: got {g}");
+    assert!((b - 0.612).abs() < 0.003, "B semi/semi: got {b}");
+}
+
+#[test]
+fn f03_composite_clip_semi_red_over_blue_pixel_is_linear() {
+    // Pixel-level: media composite_clip (Normal) of a 50%-opacity opaque
+    // red source over an opaque blue canvas must paint ~(188,0,188),
+    // matching the GPU composite shader — not gamma (128,0,128).
+    let renderer = TimelineRenderer::new(16, 16);
+    let src = solid_src(8, 8, [255, 0, 0, 255]);
+    let mut canvas = vec![0u8; 16 * 16 * 4];
+    for px in canvas.chunks_exact_mut(4) {
+        px.copy_from_slice(&[0, 0, 255, 255]);
+    }
+    let mut clip = video_clip_for_test(4.0, 4.0, 1.0, 0.0, 0.5, 0.5);
+    clip.compositing.opacity = 0.5;
+    renderer
+        .composite_clip(
+            &mut canvas,
+            &src,
+            8,
+            8,
+            &clip,
+            0,
+            false,
+            &mut CompositeDetail::default(),
+        )
+        .unwrap();
+    let (r, g, b, a) = pixel_at(&canvas, 16, 6, 6);
+    assert!(
+        (r as i16 - 188).abs() <= 3 && (b as i16 - 188).abs() <= 3 && g <= 3 && a == 255,
+        "50% red over blue pixel must be ~(188,0,188,255), got ({r},{g},{b},{a})"
+    );
+}
+
 #[test]
 fn test_e2_transform_origin_fixed_point_noncenter_anchor() {
     // E2 transform-origin with a LEFT-edge anchor (anchor_x=0.0): the pivot

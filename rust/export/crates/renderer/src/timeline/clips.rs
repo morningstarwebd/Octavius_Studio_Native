@@ -643,10 +643,10 @@ impl TimelineRenderer {
                                         (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                                     let out_b =
                                         (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                                    canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                                    canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                                    canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                                    canvas[idx + 3] = (out_a * 255.0) as u8;
+                                    canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                    canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                    canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                    canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                                 }
                             }
                         } else if blend_mode == BlendMode::Normal {
@@ -661,10 +661,10 @@ impl TimelineRenderer {
                                 let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
                                 let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                                 let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 3] = (out_a * 255.0) as u8;
+                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                             }
                         } else {
                             let src_r = color[0] as f64 / 255.0;
@@ -685,10 +685,10 @@ impl TimelineRenderer {
                                 blend_mode,
                                 blend_param,
                             );
-                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 3] = (out_a * 255.0) as u8;
+                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                         }
                     }
                 }
@@ -768,10 +768,10 @@ impl TimelineRenderer {
                                 let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
                                 let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                                 let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 3] = (out_a * 255.0) as u8;
+                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                             }
                         }
                     } else if blend_mode == BlendMode::Normal {
@@ -780,10 +780,10 @@ impl TimelineRenderer {
                             let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
                             let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                             let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 3] = (out_a * 255.0) as u8;
+                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                         }
                     } else {
                         let (out_r, out_g, out_b, out_a) = composite_blend(
@@ -798,10 +798,10 @@ impl TimelineRenderer {
                             blend_mode,
                             blend_param,
                         );
-                        canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[idx + 3] = (out_a * 255.0) as u8;
+                        canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                     }
                 }
             }
@@ -932,10 +932,10 @@ impl TimelineRenderer {
                                         (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                                     let out_b =
                                         (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                                    canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                                    canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                                    canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                                    canvas[idx + 3] = (out_a * 255.0) as u8;
+                                    canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                    canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                    canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                    canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                                 }
                             }
                         } else if blend_mode == BlendMode::Normal {
@@ -944,10 +944,10 @@ impl TimelineRenderer {
                                 let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
                                 let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                                 let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 3] = (out_a * 255.0) as u8;
+                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                             }
                         } else {
                             let (out_r, out_g, out_b, out_a) = composite_blend(
@@ -962,10 +962,10 @@ impl TimelineRenderer {
                                 blend_mode,
                                 blend_param,
                             );
-                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 3] = (out_a * 255.0) as u8;
+                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                         }
                     }
                 }
@@ -1029,10 +1029,10 @@ impl TimelineRenderer {
                                 let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
                                 let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                                 let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[idx + 3] = (out_a * 255.0) as u8;
+                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                                canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                             }
                         }
                     } else if blend_mode == BlendMode::Normal {
@@ -1047,10 +1047,10 @@ impl TimelineRenderer {
                             let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
                             let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                             let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                            canvas[idx + 3] = (out_a * 255.0) as u8;
+                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                         }
                     } else {
                         let src_r = color[0] as f64 / 255.0;
@@ -1071,10 +1071,10 @@ impl TimelineRenderer {
                             blend_mode,
                             blend_param,
                         );
-                        canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[idx + 3] = (out_a * 255.0) as u8;
+                        canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                     }
                 }
             }
@@ -1137,10 +1137,10 @@ impl TimelineRenderer {
                         let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
                         let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                         let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                        canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[i + 3] = (out_a * 255.0) as u8;
+                        canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[i + 3] = (out_a * 255.0 + 0.5) as u8;
                     }
                 } else if blend_mode == BlendMode::Normal {
                     let out_a = src_a + dst_a * (1.0 - src_a);
@@ -1148,10 +1148,10 @@ impl TimelineRenderer {
                         let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
                         let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                         let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                        canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[i + 3] = (out_a * 255.0) as u8;
+                        canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[i + 3] = (out_a * 255.0 + 0.5) as u8;
                     }
                 } else {
                     let (out_r, out_g, out_b, out_a) = composite_blend(
@@ -1166,10 +1166,10 @@ impl TimelineRenderer {
                         blend_mode,
                         blend_param,
                     );
-                    canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                    canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                    canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                    canvas[i + 3] = (out_a * 255.0) as u8;
+                    canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    canvas[i + 3] = (out_a * 255.0 + 0.5) as u8;
                 }
             }
         }
