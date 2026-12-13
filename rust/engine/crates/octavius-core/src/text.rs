@@ -201,7 +201,7 @@ pub fn make_caption_clip(
 ) -> Clip {
     let template = caption_templates::get_template(caption_templates::default_template_id());
     let mut details = caption_templates::template_details_patch(
-        template["id"].as_str().unwrap_or("clean-motion"),
+        template["id"].as_str().unwrap_or("ocx-cap-alabaster-fade"),
         text,
     );
     let obj = details.as_object_mut().unwrap();
@@ -401,10 +401,10 @@ mod tests {
 
     #[test]
     fn caption_template_patch_is_generated_source_exact() {
-        let d = apply_caption_template_details("kalakar", "hello");
+        let d = apply_caption_template_details("ocx-cap-regal-lime", "hello");
         assert_eq!(d["fontFamily"], "Bebas Neue");
         assert_eq!(d["effects"]["glow"]["radius"], 10);
         assert_eq!(d["animation"]["entry"], "slideUpImpact");
-        assert_eq!(d["appliedTemplateId"], "kalakar");
+        assert_eq!(d["appliedTemplateId"], "ocx-cap-regal-lime");
     }
 }
