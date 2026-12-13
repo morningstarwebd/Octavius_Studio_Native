@@ -21,11 +21,11 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
 |---|---|---|---|
 | D5-CORE | C | Duration semantics (Option A grow-only/effective) | SOURCE-LEVEL COMPLETE, desktop pending (partial) |
 | D5-EXP | C | Export window clamps to natural end, not effective duration | SOURCE-LEVEL COMPLETE (`c5c67236a`), desktop pending |
-| D3-ROUTE | A | Sequence/Project Settings menu routing split-brain | ROOT CAUSE CONFIRMED |
+| D3-ROUTE | A | Sequence/Project Settings menu routing split-brain | SOURCE-LEVEL COMPLETE (`bb2a2aed7`), desktop pending |
 | NAV-01 | B | Save a Copy repoints the current project path | ROOT CAUSE CONFIRMED |
 | NAV-02 | A | Previous/Next Marker shortcut labels do not match bindings | ROOT CAUSE CONFIRMED |
 | NAV-03 | A | File Properties entry (adopted notice) | INVESTIGATED — works as designed |
-| NAV-04 | A | Edit>Preferences two different dialogs (base submenu vs adopted item) | ROOT CAUSE CONFIRMED (with D3-ROUTE) |
+| NAV-04 | A | Edit>Preferences two different dialogs (base submenu vs adopted item) | SOURCE-LEVEL COMPLETE (`bb2a2aed7`, with D3-ROUTE), desktop pending |
 | TRK-DETECT | A | Audio-only track-height fallback mismatch in hit-testing | ROOT CAUSE CONFIRMED |
 | TRK-PAIR | A | `pairedTrackId` dangles after track removal | ROOT CAUSE CONFIRMED |
 | COLOR-DUP | A | Duplicate Color Workspace card (user-reported) | INVESTIGATED — BLOCKED on desktop evidence |
@@ -172,6 +172,25 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
   resolve to the same dialog kind; no legacy `setCanvas`+`setFps` pair
   remains on settings paths); existing `menu-adoption*.test.ts` suites.
 - Risk: low. Writers unchanged (canonical joint command already tested).
+- Implemented in `bb2a2aed7` (7 files, +55/−134) per reviewer safeguard A
+  (semantics established first, no blind repointing): Preferences is
+  application-wide (canonical dialog docstring: "never reads or writes
+  project/sequence state"), so adopted `edit.preferences` now calls the
+  canonical opener; adopted `sequence.settings` calls the canonical
+  Sequence Settings opener; adopted legacy "Project Settings" row removed
+  (its combined name+canvas+fps editing has no distinct purpose — canvas/
+  fps belong to Sequence Settings, name to canonical Project Settings…,
+  which remains the sole File-menu Project Settings entry). Legacy
+  adoption settings/preferences dialogs deleted; New Project dialog
+  (atomic post-P0 writers) retained. Tests: 2 new routing contracts in
+  `menu-adoption.test.ts`; `project-name-repair` whitespace guard
+  retargeted to the canonical dialog (Radix portal cannot SSR-render, so
+  the guard is pinned at source level). Suites: menu-adoption +
+  surfaces + project-name-repair + settings-system **56/56**; typecheck
+  clean. One false start: the retargeted render test produced empty SSR
+  markup (portal), replaced by the source-level guard pin — recorded here
+  for honesty. Status: SOURCE-LEVEL COMPLETE / DESKTOP QUALIFICATION
+  PENDING.
 
 ### NAV-01 — Save a Copy repoints the current path
 
