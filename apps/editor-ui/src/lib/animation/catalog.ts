@@ -60,6 +60,7 @@ export type AnimationSpec = CaptionSpec | ClipSpec | PanelSpec | TransitionSpec 
 export const CAPTION_ENTRY_KEYS: readonly string[] = [
   "none", "fadeIn", "slideUp", "scalePop", "bounce", "pulseGlow",
   "wordReveal", "karaoke", "typeIn", "slideUpImpact", "staggeredLineReveal",
+  "softFocus",
 ];
 
 /** Clip/gallery animations — values mirror animation-gallery-panel/part_01.ANIMATIONS. */
