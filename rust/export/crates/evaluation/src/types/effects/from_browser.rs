@@ -79,7 +79,7 @@ impl EffectParams {
                 p.extract_softness = get("softness", 0.0) as f32;
                 p.extract_invert = get("invert", 0.0) > 0.5;
             }
-            "lumetri-color" => {
+            "ocx-color-grade" => {
                 // Flat keys are filled by evaluate_effect's nested extraction
                 // (LumetriColorPanel deep-merges nested objects). Saturation
                 // arrives already normalized to factor space (1.0 = identity).
@@ -767,7 +767,7 @@ impl EffectParams {
                 p.linear_wipe_angle_deg = get("angle", 90.0) as f32;
                 p.linear_wipe_feather_px = get("feather", 0.0).max(0.0) as f32;
             }
-            // ── CSS-FX family: distort + FilmImpact looks ──
+            // ── CSS-FX family: distort + Octavius looks ──
             // Each arm reproduces the exact buildFilter math from
             // video-effects.ts (the preview's rendering contract).
             "lens-distortion" => {
@@ -1135,23 +1135,23 @@ impl EffectParams {
                     g("lowerLeftY", 100.0),
                 ];
             }
-            "fi-alpha-fx" => {
+            "ocx-fx-alpha-regal" => {
                 p.fx_opacity = (get("alpha", 100.0) / 100.0).clamp(0.0, 1.0) as f32;
             }
-            "fi-blur-fx" => {
+            "ocx-fx-velvet-blur" => {
                 p.blur_radius = (get("amount", 0.0) * 0.3) as f32;
             }
-            "fi-vignette-fx" => {
+            "ocx-fx-noir-vignette" => {
                 p.fx_vignette_amount = (get("amount", 50.0) / 100.0).clamp(0.0, 1.0) as f32;
                 p.fx_vignette_mid = (get("midpoint", 50.0) / 100.0).clamp(0.0, 1.0) as f32;
             }
-            "fi-mosaic-fx" => {
+            "ocx-fx-marble-mosaic" => {
                 p.fx_mosaic_block = get("blockWidth", 20.0).max(1.0) as f32;
             }
-            "fi-rounded-crop-fx" => {
+            "ocx-fx-arched-crop" => {
                 p.fx_corner_radius_pct = get("radius", 0.0) as f32;
             }
-            "fi-stroke-fx" => {
+            "ocx-fx-gilded-stroke" => {
                 p.fx_ring_size_px = get("size", 4.0).max(0.0) as f32;
                 // CSS element opacity multiplies content AND outline together.
                 p.fx_opacity = (get("opacity", 100.0) / 100.0).clamp(0.0, 1.0) as f32;
@@ -1165,28 +1165,28 @@ impl EffectParams {
             // drop-shadow/boxShadow parts render BEHIND the opaque full-frame
             // media, so they are invisible in the preview too; only the alpha
             // component is visible and exported.
-            "fi-long-shadow-fx" => {}
-            "fi-echo-glow-fx" => {}
-            "fi-edge-glow-fx" => {
+            "ocx-fx-regal-shadow" => {}
+            "ocx-fx-echo-halo" => {}
+            "ocx-fx-halo-edge" => {
                 p.fx_opacity =
                     (0.5 + get("glowIntensity", 50.0) / 100.0 * 0.5).clamp(0.0, 1.0) as f32;
             }
-            "fi-rgb-split-fx" => {
+            "ocx-fx-prism-split" => {
                 let amt = get("amount", 0.0);
                 p.blur_radius = (amt * 0.05) as f32;
                 p.saturation = (1.0 + amt * 0.02) as f32;
             }
-            "fi-bokeh-blur-fx" => {
+            "ocx-fx-bokeh-velvet" => {
                 p.blur_radius = (get("amount", 0.0) * 0.2) as f32;
                 p.brightness = (1.0 + get("highlightBoost", 0.0) / 100.0 * 0.3) as f32;
             }
-            "fi-focus-blur-fx" => {
+            "ocx-fx-velvet-focus" => {
                 p.blur_radius = (get("amount", 0.0) * 0.1) as f32;
             }
-            "fi-glint-fx" => {
+            "ocx-fx-diamond-glint" => {
                 p.brightness = 1.1;
             }
-            "fi-light-leaks-fx" => {
+            "ocx-fx-aurora-leaks" => {
                 let intensity = get("intensity", 50.0) / 100.0;
                 let warmth = get("warmth", 0.0);
                 let hue = if warmth > 0.0 { -20.0 } else { 180.0 };
@@ -1194,18 +1194,18 @@ impl EffectParams {
                 p.hue_rotate_deg = (hue * (warmth.abs() / 100.0)) as f32;
                 p.saturation = (1.0 + intensity * 0.5) as f32;
             }
-            "fi-volumetric-rays-fx" => {
+            "ocx-fx-celestial-rays" => {
                 let intensity = get("intensity", 50.0) / 100.0;
                 p.brightness = (1.0 + intensity * 0.4) as f32;
                 p.blur_radius = intensity as f32;
             }
-            "fi-wonder-glow-fx" => {
+            "ocx-fx-stardust-glow" => {
                 let amt = get("glowAmount", 50.0) / 100.0;
                 let r = get("glowRadius", 15.0);
                 p.blur_radius = (r * 0.2) as f32;
                 p.brightness = (1.0 + amt * 0.3) as f32;
             }
-            "fi-camera-shake-fx" => {
+            "ocx-fx-tempest-shake" => {
                 let intensity = get("intensity", 10.0);
                 p.fx_translate = [(intensity * 0.05) as f32, (intensity * 0.03) as f32];
             }
