@@ -1,6 +1,6 @@
 //! Task 5.2 verification: Core Slice Adapters (Project, Sequence, Track, Clip) (§B).
 
-use octavius_core::model::{create_empty_project, Clip, ClipType, Sequence, SequenceTimebase, TimeRange, Track, TrackGroup, TrackType, Transform};
+use octavius_core::model::{create_empty_project, Clip, ClipType, PixelAspect, Sequence, SequenceTimebase, TimeRange, Track, TrackGroup, TrackType, Transform};
 use octavius_vcs::adapter::*;
 use serde_json::json;
 use std::sync::Arc;
@@ -72,6 +72,56 @@ fn test_sequence_adapter_and_rational_timebase() {
     let violations = adapter.validate(&p).unwrap();
     assert_eq!(violations.len(), 1);
     assert_eq!(violations[0].code, "ZERO_TIMEBASE");
+}
+
+#[test]
+fn test_sequence_adapter_pixel_aspect_round_trip_d9() {
+    let adapter = SequenceAdapter::new();
+    let mut p = create_empty_project("My Project");
+    p.sequences.clear();
+    p.sequences.insert("seq_1".to_string(), Sequence {
+        id: "seq_1".to_string(), name: "Main Sequence".to_string(),
+        duration: 5000.0, fps: 29.97, canvas: Default::default(),
+        track_ids: vec!["trk_v1".to_string()], background: Default::default(),
+        timebase: Some(SequenceTimebase { num: 30000, den: 1001 }),
+        pixel_aspect: Some(PixelAspect { num: 8, den: 9 }),
+    });
+
+    // Read carries PAR into the payload.
+    let state = adapter.read(&p).unwrap();
+    let seq_obj = &state.payload["sequences"]["seq_1"];
+    assert_eq!(seq_obj["pixel_aspect"]["num"], 8);
+    assert_eq!(seq_obj["pixel_aspect"]["den"], 9);
+    assert!(adapter.validate(&p).unwrap().is_empty());
+
+    // Write applies the payload PAR over a divergent candidate value.
+    let mut candidate = p.clone();
+    candidate.sequences.get_mut("seq_1").unwrap().pixel_aspect =
+        Some(PixelAspect { num: 1, den: 1 });
+    adapter.write(&mut candidate, &state).unwrap();
+    assert_eq!(
+        candidate.sequences["seq_1"].pixel_aspect,
+        Some(PixelAspect { num: 8, den: 9 })
+    );
+
+    // Pre-D9 payload without the key leaves the candidate PAR untouched.
+    let mut legacy = state.clone();
+    legacy.payload["sequences"]["seq_1"]
+        .as_object_mut()
+        .unwrap()
+        .remove("pixel_aspect");
+    candidate.sequences.get_mut("seq_1").unwrap().pixel_aspect =
+        Some(PixelAspect { num: 4, den: 3 });
+    adapter.write(&mut candidate, &legacy).unwrap();
+    assert_eq!(
+        candidate.sequences["seq_1"].pixel_aspect,
+        Some(PixelAspect { num: 4, den: 3 })
+    );
+
+    // Zero-denominator PAR is a fatal publication violation.
+    p.sequences.get_mut("seq_1").unwrap().pixel_aspect = Some(PixelAspect { num: 8, den: 0 });
+    let violations = adapter.validate(&p).unwrap();
+    assert!(violations.iter().any(|v| v.code == "ZERO_PIXEL_ASPECT"));
 }
 
 #[test]

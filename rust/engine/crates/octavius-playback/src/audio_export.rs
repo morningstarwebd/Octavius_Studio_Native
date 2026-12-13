@@ -265,6 +265,15 @@ pub fn project_to_audio_snapshot(project: &Project) -> ExportSnapshot {
         keyframes_by_clip: keyframes,
         fonts,
         master_volume: project.master_volume,
+        // D9: carry the sequence pixel aspect so downstream consumers
+        // (muxer SAR, connector) see the same PAR the editor holds.
+        pixel_aspect: project
+            .sequences
+            .get(&project.root_sequence_id)
+            .and_then(|s| s.pixel_aspect)
+            .and_then(|pa| {
+                ner_protocol::snapshot::PixelAspect::new(pa.num, pa.den)
+            }),
         global_grading: GlobalGrading {
             enabled: project.global_grading.enabled,
             params,

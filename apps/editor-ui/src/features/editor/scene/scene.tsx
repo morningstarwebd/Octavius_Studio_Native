@@ -17,7 +17,7 @@ import {
 	useState,
 } from "react";
 import { useEngineSelector } from "../engine/engine-provider";
-import { selectCanvasSize, selectClipCount } from "../engine/selectors";
+import { selectCanvasSize, selectClipCount, selectPixelAspect } from "../engine/selectors";
 import useZoom from "../hooks/use-zoom";
 import type { DisplayMode } from "../player/preview-geometry";
 import {
@@ -71,6 +71,7 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 
 	// All project dimensions from engine
 	const canvasSize = useEngineSelector(selectCanvasSize);
+	const pixelAspect = useEngineSelector(selectPixelAspect);
 	const engineClipCount = useEngineSelector(selectClipCount);
 
 	// Monitor-wide display mode — owned here, pushed to the native presenter
@@ -85,6 +86,7 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 		canvasSize,
 		displayMode,
 		(next) => setDisplayMode(next),
+		pixelAspect,
 	);
 
 	useImperativeHandle(ref, () => ({ recalculateZoom }));
@@ -157,6 +159,8 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 						<NativePreviewSurface
 							canvasWidth={canvasSize.width}
 							canvasHeight={canvasSize.height}
+							pixelAspectNum={pixelAspect.num}
+							pixelAspectDen={pixelAspect.den}
 							zoom={zoom}
 							displayMode={displayMode}
 						/>

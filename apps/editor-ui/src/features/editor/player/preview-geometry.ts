@@ -63,17 +63,26 @@ export interface ViewportTransform {
 	uvOffset: [number, number];
 }
 
+/**
+ * Resolve display settings + sequence geometry, carrying the sequence's
+ * real pixel aspect (D9). Invalid components degrade to square (1:1) —
+ * the historical behaviour — so legacy callers keep working unchanged.
+ */
 export function squarePixels(
 	settings: DisplaySettings,
 	sequenceWidth: number,
 	sequenceHeight: number,
+	pixelAspectNum = 1,
+	pixelAspectDen = 1,
 ): ResolvedDisplay {
+	const valid =
+		Number.isFinite(pixelAspectNum) && Number.isFinite(pixelAspectDen) && pixelAspectNum > 0 && pixelAspectDen > 0;
 	return {
 		settings,
 		sequenceWidth,
 		sequenceHeight,
-		pixelAspectNum: 1,
-		pixelAspectDen: 1,
+		pixelAspectNum: valid ? pixelAspectNum : 1,
+		pixelAspectDen: valid ? pixelAspectDen : 1,
 	};
 }
 
@@ -183,8 +192,14 @@ export function displayModeZoom(
 	seqW: number,
 	seqH: number,
 	dpr: number,
+	pixelAspectNum = 1,
+	pixelAspectDen = 1,
 ): number {
-	const effW = Math.max(1, seqW);
+	const par =
+		Number.isFinite(pixelAspectNum) && Number.isFinite(pixelAspectDen) && pixelAspectNum > 0 && pixelAspectDen > 0
+			? pixelAspectNum / pixelAspectDen
+			: 1;
+	const effW = Math.max(1, seqW) * par;
 	const effH = Math.max(1, seqH);
 	const w = Math.max(1, viewportW);
 	const h = Math.max(1, viewportH);

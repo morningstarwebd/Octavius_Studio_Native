@@ -343,6 +343,20 @@ test("export snapshot snaps fps-only NTSC rates to exact rationals (D7)", async 
   assert.equal(snap.fpsDen, 1_001);
 });
 
+test("D9: export snapshot carries canonical pixel aspect; absent/invalid stays absent", async () => {
+  const { createExportSnapshot } = await import("../src/features/editor/render/export/snapshot");
+  const project = createEmptyProject();
+  const seq = project.sequences[project.rootSequenceId];
+  // Factory seeds explicit square; the snapshot carries it canonicalized.
+  assert.deepEqual(createExportSnapshot(project).pixelAspect, { num: 1, den: 1 });
+  seq.pixelAspect = undefined;
+  assert.equal(createExportSnapshot(project).pixelAspect, undefined);
+  seq.pixelAspect = { num: 16, den: 18 };
+  assert.deepEqual(createExportSnapshot(project).pixelAspect, { num: 8, den: 9 });
+  seq.pixelAspect = { num: 0, den: 9 };
+  assert.equal(createExportSnapshot(project).pixelAspect, undefined);
+});
+
 test("D5: ADD_CLIP/TRIM_CLIP grow stored duration; DELETE_CLIP never shrinks it", () => {
   const base = createEmptyProject();
   const rootId = base.rootSequenceId;

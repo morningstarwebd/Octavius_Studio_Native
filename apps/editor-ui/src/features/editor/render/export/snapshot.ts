@@ -510,6 +510,14 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
     fpsDen,
     width,
     height,
+    // D9: carry the sequence pixel aspect (gcd-canonicalized). Absent =
+    // square; invalid components degrade to absent, never a bogus ratio.
+    pixelAspect: (() => {
+      const pa = rootSeq.pixelAspect;
+      if (!pa || !Number.isInteger(pa.num) || !Number.isInteger(pa.den) || pa.num <= 0 || pa.den <= 0) return undefined;
+      const g = gcd(pa.num, pa.den);
+      return { num: pa.num / g, den: pa.den / g };
+    })(),
     // Phase 4 D5: wire carries the effective duration (max of stored and
     // ceiled root-track content end), never the raw stored field alone.
     durationMs: (() => {

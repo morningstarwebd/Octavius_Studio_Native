@@ -196,6 +196,7 @@ pub(crate) fn snapshot(clips: Vec<ExportClip>) -> ExportSnapshot {
         fonts: vec![],
         global_grading: Default::default(),
         master_volume: 1.0,
+        pixel_aspect: None,
     }
 }
 

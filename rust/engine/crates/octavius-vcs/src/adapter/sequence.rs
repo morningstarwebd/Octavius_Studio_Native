@@ -61,6 +61,22 @@ pub static SEQUENCE_SCHEMA: &[PropertySchema] = &[
         support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
         transient: false, since_schema: 2,
     },
+    // D9 (Decision A): pixel aspect is sequence-owned temporal configuration,
+    // mirroring the timebase pair. `since_schema` is descriptive (media
+    // adapter precedent: nothing gates on it); old payloads without the key
+    // leave the candidate untouched on write.
+    PropertySchema {
+        path: "sequence.pixel_aspect.num", value_type: ValueType::Integer, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
+    },
+    PropertySchema {
+        path: "sequence.pixel_aspect.den", value_type: ValueType::Integer, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
+    },
 ];
 
 #[derive(Debug, Default, Clone)]
@@ -82,12 +98,17 @@ impl SubsystemAdapter for SequenceAdapter {
         let mut map = BTreeMap::new();
         for (seq_id, seq) in &p.sequences {
             let tb = seq.timebase.as_ref().map(|tb| json!({ "num": tb.num, "den": tb.den }));
+            let par = seq
+                .pixel_aspect
+                .as_ref()
+                .map(|pa| json!({ "num": pa.num, "den": pa.den }));
             map.insert(
                 seq_id.clone(),
                 json!({
                     "id": seq.id, "name": seq.name, "fps": seq.fps, "duration": seq.duration,
                     "track_ids": seq.track_ids, "canvas": { "width": seq.canvas.width, "height": seq.canvas.height },
                     "timebase": tb,
+                    "pixel_aspect": par,
                 }),
             );
         }
@@ -259,6 +280,24 @@ impl SubsystemAdapter for SequenceAdapter {
                     }
                 }
             });
+            // D9: same no-invent rule as timebase — a missing key leaves the
+            // candidate untouched; explicit null clears; partial/invalid
+            // components mean "no PAR in this payload".
+            let pixel_aspect: Option<Option<octavius_core::model::PixelAspect>> =
+                val.get("pixel_aspect").map(|pa| {
+                    if pa.is_null() {
+                        None
+                    } else {
+                        let num = pa.get("num").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+                        let den = pa.get("den").and_then(|v| v.as_u64()).and_then(|d| u32::try_from(d).ok());
+                        match (num, den) {
+                            (Some(num), Some(den)) => {
+                                Some(octavius_core::model::PixelAspect { num, den })
+                            }
+                            _ => None,
+                        }
+                    }
+                });
 
             match candidate.sequences.get_mut(id) {
                 Some(seq) => {
@@ -267,6 +306,7 @@ impl SubsystemAdapter for SequenceAdapter {
                     if let Some(v) = duration { seq.duration = v; }
                     if let Some(v) = track_ids { seq.track_ids = v; }
                     if let Some(v) = timebase { seq.timebase = v; }
+                    if let Some(v) = pixel_aspect { seq.pixel_aspect = v; }
                 }
                 None => {
                     // TS-parity defaults (createEmptyProject): vertical 1080x1920, color #000000.
@@ -278,7 +318,7 @@ impl SubsystemAdapter for SequenceAdapter {
                             track_ids: track_ids.unwrap_or_default(),
                             background: octavius_core::model::Background { bg_type: "color".to_string(), value: "#000000".to_string() },
                             timebase: timebase.flatten(),
-                            pixel_aspect: None,
+                            pixel_aspect: pixel_aspect.flatten(),
                         },
                     );
                 }
@@ -314,6 +354,16 @@ impl SubsystemAdapter for SequenceAdapter {
                         code: "ZERO_TIMEBASE".to_string(),
                         path: format!("sequence.{}.timebase", id),
                         message: format!("Sequence '{}' has invalid zero timebase {}/{}", id, tb.num, tb.den),
+                        severity: ViolationSeverity::Fatal,
+                    });
+                }
+            }
+            if let Some(pa) = &seq.pixel_aspect {
+                if pa.num == 0 || pa.den == 0 {
+                    violations.push(Violation {
+                        code: "ZERO_PIXEL_ASPECT".to_string(),
+                        path: format!("sequence.{}.pixel_aspect", id),
+                        message: format!("Sequence '{}' has invalid zero pixel aspect {}/{}", id, pa.num, pa.den),
                         severity: ViolationSeverity::Fatal,
                     });
                 }

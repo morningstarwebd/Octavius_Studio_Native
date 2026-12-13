@@ -473,6 +473,7 @@ mod tests {
                 params: std::collections::HashMap::new(),
             },
             master_volume: 1.0,
+            pixel_aspect: None,
         }
     }
 

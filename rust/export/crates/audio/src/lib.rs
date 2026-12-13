@@ -2898,6 +2898,7 @@ mod tests {
             keyframes_by_clip: Default::default(),
             fonts: vec![],
             master_volume: 1.0,
+            pixel_aspect: None,
             global_grading: Default::default(),
         }
     }

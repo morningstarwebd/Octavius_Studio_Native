@@ -31,6 +31,9 @@ export interface ViewportRefs {
 	customScale: number;
 	sequenceWidth: number;
 	sequenceHeight: number;
+	/** Sequence pixel aspect (D9); absent = square. */
+	pixelAspectNum?: number;
+	pixelAspectDen?: number;
 }
 
 /**
@@ -49,6 +52,8 @@ export function computeBlitUniforms(
 		{ mode: refs.mode, customScale: refs.customScale, panX: 0, panY: 0 },
 		refs.sequenceWidth,
 		refs.sequenceHeight,
+		refs.pixelAspectNum ?? 1,
+		refs.pixelAspectDen ?? 1,
 	);
 	const viewport = computeDestination(vw, vh, resolved);
 	return new Float32Array([

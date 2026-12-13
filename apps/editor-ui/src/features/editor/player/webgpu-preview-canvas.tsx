@@ -110,6 +110,9 @@ export interface WebGPUPreviewCanvasProps {
 	/** Sequence width/height (the monitor's composition space). */
 	sequenceWidth: number;
 	sequenceHeight: number;
+	/** Sequence pixel aspect (D9); absent = square. */
+	pixelAspectNum?: number;
+	pixelAspectDen?: number;
 	/** Active display mode; the letterbox math is shared with Rust. */
 	displayMode: DisplayMode;
 	/** Custom-mode zoom applied when mode === "custom". */
@@ -185,6 +188,8 @@ function parseFrame(message: unknown): ParsedFrame | null {
 const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 	sequenceWidth,
 	sequenceHeight,
+	pixelAspectNum,
+	pixelAspectDen,
 	displayMode,
 	customScale,
 	className,
@@ -198,12 +203,16 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 		customScale: customScale ?? 1,
 		sequenceWidth,
 		sequenceHeight,
+		pixelAspectNum,
+		pixelAspectDen,
 	});
 	refs.current = {
 		mode: displayMode,
 		customScale: customScale ?? 1,
 		sequenceWidth,
 		sequenceHeight,
+		pixelAspectNum,
+		pixelAspectDen,
 	};
 	const rendererRef = useRef<BlitRenderer | null>(null);
 	const frameHandler = useRef<(() => void) | null>(null);
@@ -533,7 +542,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 		const r = rendererRef.current;
 		if (!canvas || !r) return;
 		r.redraw(computeBlitUniforms(canvas, refs.current));
-	}, [displayMode, customScale, sequenceWidth, sequenceHeight]);
+	}, [displayMode, customScale, sequenceWidth, sequenceHeight, pixelAspectNum, pixelAspectDen]);
 
 	return (
 		<canvas

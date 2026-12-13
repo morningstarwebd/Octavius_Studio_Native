@@ -217,6 +217,9 @@ export interface NativePreviewSurfaceProps {
 	zoom: number;
 	/** Active display mode; the canvas applies the letterbox math. */
 	displayMode: DisplayMode;
+	/** Sequence pixel aspect (D9); absent = square. */
+	pixelAspectNum?: number;
+	pixelAspectDen?: number;
 }
 
 /** Mirrors Rust `PreviewConfig::MAX_DIMENSION` — keep the two in step. */
@@ -248,6 +251,8 @@ const NativePreviewSurface: React.FC<NativePreviewSurfaceProps> = ({
 	canvasHeight,
 	zoom,
 	displayMode,
+	pixelAspectNum,
+	pixelAspectDen,
 }) => {
 	// Preview quality caps the DELIVERED frame (the size the shell renders,
 	// reads back and streams over IPC) — sequence dimensions, the timeline
@@ -343,6 +348,8 @@ const NativePreviewSurface: React.FC<NativePreviewSurfaceProps> = ({
 				<WebGPUPreviewCanvas
 					sequenceWidth={canvasWidth}
 					sequenceHeight={canvasHeight}
+					pixelAspectNum={pixelAspectNum}
+					pixelAspectDen={pixelAspectDen}
 					displayMode={displayMode}
 					customScale={zoom}
 				/>
