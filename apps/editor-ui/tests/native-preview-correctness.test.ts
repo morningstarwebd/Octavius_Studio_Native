@@ -145,7 +145,7 @@ test("the Gaussian Blur repeat-edge default is true everywhere", () => {
 // ─── 4. Neutral Lumetri fallback ────────────────────────────────────────────
 
 test("an unconfigured Lumetri effect resolves to the neutral look", () => {
-  const def = getEffectDef("lumetri-color");
+  const def = getEffectDef("ocx-color-grade");
   assert.ok(def, "the lumetri-color effect must exist in the catalogue");
   const built = def!.buildFilter({});
   const filter = built.filter ?? "";

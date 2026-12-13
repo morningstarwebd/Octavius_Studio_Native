@@ -51,7 +51,6 @@ fn test_builder_colormatte_clip() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
@@ -141,7 +140,6 @@ fn test_builder_invisible_clip_skipped() {
                 transition_pair_clip_id: None,
                 transition_progress: 0.0,
                 transition_is_incoming: false,
-                recordly: None,
             },
             // Invisible clip should be skipped
             EvaluatedClip {
@@ -198,7 +196,6 @@ fn test_builder_invisible_clip_skipped() {
                 transition_pair_clip_id: None,
                 transition_progress: 0.0,
                 transition_is_incoming: false,
-                recordly: None,
             },
         ],
         background_color: Some([0, 0, 0, 255]),
@@ -435,7 +432,6 @@ fn test_builder_caption_clip_preserves_every_field() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };

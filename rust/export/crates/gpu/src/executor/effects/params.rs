@@ -66,7 +66,7 @@ impl RenderGraphExecutor {
                 params[2] = p.extract_softness;
                 params[3] = if p.extract_invert { 1.0 } else { 0.0 };
             }
-            "lumetri-color" => {
+            "ocx-color-grade" => {
                 for i in 0..7 {
                     params[i] = p.lumetri[i];
                 }
@@ -215,23 +215,23 @@ impl RenderGraphExecutor {
             | "turbulent-displace"
             | "twirl"
             | "wave-warp"
-            | "fi-camera-shake-fx"
-            | "fi-alpha-fx"
-            | "fi-blur-fx"
-            | "fi-vignette-fx"
-            | "fi-mosaic-fx"
-            | "fi-rounded-crop-fx"
-            | "fi-stroke-fx"
-            | "fi-long-shadow-fx"
-            | "fi-echo-glow-fx"
-            | "fi-edge-glow-fx"
-            | "fi-rgb-split-fx"
-            | "fi-bokeh-blur-fx"
-            | "fi-focus-blur-fx"
-            | "fi-glint-fx"
-            | "fi-light-leaks-fx"
-            | "fi-volumetric-rays-fx"
-            | "fi-wonder-glow-fx"
+            | "ocx-fx-tempest-shake"
+            | "ocx-fx-alpha-regal"
+            | "ocx-fx-velvet-blur"
+            | "ocx-fx-noir-vignette"
+            | "ocx-fx-marble-mosaic"
+            | "ocx-fx-arched-crop"
+            | "ocx-fx-gilded-stroke"
+            | "ocx-fx-regal-shadow"
+            | "ocx-fx-echo-halo"
+            | "ocx-fx-halo-edge"
+            | "ocx-fx-prism-split"
+            | "ocx-fx-bokeh-velvet"
+            | "ocx-fx-velvet-focus"
+            | "ocx-fx-diamond-glint"
+            | "ocx-fx-aurora-leaks"
+            | "ocx-fx-celestial-rays"
+            | "ocx-fx-stardust-glow"
             // F-08-Alias: plain alias kinds intentionally absent — pinned
             // CPU-only in ner_protocol::effect_backends (see coverage.rs).
             => {

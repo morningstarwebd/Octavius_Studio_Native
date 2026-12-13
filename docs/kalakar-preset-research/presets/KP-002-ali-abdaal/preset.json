@@ -1,0 +1,170 @@
+{
+  "id": "KP-002",
+  "name": "Ali Abdaal",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-ali-abdaal",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "pill-card",
+      "fade-up",
+      "minimal"
+    ],
+    "description": "Clean white rounded pill card with spoken words in solid black Poppins Semi Bold, transitioning word fading in, and upcoming words at 25% opacity."
+  },
+  "typography": {
+    "font_family": "Poppins",
+    "font_face": "Semi Bold",
+    "font_weight": 600,
+    "font_size": 36,
+    "font_size_unit": "px (UI base; 3x = 108px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#000000",
+    "secondary": "#1F2022",
+    "active_word": "rgba(6, 6, 6, 0.498)",
+    "inactive_word": "rgba(31, 32, 34, 0.25)",
+    "highlight": null,
+    "background": "#FFFFFF",
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": "fit-content",
+    "height": null,
+    "padding": {
+      "vertical_px": 24,
+      "horizontal_px": 36
+    },
+    "border_radius_px": 26,
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Fade up · Colour fade-up",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Colour fade-up",
+      "observed_dom": "rgba(31,32,34,0.25) -> rgba(6,6,6,0.498) -> rgb(0,0,0)"
+    },
+    "active_word": {
+      "color": "rgba(6, 6, 6, 0.498)"
+    },
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Poppins"
+    },
+    {
+      "name": "Font Face",
+      "type": "combobox",
+      "value": "Semi Bold"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 36,
+      "unit": "px"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 70.0,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#000000"
+    },
+    {
+      "name": "Background",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 100,
+      "border_radius": 26,
+      "width": 36,
+      "height": 24
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Container pill #word-wrapper with padding 24px 36px, border-radius 26px, per-word color opacity progression",
+    "observations": [
+      "#word-wrapper: background-color: rgb(255, 255, 255); padding: 24px 36px; border-radius: 26px; width: fit-content;",
+      "Spoken word: color: rgb(0, 0, 0); font-size: 108px; font-weight: 600;"
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "#word-wrapper: background-color: rgb(255, 255, 255); padding: 24px 36px; border-radius: 26px; width: fit-content;",
+      "Spoken word: color: rgb(0, 0, 0); font-size: 108px; font-weight: 600;"
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

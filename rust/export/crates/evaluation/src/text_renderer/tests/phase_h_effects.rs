@@ -567,6 +567,57 @@ fn large_radius_glow_is_a_smooth_halo_not_ghost_glyphs() {
 }
 
 #[test]
+fn colorized_mask_blends_over_opaque_destination() {
+    // Regression: composite_colorized_mask_at multiplied the byte-space
+    // composite by 255 a second time, saturating every glow/shadow pixel
+    // over an opaque destination to the full layer color regardless of
+    // mask alpha (a 25% white glow painted solid white over black).
+    let w = 4u32;
+    let mut canvas = vec![255u8; (w * 4) as usize]; // opaque white
+    let mask = [0.5f32, 0.25, 1.0, 0.0];
+    composite_colorized_mask_at(
+        &mut canvas, w, 1, &mask, w, 1, 0, 0, [0, 0, 0, 255], 1.0, None,
+    );
+    let px = |i: usize| canvas[i * 4];
+    assert!(
+        (120..=136).contains(&px(0)),
+        "50% black over white = ~128, got {}",
+        px(0)
+    );
+    assert!(
+        (188..=200).contains(&px(1)),
+        "25% black over white = ~191, got {}",
+        px(1)
+    );
+    assert!(px(2) <= 2, "100% black = 0, got {}", px(2));
+    assert_eq!(px(3), 255, "zero mask leaves destination untouched");
+
+    // Dim white glow over opaque black stays dim (the KP-001 case).
+    let mut canvas = vec![0u8; (w * 4) as usize];
+    for p in canvas.chunks_exact_mut(4) {
+        p[3] = 255;
+    }
+    composite_colorized_mask_at(
+        &mut canvas,
+        w,
+        1,
+        &[1.0f32, 1.0, 1.0, 1.0],
+        w,
+        1,
+        0,
+        0,
+        [255, 255, 255, 255],
+        0.25,
+        None,
+    );
+    assert!(
+        (58..=70).contains(&canvas[0]),
+        "25% white over black = ~64, got {}",
+        canvas[0]
+    );
+}
+
+#[test]
 fn all_glyph_shadow_layers_render_not_just_the_first() {
     // Regression: `effects.shadow` supports multiple layers (Preview
     // paints every layer as a CSS text-shadow); the native evaluator

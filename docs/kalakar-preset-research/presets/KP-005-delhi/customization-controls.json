@@ -1,0 +1,49 @@
+{
+  "preset_id": "KP-005",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Instrument Sans"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 24,
+      "unit": "px"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 70.0,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 1.5,
+      "glow": "#FFFFFF",
+      "font": "InstrumentSerifItalic"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 1.8,
+      "glow": "#FFFFFF",
+      "font": "InstrumentSerifItalic"
+    }
+  ]
+}

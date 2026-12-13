@@ -1,0 +1,54 @@
+{
+  "preset_id": "KP-007",
+  "controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "Montserrat (Extra Bold, 50px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "Poppins (Regular, 26px)"
+    },
+    {
+      "name": "Text Case",
+      "type": "toggle",
+      "value": "Lowercase"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 78.0%"
+    },
+    {
+      "name": "Emphasize Color",
+      "type": "solid",
+      "value": "#F9FD45"
+    },
+    {
+      "name": "Letter / Line Spacing",
+      "type": "number",
+      "value": "-8 / 1.1"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 45,
+      "x": 8,
+      "y": 8,
+      "blur": 4
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#898B26",
+      "opacity_percent": 26,
+      "spread": 60,
+      "intensity": 2
+    }
+  ]
+}

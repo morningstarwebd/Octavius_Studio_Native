@@ -23,7 +23,7 @@ export function validateProjectLumetri(project: Project): Project {
 	for (const [clipId, clip] of Object.entries(validatedClips)) {
 		const appliedEffects = clip.appliedEffects || [];
 		const lumetriEffect = appliedEffects.find(
-			(e) => e.kind === "lumetri-color",
+			(e) => e.kind === "ocx-color-grade",
 		);
 
 		if (lumetriEffect && lumetriEffect.params) {

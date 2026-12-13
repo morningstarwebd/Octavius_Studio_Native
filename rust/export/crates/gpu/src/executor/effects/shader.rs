@@ -7,15 +7,15 @@ use super::super::*;
 pub const LEGACY_SHADER_KINDS: &[&str] = &[
     "brightness", "contrast", "saturate", "saturation", "hue-rotate", "sepia",
     "grayscale", "invert", "tint", "blur", "gaussian-blur", "sharpen", "color-balance",
-    "extract", "lumetri-color", "asc-cdl", "brightness-contrast", "levels", "procamp",
+    "extract", "ocx-color-grade", "asc-cdl", "brightness-contrast", "levels", "procamp",
     "posterize", "video-limiter", "lighting-effects", "glow", "camera-blur",
     "directional-blur", "unsharp-mask", "reduce-interlace-flicker", "lens-distortion",
     "magnify", "mirror", "offset", "spherize", "turbulent-displace", "twirl",
-    "wave-warp", "fi-camera-shake-fx", "fi-alpha-fx", "fi-blur-fx", "fi-vignette-fx",
-    "fi-mosaic-fx", "fi-rounded-crop-fx", "fi-stroke-fx", "fi-long-shadow-fx",
-    "fi-echo-glow-fx", "fi-edge-glow-fx", "fi-rgb-split-fx", "fi-bokeh-blur-fx",
-    "fi-focus-blur-fx", "fi-glint-fx", "fi-light-leaks-fx", "fi-volumetric-rays-fx",
-    "fi-wonder-glow-fx",
+    "wave-warp", "ocx-fx-tempest-shake", "ocx-fx-alpha-regal", "ocx-fx-velvet-blur", "ocx-fx-noir-vignette",
+    "ocx-fx-marble-mosaic", "ocx-fx-arched-crop", "ocx-fx-gilded-stroke", "ocx-fx-regal-shadow",
+    "ocx-fx-echo-halo", "ocx-fx-halo-edge", "ocx-fx-prism-split", "ocx-fx-bokeh-velvet",
+    "ocx-fx-velvet-focus", "ocx-fx-diamond-glint", "ocx-fx-aurora-leaks", "ocx-fx-celestial-rays",
+    "ocx-fx-stardust-glow",
 ];
 
 impl RenderGraphExecutor {
@@ -286,7 +286,7 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     return emit_byte(vec3(out), c.a);
 "
             }
-            "lumetri-color" => {
+            "ocx-color-grade" => {
                 r"
     // ═══ Lumetri Color — full per-clip pipeline (preview order) ═══
     // Ported 1:1 from gpu-video-wrapper.tsx: temp → tint → exposure →
@@ -849,7 +849,7 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      return emit_byte(clamp(result, vec3(0.0), vec3(1.0)), c.a);
  "
             }
-            // â”€â”€ CSS-FX family (distort + FilmImpact looks) â”€â”€
+            // â”€â”€ CSS-FX family (distort + Octavius looks) â”€â”€
             // One generic body reproducing the browser's CSS buildFilter
             // semantics; per-kind differences live entirely in the packed
             // params. Stage order matches the CPU apply_css_fx chain:
@@ -863,23 +863,23 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
             | "turbulent-displace"
             | "twirl"
             | "wave-warp"
-            | "fi-camera-shake-fx"
-            | "fi-alpha-fx"
-            | "fi-blur-fx"
-            | "fi-vignette-fx"
-            | "fi-mosaic-fx"
-            | "fi-rounded-crop-fx"
-            | "fi-stroke-fx"
-            | "fi-long-shadow-fx"
-            | "fi-echo-glow-fx"
-            | "fi-edge-glow-fx"
-            | "fi-rgb-split-fx"
-            | "fi-bokeh-blur-fx"
-            | "fi-focus-blur-fx"
-            | "fi-glint-fx"
-            | "fi-light-leaks-fx"
-            | "fi-volumetric-rays-fx"
-            | "fi-wonder-glow-fx"
+            | "ocx-fx-tempest-shake"
+            | "ocx-fx-alpha-regal"
+            | "ocx-fx-velvet-blur"
+            | "ocx-fx-noir-vignette"
+            | "ocx-fx-marble-mosaic"
+            | "ocx-fx-arched-crop"
+            | "ocx-fx-gilded-stroke"
+            | "ocx-fx-regal-shadow"
+            | "ocx-fx-echo-halo"
+            | "ocx-fx-halo-edge"
+            | "ocx-fx-prism-split"
+            | "ocx-fx-bokeh-velvet"
+            | "ocx-fx-velvet-focus"
+            | "ocx-fx-diamond-glint"
+            | "ocx-fx-aurora-leaks"
+            | "ocx-fx-celestial-rays"
+            | "ocx-fx-stardust-glow"
             // F-08-Alias: plain alias kinds are NOT routed here anymore —
             // their donor parameters never reach the fx_* pack, so this
             // body rendered them as identity. They are pinned CPU-only in
@@ -998,7 +998,7 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
 
         // Lumetri Phase B helper functions — emitted ONLY for the lumetri arm
         // (other kinds share the same uniform struct but never call these).
-        let lumetri_helpers = if effect.kind == "lumetri-color" {
+        let lumetri_helpers = if effect.kind == "ocx-color-grade" {
             r"
 // ── Lumetri Phase B helpers (port of gpu-video-wrapper.tsx per-clip math) ──
 
@@ -1321,7 +1321,7 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
 
         // Helpers must be declared BEFORE the `@fragment fn` (WGSL has no
         // nested functions) — inject at the header's `@fragment` marker.
-        let header = if effect.kind == "lumetri-color" {
+        let header = if effect.kind == "ocx-color-grade" {
             header.replacen("@fragment", &format!("{}\n@fragment", lumetri_helpers), 1)
         } else {
             header.to_string()

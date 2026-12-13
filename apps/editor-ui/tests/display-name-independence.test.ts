@@ -125,12 +125,12 @@ function collect() {
   })).sort((a, b) => a.kind.localeCompare(b.kind));
 
   const adoptedTransitions = ADOPTED_TRANSITIONS.map((def) => ({
-    donorId: def.donorId,
+    id: def.id,
     hostKind: def.hostKind ?? null,
     group: def.group,
     status: def.status,
     def: stripDisplay(def),
-  })).sort((a, b) => a.donorId.localeCompare(b.donorId));
+  })).sort((a, b) => a.id.localeCompare(b.id));
 
   return {
     schema: 1,
@@ -142,7 +142,7 @@ function collect() {
       video: videoEffects.map((e) => e.kind),
       audio: audioEffects.map((e) => e.kind),
       hostTransitions: hostTransitions.map((e) => e.kind),
-      adoptedDonorIds: adoptedTransitions.map((e) => e.donorId),
+      adoptedDonorIds: adoptedTransitions.map((e) => e.id),
     },
     paramKeys: {
       video: Object.fromEntries(videoEffects.map((e) => [e.kind, controlKeys(e.def as { controls?: Array<{ key: string }> })])),

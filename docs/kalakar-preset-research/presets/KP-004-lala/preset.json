@@ -1,0 +1,181 @@
+{
+  "id": "KP-004",
+  "name": "Lala",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-lala",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "verified-creator",
+      "handwriting",
+      "word-reveal"
+    ],
+    "description": "Verified: Paritosh Anand. Handwritten white AuthorHandwriting script with soft drop shadow; active word rotates slightly and switches to Extra Bold while upcoming words stay transparent."
+  },
+  "typography": {
+    "font_family": "AuthorHandwriting",
+    "font_face": "Regular",
+    "font_weight": 400,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 55,
+      "x": 0,
+      "y": 3,
+      "blur": 10
+    },
+    "emphasis_font_family": "AuthorHandwriting",
+    "emphasis_font_face": "Extra Bold",
+    "emphasis_font_size_multiplier": 1.0,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": "#FF5A36",
+    "active_word": "#FFFFFF",
+    "inactive_word": "rgba(0, 0, 0, 0)",
+    "highlight": null,
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Word-by-word reveal (upcoming words rgba(0,0,0,0))"
+    },
+    "active_word": {
+      "font_weight": 800,
+      "observed_dom": "opacity: 0.966667; transform: rotate(1.66667deg)"
+    },
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "AuthorHandwriting"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 24,
+      "unit": "px"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 70.0,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 1.0,
+      "font": "AuthorHandwriting (Extra Bold)"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 1.3,
+      "font": "AuthorHandwriting (Bold)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 55,
+      "x": 0,
+      "y": 3,
+      "blur": 10
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "CSS filter: drop-shadow(rgba(0,0,0,0.55) 0px 3px 10px) + per-word opacity/rotation",
+    "observations": [
+      "Upcoming words use color: rgba(0, 0, 0, 0) until spoken."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Upcoming words use color: rgba(0, 0, 0, 0) until spoken."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

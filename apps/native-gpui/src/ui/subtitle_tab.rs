@@ -1,4 +1,4 @@
-//! Subtitle and Screen Recording inspection tabs — render composition.
+//! Subtitle inspection tab — render composition.
 //! Model: `subtitle_tab_model`. Ground truth: subtitle-edit-panel.tsx.
 
 use gpui::*;

@@ -1,0 +1,15 @@
+{
+  "website": "https://app.kalakar.io/editor",
+  "scope": "built-in-presets-only",
+  "verifiedTotal": 49,
+  "excludedTabs": {
+    "My Presets": 0,
+    "Community": 94
+  },
+  "renderingEngines": {
+    "html-css": 36,
+    "canvas": 7,
+    "svg": 3,
+    "img": 3
+  }
+}

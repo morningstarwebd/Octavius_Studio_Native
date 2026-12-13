@@ -1,0 +1,172 @@
+{
+  "id": "KP-006",
+  "name": "Kalakar Motion",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-kalakar-motion",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "motion",
+      "3d-depth",
+      "canvas-extrusion",
+      "center-screen"
+    ],
+    "description": "Center-screen dynamic motion layout combining ivory InstrumentSerifItalic with huge crimson (#A6190D) uppercase Anton words sliding up with 2D canvas 3D extrusion depth."
+  },
+  "typography": {
+    "font_family": "InstrumentSerifItalic",
+    "font_face": "Regular",
+    "font_weight": 400,
+    "font_size": 19,
+    "font_size_unit": "px (UI base)",
+    "letter_spacing": -3,
+    "word_spacing": null,
+    "line_height": 0.9,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "emphasis_font_family": "Anton",
+    "emphasis_font_face": "Regular",
+    "emphasis_font_size_multiplier": 3.2,
+    "emphasis_computed_font_size_px": 118.266,
+    "emphasis_text_transform": "uppercase",
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFF0",
+    "secondary": null,
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "emphasis_color": "#A6190D",
+    "depth_3d_color": "#000000",
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 50.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Slide up",
+      "scope": "all_captions",
+      "observed_dom": "translateY(3.52911px) -> translateY(0px)"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "InstrumentSerifItalic"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 19,
+      "unit": "px"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFF0"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#A6190D",
+      "size": 3.2,
+      "font": "Anton",
+      "styles": "Uppercase"
+    },
+    {
+      "name": "3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 50,
+      "depth_percent": 25,
+      "angle_deg": 210
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM + HTML5 2D Canvas (Remotion 1080x1920)",
+    "mechanism": "Each emphasized word mounts two <canvas aria-hidden='true'> elements (342x132 / 512x132) behind the Anton text to render 3D extrusion",
+    "observations": [
+      "Two <canvas aria-hidden='true'> elements per emphasized word span."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Two <canvas aria-hidden='true'> elements per emphasized word span."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

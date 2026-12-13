@@ -261,7 +261,7 @@ fn audit_all_supported_effects_survive_chain() {
         "tint",
         "color-balance",
         "extract",
-        "lumetri-color",
+        "ocx-color-grade",
         "asc-cdl",
     ];
 

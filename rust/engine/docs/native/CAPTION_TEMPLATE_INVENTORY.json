@@ -1,7 +1,7 @@
 {
   "source": "video-editor/src/features/editor/data/caption-templates.ts",
-  "count": 30,
-  "defaultTemplateId": "clean-motion",
+  "count": 31,
+  "defaultTemplateId": "ocx-cap-alabaster-fade",
   "categoryLabels": {
     "neon": "Neon",
     "bold": "Bold",
@@ -43,7 +43,8 @@
     "karaoke",
     "typeIn",
     "slideUpImpact",
-    "staggeredLineReveal"
+    "staggeredLineReveal",
+    "softFocus"
   ],
   "wordBehaviorModes": [
     "plain",
@@ -61,8 +62,69 @@
   ],
   "templates": [
     {
-      "id": "kalakar-glow",
-      "name": "Kalakar Glow",
+      "id": "ocx-cap-bodoni-radiance",
+      "name": "Bodoni Radiance",
+      "category": "creator",
+      "typography": {
+        "fontFamily": "Libre Bodoni",
+        "fontWeight": 400,
+        "fontSize": 105,
+        "textTransform": "lowercase",
+        "lineHeight": 1,
+        "letterSpacing": -8
+      },
+      "colors": {
+        "text": "#FFFFFF",
+        "highlight": "#FF8400",
+        "glow": "#FFFFFF"
+      },
+      "effects": {
+        "glow": {
+          "radius": 40,
+          "color": "#FFFFFF",
+          "intensity": 2,
+          "opacity": 0.25
+        }
+      },
+      "wordBehavior": {
+        "mode": "keywordHighlight",
+        "activeWordColor": "#FF8400",
+        "activeTypography": {
+          "fontFamily": "Anton",
+          "fontWeight": 400,
+          "fontSize": 1.266,
+          "textTransform": "uppercase",
+          "gradient": {
+            "type": "linear",
+            "angle": 180,
+            "colorA": "#FFEC00",
+            "colorB": "#C14000",
+            "stops": [
+              {
+                "color": "#FFEC00",
+                "position": 0
+              },
+              {
+                "color": "#FF8400",
+                "position": 0.434
+              },
+              {
+                "color": "#C14000",
+                "position": 1
+              }
+            ],
+            "gradient": "linear-gradient(180deg, #FFEC00 0%, #FF8400 43.4%, #C14000 100%)"
+          }
+        }
+      },
+      "animation": {
+        "entry": "softFocus",
+        "durationMs": 400
+      }
+    },
+    {
+      "id": "ocx-cap-imperial-lime",
+      "name": "Imperial Lime",
       "category": "neon",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -96,8 +158,8 @@
       }
     },
     {
-      "id": "kalakar",
-      "name": "Kalakar",
+      "id": "ocx-cap-regal-lime",
+      "name": "Regal Lime",
       "category": "neon",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -130,8 +192,8 @@
       }
     },
     {
-      "id": "deep-glow",
-      "name": "Deep Glow",
+      "id": "ocx-cap-amethyst-pulse",
+      "name": "Amethyst Pulse",
       "category": "neon",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -160,8 +222,8 @@
       }
     },
     {
-      "id": "kalakar-word",
-      "name": "Kalakar Word",
+      "id": "ocx-cap-sovereign-focus",
+      "name": "Sovereign Focus",
       "category": "neon",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -192,8 +254,8 @@
       }
     },
     {
-      "id": "kalakar-shadow",
-      "name": "Kalakar Shadow",
+      "id": "ocx-cap-golden-scepter",
+      "name": "Golden Scepter",
       "category": "bold",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -227,8 +289,8 @@
       }
     },
     {
-      "id": "hormozi-style",
-      "name": "Hormozi Style",
+      "id": "ocx-cap-chartreuse-monarch",
+      "name": "Chartreuse Monarch",
       "category": "bold",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -261,8 +323,8 @@
       }
     },
     {
-      "id": "double-trouble",
-      "name": "Double Trouble",
+      "id": "ocx-cap-twin-crown",
+      "name": "Twin Crown",
       "category": "bold",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -292,8 +354,8 @@
       }
     },
     {
-      "id": "devin-jatho",
-      "name": "Devin Jatho",
+      "id": "ocx-cap-violet-emperor",
+      "name": "Violet Emperor",
       "category": "bold",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -322,8 +384,8 @@
       }
     },
     {
-      "id": "black-punch",
-      "name": "Black Punch",
+      "id": "ocx-cap-obsidian-punch",
+      "name": "Obsidian Punch",
       "category": "bold",
       "typography": {
         "fontFamily": "Luckiest Guy",
@@ -356,8 +418,8 @@
       }
     },
     {
-      "id": "tabahi",
-      "name": "Tabahi",
+      "id": "ocx-cap-royal-impact",
+      "name": "Royal Impact",
       "category": "bold",
       "typography": {
         "fontFamily": "Luckiest Guy",
@@ -391,8 +453,8 @@
       }
     },
     {
-      "id": "seedha-saadha",
-      "name": "Seedha Saadha",
+      "id": "ocx-cap-majestic-pop",
+      "name": "Majestic Pop",
       "category": "bold",
       "typography": {
         "fontFamily": "Luckiest Guy",
@@ -425,8 +487,8 @@
       }
     },
     {
-      "id": "ziada",
-      "name": "Ziada",
+      "id": "ocx-cap-tiered-crown",
+      "name": "Tiered Crown",
       "category": "bold",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -456,8 +518,8 @@
       }
     },
     {
-      "id": "mota",
-      "name": "Mota",
+      "id": "ocx-cap-emerald-regal",
+      "name": "Emerald Regal",
       "category": "bold",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -480,8 +542,8 @@
       }
     },
     {
-      "id": "ali-abdaal",
-      "name": "Ali Abdaal",
+      "id": "ocx-cap-ivory-scholar",
+      "name": "Ivory Scholar",
       "category": "minimal",
       "typography": {
         "fontFamily": "Poppins",
@@ -508,8 +570,8 @@
       }
     },
     {
-      "id": "clean-motion",
-      "name": "Clean Motion",
+      "id": "ocx-cap-alabaster-fade",
+      "name": "Alabaster Fade",
       "category": "minimal",
       "typography": {
         "fontFamily": "Inter",
@@ -529,8 +591,8 @@
       }
     },
     {
-      "id": "clean-glow-style",
-      "name": "Clean Glow Style",
+      "id": "ocx-cap-pearl-glow",
+      "name": "Pearl Glow",
       "category": "minimal",
       "typography": {
         "fontFamily": "Inter",
@@ -558,8 +620,8 @@
       }
     },
     {
-      "id": "kalakar-clean",
-      "name": "Kalakar Clean",
+      "id": "ocx-cap-ivory-serene",
+      "name": "Ivory Serene",
       "category": "minimal",
       "typography": {
         "fontFamily": "Inter",
@@ -587,8 +649,8 @@
       }
     },
     {
-      "id": "search-bar",
-      "name": "Search Bar",
+      "id": "ocx-cap-regent-rise",
+      "name": "Regent Rise",
       "category": "minimal",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -616,8 +678,8 @@
       }
     },
     {
-      "id": "dull",
-      "name": "Lobster Soft",
+      "id": "ocx-cap-velvet-script",
+      "name": "Velvet Script",
       "category": "minimal",
       "typography": {
         "fontFamily": "Lobster",
@@ -650,8 +712,8 @@
       }
     },
     {
-      "id": "bubble-style",
-      "name": "Bubble Style",
+      "id": "ocx-cap-jade-bubble",
+      "name": "Jade Bubble",
       "category": "viral",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -674,8 +736,8 @@
       }
     },
     {
-      "id": "editing-skool",
-      "name": "Editing Skool",
+      "id": "ocx-cap-crown-punch",
+      "name": "Crown Punch",
       "category": "viral",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -700,8 +762,8 @@
       }
     },
     {
-      "id": "mr-beast-style-1",
-      "name": "Mr Beast Style 1",
+      "id": "ocx-cap-grand-impact",
+      "name": "Grand Impact",
       "category": "viral",
       "typography": {
         "fontFamily": "Luckiest Guy",
@@ -734,8 +796,8 @@
       }
     },
     {
-      "id": "mr-beast-style-2",
-      "name": "Mr Beast Style 2",
+      "id": "ocx-cap-golden-thunder",
+      "name": "Golden Thunder",
       "category": "viral",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -768,8 +830,8 @@
       }
     },
     {
-      "id": "highlighted-word",
-      "name": "Highlighted Word",
+      "id": "ocx-cap-amber-regal",
+      "name": "Amber Regal",
       "category": "viral",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -791,8 +853,8 @@
       }
     },
     {
-      "id": "top-up",
-      "name": "Top Up",
+      "id": "ocx-cap-topaz-highlight",
+      "name": "Topaz Highlight",
       "category": "viral",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -814,8 +876,8 @@
       }
     },
     {
-      "id": "zero-gravity",
-      "name": "Zero Gravity",
+      "id": "ocx-cap-ethereal-levitation",
+      "name": "Ethereal Levitation",
       "category": "viral",
       "typography": {
         "fontFamily": "Bebas Neue",
@@ -843,8 +905,8 @@
       }
     },
     {
-      "id": "delhi",
-      "name": "Delhi",
+      "id": "ocx-cap-silver-cinema",
+      "name": "Silver Cinéma",
       "category": "cinematic",
       "typography": {
         "fontFamily": "Inter",
@@ -873,8 +935,8 @@
       }
     },
     {
-      "id": "iman-gadzhi",
-      "name": "Iman Gadzhi",
+      "id": "ocx-cap-sovereign-statement",
+      "name": "Sovereign Statement",
       "category": "creator",
       "typography": {
         "fontFamily": "Poppins",
@@ -902,8 +964,8 @@
       }
     },
     {
-      "id": "pixelated-word",
-      "name": "Pixelated Word",
+      "id": "ocx-cap-digital-duchess",
+      "name": "Digital Duchess",
       "category": "retro",
       "typography": {
         "fontFamily": "VT323",
@@ -931,8 +993,8 @@
       }
     },
     {
-      "id": "liquid-glass",
-      "name": "Liquid Glass",
+      "id": "ocx-cap-venetian-glass",
+      "name": "Venetian Glass",
       "category": "glass",
       "typography": {
         "fontFamily": "Poppins",

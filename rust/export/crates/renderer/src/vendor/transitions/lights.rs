@@ -115,6 +115,11 @@ fn paint_image(w: usize, h: usize, f: impl Fn(f32, f32) -> [f32; 4] + Sync) -> I
 ///
 /// Donor `lights.rs:29-266`, transcribed.
 pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
+    let mut canon = id;
+    for p in ["ocx-tr-", "ocx-", "fi-"] { if let Some(s) = canon.strip_prefix(p) { canon = s; break; } }
+    let id_owned = canon.replace('-', "_");
+    let id = id_owned.as_str();
+
     let p = c.p;
     let (w, h) = (c.wf, c.hf);
     let k = mid_mix(p);

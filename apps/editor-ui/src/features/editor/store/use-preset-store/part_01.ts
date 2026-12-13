@@ -71,7 +71,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
   {
     id: "builtin-warm-sunset",
     name: "Warm Sunset",
-    effectKind: "lumetri-color",
+    effectKind: "ocx-color-grade",
     category: "built-in",
     params: lumetriPresetParams({ temperature: 20, tint: 10, saturation: 110, contrast: 0, highlights: 5, shadows: 0 }),
     createdAt: 0,
@@ -79,7 +79,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
   {
     id: "builtin-cool-night",
     name: "Cool Night",
-    effectKind: "lumetri-color",
+    effectKind: "ocx-color-grade",
     category: "built-in",
     params: lumetriPresetParams({ temperature: -20, tint: -15, saturation: 90, contrast: 10, highlights: -5, shadows: 10 }),
     createdAt: 0,
@@ -87,7 +87,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
   {
     id: "builtin-cinematic",
     name: "Cinematic",
-    effectKind: "lumetri-color",
+    effectKind: "ocx-color-grade",
     category: "built-in",
     params: lumetriPresetParams({ temperature: -5, tint: 0, saturation: 85, contrast: 25, highlights: 10, shadows: -15 }),
     createdAt: 0,
@@ -95,7 +95,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
   {
     id: "builtin-faded-look",
     name: "Faded Look",
-    effectKind: "lumetri-color",
+    effectKind: "ocx-color-grade",
     category: "built-in",
     params: lumetriPresetParams({ temperature: 5, tint: 0, saturation: 80, contrast: -10, highlights: 0, shadows: 5 }),
     createdAt: 0,
@@ -103,7 +103,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
   {
     id: "builtin-orange-teal",
     name: "Orange & Teal",
-    effectKind: "lumetri-color",
+    effectKind: "ocx-color-grade",
     category: "built-in",
     params: lumetriPresetParams({ temperature: 10, tint: -5, saturation: 120, contrast: 15, highlights: 15, shadows: -10 }),
     createdAt: 0,
@@ -236,7 +236,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
   {
     id: "builtin-vignette-subtle",
     name: "Subtle Vignette",
-    effectKind: "fi-vignette-fx",
+    effectKind: "ocx-fx-noir-vignette",
     category: "built-in",
     params: {
       amount: 30,
@@ -250,7 +250,7 @@ export const DEFAULT_PRESETS: EffectPreset[] = [
   {
     id: "builtin-vignette-strong",
     name: "Strong Vignette",
-    effectKind: "fi-vignette-fx",
+    effectKind: "ocx-fx-noir-vignette",
     category: "built-in",
     params: {
       amount: 70,

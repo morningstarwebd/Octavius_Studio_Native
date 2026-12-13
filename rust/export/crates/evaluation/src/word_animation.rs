@@ -336,6 +336,14 @@ pub fn apply_animation_functions(key: &str, fns: &AnimationFunctions) -> Animati
             state.opacity = fns.helpers.interpolate_opacity(0.0, 1.0);
             state.blur = fns.helpers.interpolate_opacity(8.0, 0.0);
         }
+        // Soft-focus entrance (Kalakar KP-001 recreation): fade + defocus
+        // blur + slight scale settle. Mid-state calibrated to the source
+        // observation (opacity .368 / blur 5.78px / scale .916).
+        "softFocus" => {
+            state.opacity = fns.fade_in(0.0, 1.0).opacity;
+            state.scale = fns.scale_anim(0.87, 1.0, None).scale;
+            state.blur = fns.helpers.interpolate_opacity(9.0, 0.0);
+        }
         "karaoke" => {
             state.opacity = fns.fade_in(0.3, 1.0).opacity;
             state.scale = fns.scale_anim(0.9, 1.0, None).scale;
@@ -375,6 +383,7 @@ pub fn is_known_animation(key: &str) -> bool {
             | "bounce"
             | "pulseGlow"
             | "wordReveal"
+            | "softFocus"
             | "karaoke"
             | "typeIn"
             | "staggeredLineReveal"
@@ -692,7 +701,7 @@ mod tests {
 
     #[test]
     fn known_key_set_matches_ts_function_table() {
-        let expected = 22;
+        let expected = 23;
         let keys = [
             "none",
             "fade-in-full",
@@ -713,6 +722,7 @@ mod tests {
             "bounce",
             "pulseGlow",
             "wordReveal",
+            "softFocus",
             "karaoke",
             "typeIn",
             "staggeredLineReveal",
@@ -721,5 +731,37 @@ mod tests {
         for k in keys {
             assert!(is_known_animation(k), "{k} must be a known animation key");
         }
+    }
+
+    #[test]
+    fn soft_focus_defocuses_midway_and_settles() {
+        // Mid-entrance (frame 6 of the 12-frame window): partially faded,
+        // still blurred, still scaling toward 1.
+        let mid = evaluate_word_animation_at_frame(
+            0.0, 2000.0, 0, 6.0, 30.0, "softFocus", 0.0, 0.4,
+        );
+        assert!(
+            mid.opacity > 0.0 && mid.opacity < 1.0,
+            "mid opacity {}",
+            mid.opacity
+        );
+        assert!(mid.blur > 0.0, "mid blur {}", mid.blur);
+        assert!(
+            mid.scale > 0.87 && mid.scale < 1.0,
+            "mid scale {}",
+            mid.scale
+        );
+        // Start: fully defocused.
+        let start = evaluate_word_animation_at_frame(
+            0.0, 2000.0, 0, 0.0, 30.0, "softFocus", 0.0, 0.4,
+        );
+        assert!(start.blur >= 8.0, "start blur {}", start.blur);
+        // Settled once the entrance window has passed.
+        let done = evaluate_word_animation_at_frame(
+            0.0, 2000.0, 0, 30.0, 30.0, "softFocus", 0.0, 0.4,
+        );
+        assert_eq!(done.opacity, 1.0);
+        assert_eq!(done.blur, 0.0);
+        assert_eq!(done.scale, 1.0);
     }
 }

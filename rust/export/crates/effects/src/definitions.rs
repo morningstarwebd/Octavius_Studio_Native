@@ -304,7 +304,7 @@ impl EffectDefinition for ColorBalanceEffect {
 pub struct LumetriColorEffect;
 impl EffectDefinition for LumetriColorEffect {
     fn kind(&self) -> &str {
-        "lumetri-color"
+        "ocx-color-grade"
     }
     fn default_params(&self) -> HashMap<String, f64> {
         [

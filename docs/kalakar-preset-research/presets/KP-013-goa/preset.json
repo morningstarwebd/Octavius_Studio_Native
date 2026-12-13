@@ -1,0 +1,172 @@
+{
+  "id": "KP-013",
+  "name": "Goa",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-goa",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "svg-doodle",
+      "script-emphasis",
+      "glow"
+    ],
+    "description": "Clean white Onest Bold sans paired with larger glowing green Parisienne script (#5FE0AE) and an animated hand-drawn mint-green SVG doodle underline/loop."
+  },
+  "typography": {
+    "font_family": "Onest",
+    "font_face": "Bold",
+    "font_weight": 700,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": -1,
+    "word_spacing": null,
+    "line_height": 1.1,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#FFFFFF",
+      "opacity_percent": 34,
+      "x": 0,
+      "y": 0,
+      "blur": 7
+    },
+    "emphasis_font_family": "Parisienne",
+    "emphasis_font_face": "Regular",
+    "emphasis_font_size_multiplier": 1.4,
+    "emphasis_computed_font_size_px": 99.36,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": "#5FE0AE",
+    "inactive_word": null,
+    "highlight": "#B7F1DB",
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Doodle draw-on · Rise · Swing · Drift · Pop · Emerge · Drop · Hook (Auto)",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {
+      "observed_dom": "per-character translateY + opacity + rotate(-0.214deg)"
+    },
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Onest (Bold, 24px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 70.0%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "size": 1.4,
+      "font": "Parisienne (Regular)"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "size": 1.7,
+      "font": "Parisienne (Regular)"
+    },
+    {
+      "name": "Letter / Line Spacing",
+      "type": "number",
+      "value": "-1 / 1.1"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 34,
+      "x": 0,
+      "y": 0,
+      "blur": 7
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM + Inline SVG (Remotion 1080x1920)",
+    "mechanism": "Inline <svg viewBox='0 0 300 50'> with <mask id='goa-doodle-rp4'> animating stroke-dashoffset + filled <path fill='rgb(183, 241, 219)'>",
+    "observations": [
+      "Emphasized word renders #5FE0AE with green text-shadow glow."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Emphasized word renders #5FE0AE with green text-shadow glow."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

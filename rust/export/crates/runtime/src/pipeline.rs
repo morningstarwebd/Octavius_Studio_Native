@@ -1444,9 +1444,9 @@ mod tests {
         );
         snapshot.transitions.push(ner_protocol::snapshot::ExportTransition {
             id: "t-ok".into(),
-            kind: "cross-dissolve".into(),
+            kind: "ocx-cross-dissolve".into(),
             family: "blend".into(),
-            shader: "cross-dissolve".into(),
+            shader: "ocx-cross-dissolve".into(),
             outgoing_clip_id: "c1".into(),
             incoming_clip_id: Some("c2".into()),
             duration_ms: 500.0,

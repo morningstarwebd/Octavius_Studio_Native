@@ -20,7 +20,7 @@ import { resolveClipStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
 import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
-const LUMETRI_KIND = "lumetri-color";
+const LUMETRI_KIND = "ocx-color-grade";
 
 function findLumetriEffect(clipId: string) {
   const clip = engineStore.getState().clips[clipId];

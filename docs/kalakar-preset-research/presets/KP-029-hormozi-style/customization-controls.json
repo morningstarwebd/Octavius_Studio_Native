@@ -1,0 +1,28 @@
+{
+  "preset_id": "KP-029",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Anton (Bold, 24px)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#474F2E",
+      "opacity_percent": 90,
+      "x": 10,
+      "y": 10,
+      "blur": 6
+    },
+    {
+      "name": "Text Stroke",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 70,
+      "width": 0
+    }
+  ]
+}

@@ -1,6 +1,5 @@
 //! Typed global shortcut registry. React truth: `editor.tsx:226-228`,
-//! `menu-bar.tsx:716,765`, `layout/editor-context.tsx:32`,
-//! `recordly/ui/use-recording-shortcuts.ts:77-92`.
+//! `menu-bar.tsx:716,765`, `layout/editor-context.tsx:32`.
 //!
 //! The model is pure so the exact combos and their commands are testable
 //! without a GPUI key event. Wiring consumes `resolve` at event time from

@@ -23,7 +23,7 @@ fn dissolve_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
                 input_a: Port::new("black"),
                 input_b: Port::new("white"),
                 progress,
-                kind: "cross-dissolve".into(),
+                kind: "ocx-cross-dissolve".into(),
                 params: HashMap::new(),
             },
             RenderNode::Output {
@@ -108,16 +108,16 @@ fn push_transition_graph(progress: f64, direction: f64, w: u32, h: u32) -> Rende
                 height: h as f32,
             },
             RenderNode::Transition {
-                node_id: "push".into(),
+                node_id: "ocx-push".into(),
                 input_a: Port::new("red"),
                 input_b: Port::new("blue"),
                 progress,
-                kind: "push".into(),
+                kind: "ocx-push".into(),
                 params: HashMap::from([("direction".into(), direction)]),
             },
             RenderNode::Output {
                 node_id: "output".into(),
-                input: Port::new("push"),
+                input: Port::new("ocx-push"),
             },
         ],
         output_node: "output".into(),
@@ -592,7 +592,7 @@ fn dip_to_black_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
                 input_a: Port::new("red"),
                 input_b: Port::new("blue"),
                 progress,
-                kind: "dip-to-black".into(),
+                kind: "ocx-dip-to-black".into(),
                 params: HashMap::new(),
             },
             RenderNode::Output {
@@ -647,7 +647,7 @@ fn additive_dissolve_transition_graph(progress: f64, w: u32, h: u32) -> RenderGr
                 input_a: Port::new("red"),
                 input_b: Port::new("blue"),
                 progress,
-                kind: "additive-dissolve".into(),
+                kind: "ocx-additive-dissolve".into(),
                 params: HashMap::new(),
             },
             RenderNode::Output {

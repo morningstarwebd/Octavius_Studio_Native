@@ -135,7 +135,7 @@ pub fn create_test_project(name: &str) -> Project {
             applied_effects: vec![
                 AppliedEffect {
                     id: "fx-color-grading".to_string(),
-                    kind: "lumetri-color".to_string(),
+                    kind: "ocx-color-grade".to_string(),
                     params: json!({
                         "exposure": 0.35,
                         "contrast": 1.1,

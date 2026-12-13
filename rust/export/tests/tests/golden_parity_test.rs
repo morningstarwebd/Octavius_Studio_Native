@@ -973,7 +973,7 @@ fn snapshot_lumetri_phase_b() -> ExportSnapshot {
             transform: default_transform(),
             details,
             applied_effects: vec![Effect {
-                id: "eff1".into(), kind: "lumetri-color".into(),
+                id: "eff1".into(), kind: "ocx-color-grade".into(),
                 enabled: true,
                 params: serde_json::from_value(serde_json::json!({
                     "basicCorrection": {

@@ -1,0 +1,241 @@
+{
+  "id": "KP-001",
+  "name": "GFXM",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-gfxm",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "verified-creator",
+      "gradient",
+      "glow",
+      "soft-focus"
+    ],
+    "description": "Verified: Imran Ali Dina (GFX Mentor). Huge condensed uppercase Anton emphasis with vertical yellow-to-burnt-orange gradient over smaller glowing white Libre Bodoni lowercase text."
+  },
+  "typography": {
+    "font_family": "Libre Bodoni",
+    "font_face": "Regular",
+    "font_weight": 400,
+    "font_size": 35,
+    "font_size_unit": "px (UI base; 3x = 105px in 1080x1920 Remotion space)",
+    "letter_spacing": -8,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "lowercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "emphasis_font_family": "Anton",
+    "emphasis_font_face": "Regular",
+    "emphasis_font_size_multiplier": 5.3,
+    "emphasis_computed_font_size_px": 132.922,
+    "emphasis_text_transform": "uppercase",
+    "emphasis_letter_spacing": "-0.04em",
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {
+      "target": "emphasis_and_spotlight",
+      "angle_deg": 90,
+      "level": null,
+      "stops": [
+        {
+          "color": "#FFEC00",
+          "position": "0%"
+        },
+        {
+          "color": "#FF8400",
+          "position": "43.4%"
+        },
+        {
+          "color": "#C14000",
+          "position": "100%"
+        }
+      ]
+    },
+    "glow": {
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 25,
+      "spread": 40,
+      "intensity": 2
+    },
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 73.3
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player, CSS scale transform"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Soft focus",
+      "scope": "all_captions",
+      "observed_dom": "opacity: 0.367941; filter: blur(5.78px); scale(0.915801)"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Libre Bodoni"
+    },
+    {
+      "name": "Font Face",
+      "type": "combobox",
+      "value": "Regular"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 35,
+      "unit": "px"
+    },
+    {
+      "name": "Text Case",
+      "type": "toggle",
+      "value": "Lowercase"
+    },
+    {
+      "name": "Alignment",
+      "type": "toggle",
+      "value": "Align center"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 73.3,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize Color",
+      "type": "gradient",
+      "value": "#FF8400",
+      "stops": [
+        "#FFEC00",
+        "#FF8400",
+        "#C14000"
+      ],
+      "angle": 90
+    },
+    {
+      "name": "Emphasize Size",
+      "type": "slider",
+      "value": 5.3
+    },
+    {
+      "name": "Emphasize Font",
+      "type": "combobox",
+      "value": "Anton (Regular)"
+    },
+    {
+      "name": "Emphasize Styles",
+      "type": "toggle",
+      "value": "Uppercase"
+    },
+    {
+      "name": "Letter Spacing",
+      "type": "number",
+      "value": -8
+    },
+    {
+      "name": "Line Spacing",
+      "type": "number",
+      "value": 1.0
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 25,
+      "spread": 40,
+      "intensity": 2
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "CSS background-clip: text gradient + multi-layer text-shadow + CSS filter blur on entrance",
+    "observations": [
+      "Normal word: font-family: 'Libre Bodoni'; font-size: 105px; opacity: 0.367941; filter: blur(5.78px);",
+      "Emphasized word: font-family: Anton; font-size: 132.922px; background-image: linear-gradient(rgb(255,236,0) 0%, rgb(255,132,0) 43.4%, rgb(193,64,0) 100%); background-clip: text; -webkit-text-fill-color: transparent;"
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Normal word: font-family: 'Libre Bodoni'; font-size: 105px; opacity: 0.367941; filter: blur(5.78px);",
+      "Emphasized word: font-family: Anton; font-size: 132.922px; background-image: linear-gradient(rgb(255,236,0) 0%, rgb(255,132,0) 43.4%, rgb(193,64,0) 100%); background-clip: text; -webkit-text-fill-color: transparent;"
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

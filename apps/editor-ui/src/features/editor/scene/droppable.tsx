@@ -91,7 +91,7 @@ const useDragAndDrop = (onDragStateChange?: (isDragging: boolean) => void) => {
 			// Get transition metadata from drag data
 			const metadata = draggedData.metadata || {};
 			const transitionKind =
-				metadata.kind || draggedData.id || "cross-dissolve";
+				metadata.kind || draggedData.id || "ocx-cross-dissolve";
 			const durationMs =
 				(typeof metadata.duration === "number" ? metadata.duration : 1) * 1000;
 

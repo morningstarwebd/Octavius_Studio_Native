@@ -20,7 +20,7 @@ import type { Clip } from "../../engine/engine-core";
 
 // ─── Effect kind constants (match video-effects.ts registry) ───────────────
 
-const LUMETRI_KIND = "lumetri-color";
+const LUMETRI_KIND = "ocx-color-grade";
 const ASC_CDL_KIND = "asc-cdl";
 
 // ─── Lumetri param shape (matches lumetri-types.ts) ────────────────────────

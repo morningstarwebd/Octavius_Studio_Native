@@ -80,19 +80,19 @@ pub struct VideoTransitionDef {
 /// is adopted as its own kind).
 pub fn transition_by_kind(kind: &str) -> Option<&'static VideoTransitionDef> {
     let canonical = match kind {
-        "cross-dissolve" => "fade",
+        "ocx-cross-dissolve" => "fade",
         "iris-round" => "circle",
-        "cross_dissolve_legacy" | "morph_cut" => "fade",
-        "additive_dissolve_legacy" => "additive-dissolve",
-        "film_dissolve_legacy" => "film-dissolve",
-        "dip_to_black_legacy" => "dip-to-black",
-        "dip_to_white_legacy" => "dip-to-white",
-        "clock_wipe_legacy" => "clockWipe",
-        "radial_wipe_legacy" => "radial-wipe",
-        "push_legacy" => "push",
-        "whip_legacy" => "whip",
-        "slide_legacy" => "slide",
-        "cross_zoom_legacy" => "cross-zoom",
+        "ocx-tr-cross-dissolve-legacy" | "ocx-tr-morph-cut" => "fade",
+        "ocx-tr-additive-dissolve-legacy" => "ocx-additive-dissolve",
+        "ocx-tr-film-dissolve-legacy" => "ocx-film-dissolve",
+        "ocx-tr-dip-to-black-legacy" => "ocx-dip-to-black",
+        "ocx-tr-dip-to-white-legacy" => "ocx-dip-to-white",
+        "ocx-tr-clock-wipe-legacy" => "clockWipe",
+        "ocx-tr-radial-wipe-legacy" => "ocx-radial-wipe",
+        "ocx-tr-push-legacy" => "ocx-push",
+        "ocx-tr-whip-legacy" => "ocx-whip",
+        "ocx-tr-slide-legacy" => "slide",
+        "ocx-tr-cross-zoom-legacy" => "ocx-cross-zoom",
         other => other,
     };
     crate::transitions_registry::VIDEO_TRANSITIONS
@@ -402,7 +402,7 @@ mod tests {
         // convention did not match the only consumer.
         let mut params = HashMap::new();
         params.insert("dipColor".to_string(), serde_json::json!("#ff0000"));
-        let out = encode_transition_params("dip-to-white", &params);
+        let out = encode_transition_params("ocx-dip-to-white", &params);
         assert_eq!(out.get("dipColorR").copied(), Some(1.0));
         assert_eq!(out.get("dipColorG").copied(), Some(0.0));
         assert_eq!(out.get("dipColorB").copied(), Some(0.0));
@@ -412,7 +412,7 @@ mod tests {
     fn default_params_omit_the_structural_keys() {
         // `duration` and `easing` are first-class transition fields, not
         // params — the TypeScript twin omits them too.
-        let params = default_transition_params("cross-zoom");
+        let params = default_transition_params("ocx-cross-zoom");
         assert!(!params.contains_key("duration"));
         assert!(!params.contains_key("easing"));
         assert!(params.contains_key("zoomAmount"));
@@ -447,13 +447,13 @@ mod tests {
                 d.kind
             );
         }
-        assert_eq!(defs.first().unwrap().kind, "additive-dissolve");
-        assert_eq!(defs.last().unwrap().kind, "cross-zoom");
+        assert_eq!(defs.first().unwrap().kind, "ocx-additive-dissolve");
+        assert_eq!(defs.last().unwrap().kind, "ocx-cross-zoom");
     }
 
     #[test]
     fn canonical_aliases_match_get_transition_def() {
-        assert_eq!(transition_by_kind("cross-dissolve").unwrap().kind, "fade");
+        assert_eq!(transition_by_kind("ocx-cross-dissolve").unwrap().kind, "fade");
         assert_eq!(transition_by_kind("fade").unwrap().kind, "fade");
         assert_eq!(transition_by_kind("iris-round").unwrap().kind, "circle");
         assert_eq!(transition_by_kind("circle").unwrap().kind, "circle");
@@ -463,18 +463,18 @@ mod tests {
     #[test]
     fn donor_legacy_aliases_resolve_to_host_canonical_kinds() {
         for (legacy, base) in [
-            ("cross_dissolve_legacy", "fade"),
-            ("morph_cut", "fade"),
-            ("additive_dissolve_legacy", "additive-dissolve"),
-            ("film_dissolve_legacy", "film-dissolve"),
-            ("dip_to_black_legacy", "dip-to-black"),
-            ("dip_to_white_legacy", "dip-to-white"),
-            ("clock_wipe_legacy", "clockWipe"),
-            ("radial_wipe_legacy", "radial-wipe"),
-            ("push_legacy", "push"),
-            ("whip_legacy", "whip"),
-            ("slide_legacy", "slide"),
-            ("cross_zoom_legacy", "cross-zoom"),
+            ("ocx-tr-cross-dissolve-legacy", "fade"),
+            ("ocx-tr-morph-cut", "fade"),
+            ("ocx-tr-additive-dissolve-legacy", "ocx-additive-dissolve"),
+            ("ocx-tr-film-dissolve-legacy", "ocx-film-dissolve"),
+            ("ocx-tr-dip-to-black-legacy", "ocx-dip-to-black"),
+            ("ocx-tr-dip-to-white-legacy", "ocx-dip-to-white"),
+            ("ocx-tr-clock-wipe-legacy", "clockWipe"),
+            ("ocx-tr-radial-wipe-legacy", "ocx-radial-wipe"),
+            ("ocx-tr-push-legacy", "ocx-push"),
+            ("ocx-tr-whip-legacy", "ocx-whip"),
+            ("ocx-tr-slide-legacy", "slide"),
+            ("ocx-tr-cross-zoom-legacy", "ocx-cross-zoom"),
         ] {
             assert_eq!(
                 transition_by_kind(legacy).unwrap().kind,
@@ -483,7 +483,7 @@ mod tests {
             );
         }
         // split_legacy excluded on purpose (donor split != center-split).
-        assert_eq!(transition_by_kind("split_legacy"), None);
+        assert_eq!(transition_by_kind("ocx-tr-split-legacy"), None);
     }
 
     #[test]
@@ -494,17 +494,17 @@ mod tests {
             .filter(|d| d.disabled)
             .collect();
         assert_eq!(disabled.len(), 15);
-        assert!(is_transition_disabled("fi-motion-camera"));
-        assert!(is_transition_disabled("fi-motion-tween"));
-        assert!(is_transition_disabled("fi-shape-flow"));
-        assert!(is_transition_disabled("fi-3d-roll"));
-        assert!(is_transition_disabled("fi-wave-impact"));
+        assert!(is_transition_disabled("ocx-motion-camera"));
+        assert!(is_transition_disabled("ocx-motion-tween"));
+        assert!(is_transition_disabled("ocx-shape-flow"));
+        assert!(is_transition_disabled("ocx-3d-roll"));
+        assert!(is_transition_disabled("ocx-wave-impact"));
         // Animation / distortion / essentials / VR / core stay applicable.
-        assert!(!is_transition_disabled("fi-block-motion"));
-        assert!(!is_transition_disabled("fi-flicker"));
-        assert!(!is_transition_disabled("fi-blur-to-color"));
-        assert!(!is_transition_disabled("vr-gradient-wipe"));
-        assert!(!is_transition_disabled("cross-zoom"));
+        assert!(!is_transition_disabled("ocx-block-motion"));
+        assert!(!is_transition_disabled("ocx-flicker"));
+        assert!(!is_transition_disabled("ocx-blur-to-color"));
+        assert!(!is_transition_disabled("ocx-vr-gradient-wipe"));
+        assert!(!is_transition_disabled("ocx-cross-zoom"));
         assert!(!is_transition_disabled("wipe"));
         assert!(!is_transition_disabled("fade"));
         assert!(!is_transition_disabled("nope"));
@@ -515,8 +515,8 @@ mod tests {
     fn default_duration_ms_mirrors_tool_path() {
         // Registry seconds → ms, rounded; cross-zoom overrides 0.5 → 0.4s.
         assert_eq!(default_duration_ms("wipe"), 500.0);
-        assert_eq!(default_duration_ms("cross-zoom"), 400.0);
-        assert_eq!(default_duration_ms("fi-motion-camera"), 750.0);
+        assert_eq!(default_duration_ms("ocx-cross-zoom"), 400.0);
+        assert_eq!(default_duration_ms("ocx-motion-camera"), 750.0);
         assert_eq!(default_duration_ms("nope"), 500.0);
     }
 

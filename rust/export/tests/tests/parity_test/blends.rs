@@ -211,7 +211,6 @@ fn test_blend_parity(
                 transition_pair_clip_id: None,
                 transition_progress: 0.0,
                 transition_is_incoming: false,
-                recordly: None,
             },
             EvaluatedClip {
                 clip_id: "fg".into(),
@@ -267,7 +266,6 @@ fn test_blend_parity(
                 transition_pair_clip_id: None,
                 transition_progress: 0.0,
                 transition_is_incoming: false,
-                recordly: None,
             },
         ],
     };

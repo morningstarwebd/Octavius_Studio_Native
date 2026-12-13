@@ -443,7 +443,7 @@ mod tests {
             "t1".into(),
             octavius_core::model::Transition {
                 id: "t1".into(),
-                kind: "fi-3d-roll".into(),
+                kind: "ocx-3d-roll".into(),
                 outgoing_clip_id: "c1".into(),
                 incoming_clip_id: None,
                 duration_ms: 500.0,

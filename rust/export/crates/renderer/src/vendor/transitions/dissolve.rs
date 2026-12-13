@@ -94,6 +94,11 @@ fn def_flag(c: &Ctx<'_, '_>, id: &str, def: bool) -> bool {
 /// WHOLE frames (a blurred copy of A, a block-centre sample), so they
 /// cannot run in the renderer's per-pixel path.
 pub fn apply_frame(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
+    let mut canon = id;
+    for p in ["ocx-tr-", "ocx-", "fi-"] { if let Some(s) = canon.strip_prefix(p) { canon = s; break; } }
+    let id_owned = canon.replace('-', "_");
+    let id = id_owned.as_str();
+
     Some(match id {
         "blur_dissolve" => blur_dissolve(c),
         "mosaic_transition" => mosaic_transition(c),

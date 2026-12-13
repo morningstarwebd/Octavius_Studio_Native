@@ -31,7 +31,7 @@ export function renderCustomEffectPanel({
   );
 
   switch (effect.kind) {
-    case "lumetri-color":
+    case "ocx-color-grade":
       return (
         <div className={wrapperClass}>
           <LumetriColorPanel

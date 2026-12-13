@@ -296,7 +296,6 @@ fn portrait_video_frame() -> EvaluatedFrame {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     }
@@ -536,7 +535,7 @@ fn test_css_fx_alpha_and_scale() {
     }
     let mk = |fx_opacity: f32, fx_scale: f32| EvaluatedEffect {
         effect_id: "e".to_string(),
-        kind: "fi-alpha-fx".to_string(),
+        kind: "ocx-fx-alpha-regal".to_string(),
         params: EffectParams {
             fx_opacity,
             fx_scale,

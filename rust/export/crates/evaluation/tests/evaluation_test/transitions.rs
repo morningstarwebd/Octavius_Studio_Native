@@ -163,7 +163,7 @@ fn test_additive_dissolve_outgoing_stays_full_opacity() {
     use ner_evaluation::EvaluatedTransform;
     use ner_evaluation::MediaRef;
 
-    let t = make_transition_kind("additive-dissolve", "linear");
+    let t = make_transition_kind("ocx-additive-dissolve", "linear");
     let out_clip = make_clip_with_handle("clip-out", 0.0, 2000.0, 0.0, 3000.0);
     let inc_clip = make_clip_with_handle("clip-in", 1000.0, 3000.0, 1000.0, 4000.0);
 
@@ -243,7 +243,6 @@ fn test_additive_dissolve_outgoing_stays_full_opacity() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }
     }
 
@@ -280,7 +279,7 @@ fn test_additive_dissolve_zero_handles_blends_at_midpoint() {
     use ner_evaluation::EvaluatedTransform;
     use ner_evaluation::MediaRef;
 
-    let mut t = make_transition_kind("additive-dissolve", "linear");
+    let mut t = make_transition_kind("ocx-additive-dissolve", "linear");
     t.duration_ms = 500.0;
     // Zero handles: outgoing consumes its media to the cut, incoming starts
     // at its first source frame.
@@ -381,7 +380,6 @@ fn test_additive_dissolve_zero_handles_blends_at_midpoint() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }
     }
 
@@ -421,7 +419,7 @@ fn test_additive_dissolve_zero_handles_start_mid_end_weights() {
     use ner_evaluation::EvaluatedTransform;
     use ner_evaluation::MediaRef;
 
-    let mut t = make_transition_kind("additive-dissolve", "linear");
+    let mut t = make_transition_kind("ocx-additive-dissolve", "linear");
     t.duration_ms = 500.0;
     let out_clip = make_clip_with_handle("clip-out", 0.0, 9109.0, 0.0, 9109.0);
     let inc_clip = make_clip_with_handle("clip-in", 9109.0, 18218.0, 0.0, 9109.0);
@@ -502,7 +500,6 @@ fn test_additive_dissolve_zero_handles_start_mid_end_weights() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
-            recordly: None,
         }
     }
 
@@ -547,7 +544,7 @@ fn test_transition_progress_outside_active_interval_clamps_and_never_stamps() {
 
     // Same field-log geometry as the in-window tests above: a 500 ms
     // additive-dissolve cut at 9109 ms, i.e. an active window of 8859..9359.
-    let mut t = make_transition_kind("additive-dissolve", "linear");
+    let mut t = make_transition_kind("ocx-additive-dissolve", "linear");
     t.duration_ms = 500.0;
     let out_clip = make_clip_with_handle("clip-out", 0.0, 9109.0, 0.0, 9109.0);
     let inc_clip = make_clip_with_handle("clip-in", 9109.0, 18218.0, 0.0, 9109.0);

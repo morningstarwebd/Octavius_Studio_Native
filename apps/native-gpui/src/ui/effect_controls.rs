@@ -1,12 +1,12 @@
 //! Effect Controls panel and Property Inspector matching React's effect-controls-panel.
-//! Renders tabs (Effect Controls | Text | Subtitle | Recording), empty state,
+//! Renders tabs (Effect Controls | Text | Subtitle), empty state,
 //! and full property inspector with MOTION, OPACITY, ADJUSTMENTS, AUDIO, CROP,
 //! APPLIED EFFECTS, and CLIP INFO sections.
 
 use gpui::*;
 use crate::design_tokens;
 
-pub const EFFECT_CONTROLS_TABS: [&str; 4] = ["Effect Controls", "Text", "Subtitle", "Recording"];
+pub const EFFECT_CONTROLS_TABS: [&str; 3] = ["Effect Controls", "Text", "Subtitle"];
 
 pub fn render_effect_tabs<T: 'static>(
     active_tab: usize,

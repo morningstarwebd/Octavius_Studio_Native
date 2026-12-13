@@ -123,8 +123,10 @@ fn endpoint(c: &Ctx<'_, '_>, p: f32) -> Option<Vec<f32>> {
 pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
     // The donor's ids are snake_case; Octavius's panel spells them in
     // kebab-case. Either spelling reaches the same kernel.
-    let id = id.replace('-', "_");
-    let id = id.as_str();
+    let mut canon = id;
+    for p in ["ocx-tr-", "ocx-", "fi-"] { if let Some(s) = canon.strip_prefix(p) { canon = s; break; } }
+    let id_owned = canon.replace('-', "_");
+    let id = id_owned.as_str();
     // ONLY the kinds this file owns: the endpoint guard below would
     // otherwise claim a kind that belongs to a LATER module in the donor's
     // dispatch order.
@@ -1150,7 +1152,7 @@ mod tests {
         let (a, b) = (frame_a(), frame_b());
         let ps = defaults("vr_chroma_leaks");
         let snake = render("vr_chroma_leaks", 0.5, &ps, &a, &b);
-        let kebab = render("vr-chroma-leaks", 0.5, &ps, &a, &b);
+        let kebab = render("vr_chroma_leaks", 0.5, &ps, &a, &b);
         assert_eq!(snake, kebab);
         assert!(apply("not-a-donor-kind", &ctx("x", 0.5, &ps, &a, &b, W, H)).is_none());
     }

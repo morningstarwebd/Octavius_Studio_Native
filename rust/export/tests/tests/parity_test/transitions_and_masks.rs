@@ -93,7 +93,7 @@ fn parity_transition_dissolve() {
     // Red â†’ blue at progress=0.5.
     // GPU: mix in linear space â†’ (0.5, 0, 0.5) â†’ wgpu converts to sRGB: linear_to_srgb(0.5) â‰ˆ 0.735 â†’ byte 188
     test_transition_gpu_parity(
-        "cross-dissolve",
+        "ocx-cross-dissolve",
         0.5,
         [1.0, 0.0, 0.0, 1.0],
         [0.0, 0.0, 1.0, 1.0],
@@ -110,13 +110,13 @@ fn parity_transition_additive_dissolve() {
     // (1.0, 0.0, 0.0) + (0.0, 0.0, 1.0)*0.5 = (1.0, 0.0, 0.5) in linear
     // wgpu converts to sRGB: B=linear_to_srgb(0.5)â‰ˆ0.735â†’188
     test_transition_gpu_parity(
-        "additive-dissolve",
+        "ocx-additive-dissolve",
         0.5,
         [1.0, 0.0, 0.0, 1.0],
         [0.0, 0.0, 1.0, 1.0],
         &[255, 0, 188, 255],
         HashMap::new(),
-        "additive_dissolve",
+        "ocx-tr-additive-dissolve",
     );
 }
 
@@ -151,7 +151,7 @@ fn parity_transition_push() {
                     input_a: Port::new("a"),
                     input_b: Port::new("b"),
                     progress: 0.5,
-                    kind: "push".into(),
+                    kind: "ocx-push".into(),
                     params: HashMap::from([("direction".into(), 0.0)]),
                 },
                 RenderNode::Output {

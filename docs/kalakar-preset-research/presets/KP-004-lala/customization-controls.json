@@ -1,0 +1,57 @@
+{
+  "preset_id": "KP-004",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "AuthorHandwriting"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 24,
+      "unit": "px"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 70.0,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 1.0,
+      "font": "AuthorHandwriting (Extra Bold)"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 1.3,
+      "font": "AuthorHandwriting (Bold)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 55,
+      "x": 0,
+      "y": 3,
+      "blur": 10
+    }
+  ]
+}

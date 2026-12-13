@@ -1,0 +1,47 @@
+{
+  "preset_id": "KP-013",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Onest (Bold, 24px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 70.0%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "size": 1.4,
+      "font": "Parisienne (Regular)"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "size": 1.7,
+      "font": "Parisienne (Regular)"
+    },
+    {
+      "name": "Letter / Line Spacing",
+      "type": "number",
+      "value": "-1 / 1.1"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 34,
+      "x": 0,
+      "y": 0,
+      "blur": 7
+    }
+  ]
+}

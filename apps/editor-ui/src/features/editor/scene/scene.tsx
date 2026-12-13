@@ -25,7 +25,6 @@ import {
 	type MonitorCompareSide,
 } from "../player/monitor-compare";
 import { HSLEyedropperOverlay } from "../player/components/hsl-eyedropper-overlay";
-import { ScreenRecordingPreviewFocus } from "../player/items/screen-recording-preview-focus";
 import { PreviewDrawingOverlay } from "../player/preview-drawing-overlay";
 import { MaskOverlayHost } from "../player/mask-overlay-host";
 import { ObjectSelectionOverlay } from "../player/object-selection-overlay";
@@ -177,10 +176,6 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 								<MaskOverlayHost />
 								{/* Interactive AI Object Selection canvas (SAM 2.1 positive/negative prompt overlay) */}
 								<ObjectSelectionOverlay />
-								{/* Focus drag over the footage rect while a zoom region is
-								    active: the same command the panel/timeline write, so the
-								    preview owns no extra state. */}
-								<ScreenRecordingPreviewFocus />
 							</>
 						)}
 						<SceneInteractions

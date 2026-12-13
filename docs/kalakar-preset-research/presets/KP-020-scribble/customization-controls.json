@@ -1,0 +1,27 @@
+{
+  "preset_id": "KP-020",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "OutfitBold (Regular, 20px)"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "size": 1.3,
+      "font": "YellowtailScribble (Regular)"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "size": 1.0,
+      "font": "OutfitBold (Regular)"
+    }
+  ]
+}

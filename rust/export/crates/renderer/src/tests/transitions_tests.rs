@@ -13,7 +13,7 @@ fn test_cross_dissolve_at_zero_returns_a() {
     let (a_r, a_g, a_b, a_a) = a_pixel();
     let (b_r, b_g, b_b, b_a) = b_pixel();
     let (r, g, b, a) = apply_transition_pixel(
-        "cross-dissolve",
+        "ocx-cross-dissolve",
         0.0,
         &params,
         a_r,
@@ -38,7 +38,7 @@ fn test_cross_dissolve_at_one_returns_b() {
     let (a_r, a_g, a_b, a_a) = a_pixel();
     let (b_r, b_g, b_b, b_a) = b_pixel();
     let (r, g, b, a) = apply_transition_pixel(
-        "cross-dissolve",
+        "ocx-cross-dissolve",
         1.0,
         &params,
         a_r,
@@ -63,7 +63,7 @@ fn test_cross_dissolve_at_half() {
     let (a_r, a_g, a_b, a_a) = a_pixel();
     let (b_r, b_g, b_b, b_a) = b_pixel();
     let (r, g, b, a) = apply_transition_pixel(
-        "cross-dissolve",
+        "ocx-cross-dissolve",
         0.5,
         &params,
         a_r,
@@ -107,7 +107,7 @@ fn test_fade_same_as_cross_dissolve() {
         "fade", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1,
     );
     let (r2, g2, b2, a2) = apply_transition_pixel(
-        "cross-dissolve",
+        "ocx-cross-dissolve",
         0.5,
         &params,
         a_r,
@@ -132,7 +132,7 @@ fn test_additive_dissolve_at_zero_returns_a() {
     let (a_r, a_g, a_b, a_a) = a_pixel();
     let (b_r, b_g, b_b, b_a) = b_pixel();
     let (r, g, b, a) = apply_transition_pixel(
-        "additive-dissolve",
+        "ocx-additive-dissolve",
         0.0,
         &params,
         a_r,
@@ -157,7 +157,7 @@ fn test_additive_dissolve_at_one_clamped() {
     let (a_r, a_g, a_b, a_a) = a_pixel();
     let (b_r, b_g, b_b, b_a) = b_pixel();
     let (r, g, b, a) = apply_transition_pixel(
-        "additive-dissolve",
+        "ocx-additive-dissolve",
         1.0,
         &params,
         a_r,
@@ -198,7 +198,7 @@ fn additive_dissolve_progress_matrix_has_both_clips_contributing() {
     let params = HashMap::new();
     for progress in [0.0, 0.25, 0.5, 0.75, 1.0] {
         let (r, g, b, a) = apply_transition_pixel(
-            "additive-dissolve",
+            "ocx-additive-dissolve",
             progress,
             &params,
             A_R,
@@ -249,7 +249,7 @@ fn additive_dissolve_matches_the_reference_at_the_halfway_point() {
     // and the "additive" look was absent.
     let params = HashMap::new();
     let (r, g, b, a) = apply_transition_pixel(
-        "additive-dissolve",
+        "ocx-additive-dissolve",
         0.5,
         &params,
         A_R,
@@ -267,7 +267,7 @@ fn additive_dissolve_matches_the_reference_at_the_halfway_point() {
     );
     assert_eq!((r, g, b, a), (200, 0, 200, 255));
     let (cr, cg, cb, ca) = apply_transition_pixel(
-        "cross-dissolve",
+        "ocx-cross-dissolve",
         0.5,
         &params,
         A_R,
@@ -302,12 +302,12 @@ fn test_push_left_at_half() {
     let (b_r, b_g, b_b, b_a) = b_pixel();
     // push left: boundary at 1.0 - p = 0.5, left side (uv_x < 0.5) shows A, right shows B
     let (r, g, b, a) = apply_transition_pixel(
-        "push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2,
+        "ocx-push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2,
     );
     // x=0, uv_x=0, boundary=0.5, coord < boundary â†’ A
     assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
     let (r, g, b, a) = apply_transition_pixel(
-        "push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2,
+        "ocx-push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2,
     );
     // x=1, uv_x=0.5, boundary=0.5, coord >= boundary â†’ B
     assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
@@ -320,12 +320,12 @@ fn test_push_right_at_half() {
     let (b_r, b_g, b_b, b_a) = b_pixel();
     // push right: boundary at p = 0.5, left side shows A, right shows B
     let (r, g, b, a) = apply_transition_pixel(
-        "push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2,
+        "ocx-push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2,
     );
     // direction=1 (right), boundary=0.5, uv_x=0, coord < boundary â†’ A
     assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
     let (r, g, b, a) = apply_transition_pixel(
-        "push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2,
+        "ocx-push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2,
     );
     // uv_x=0.5, coord >= boundary â†’ B
     assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
@@ -419,12 +419,12 @@ fn test_iris_box_at_half() {
     let (b_r, b_g, b_b, b_a) = b_pixel();
     // pixel (2,2) uv=(0.625,0.625), half=0.25, |0.625-0.5|=0.125 < 0.25 -> B
     let (r, g, b, a) = apply_transition_pixel(
-        "iris-box", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 2, 2, 4, 4,
+        "ocx-iris-box", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 2, 2, 4, 4,
     );
     assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
     // corner pixel (0,0) uv=(0.125,0.125), |0.125-0.5|=0.375 >= 0.25 -> A
     let (r, g, b, a) = apply_transition_pixel(
-        "iris-box", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 4, 4,
+        "ocx-iris-box", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 4, 4,
     );
     assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
 }
@@ -479,7 +479,7 @@ fn test_page_peel_at_half() {
     let (b_r, b_g, b_b, b_a) = b_pixel();
     // pixel at (0,0) with uv=(0,0), peel_line=0.5, uv_x<0.5 && uv_y<0.5 â†’ B (with shadow)
     let (_r, _g, _b, a) = apply_transition_pixel(
-        "page-peel",
+        "ocx-page-peel",
         0.5,
         &params,
         a_r,
@@ -499,7 +499,7 @@ fn test_page_peel_at_half() {
     assert_eq!(a, b_a);
     // pixel at (1,1) with uv=(0.5,0.5), uv_x >= peel_line â†’ A
     let (r, g, b, a) = apply_transition_pixel(
-        "page-peel",
+        "ocx-page-peel",
         0.5,
         &params,
         a_r,
@@ -526,7 +526,7 @@ fn test_dip_to_black_at_quarter() {
     // progress=0.25 < 0.5, black_phase = 1 - 0.5 = 0.5
     // A fading to black: r = 200 * 0.5 = 100
     let (r, g, b, a) = apply_transition_pixel(
-        "dip-to-black",
+        "ocx-dip-to-black",
         0.25,
         &params,
         a_r,
@@ -556,7 +556,7 @@ fn test_dip_to_black_at_three_quarters() {
     // progress=0.75 >= 0.5, black_phase = (0.75-0.5)*2 = 0.5
     // B fading from black: r = 50 * 0.5 = 25
     let (r, g, b, a) = apply_transition_pixel(
-        "dip-to-black",
+        "ocx-dip-to-black",
         0.75,
         &params,
         a_r,
@@ -586,7 +586,7 @@ fn test_dip_to_white_at_quarter() {
     // progress=0.25 < 0.5, white_phase = 1 - 0.5 = 0.5
     // A fading to white: r = 200*0.5 + 255*(1-0.5) = 100 + 127 = 227
     let (r, g, b, a) = apply_transition_pixel(
-        "dip-to-white",
+        "ocx-dip-to-white",
         0.25,
         &params,
         a_r,
@@ -616,7 +616,7 @@ fn test_dip_to_white_at_three_quarters() {
     // progress=0.75 >= 0.5, white_phase = (0.75-0.5)*2 = 0.5
     // B fading from white: r = 50*0.5 + 255*(1-0.5) = 25 + 127 = 152
     let (r, g, b, a) = apply_transition_pixel(
-        "dip-to-white",
+        "ocx-dip-to-white",
         0.75,
         &params,
         a_r,

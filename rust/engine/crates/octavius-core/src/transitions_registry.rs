@@ -4,8 +4,11 @@
 //! `video-editor/src/features/editor/data/video-transitions.ts`
 //! (`VIDEO_TRANSITIONS`, 67 entries, source order).
 //! `disabled` mirrors `DISABLED_TRANSITION_CATEGORIES`
-//! (film-impact-smart-tools + film-impact-transformers — panel-grayed per
+//! (smart-looks + transformer-looks - panel-grayed per
 //! product decision, still renderable by the engine).
+//! NOTE: extract-transition-inventory.cjs predates the video-transitions
+//! directory split and no longer runs; this file was synced by the
+//! catalogue-rebrand codemod (scripts/catalogue-rename).
 
 use super::transitions::{
     TransitionControl, TransitionControlType, TransitionDefault, VideoTransitionDef,
@@ -22,7 +25,7 @@ static CTL_ADDITIVE_DISSOLVE: &[TransitionControl] = &[TransitionControl {
     unit: Some("s"),
     options: &[],
 }];
-pub static T_ADDITIVE_DISSOLVE: VideoTransitionDef = VideoTransitionDef { id: "t-additive-dissolve", kind: "additive-dissolve", name: "Additive Dissolve", category: "dissolve", description: "Premiere Pro-accurate additive dissolve: incoming clip pixels accumulate on top of outgoing (A + B*progress). Highlights bloom and clip during overlap.", default_duration_s: Some(0.5), has_direction: false, disabled: false, controls: CTL_ADDITIVE_DISSOLVE };
+pub static T_ADDITIVE_DISSOLVE: VideoTransitionDef = VideoTransitionDef { id: "t-additive-dissolve", kind: "ocx-additive-dissolve", name: "Additive Dissolve", category: "dissolve", description: "Premiere Pro-accurate additive dissolve: incoming clip pixels accumulate on top of outgoing (A + B*progress). Highlights bloom and clip during overlap.", default_duration_s: Some(0.5), has_direction: false, disabled: false, controls: CTL_ADDITIVE_DISSOLVE };
 
 static CTL_CROSS_DISSOLVE: &[TransitionControl] = &[TransitionControl {
     key: "duration",
@@ -60,7 +63,7 @@ static CTL_DIP_TO_BLACK: &[TransitionControl] = &[TransitionControl {
 }];
 pub static T_DIP_TO_BLACK: VideoTransitionDef = VideoTransitionDef {
     id: "t-dip-black",
-    kind: "dip-to-black",
+    kind: "ocx-dip-to-black",
     name: "Dip to Black",
     category: "dissolve",
     description: "Both clips fade through black.",
@@ -96,7 +99,7 @@ static CTL_DIP_TO_WHITE: &[TransitionControl] = &[
 ];
 pub static T_DIP_TO_WHITE: VideoTransitionDef = VideoTransitionDef {
     id: "t-dip-white",
-    kind: "dip-to-white",
+    kind: "ocx-dip-to-white",
     name: "Dip to White",
     category: "dissolve",
     description: "Both clips fade through white.",
@@ -130,7 +133,7 @@ static CTL_FILM_DISSOLVE: &[TransitionControl] = &[
         options: &[],
     },
 ];
-pub static T_FILM_DISSOLVE: VideoTransitionDef = VideoTransitionDef { id: "t-film-dissolve", kind: "film-dissolve", name: "Film Dissolve", category: "dissolve", description: "Optical printer simulation with lifted blacks, compressed highlights, desaturation, and warm shift.", default_duration_s: Some(0.5), has_direction: false, disabled: false, controls: CTL_FILM_DISSOLVE };
+pub static T_FILM_DISSOLVE: VideoTransitionDef = VideoTransitionDef { id: "t-film-dissolve", kind: "ocx-film-dissolve", name: "Film Dissolve", category: "dissolve", description: "Optical printer simulation with lifted blacks, compressed highlights, desaturation, and warm shift.", default_duration_s: Some(0.5), has_direction: false, disabled: false, controls: CTL_FILM_DISSOLVE };
 
 static CTL_NON_ADDITIVE_DISSOLVE: &[TransitionControl] = &[TransitionControl {
     key: "duration",
@@ -145,7 +148,7 @@ static CTL_NON_ADDITIVE_DISSOLVE: &[TransitionControl] = &[TransitionControl {
 }];
 pub static T_NON_ADDITIVE_DISSOLVE: VideoTransitionDef = VideoTransitionDef {
     id: "t-non-additive-dissolve",
-    kind: "non-additive-dissolve",
+    kind: "ocx-non-additive-dissolve",
     name: "Non-Additive Dissolve",
     category: "dissolve",
     description: "Maximum channel dissolve — keeps highest luminance pixel.",
@@ -198,9 +201,9 @@ static CTL_FI_BLOCK_MOTION: &[TransitionControl] = &[
 ];
 pub static T_FI_BLOCK_MOTION: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-block-motion",
-    kind: "fi-block-motion",
+    kind: "ocx-block-motion",
     name: "FI: Block Motion Impacts",
-    category: "film-impact-animation",
+    category: "animation-looks",
     description: "Blocks animate across the cut point.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -251,9 +254,9 @@ static CTL_FI_FLIP_MOTION: &[TransitionControl] = &[
 ];
 pub static T_FI_FLIP_MOTION: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-flip-motion",
-    kind: "fi-flip-motion",
+    kind: "ocx-flip-motion",
     name: "FI: Flip Motion Impacts",
-    category: "film-impact-animation",
+    category: "animation-looks",
     description: "Clip flips over like a card.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -304,9 +307,9 @@ static CTL_FI_FOLD_MOTION: &[TransitionControl] = &[
 ];
 pub static T_FI_FOLD_MOTION: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-fold-motion",
-    kind: "fi-fold-motion",
+    kind: "ocx-fold-motion",
     name: "FI: Fold Motion Impacts",
-    category: "film-impact-animation",
+    category: "animation-looks",
     description: "Accordion fold between clips.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -357,9 +360,9 @@ static CTL_FI_POP_MOTION: &[TransitionControl] = &[
 ];
 pub static T_FI_POP_MOTION: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-pop-motion",
-    kind: "fi-pop-motion",
+    kind: "ocx-pop-motion",
     name: "FI: Pop Motion Impacts",
-    category: "film-impact-animation",
+    category: "animation-looks",
     description: "Scale pop impact transition.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -410,9 +413,9 @@ static CTL_FI_PULL_MOTION: &[TransitionControl] = &[
 ];
 pub static T_FI_PULL_MOTION: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-pull-motion",
-    kind: "fi-pull-motion",
+    kind: "ocx-pull-motion",
     name: "FI: Pull Motion Impacts",
-    category: "film-impact-animation",
+    category: "animation-looks",
     description: "Pulls the clip away from canvas.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -463,9 +466,9 @@ static CTL_FI_SPIN_MOTION: &[TransitionControl] = &[
 ];
 pub static T_FI_SPIN_MOTION: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-spin-motion",
-    kind: "fi-spin-motion",
+    kind: "ocx-spin-motion",
     name: "FI: Spin Motion Impacts",
-    category: "film-impact-animation",
+    category: "animation-looks",
     description: "Spinning enter/exit.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -516,9 +519,9 @@ static CTL_FI_SPRING_MOTION: &[TransitionControl] = &[
 ];
 pub static T_FI_SPRING_MOTION: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-spring-motion",
-    kind: "fi-spring-motion",
+    kind: "ocx-spring-motion",
     name: "FI: Spring Motion Impacts",
-    category: "film-impact-animation",
+    category: "animation-looks",
     description: "Springy overshoot motion.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -569,9 +572,9 @@ static CTL_FI_TYPEWRITER: &[TransitionControl] = &[
 ];
 pub static T_FI_TYPEWRITER: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-typewriter",
-    kind: "fi-typewriter-impact",
+    kind: "ocx-typewriter-impact",
     name: "FI: Typewriter Impacts",
-    category: "film-impact-animation",
+    category: "animation-looks",
     description: "Text typewriter reveal transition.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -605,9 +608,9 @@ static CTL_FI_EARTHQUAKE: &[TransitionControl] = &[
 ];
 pub static T_FI_EARTHQUAKE: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-earthquake",
-    kind: "fi-earthquake",
+    kind: "ocx-earthquake",
     name: "FI: Earthquake Impacts",
-    category: "film-impact-distortions",
+    category: "distortion-looks",
     description: "Screen shake earthquake at cut.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -652,9 +655,9 @@ static CTL_FI_FLICKER: &[TransitionControl] = &[
 ];
 pub static T_FI_FLICKER: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-flicker",
-    kind: "fi-flicker",
+    kind: "ocx-flicker",
     name: "FI: Flicker Impacts",
-    category: "film-impact-distortions",
+    category: "distortion-looks",
     description: "Random exposure flicker through the cut.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -699,9 +702,9 @@ static CTL_FI_GLITCH_2: &[TransitionControl] = &[
 ];
 pub static T_FI_GLITCH_2: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-glitch-2",
-    kind: "fi-glitch-2",
+    kind: "ocx-glitch-2",
     name: "FI: Glitch 2.0 Impacts",
-    category: "film-impact-distortions",
+    category: "distortion-looks",
     description: "Advanced digital glitch corruption.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -735,9 +738,9 @@ static CTL_FI_LIQUID_DISTORTION: &[TransitionControl] = &[
 ];
 pub static T_FI_LIQUID_DISTORTION: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-liquid",
-    kind: "fi-liquid-distortion",
+    kind: "ocx-liquid-distortion",
     name: "FI: Liquid Distortion Impacts",
-    category: "film-impact-distortions",
+    category: "distortion-looks",
     description: "Fluid liquid wave between clips.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -771,9 +774,9 @@ static CTL_FI_VHS_DAMAGE: &[TransitionControl] = &[
 ];
 pub static T_FI_VHS_DAMAGE: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-vhs-damage",
-    kind: "fi-vhs-damage",
+    kind: "ocx-vhs-damage",
     name: "FI: VHS Damage Impacts",
-    category: "film-impact-distortions",
+    category: "distortion-looks",
     description: "VHS tape damage and dropout effect.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -824,9 +827,9 @@ static CTL_FI_BLUR_TO_COLOR: &[TransitionControl] = &[
 ];
 pub static T_FI_BLUR_TO_COLOR: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-blur-color",
-    kind: "fi-blur-to-color",
+    kind: "ocx-blur-to-color",
     name: "FI: Blur to Color Impacts",
-    category: "film-impact-essentials",
+    category: "essential-looks",
     description: "Blur out to a solid color, then in.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -866,9 +869,9 @@ static CTL_FI_BURN_CHROMA: &[TransitionControl] = &[
 ];
 pub static T_FI_BURN_CHROMA: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-burn-chroma",
-    kind: "fi-burn-chroma",
+    kind: "ocx-burn-chroma",
     name: "FI: Burn Chroma Impacts",
-    category: "film-impact-essentials",
+    category: "essential-looks",
     description: "Chromatic burn through transition.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -908,9 +911,9 @@ static CTL_FI_CHAOS: &[TransitionControl] = &[
 ];
 pub static T_FI_CHAOS: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-chaos",
-    kind: "fi-chaos",
+    kind: "ocx-chaos",
     name: "FI: Chaos Impacts",
-    category: "film-impact-essentials",
+    category: "essential-looks",
     description: "Random chaotic pixel scatter.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -961,9 +964,9 @@ static CTL_FI_MOSAIC_IMPACT: &[TransitionControl] = &[
 ];
 pub static T_FI_MOSAIC_IMPACT: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-mosaic",
-    kind: "fi-mosaic-impact",
+    kind: "ocx-mosaic-impact",
     name: "FI: Mosaic Impacts",
-    category: "film-impact-essentials",
+    category: "essential-looks",
     description: "Pixelation builds and dissolves.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1014,9 +1017,9 @@ static CTL_FI_STAR_WIPE: &[TransitionControl] = &[
 ];
 pub static T_FI_STAR_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-star-wipe",
-    kind: "fi-star-wipe-impact",
+    kind: "ocx-star-wipe-impact",
     name: "FI: Star Wipe Impacts",
-    category: "film-impact-essentials",
+    category: "essential-looks",
     description: "Star-shaped wipe.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1056,9 +1059,9 @@ static CTL_FI_STRETCH: &[TransitionControl] = &[
 ];
 pub static T_FI_STRETCH: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-stretch",
-    kind: "fi-stretch-impact",
+    kind: "ocx-stretch-impact",
     name: "FI: Stretch Impacts",
-    category: "film-impact-essentials",
+    category: "essential-looks",
     description: "Elastic stretch transition.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1116,9 +1119,9 @@ static CTL_FI_MOTION_CAMERA: &[TransitionControl] = &[
 ];
 pub static T_FI_MOTION_CAMERA: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-motion-camera",
-    kind: "fi-motion-camera",
+    kind: "ocx-motion-camera",
     name: "FI: Motion Camera",
-    category: "film-impact-smart-tools",
+    category: "smart-looks",
     description: "Simulates a real camera movement to join two clips.",
     default_duration_s: Some(0.75),
     has_direction: false,
@@ -1158,9 +1161,9 @@ static CTL_FI_MOTION_TWEEN: &[TransitionControl] = &[
 ];
 pub static T_FI_MOTION_TWEEN: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-motion-tween",
-    kind: "fi-motion-tween",
+    kind: "ocx-motion-tween",
     name: "FI: Motion Tween",
-    category: "film-impact-smart-tools",
+    category: "smart-looks",
     description: "Morphs between two clip positions/scales using tween curves.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1216,9 +1219,9 @@ static CTL_FI_SHAPE_FLOW: &[TransitionControl] = &[
 ];
 pub static T_FI_SHAPE_FLOW: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-shape-flow",
-    kind: "fi-shape-flow",
+    kind: "ocx-shape-flow",
     name: "FI: Shape Flow",
-    category: "film-impact-smart-tools",
+    category: "smart-looks",
     description: "Custom shape matte wipe between clips.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1269,9 +1272,9 @@ static CTL_FI_3D_ROLL: &[TransitionControl] = &[
 ];
 pub static T_FI_3D_ROLL: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-3d-roll",
-    kind: "fi-3d-roll",
+    kind: "ocx-3d-roll",
     name: "FI: 3D Roll Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "3D cylinder roll between clips.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1322,9 +1325,9 @@ static CTL_FI_3D_SPIN: &[TransitionControl] = &[
 ];
 pub static T_FI_3D_SPIN: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-3d-spin",
-    kind: "fi-3d-spin",
+    kind: "ocx-3d-spin",
     name: "FI: 3D Spin Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "3D cube spin transition.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1375,9 +1378,9 @@ static CTL_FI_FILM_ROLL: &[TransitionControl] = &[
 ];
 pub static T_FI_FILM_ROLL: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-film-roll",
-    kind: "fi-film-roll",
+    kind: "ocx-film-roll",
     name: "FI: Film Roll Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Classic film roll wind-on effect.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1439,9 +1442,9 @@ static CTL_FI_LOUVER: &[TransitionControl] = &[
 ];
 pub static T_FI_LOUVER: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-louver",
-    kind: "fi-louver",
+    kind: "ocx-louver",
     name: "FI: Louver Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Venetian blind flip panels.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1492,9 +1495,9 @@ static CTL_FI_MIRROR_IMPACT: &[TransitionControl] = &[
 ];
 pub static T_FI_MIRROR_IMPACT: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-mirror",
-    kind: "fi-mirror-impact",
+    kind: "ocx-mirror-impact",
     name: "FI: Mirror Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Mirror reflection transition.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1545,9 +1548,9 @@ static CTL_FI_PAGE_PEEL_IMPACT: &[TransitionControl] = &[
 ];
 pub static T_FI_PAGE_PEEL_IMPACT: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-page-peel",
-    kind: "fi-page-peel-impact",
+    kind: "ocx-page-peel-impact",
     name: "FI: Page Peel Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Animated page peel with shadow.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1609,9 +1612,9 @@ static CTL_FI_PANEL_WIPE: &[TransitionControl] = &[
 ];
 pub static T_FI_PANEL_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-panel-wipe",
-    kind: "fi-panel-wipe",
+    kind: "ocx-panel-wipe",
     name: "FI: Panel Wipe Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Multi-panel wipe across the frame.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1662,9 +1665,9 @@ static CTL_FI_PLATEAU_WIPE: &[TransitionControl] = &[
 ];
 pub static T_FI_PLATEAU_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-plateau-wipe",
-    kind: "fi-plateau-wipe",
+    kind: "ocx-plateau-wipe",
     name: "FI: Plateau Wipe Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Plateau-shaped reveal wipe.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1726,9 +1729,9 @@ static CTL_FI_SLICE: &[TransitionControl] = &[
 ];
 pub static T_FI_SLICE: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-slice",
-    kind: "fi-slice",
+    kind: "ocx-slice",
     name: "FI: Slice Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Slices clip into strips that slide apart.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1790,9 +1793,9 @@ static CTL_FI_SPLIT_IMPACT: &[TransitionControl] = &[
 ];
 pub static T_FI_SPLIT_IMPACT: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-split",
-    kind: "fi-split-impact",
+    kind: "ocx-split-impact",
     name: "FI: Split Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Splits the frame into sections.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1843,9 +1846,9 @@ static CTL_FI_STRETCH_WIPE: &[TransitionControl] = &[
 ];
 pub static T_FI_STRETCH_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-stretch-wipe",
-    kind: "fi-stretch-wipe",
+    kind: "ocx-stretch-wipe",
     name: "FI: Stretch Wipe Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Elastic stretch wipe transition.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1907,9 +1910,9 @@ static CTL_FI_WAVE: &[TransitionControl] = &[
 ];
 pub static T_FI_WAVE: VideoTransitionDef = VideoTransitionDef {
     id: "t-fi-wave",
-    kind: "fi-wave-impact",
+    kind: "ocx-wave-impact",
     name: "FI: Wave Impacts",
-    category: "film-impact-transformers",
+    category: "transformer-looks",
     description: "Wave distortion wipe.",
     default_duration_s: Some(0.5),
     has_direction: false,
@@ -1943,7 +1946,7 @@ static CTL_FI_VR_CHROMA_LEAKS: &[TransitionControl] = &[
 ];
 pub static T_FI_VR_CHROMA_LEAKS: VideoTransitionDef = VideoTransitionDef {
     id: "t-vr-chroma",
-    kind: "vr-chroma-leaks",
+    kind: "ocx-vr-chroma-leaks",
     name: "FI: Chroma Leaks",
     category: "immersive-video",
     description: "360° chromatic leak transition.",
@@ -1979,7 +1982,7 @@ static CTL_FI_VR_GRADIENT_WIPE: &[TransitionControl] = &[
 ];
 pub static T_FI_VR_GRADIENT_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-vr-gradient",
-    kind: "vr-gradient-wipe",
+    kind: "ocx-vr-gradient-wipe",
     name: "FI: Gradient Wipe",
     category: "immersive-video",
     description: "Gradient wipe for 360° content.",
@@ -2015,7 +2018,7 @@ static CTL_FI_VR_IRIS_WIPE: &[TransitionControl] = &[
 ];
 pub static T_FI_VR_IRIS_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-vr-iris",
-    kind: "vr-iris-wipe",
+    kind: "ocx-vr-iris-wipe",
     name: "FI: Iris Wipe",
     category: "immersive-video",
     description: "Iris wipe adapted for 360° projection.",
@@ -2051,7 +2054,7 @@ static CTL_FI_VR_RANDOM_BLOCKS: &[TransitionControl] = &[
 ];
 pub static T_FI_VR_RANDOM_BLOCKS: VideoTransitionDef = VideoTransitionDef {
     id: "t-vr-random-blocks",
-    kind: "vr-random-blocks",
+    kind: "ocx-vr-random-blocks",
     name: "FI: Random Blocks",
     category: "immersive-video",
     description: "Random block dissolve for 360°.",
@@ -2087,7 +2090,7 @@ static CTL_FI_VR_SPHERICAL_BLUR: &[TransitionControl] = &[
 ];
 pub static T_FI_VR_SPHERICAL_BLUR: VideoTransitionDef = VideoTransitionDef {
     id: "t-vr-spherical-blur",
-    kind: "vr-spherical-blur",
+    kind: "ocx-vr-spherical-blur",
     name: "FI: Spherical Blur",
     category: "immersive-video",
     description: "Spherical blur transition for VR.",
@@ -2140,7 +2143,7 @@ static CTL_IRIS_BOX: &[TransitionControl] = &[
 ];
 pub static T_IRIS_BOX: VideoTransitionDef = VideoTransitionDef {
     id: "t-iris-box",
-    kind: "iris-box",
+    kind: "ocx-iris-box",
     name: "Iris Box",
     category: "iris",
     description: "Rectangular iris reveal from center.",
@@ -2193,7 +2196,7 @@ static CTL_IRIS_CROSS: &[TransitionControl] = &[
 ];
 pub static T_IRIS_CROSS: VideoTransitionDef = VideoTransitionDef {
     id: "t-iris-cross",
-    kind: "iris-cross",
+    kind: "ocx-iris-cross",
     name: "Iris Cross",
     category: "iris",
     description: "Cross-shaped iris reveal.",
@@ -2246,7 +2249,7 @@ static CTL_IRIS_DIAMOND: &[TransitionControl] = &[
 ];
 pub static T_IRIS_DIAMOND: VideoTransitionDef = VideoTransitionDef {
     id: "t-iris-diamond",
-    kind: "iris-diamond",
+    kind: "ocx-iris-diamond",
     name: "Iris Diamond",
     category: "iris",
     description: "Diamond-shaped iris reveal.",
@@ -2351,9 +2354,9 @@ static CTL_PAGE_PEEL: &[TransitionControl] = &[
 ];
 pub static T_PAGE_PEEL: VideoTransitionDef = VideoTransitionDef {
     id: "t-page-peel",
-    kind: "page-peel",
+    kind: "ocx-page-peel",
     name: "Page Peel",
-    category: "page-peel",
+    category: "ocx-page-peel",
     description: "Peels the clip back like a page to reveal the next.",
     default_duration_s: Some(0.75),
     has_direction: false,
@@ -2407,9 +2410,9 @@ static CTL_PAGE_TURN: &[TransitionControl] = &[
 ];
 pub static T_PAGE_TURN: VideoTransitionDef = VideoTransitionDef {
     id: "t-page-turn",
-    kind: "page-turn",
+    kind: "ocx-page-turn",
     name: "Page Turn",
-    category: "page-peel",
+    category: "ocx-page-peel",
     description: "Full page turn showing the underside.",
     default_duration_s: Some(0.75),
     has_direction: false,
@@ -2476,7 +2479,7 @@ static CTL_BAND_SLIDE: &[TransitionControl] = &[
 ];
 pub static T_BAND_SLIDE: VideoTransitionDef = VideoTransitionDef {
     id: "t-band-slide",
-    kind: "band-slide",
+    kind: "ocx-band-slide",
     name: "Band Slide",
     category: "slide",
     description: "Multiple strips slide in opposite directions.",
@@ -2540,7 +2543,7 @@ static CTL_CENTER_SPLIT: &[TransitionControl] = &[
 ];
 pub static T_CENTER_SPLIT: VideoTransitionDef = VideoTransitionDef {
     id: "t-center-split",
-    kind: "center-split",
+    kind: "ocx-center-split",
     name: "Center Split",
     category: "slide",
     description: "Clip splits from the center and slides out both ways.",
@@ -2598,7 +2601,7 @@ static CTL_PUSH: &[TransitionControl] = &[
 ];
 pub static T_PUSH: VideoTransitionDef = VideoTransitionDef {
     id: "t-push",
-    kind: "push",
+    kind: "ocx-push",
     name: "Push",
     category: "slide",
     description: "New clip pushes old clip off the edge.",
@@ -2708,7 +2711,7 @@ static CTL_WHIP: &[TransitionControl] = &[
 ];
 pub static T_WHIP: VideoTransitionDef = VideoTransitionDef {
     id: "t-whip",
-    kind: "whip",
+    kind: "ocx-whip",
     name: "Whip",
     category: "slide",
     description: "High-speed whip pan between clips.",
@@ -2755,7 +2758,7 @@ static CTL_CHECKERBOARD: &[TransitionControl] = &[
 ];
 pub static T_CHECKERBOARD: VideoTransitionDef = VideoTransitionDef {
     id: "t-checkerboard",
-    kind: "checkerboard",
+    kind: "ocx-checkerboard",
     name: "CheckerBoard",
     category: "wipe",
     description: "Checkerboard pattern transition.",
@@ -2855,7 +2858,7 @@ static CTL_INSET: &[TransitionControl] = &[
 ];
 pub static T_INSET: VideoTransitionDef = VideoTransitionDef {
     id: "t-inset",
-    kind: "inset",
+    kind: "ocx-inset",
     name: "Inset",
     category: "wipe",
     description: "New clip appears in a small box that expands to fill frame.",
@@ -2902,7 +2905,7 @@ static CTL_PINWHEEL: &[TransitionControl] = &[
 ];
 pub static T_PINWHEEL: VideoTransitionDef = VideoTransitionDef {
     id: "t-pinwheel",
-    kind: "pinwheel",
+    kind: "ocx-pinwheel",
     name: "Pinwheel",
     category: "wipe",
     description: "Spinning pinwheel sectors reveal the next clip.",
@@ -2949,7 +2952,7 @@ static CTL_RADIAL_WIPE: &[TransitionControl] = &[
 ];
 pub static T_RADIAL_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-radial-wipe",
-    kind: "radial-wipe",
+    kind: "ocx-radial-wipe",
     name: "Radial Wipe",
     category: "wipe",
     description: "Radial sweep wipe from any start angle.",
@@ -2985,7 +2988,7 @@ static CTL_RANDOM_BLOCKS: &[TransitionControl] = &[
 ];
 pub static T_RANDOM_BLOCKS: VideoTransitionDef = VideoTransitionDef {
     id: "t-random-blocks",
-    kind: "random-blocks",
+    kind: "ocx-random-blocks",
     name: "Random Blocks",
     category: "wipe",
     description: "Blocks randomly dissolve to reveal the next clip.",
@@ -3008,7 +3011,7 @@ static CTL_RANDOM_WIPE: &[TransitionControl] = &[TransitionControl {
 }];
 pub static T_RANDOM_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-random-wipe",
-    kind: "random-wipe",
+    kind: "ocx-random-wipe",
     name: "Random Wipe",
     category: "wipe",
     description: "Random pixel or line wipe.",
@@ -3031,7 +3034,7 @@ static CTL_SPIRAL_BOXES: &[TransitionControl] = &[TransitionControl {
 }];
 pub static T_SPIRAL_BOXES: VideoTransitionDef = VideoTransitionDef {
     id: "t-spiral-boxes",
-    kind: "spiral-boxes",
+    kind: "ocx-spiral-boxes",
     name: "Spiral Boxes",
     category: "wipe",
     description: "Boxes spiral inward to reveal the next clip.",
@@ -3067,7 +3070,7 @@ static CTL_WEDGE_WIPE: &[TransitionControl] = &[
 ];
 pub static T_WEDGE_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-wedge-wipe",
-    kind: "wedge-wipe",
+    kind: "ocx-wedge-wipe",
     name: "Wedge Wipe",
     category: "wipe",
     description: "Wedge-shaped radial wipe with optional feathered edge.",
@@ -3172,7 +3175,7 @@ static CTL_CROSS_ZOOM: &[TransitionControl] = &[
 ];
 pub static T_CROSS_ZOOM: VideoTransitionDef = VideoTransitionDef {
     id: "t-cross-zoom",
-    kind: "cross-zoom",
+    kind: "ocx-cross-zoom",
     name: "Cross Zoom",
     category: "zoom",
     description: "Energetic zoom through the transition point.",
@@ -3312,7 +3315,7 @@ static CTL_LINEAR_WIPE: &[TransitionControl] = &[
 ];
 pub static T_LINEAR_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-linear-wipe",
-    kind: "linear-wipe",
+    kind: "ocx-linear-wipe",
     name: "Linear Wipe",
     category: "wipe",
     description: "Donor-faithful linear field wipe with angle, feather, and border controls.",
@@ -3381,7 +3384,7 @@ static CTL_SOFT_WIPE: &[TransitionControl] = &[
 ];
 pub static T_SOFT_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-soft-wipe",
-    kind: "soft-wipe",
+    kind: "ocx-soft-wipe",
     name: "Soft Wipe",
     category: "wipe",
     description: "Linear field wipe with wide soft feather.",
@@ -3415,7 +3418,7 @@ static CTL_NEON_WIPE: &[TransitionControl] = &[
         options: &[],
     },
     TransitionControl {
-        key: "glow",
+        key: "ocx-glow",
         label: "Glow Width",
         kind: TransitionControlType::Range,
         default: TransitionDefault::Num(40.0),
@@ -3450,7 +3453,7 @@ static CTL_NEON_WIPE: &[TransitionControl] = &[
 ];
 pub static T_NEON_WIPE: VideoTransitionDef = VideoTransitionDef {
     id: "t-neon-wipe",
-    kind: "neon-wipe",
+    kind: "ocx-neon-wipe",
     name: "Neon Wipe",
     category: "wipe",
     description: "Field wipe with luminous neon core and glowing halo.",

@@ -2,12 +2,12 @@
 //
 // Source-exact transcription of frozen
 // `video-editor/src/features/editor/data/caption-templates.ts`
-// (`30` templates, source order), plus the taxonomy unions
+// (`31` templates, source order), plus the taxonomy unions
 // from `caption-template-types.ts`. The JSON payloads are byte-serialized
 // source objects, so `caption_templates` applies exactly the template fields
 // that the frozen editor ships — no hand-reconstructed defaults.
 
-pub const DEFAULT_CAPTION_TEMPLATE_ID: &str = "clean-motion";
+pub const DEFAULT_CAPTION_TEMPLATE_ID: &str = "ocx-cap-alabaster-fade";
 
 pub const CAPTION_TEMPLATE_CATEGORY_ORDER: [&str; 8] = [
     "viral",
@@ -20,7 +20,7 @@ pub const CAPTION_TEMPLATE_CATEGORY_ORDER: [&str; 8] = [
     "glass",
 ];
 
-pub const CAPTION_ANIMATION_ENTRIES: [&str; 11] = [
+pub const CAPTION_ANIMATION_ENTRIES: [&str; 12] = [
     "none",
     "fadeIn",
     "slideUp",
@@ -32,6 +32,7 @@ pub const CAPTION_ANIMATION_ENTRIES: [&str; 11] = [
     "typeIn",
     "slideUpImpact",
     "staggeredLineReveal",
+    "softFocus",
 ];
 
 pub const CAPTION_WORD_BEHAVIOR_MODES: [&str; 12] = [
@@ -49,70 +50,72 @@ pub const CAPTION_WORD_BEHAVIOR_MODES: [&str; 12] = [
     "stackedLines",
 ];
 
-pub const CAPTION_TEMPLATE_COUNT: usize = 30;
+pub const CAPTION_TEMPLATE_COUNT: usize = 31;
 
-pub const CAPTION_TEMPLATE_IDS: [&str; 30] = [
-    "kalakar-glow",
-    "kalakar",
-    "deep-glow",
-    "kalakar-word",
-    "kalakar-shadow",
-    "hormozi-style",
-    "double-trouble",
-    "devin-jatho",
-    "black-punch",
-    "tabahi",
-    "seedha-saadha",
-    "ziada",
-    "mota",
-    "ali-abdaal",
-    "clean-motion",
-    "clean-glow-style",
-    "kalakar-clean",
-    "search-bar",
-    "dull",
-    "bubble-style",
-    "editing-skool",
-    "mr-beast-style-1",
-    "mr-beast-style-2",
-    "highlighted-word",
-    "top-up",
-    "zero-gravity",
-    "delhi",
-    "iman-gadzhi",
-    "pixelated-word",
-    "liquid-glass",
+pub const CAPTION_TEMPLATE_IDS: [&str; 31] = [
+    "ocx-cap-bodoni-radiance",
+    "ocx-cap-imperial-lime",
+    "ocx-cap-regal-lime",
+    "ocx-cap-amethyst-pulse",
+    "ocx-cap-sovereign-focus",
+    "ocx-cap-golden-scepter",
+    "ocx-cap-chartreuse-monarch",
+    "ocx-cap-twin-crown",
+    "ocx-cap-violet-emperor",
+    "ocx-cap-obsidian-punch",
+    "ocx-cap-royal-impact",
+    "ocx-cap-majestic-pop",
+    "ocx-cap-tiered-crown",
+    "ocx-cap-emerald-regal",
+    "ocx-cap-ivory-scholar",
+    "ocx-cap-alabaster-fade",
+    "ocx-cap-pearl-glow",
+    "ocx-cap-ivory-serene",
+    "ocx-cap-regent-rise",
+    "ocx-cap-velvet-script",
+    "ocx-cap-jade-bubble",
+    "ocx-cap-crown-punch",
+    "ocx-cap-grand-impact",
+    "ocx-cap-golden-thunder",
+    "ocx-cap-amber-regal",
+    "ocx-cap-topaz-highlight",
+    "ocx-cap-ethereal-levitation",
+    "ocx-cap-silver-cinema",
+    "ocx-cap-sovereign-statement",
+    "ocx-cap-digital-duchess",
+    "ocx-cap-venetian-glass",
 ];
 
-pub const CAPTION_TEMPLATES_JSON: [&str; 30] = [
-    r##"{"id":"kalakar-glow","name":"Kalakar Glow","category":"neon","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":104,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#C8FF00","glow":"#C8FF00"},"effects":{"glow":{"radius":22,"color":"#C8FF00","intensity":1.2}},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#C8FF00","layoutMode":"break","breakMode":"centre","breakRowScale":0.55},"animation":{"entry":"slideUpImpact","durationMs":200}}"##,
-    r##"{"id":"kalakar","name":"Kalakar","category":"neon","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":100,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#C8FF00"},"effects":{"glow":{"radius":10,"color":"#C8FF00","intensity":0.8}},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#C8FF00","layoutMode":"break","breakMode":"centre","breakRowScale":0.6},"animation":{"entry":"slideUpImpact","durationMs":180}}"##,
-    r##"{"id":"deep-glow","name":"Deep Glow","category":"neon","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":100,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","glow":"#BF5FFF"},"effects":{"glow":{"radius":24,"color":"#BF5FFF","intensity":1.4}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"pulseGlow","durationMs":300}}"##,
-    r##"{"id":"kalakar-word","name":"Kalakar Word","category":"neon","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":88,"lineHeight":1,"textTransform":"uppercase"},"colors":{"text":"#FFFFFF"},"wordBehavior":{"mode":"blurInactive","inactiveWordOpacity":0.25,"layoutMode":"break","breakMode":"centre","breakRowScale":0.5},"effects":{"blur":{"amount":6}},"animation":{"entry":"wordReveal","durationMs":300,"perWordStaggerMs":70}}"##,
-    r##"{"id":"kalakar-shadow","name":"Kalakar Shadow","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":96,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#FF9500"},"effects":{"shadow":{"x":4,"y":4,"blur":2,"color":"#000000"}},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#FF9500","layoutMode":"break","breakMode":"centre","breakRowScale":0.6},"animation":{"entry":"slideUpImpact","durationMs":200}}"##,
-    r##"{"id":"hormozi-style","name":"Hormozi Style","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":112,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#A8E535"},"effects":{"shadow":{"x":8,"y":8,"blur":4,"color":"rgba(0,0,0,0.95)"},"stroke":{"width":0.03,"color":"#000000"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
-    r##"{"id":"double-trouble","name":"Double Trouble","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":88,"lineHeight":1,"textTransform":"uppercase"},"layout":{"align":"center","lineGap":0.2,"borderRadius":8,"containerPaddingX":22,"containerPaddingY":12},"colors":{"text":"#FFFFFF","background":"rgba(0,0,0,0.85)"},"wordBehavior":{"mode":"doubleLine"},"animation":{"entry":"staggeredLineReveal","durationMs":260,"perWordStaggerMs":50}}"##,
-    r##"{"id":"devin-jatho","name":"Devin Jatho","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":108,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#B56DFF"},"effects":{"shadow":{"x":6,"y":6,"blur":16,"color":"rgba(0,0,0,0.75)"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":160}}"##,
-    r##"{"id":"black-punch","name":"Black Punch","category":"bold","typography":{"fontFamily":"Luckiest Guy","fontWeight":400,"fontSize":110,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#111111"},"effects":{"stroke":{"width":0.04,"color":"#FFFFFF"},"shadow":{"x":3,"y":3,"blur":14,"color":"rgba(0,0,0,0.7)"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
-    r##"{"id":"tabahi","name":"Tabahi","category":"bold","typography":{"fontFamily":"Luckiest Guy","fontWeight":400,"fontSize":108,"textTransform":"uppercase","fontStyle":"italic","lineHeight":1},"colors":{"text":"#FFFFFF"},"effects":{"stroke":{"width":0.05,"color":"#000000"},"shadow":{"x":3,"y":3,"blur":0,"color":"#000000"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"slideUpImpact","durationMs":180}}"##,
-    r##"{"id":"seedha-saadha","name":"Seedha Saadha","category":"bold","typography":{"fontFamily":"Luckiest Guy","fontWeight":400,"fontSize":100,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF"},"effects":{"stroke":{"width":0.04,"color":"#000000"},"shadow":{"x":4,"y":4,"blur":1,"color":"#000000"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
-    r##"{"id":"ziada","name":"Ziada","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":80,"lineHeight":1,"textTransform":"uppercase"},"layout":{"borderRadius":10,"align":"center","lineGap":0.25,"containerPaddingX":22,"containerPaddingY":14},"colors":{"text":"#FFFFFF","background":"rgba(10,10,10,0.9)"},"wordBehavior":{"mode":"stackedLines"},"animation":{"entry":"staggeredLineReveal","durationMs":220,"perWordStaggerMs":60}}"##,
-    r##"{"id":"mota","name":"Mota","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":92,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#86FF00"},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#86FF00"},"animation":{"entry":"karaoke","durationMs":100}}"##,
-    r##"{"id":"ali-abdaal","name":"Ali Abdaal","category":"minimal","typography":{"fontFamily":"Poppins","fontWeight":600,"fontSize":72,"lineHeight":1.2},"layout":{"borderRadius":10,"containerPaddingX":20,"containerPaddingY":12,"align":"center"},"colors":{"text":"#000000","background":"rgba(255,255,255,0.95)"},"wordBehavior":{"mode":"splitBlocks"},"animation":{"entry":"slideUp","durationMs":160}}"##,
-    r##"{"id":"clean-motion","name":"Clean Motion","category":"minimal","typography":{"fontFamily":"Inter","fontWeight":500,"fontSize":68,"lineHeight":1.15},"colors":{"text":"#FFFFFF"},"wordBehavior":{"mode":"plain"},"animation":{"entry":"fadeIn","durationMs":120}}"##,
-    r##"{"id":"clean-glow-style","name":"Clean Glow Style","category":"minimal","typography":{"fontFamily":"Inter","fontWeight":500,"fontSize":64,"lineHeight":1.2},"colors":{"text":"#FFFFFF","glow":"#FFFFFF"},"effects":{"glow":{"radius":10,"color":"#FFFFFF","intensity":0.7}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"fadeIn","durationMs":130}}"##,
-    r##"{"id":"kalakar-clean","name":"Kalakar Clean","category":"minimal","typography":{"fontFamily":"Inter","fontWeight":500,"fontSize":68,"lineHeight":1.2},"colors":{"text":"#FFFFFF"},"effects":{"shadow":{"x":1,"y":1,"blur":3,"color":"rgba(0,0,0,0.5)"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"fadeIn","durationMs":140}}"##,
-    r##"{"id":"search-bar","name":"Search Bar","category":"minimal","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":76,"textTransform":"uppercase","lineHeight":1},"layout":{"borderRadius":999,"align":"center","containerPaddingX":24,"containerPaddingY":12},"colors":{"text":"#FFFFFF","background":"rgba(0,0,0,0.88)"},"wordBehavior":{"mode":"plain"},"animation":{"entry":"slideUp","durationMs":160}}"##,
-    r##"{"id":"dull","name":"Lobster Soft","category":"minimal","typography":{"fontFamily":"Lobster","fontWeight":400,"fontSize":84,"lineHeight":1.15},"colors":{"text":"#FFFFFF"},"wordBehavior":{"mode":"plain"},"effects":{"stroke":{"width":0.04,"color":"#000000"},"shadow":{"x":3,"y":3,"blur":0,"color":"rgba(0,0,0,0.5)"}},"animation":{"entry":"wordReveal","durationMs":180,"perWordStaggerMs":50}}"##,
-    r##"{"id":"bubble-style","name":"Bubble Style","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":92,"lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#48A680"},"wordBehavior":{"mode":"bubbleHighlight","activeWordColor":"#FFFFFF","highlightBackground":"#3DB87A"},"animation":{"entry":"scalePop","durationMs":140}}"##,
-    r##"{"id":"editing-skool","name":"Editing Skool","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":100,"lineHeight":1,"textTransform":"uppercase"},"colors":{"text":"#FFFFFF","highlight":"#FF8C00","background":"#F48601"},"wordBehavior":{"mode":"singleWordPunch","activeWordColor":"#FFFFFF","highlightBackground":"#FF8C00"},"animation":{"entry":"scalePop","durationMs":130}}"##,
-    r##"{"id":"mr-beast-style-1","name":"Mr Beast Style 1","category":"viral","typography":{"fontFamily":"Luckiest Guy","fontWeight":400,"fontSize":110,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF"},"effects":{"stroke":{"width":0.055,"color":"#000000"},"shadow":{"x":2,"y":2,"blur":2,"color":"#000000"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
-    r##"{"id":"mr-beast-style-2","name":"Mr Beast Style 2","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":108,"lineHeight":1,"textTransform":"uppercase"},"colors":{"text":"#FFD600"},"effects":{"stroke":{"width":0.03,"color":"rgba(0,0,0,1)"},"shadow":{"x":2,"y":3,"blur":0,"color":"rgba(0,0,0,0.95)"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
-    r##"{"id":"highlighted-word","name":"Highlighted Word","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":92,"lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#FF9F1C"},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#FF9F1C"},"animation":{"entry":"karaoke","durationMs":100}}"##,
-    r##"{"id":"top-up","name":"Top Up","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":92,"lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#FFD600"},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#FFD600"},"animation":{"entry":"karaoke","durationMs":100}}"##,
-    r##"{"id":"zero-gravity","name":"Zero Gravity","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":88,"lineHeight":1.2},"layout":{"align":"center","borderRadius":999,"containerPaddingX":32,"containerPaddingY":18},"colors":{"text":"#FFFFFF","background":"#E5325E"},"wordBehavior":{"mode":"stackedLines"},"animation":{"entry":"staggeredLineReveal","durationMs":200,"perWordStaggerMs":55}}"##,
-    r##"{"id":"delhi","name":"Delhi","category":"cinematic","typography":{"fontFamily":"Inter","fontWeight":300,"fontSize":60,"lineHeight":1.2},"colors":{"text":"#999999","highlight":"#FFFFFF"},"effects":{"glow":{"radius":20,"color":"#FFFFFF","intensity":0.5}},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#FFFFFF"},"animation":{"entry":"fadeIn","durationMs":250}}"##,
-    r##"{"id":"iman-gadzhi","name":"Iman Gadzhi","category":"creator","typography":{"fontFamily":"Poppins","fontWeight":700,"fontSize":80,"lineHeight":1.1},"colors":{"text":"#FFFFFF"},"wordBehavior":{"mode":"plain"},"animation":{"entry":"slideUp","durationMs":160},"effects":{"shadow":{"x":2,"y":2,"blur":12,"color":"rgba(0,0,0,0.5)"}}}"##,
-    r##"{"id":"pixelated-word","name":"Pixelated Word","category":"retro","typography":{"fontFamily":"VT323","fontWeight":400,"fontSize":92,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#E0FFE0"},"wordBehavior":{"mode":"retroPixel"},"animation":{"entry":"typeIn","durationMs":90},"effects":{"glow":{"radius":8,"color":"#00FF41","intensity":0.6}}}"##,
-    r##"{"id":"liquid-glass","name":"Liquid Glass","category":"glass","typography":{"fontFamily":"Poppins","fontWeight":400,"fontSize":64,"lineHeight":1.2},"layout":{"borderRadius":40,"align":"center"},"colors":{"text":"#FFFFFF","secondary":"#918B7C"},"effects":{"backdropBlur":16,"stroke":{"width":0.0078125,"color":"rgba(255,255,255,0.3)"}},"wordBehavior":{"mode":"glass"},"animation":{"entry":"fadeIn","durationMs":180}}"##,
+pub const CAPTION_TEMPLATES_JSON: [&str; 31] = [
+    r##"{"id":"ocx-cap-bodoni-radiance","name":"Bodoni Radiance","category":"creator","typography":{"fontFamily":"Libre Bodoni","fontWeight":400,"fontSize":105,"textTransform":"lowercase","lineHeight":1,"letterSpacing":-8},"colors":{"text":"#FFFFFF","highlight":"#FF8400","glow":"#FFFFFF"},"effects":{"glow":{"radius":40,"color":"#FFFFFF","intensity":2,"opacity":0.25}},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#FF8400","activeTypography":{"fontFamily":"Anton","fontWeight":400,"fontSize":1.266,"textTransform":"uppercase","gradient":{"type":"linear","angle":180,"colorA":"#FFEC00","colorB":"#C14000","stops":[{"color":"#FFEC00","position":0},{"color":"#FF8400","position":0.434},{"color":"#C14000","position":1}],"gradient":"linear-gradient(180deg, #FFEC00 0%, #FF8400 43.4%, #C14000 100%)"}}},"animation":{"entry":"softFocus","durationMs":400}}"##,
+    r##"{"id":"ocx-cap-imperial-lime","name":"Imperial Lime","category":"neon","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":104,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#C8FF00","glow":"#C8FF00"},"effects":{"glow":{"radius":22,"color":"#C8FF00","intensity":1.2}},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#C8FF00","layoutMode":"break","breakMode":"centre","breakRowScale":0.55},"animation":{"entry":"slideUpImpact","durationMs":200}}"##,
+    r##"{"id":"ocx-cap-regal-lime","name":"Regal Lime","category":"neon","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":100,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#C8FF00"},"effects":{"glow":{"radius":10,"color":"#C8FF00","intensity":0.8}},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#C8FF00","layoutMode":"break","breakMode":"centre","breakRowScale":0.6},"animation":{"entry":"slideUpImpact","durationMs":180}}"##,
+    r##"{"id":"ocx-cap-amethyst-pulse","name":"Amethyst Pulse","category":"neon","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":100,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","glow":"#BF5FFF"},"effects":{"glow":{"radius":24,"color":"#BF5FFF","intensity":1.4}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"pulseGlow","durationMs":300}}"##,
+    r##"{"id":"ocx-cap-sovereign-focus","name":"Sovereign Focus","category":"neon","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":88,"lineHeight":1,"textTransform":"uppercase"},"colors":{"text":"#FFFFFF"},"wordBehavior":{"mode":"blurInactive","inactiveWordOpacity":0.25,"layoutMode":"break","breakMode":"centre","breakRowScale":0.5},"effects":{"blur":{"amount":6}},"animation":{"entry":"wordReveal","durationMs":300,"perWordStaggerMs":70}}"##,
+    r##"{"id":"ocx-cap-golden-scepter","name":"Golden Scepter","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":96,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#FF9500"},"effects":{"shadow":{"x":4,"y":4,"blur":2,"color":"#000000"}},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#FF9500","layoutMode":"break","breakMode":"centre","breakRowScale":0.6},"animation":{"entry":"slideUpImpact","durationMs":200}}"##,
+    r##"{"id":"ocx-cap-chartreuse-monarch","name":"Chartreuse Monarch","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":112,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#A8E535"},"effects":{"shadow":{"x":8,"y":8,"blur":4,"color":"rgba(0,0,0,0.95)"},"stroke":{"width":0.03,"color":"#000000"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
+    r##"{"id":"ocx-cap-twin-crown","name":"Twin Crown","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":88,"lineHeight":1,"textTransform":"uppercase"},"layout":{"align":"center","lineGap":0.2,"borderRadius":8,"containerPaddingX":22,"containerPaddingY":12},"colors":{"text":"#FFFFFF","background":"rgba(0,0,0,0.85)"},"wordBehavior":{"mode":"doubleLine"},"animation":{"entry":"staggeredLineReveal","durationMs":260,"perWordStaggerMs":50}}"##,
+    r##"{"id":"ocx-cap-violet-emperor","name":"Violet Emperor","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":108,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#B56DFF"},"effects":{"shadow":{"x":6,"y":6,"blur":16,"color":"rgba(0,0,0,0.75)"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":160}}"##,
+    r##"{"id":"ocx-cap-obsidian-punch","name":"Obsidian Punch","category":"bold","typography":{"fontFamily":"Luckiest Guy","fontWeight":400,"fontSize":110,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#111111"},"effects":{"stroke":{"width":0.04,"color":"#FFFFFF"},"shadow":{"x":3,"y":3,"blur":14,"color":"rgba(0,0,0,0.7)"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
+    r##"{"id":"ocx-cap-royal-impact","name":"Royal Impact","category":"bold","typography":{"fontFamily":"Luckiest Guy","fontWeight":400,"fontSize":108,"textTransform":"uppercase","fontStyle":"italic","lineHeight":1},"colors":{"text":"#FFFFFF"},"effects":{"stroke":{"width":0.05,"color":"#000000"},"shadow":{"x":3,"y":3,"blur":0,"color":"#000000"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"slideUpImpact","durationMs":180}}"##,
+    r##"{"id":"ocx-cap-majestic-pop","name":"Majestic Pop","category":"bold","typography":{"fontFamily":"Luckiest Guy","fontWeight":400,"fontSize":100,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF"},"effects":{"stroke":{"width":0.04,"color":"#000000"},"shadow":{"x":4,"y":4,"blur":1,"color":"#000000"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
+    r##"{"id":"ocx-cap-tiered-crown","name":"Tiered Crown","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":80,"lineHeight":1,"textTransform":"uppercase"},"layout":{"borderRadius":10,"align":"center","lineGap":0.25,"containerPaddingX":22,"containerPaddingY":14},"colors":{"text":"#FFFFFF","background":"rgba(10,10,10,0.9)"},"wordBehavior":{"mode":"stackedLines"},"animation":{"entry":"staggeredLineReveal","durationMs":220,"perWordStaggerMs":60}}"##,
+    r##"{"id":"ocx-cap-emerald-regal","name":"Emerald Regal","category":"bold","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":92,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#86FF00"},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#86FF00"},"animation":{"entry":"karaoke","durationMs":100}}"##,
+    r##"{"id":"ocx-cap-ivory-scholar","name":"Ivory Scholar","category":"minimal","typography":{"fontFamily":"Poppins","fontWeight":600,"fontSize":72,"lineHeight":1.2},"layout":{"borderRadius":10,"containerPaddingX":20,"containerPaddingY":12,"align":"center"},"colors":{"text":"#000000","background":"rgba(255,255,255,0.95)"},"wordBehavior":{"mode":"splitBlocks"},"animation":{"entry":"slideUp","durationMs":160}}"##,
+    r##"{"id":"ocx-cap-alabaster-fade","name":"Alabaster Fade","category":"minimal","typography":{"fontFamily":"Inter","fontWeight":500,"fontSize":68,"lineHeight":1.15},"colors":{"text":"#FFFFFF"},"wordBehavior":{"mode":"plain"},"animation":{"entry":"fadeIn","durationMs":120}}"##,
+    r##"{"id":"ocx-cap-pearl-glow","name":"Pearl Glow","category":"minimal","typography":{"fontFamily":"Inter","fontWeight":500,"fontSize":64,"lineHeight":1.2},"colors":{"text":"#FFFFFF","glow":"#FFFFFF"},"effects":{"glow":{"radius":10,"color":"#FFFFFF","intensity":0.7}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"fadeIn","durationMs":130}}"##,
+    r##"{"id":"ocx-cap-ivory-serene","name":"Ivory Serene","category":"minimal","typography":{"fontFamily":"Inter","fontWeight":500,"fontSize":68,"lineHeight":1.2},"colors":{"text":"#FFFFFF"},"effects":{"shadow":{"x":1,"y":1,"blur":3,"color":"rgba(0,0,0,0.5)"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"fadeIn","durationMs":140}}"##,
+    r##"{"id":"ocx-cap-regent-rise","name":"Regent Rise","category":"minimal","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":76,"textTransform":"uppercase","lineHeight":1},"layout":{"borderRadius":999,"align":"center","containerPaddingX":24,"containerPaddingY":12},"colors":{"text":"#FFFFFF","background":"rgba(0,0,0,0.88)"},"wordBehavior":{"mode":"plain"},"animation":{"entry":"slideUp","durationMs":160}}"##,
+    r##"{"id":"ocx-cap-velvet-script","name":"Velvet Script","category":"minimal","typography":{"fontFamily":"Lobster","fontWeight":400,"fontSize":84,"lineHeight":1.15},"colors":{"text":"#FFFFFF"},"wordBehavior":{"mode":"plain"},"effects":{"stroke":{"width":0.04,"color":"#000000"},"shadow":{"x":3,"y":3,"blur":0,"color":"rgba(0,0,0,0.5)"}},"animation":{"entry":"wordReveal","durationMs":180,"perWordStaggerMs":50}}"##,
+    r##"{"id":"ocx-cap-jade-bubble","name":"Jade Bubble","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":92,"lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#48A680"},"wordBehavior":{"mode":"bubbleHighlight","activeWordColor":"#FFFFFF","highlightBackground":"#3DB87A"},"animation":{"entry":"scalePop","durationMs":140}}"##,
+    r##"{"id":"ocx-cap-crown-punch","name":"Crown Punch","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":100,"lineHeight":1,"textTransform":"uppercase"},"colors":{"text":"#FFFFFF","highlight":"#FF8C00","background":"#F48601"},"wordBehavior":{"mode":"singleWordPunch","activeWordColor":"#FFFFFF","highlightBackground":"#FF8C00"},"animation":{"entry":"scalePop","durationMs":130}}"##,
+    r##"{"id":"ocx-cap-grand-impact","name":"Grand Impact","category":"viral","typography":{"fontFamily":"Luckiest Guy","fontWeight":400,"fontSize":110,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#FFFFFF"},"effects":{"stroke":{"width":0.055,"color":"#000000"},"shadow":{"x":2,"y":2,"blur":2,"color":"#000000"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
+    r##"{"id":"ocx-cap-golden-thunder","name":"Golden Thunder","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":108,"lineHeight":1,"textTransform":"uppercase"},"colors":{"text":"#FFD600"},"effects":{"stroke":{"width":0.03,"color":"rgba(0,0,0,1)"},"shadow":{"x":2,"y":3,"blur":0,"color":"rgba(0,0,0,0.95)"}},"wordBehavior":{"mode":"plain"},"animation":{"entry":"scalePop","durationMs":180}}"##,
+    r##"{"id":"ocx-cap-amber-regal","name":"Amber Regal","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":92,"lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#FF9F1C"},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#FF9F1C"},"animation":{"entry":"karaoke","durationMs":100}}"##,
+    r##"{"id":"ocx-cap-topaz-highlight","name":"Topaz Highlight","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":92,"lineHeight":1},"colors":{"text":"#FFFFFF","highlight":"#FFD600"},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#FFD600"},"animation":{"entry":"karaoke","durationMs":100}}"##,
+    r##"{"id":"ocx-cap-ethereal-levitation","name":"Ethereal Levitation","category":"viral","typography":{"fontFamily":"Bebas Neue","fontWeight":400,"fontSize":88,"lineHeight":1.2},"layout":{"align":"center","borderRadius":999,"containerPaddingX":32,"containerPaddingY":18},"colors":{"text":"#FFFFFF","background":"#E5325E"},"wordBehavior":{"mode":"stackedLines"},"animation":{"entry":"staggeredLineReveal","durationMs":200,"perWordStaggerMs":55}}"##,
+    r##"{"id":"ocx-cap-silver-cinema","name":"Silver Cinéma","category":"cinematic","typography":{"fontFamily":"Inter","fontWeight":300,"fontSize":60,"lineHeight":1.2},"colors":{"text":"#999999","highlight":"#FFFFFF"},"effects":{"glow":{"radius":20,"color":"#FFFFFF","intensity":0.5}},"wordBehavior":{"mode":"keywordHighlight","activeWordColor":"#FFFFFF"},"animation":{"entry":"fadeIn","durationMs":250}}"##,
+    r##"{"id":"ocx-cap-sovereign-statement","name":"Sovereign Statement","category":"creator","typography":{"fontFamily":"Poppins","fontWeight":700,"fontSize":80,"lineHeight":1.1},"colors":{"text":"#FFFFFF"},"wordBehavior":{"mode":"plain"},"animation":{"entry":"slideUp","durationMs":160},"effects":{"shadow":{"x":2,"y":2,"blur":12,"color":"rgba(0,0,0,0.5)"}}}"##,
+    r##"{"id":"ocx-cap-digital-duchess","name":"Digital Duchess","category":"retro","typography":{"fontFamily":"VT323","fontWeight":400,"fontSize":92,"textTransform":"uppercase","lineHeight":1},"colors":{"text":"#E0FFE0"},"wordBehavior":{"mode":"retroPixel"},"animation":{"entry":"typeIn","durationMs":90},"effects":{"glow":{"radius":8,"color":"#00FF41","intensity":0.6}}}"##,
+    r##"{"id":"ocx-cap-venetian-glass","name":"Venetian Glass","category":"glass","typography":{"fontFamily":"Poppins","fontWeight":400,"fontSize":64,"lineHeight":1.2},"layout":{"borderRadius":40,"align":"center"},"colors":{"text":"#FFFFFF","secondary":"#918B7C"},"effects":{"backdropBlur":16,"stroke":{"width":0.0078125,"color":"rgba(255,255,255,0.3)"}},"wordBehavior":{"mode":"glass"},"animation":{"entry":"fadeIn","durationMs":180}}"##,
 ];

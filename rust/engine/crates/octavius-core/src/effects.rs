@@ -306,8 +306,8 @@ mod tests {
         assert!(!is_effect_disabled("extract"));
         // Distort is enabled now that every kind has a real CPU kernel
         // (Batch A); FilmImpact stays panel-disabled but renderable.
-        assert!(is_effect_disabled("fi-blur-fx"));
-        assert!(is_effect_disabled("fi-camera-shake-fx"));
+        assert!(is_effect_disabled("ocx-fx-velvet-blur"));
+        assert!(is_effect_disabled("ocx-fx-tempest-shake"));
         assert!(!is_effect_disabled("lens-distortion"));
         assert!(!is_effect_disabled("twirl"));
         assert!(!is_effect_disabled("corner-pin"));

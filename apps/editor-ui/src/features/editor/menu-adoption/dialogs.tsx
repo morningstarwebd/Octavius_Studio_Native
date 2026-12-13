@@ -139,7 +139,7 @@ export function TransitionPickerDialog({ onClose, onSelect }: {
       <input autoFocus className={inputCls} placeholder="Search transitions…" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="max-h-[320px] overflow-y-auto flex flex-col gap-0.5">
         {entries.map((t) => (
-          <button key={`${t.donorId}-${t.name}`} className="flex items-center justify-between px-2 py-1 rounded text-left text-xs hover:bg-white/10" onClick={() => onSelect(t.hostKind!, t.name)}>
+          <button key={`${t.id}-${t.name}`} className="flex items-center justify-between px-2 py-1 rounded text-left text-xs hover:bg-white/10" onClick={() => onSelect(t.hostKind!, t.name)}>
             <span>{t.name}</span><span className="text-[10px] text-muted-foreground">{t.group} · {t.status}</span>
           </button>
         ))}

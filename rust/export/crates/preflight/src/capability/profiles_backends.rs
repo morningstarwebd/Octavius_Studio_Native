@@ -38,7 +38,7 @@ impl CapabilityRegistry {
         reg.effects.insert(EffectKind::DirectionalBlur);
         reg.effects.insert(EffectKind::UnsharpMask);
         reg.effects.insert(EffectKind::ReduceInterlaceFlicker);
-        // CSS-FX family (distort + FilmImpact looks): faithful ports of the
+        // CSS-FX family (distort + Octavius looks): faithful ports of the
         // browser's buildFilter semantics, CPU chain + generic GPU shader.
         reg.effects.insert(EffectKind::LensDistortion);
         reg.effects.insert(EffectKind::Magnify);
@@ -274,7 +274,7 @@ impl CapabilityRegistry {
         reg.effects.insert(EffectKind::CameraShake);
         reg.effects.insert(EffectKind::Rotate3d);
         reg.effects.insert(EffectKind::Spacer);
-        // CSS-FX family (distort + FilmImpact looks): faithful ports of the
+        // CSS-FX family (distort + Octavius looks): faithful ports of the
         // browser's buildFilter semantics, CPU chain + generic GPU shader.
         reg.effects.insert(EffectKind::LensDistortion);
         reg.effects.insert(EffectKind::Magnify);

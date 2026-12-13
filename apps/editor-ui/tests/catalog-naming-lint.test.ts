@@ -37,7 +37,7 @@ const renames = JSON.parse(fs.readFileSync(RENAMES_PATH, "utf8")) as {
 const DEFERRED_KINDS = new Set([
   ...VIDEO_EFFECTS.filter((d) => d.kind.startsWith("fi-")).map((d) => d.kind),
   ...VIDEO_TRANSITIONS.filter((d) => d.kind.startsWith("fi-")).map((d) => d.kind),
-  ...ADOPTED_TRANSITIONS.flatMap((d) => [d.hostKind, d.donorId]).filter((k): k is string => !!k && k.startsWith("fi-")),
+  ...ADOPTED_TRANSITIONS.flatMap((d) => [d.hostKind, d.id]).filter((k): k is string => !!k && k.startsWith("fi-")),
 ]);
 
 /** The registry appends a capability badge; the approved name is the base. */

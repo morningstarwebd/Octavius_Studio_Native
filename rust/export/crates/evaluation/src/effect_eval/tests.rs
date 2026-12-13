@@ -645,7 +645,7 @@ fn lumetri_effect(effect_id: &str, temperature: f64) -> Effect {
     params.insert("basicCorrection".to_string(), json!(basic));
     Effect {
         id: effect_id.to_string(),
-        kind: "lumetri-color".to_string(),
+        kind: "ocx-color-grade".to_string(),
         params: params.into_iter().collect(),
         enabled: true,
     }
@@ -726,7 +726,7 @@ fn a_nested_path_does_not_collide_with_another_modules_leaf() {
     params.insert("hslSecondary".to_string(), json!(hsl));
     let effect = Effect {
         id: "fx-lum".to_string(),
-        kind: "lumetri-color".to_string(),
+        kind: "ocx-color-grade".to_string(),
         params: params.into_iter().collect(),
         enabled: true,
     };
@@ -827,7 +827,7 @@ fn an_unknown_effect_kind_is_unsupported_not_silently_rendered() {
         EffectSupport::Unsupported { reason } => assert!(!reason.is_empty()),
         other => panic!("an unknown kind must be unsupported, got {:?}", other),
     }
-    assert!(effect_support("lumetri-color").is_supported());
+    assert!(effect_support("ocx-color-grade").is_supported());
     assert!(effect_support("compressor").is_supported());
 }
 

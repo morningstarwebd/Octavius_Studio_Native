@@ -780,6 +780,65 @@ fn per_word_maps_land_on_word_layout() {
 }
 
 #[test]
+fn bodoni_radiance_details_land_on_words() {
+    // Mirrors buildTemplateDetailsPatch(ocx-cap-bodoni-radiance) for a caption whose
+    // first three words are power words (TS contract:
+    // tests/bodoni-radiance-template.test.ts). Power words must land as Anton
+    // uppercase at 133px with the 3-stop vertical gradient; the remaining
+    // word keeps the Libre Bodoni lowercase base.
+    let details = serde_json::json!({
+        "text": "debug sessions drag on",
+        "fontFamily": "Libre Bodoni",
+        "fontWeight": 400,
+        "fontSize": 105,
+        "textTransform": "lowercase",
+        "color": "#FFFFFF",
+        "wordFontFamilies": {"0": "Anton", "1": "Anton", "2": "Anton"},
+        "wordSizes": {"0": 133, "1": 133, "2": 133},
+        "wordTextTransforms": {"0": "uppercase", "1": "uppercase", "2": "uppercase"},
+        "wordGradients": {"1": {"type": "linear", "angle": 180.0, "stops": [
+            {"color": "#FFEC00", "position": 0.0},
+            {"color": "#FF8400", "position": 0.434},
+            {"color": "#C14000", "position": 1.0}
+        ]}},
+    });
+    let map = details
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let mut clip = clip_with_details(map);
+    clip.clip_type = ner_snapshot::ClipType::Caption;
+    let style = parse_typography_style(&clip, 1920.0);
+    let out = layout_with_style_full(
+        "",
+        &style,
+        1920.0,
+        1080.0,
+        &clip,
+        &HeuristicTextMeasurer,
+        0.0,
+        30.0,
+    );
+    let words = out.words;
+    assert_eq!(words[0].text, "DEBUG");
+    // The layout builder resolves per-word overrides into the word's
+    // effective font_family/font_size (override fields stay None here).
+    assert_eq!(words[0].font_family, "Anton");
+    assert_eq!(words[0].font_size, 133.0);
+    assert_eq!(words[3].text, "on");
+    assert_eq!(words[3].font_family, "Libre Bodoni");
+    assert_eq!(words[3].font_size, 105.0);
+    let gr = words[1].word_gradient.as_ref().expect("gradient");
+    assert_eq!(gr.angle, 180.0);
+    assert_eq!(gr.stops.len(), 3);
+    assert_eq!(gr.stops[0].1, [255, 236, 0, 255]);
+    assert_eq!(gr.stops[1].1, [255, 132, 0, 255]);
+    assert_eq!(gr.stops[2].1, [193, 64, 0, 255]);
+}
+
+#[test]
 fn style_decoration_is_not_frozen_into_word_flags() {
     // Regression (Phase 1a contract): the style-level textDecoration must
     // NOT be stamped into per-word explicit-decoration state. The renderer

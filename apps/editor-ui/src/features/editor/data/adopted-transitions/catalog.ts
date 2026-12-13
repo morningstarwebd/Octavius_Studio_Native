@@ -1,5 +1,5 @@
 // The Adopted Transitions catalogue — composed from the family parts.
-// Order is the donor's build order — DO NOT REORDER.
+// Order is the original build order — DO NOT REORDER.
 
 import { ADT_CAT_BASE } from "./catalog-base";
 import { ADT_CAT_EXTENDED } from "./catalog-extended";

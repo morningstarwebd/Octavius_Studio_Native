@@ -1,0 +1,151 @@
+{
+  "id": "KP-018",
+  "name": "Dynamic",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-dynamic",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "editorial",
+      "tilted",
+      "motion-blur",
+      "mixed-font"
+    ],
+    "description": "Multi-line editorial layout tilting InstrumentSerifItalic (-2deg) above a huge bold uppercase golden-yellow (#E4C813) Inter word sliding up with motion blur."
+  },
+  "typography": {
+    "font_family": "Inter",
+    "font_face": "Medium",
+    "font_weight": 500,
+    "font_size": 11,
+    "font_size_unit": "px (UI base; 66px computed in DOM)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 0.9,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "secondary_font_family": "InstrumentSerifItalic",
+    "emphasis_font_family": "Inter",
+    "emphasis_font_face": "Bold",
+    "emphasis_font_size_multiplier": 6.0,
+    "emphasis_text_transform": "uppercase",
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": "#E4C813",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "line 0: translateX(-52px) rotate(-2deg)"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Slide in",
+      "scope": "all_captions",
+      "observed_dom": "translateY(22.89px) + opacity: 0.51 + filter: blur(12.30px)"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "Inter (Medium, 11px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "InstrumentSerifItalic (Regular)"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#E4C813",
+      "size": 6.0,
+      "font": "Inter (Bold)",
+      "styles": "Uppercase"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#E4C813",
+      "size": 6.0,
+      "font": "Inter (Bold)",
+      "styles": "Uppercase"
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Line 0 tilted -2deg in InstrumentSerifItalic; Line 1 uppercase Inter Bold #E4C813 with translateY + blur entrance",
+    "observations": [
+      "All Effects toggles OFF."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "All Effects toggles OFF."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

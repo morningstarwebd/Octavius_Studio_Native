@@ -1,0 +1,32 @@
+{
+  "preset_id": "KP-027",
+  "controls": [
+    {
+      "name": "Layout",
+      "type": "toggle",
+      "value": "Splash"
+    },
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Extra Bold, 48px)"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "gradient": "#FE9C03 -> #555555",
+      "size": 4.2,
+      "font": "Inter (Black)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 20,
+      "x": 5,
+      "y": 5,
+      "blur": 10
+    }
+  ]
+}

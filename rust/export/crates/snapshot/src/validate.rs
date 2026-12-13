@@ -327,7 +327,7 @@ const KNOWN_ANIMATION_KINDS: &[&str] = &[
     "wordReveal",
     "karaoke",
     "typeIn",
-    "typewriter",
+    "ocx-typewriter",
     "staggeredLineReveal",
 ];
 
@@ -742,7 +742,7 @@ mod tests {
         let mut snap = base_snapshot();
         snap.transitions = vec![ner_protocol::snapshot::ExportTransition {
             id: "trans-1".to_string(),
-            kind: "cross-dissolve".to_string(),
+            kind: "ocx-cross-dissolve".to_string(),
             outgoing_clip_id: "nonexistent".to_string(),
             incoming_clip_id: Some("clip-1".to_string()),
             duration_ms: 500.0,

@@ -1,0 +1,36 @@
+{
+  "preset_id": "KP-009",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Helvetica Neue Bold (Bold, 24px)"
+    },
+    {
+      "name": "Text Case",
+      "type": "toggle",
+      "value": "Uppercase"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FBEEC9"
+    },
+    {
+      "name": "Template Blur",
+      "type": "slider",
+      "value": 4.0,
+      "unit": "px"
+    },
+    {
+      "name": "Emphasize Size",
+      "type": "slider",
+      "value": 2.0
+    },
+    {
+      "name": "Spotlight Size",
+      "type": "slider",
+      "value": 3.5
+    }
+  ]
+}

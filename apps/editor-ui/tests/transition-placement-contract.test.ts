@@ -128,7 +128,7 @@ describe("the reducer stores an explicit IN placement", () => {
 	test("an IN transition is stored with placement IN", () => {
 		const { store } = setup();
 		store.dispatch(
-			applyTransition("c1", null, "cross-dissolve", 1000, {}, { placement: "IN" }),
+			applyTransition("c1", null, "ocx-cross-dissolve", 1000, {}, { placement: "IN" }),
 		);
 		const stored = Object.values(store.getState().transitions);
 		assert.equal(stored.length, 1, "the transition must be stored");
@@ -143,10 +143,10 @@ describe("the reducer stores an explicit IN placement", () => {
 	test("an IN and an OUT on the same clip do not collide", () => {
 		const { store } = setup();
 		store.dispatch(
-			applyTransition("c1", null, "cross-dissolve", 1000, {}, { placement: "IN" }),
+			applyTransition("c1", null, "ocx-cross-dissolve", 1000, {}, { placement: "IN" }),
 		);
 		store.dispatch(
-			applyTransition("c1", null, "cross-dissolve", 1000, {}, { placement: "OUT" }),
+			applyTransition("c1", null, "ocx-cross-dissolve", 1000, {}, { placement: "OUT" }),
 		);
 		const stored = Object.values(store.getState().transitions);
 		assert.equal(

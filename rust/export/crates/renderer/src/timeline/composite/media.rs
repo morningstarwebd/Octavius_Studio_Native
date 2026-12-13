@@ -6,7 +6,6 @@
 //! there before; only the file boundary moved. See `super::transition` for the
 //! transition half of the same original file.
 
-use crate::recordly;
 use crate::*;
 use anyhow::Result;
 use tracing::debug;
@@ -59,28 +58,6 @@ impl TimelineRenderer {
         // source px); only placement and extents shrink. At Full the factor
         // is exactly 1.0 and every line below reduces to the historical math.
         let raster_s = ner_evaluation::raster_scale::media_raster_factor(clip);
-        // Screen recording: the backdrop belongs under the footage and the
-        // replayed cursor over it — the preview's DOM order — both through this
-        // layer's own opacity and raster factor. `None` for every clip that is
-        // not an enabled recording, which is what keeps those frames identical.
-        //
-        // A partially transparent recording dims as one *group* in the preview
-        // (wallpaper, frame and cursor share one element), so it is painted at
-        // full strength here and recombined by `group::blend_group` afterwards.
-        let grouped = opacity < 1.0 && clip.recordly.as_ref().is_some_and(|r| r.enabled);
-        let underlay = if grouped {
-            Some(try_clone_bytes("cpu_recordly_underlay", canvas)?)
-        } else {
-            None
-        };
-        let paint_opacity = if grouped { 1.0 } else { opacity };
-        let recording = recordly::Layer::new(clip, src_w, src_h, paint_opacity, raster_s);
-        // The preview wraps the footage in the frame box, which carries
-        // `overflow: "hidden"` plus the authored `borderRadius`
-        // (`player/items/screen-recording-layer.tsx`). The same cut lands on the
-        // footage's own alpha below, so the backdrop painted earlier in this pass
-        // shows through the padding band and the rounded corners.
-        let frame_clip = recording.as_ref().and_then(|layer| layer.footage_clip());
         let t = &clip.transform;
         let src_box_w = src_w as f64;
         let src_box_h = src_h as f64;
@@ -103,24 +80,8 @@ impl TimelineRenderer {
         let inv_sx = 1.0 / eff_sx;
         let inv_sy = 1.0 / eff_sy;
 
-        // Screen recording: the padded/cropped frame re-places the footage
-        // (`computeRecordingFrame().content`), which the preview applies in a
-        // content div *inside* the camera. The evaluation folded only the camera
-        // into `clip.transform`, so the similarity is undone here — in the one
-        // inverse map the composite already owns — and the crop test, masks,
-        // pivot and flips all stay in footage space. `None` is the identity map,
-        // which keeps every ordinary recording (and every other clip) on the
-        // exact constants above.
-        let content = recording.as_ref().and_then(|layer| layer.content_fold());
-        let (sample_inv_sx, sample_pivot_x, sample_inv_sy, sample_pivot_y) = match content {
-            Some(map) => (
-                inv_sx / map.scale,
-                (px_pivot - map.translate_x) / map.scale,
-                inv_sy / map.scale,
-                (py_pivot - map.translate_y) / map.scale,
-            ),
-            None => (inv_sx, px_pivot, inv_sy, py_pivot),
-        };
+        let (sample_inv_sx, sample_pivot_x, sample_inv_sy, sample_pivot_y) =
+            (inv_sx, px_pivot, inv_sy, py_pivot);
 
         let crop_left = clip.crop.as_ref().map(|c| c.left).unwrap_or(0.0);
         let crop_top = clip.crop.as_ref().map(|c| c.top).unwrap_or(0.0);
@@ -179,9 +140,6 @@ impl TimelineRenderer {
         // With the checksum gone, `setup_us` is finally the real setup cost.
         detail.setup_us += setup_t0.elapsed().as_micros() as u64;
 
-        if let Some(layer) = &recording {
-            recordly::paint_backdrop(canvas, self.width, self.height, layer);
-        }
         // Diagnostic only: pixel-loop nest span.
         let loop_t0 = std::time::Instant::now();
         // Gated section timing (one branch per pixel when off; see
@@ -264,16 +222,7 @@ impl TimelineRenderer {
                 }
                 sections.split(diagnose, &mut detail.bounds_ns);
 
-                let eff_opacity = paint_opacity
-                    * mask_coverage
-                    * match frame_clip {
-                        // The frame div's `overflow: hidden` + `borderRadius`,
-                        // as an analytic edge so the cut is anti-aliased.
-                        Some(rect) => {
-                            rect.coverage(canvas_px_x as f64 + 0.5, canvas_px_y as f64 + 0.5)
-                        }
-                        None => 1.0,
-                    };
+                let eff_opacity = opacity * mask_coverage;
 
                 if clip.additive_blend {
                     detail.blend_additive += 1;
@@ -373,13 +322,6 @@ impl TimelineRenderer {
             }
         }
         detail.loop_us += loop_t0.elapsed().as_micros() as u64;
-
-        if let Some(layer) = &recording {
-            recordly::paint_overlay(canvas, self.width, self.height, layer);
-        }
-        if let Some(base) = underlay.as_ref() {
-            super::group::blend_group(canvas, base, opacity);
-        }
 
         if is_representative {
             let checksum_after = Some(pixel_checksum(canvas));

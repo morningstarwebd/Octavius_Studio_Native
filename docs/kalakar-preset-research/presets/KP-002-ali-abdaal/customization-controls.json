@@ -1,0 +1,48 @@
+{
+  "preset_id": "KP-002",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Poppins"
+    },
+    {
+      "name": "Font Face",
+      "type": "combobox",
+      "value": "Semi Bold"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 36,
+      "unit": "px"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 70.0,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#000000"
+    },
+    {
+      "name": "Background",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 100,
+      "border_radius": 26,
+      "width": 36,
+      "height": 24
+    }
+  ]
+}

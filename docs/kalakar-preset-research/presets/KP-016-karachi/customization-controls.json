@@ -1,0 +1,48 @@
+{
+  "preset_id": "KP-016",
+  "controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "AcreRegular (Regular, 18px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "Bitter (Extra Bold, 54px)"
+    },
+    {
+      "name": "Letter Spacing",
+      "type": "number",
+      "value": 10
+    },
+    {
+      "name": "Primary Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 30,
+      "x": 3,
+      "y": 4,
+      "blur": 23
+    },
+    {
+      "name": "Primary Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 50,
+      "spread": 25,
+      "intensity": 2
+    },
+    {
+      "name": "Secondary 3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 35,
+      "depth_percent": 45,
+      "angle_deg": 45
+    }
+  ]
+}

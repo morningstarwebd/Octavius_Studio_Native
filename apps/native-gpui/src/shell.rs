@@ -561,7 +561,7 @@ impl AppShell {
                     panel.select_tab_for_verify(1, cx);
                 });
             }
-            "subtitle_tab" | "recording_tab" | "subtitle_animations" | "subtitle_presets" => {
+            "subtitle_tab" | "subtitle_animations" | "subtitle_presets" => {
                 // Verification-only caption fixture matching React S005/S006/S007/S008.
                 self.visibility.update(cx, |visibility, cx| {
                     visibility.source = false;
@@ -604,7 +604,7 @@ impl AppShell {
                         cx,
                     );
                 });
-                let effect_tab = if state == "recording_tab" { 3 } else { 2 };
+                let effect_tab = 2;
                 let subtitle_subtab = match state {
                     "subtitle_animations" => 1,
                     "subtitle_presets" => 2,

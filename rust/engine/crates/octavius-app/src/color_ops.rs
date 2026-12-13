@@ -1,8 +1,8 @@
 //! N9 Color workspace application operations.
 //!
 //! Source authority: `panels/color-workspace/grading-bridge.ts` — Color
-//! Workspace is an alternate UI over the existing Lumetri clip effect. This
-//! module mirrors that contract: first control touch auto-applies `lumetri-color`
+//! Workspace is an alternate UI over the existing Color Grade clip effect. This
+//! module mirrors that contract: first control touch auto-applies `ocx-color-grade`
 //! with generated defaults, edits use `UPDATE_EFFECT`, and reset uses the same
 //! command. It does not create a second grading model or effect engine.
 

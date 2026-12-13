@@ -24,7 +24,7 @@ import { TRANSITION_DEFAULT_UNIFORMS } from "../src/features/editor/transitions/
 
 /** Mirrors the production mapping in render/export/snapshot.ts. */
 function makeTransition(overrides?: Partial<ExportTransition>): ExportTransition {
-  const kind = "cross-dissolve";
+  const kind = "ocx-cross-dissolve";
   return {
     id: "trans-1",
     kind,

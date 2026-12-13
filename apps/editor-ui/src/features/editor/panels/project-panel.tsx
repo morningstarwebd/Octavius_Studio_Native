@@ -33,7 +33,6 @@ import {
   Pencil,
   FolderInput,
   Folder,
-  Monitor,
 } from "@/components/shared/premium-lucide";
 import { Input } from "@/components/ui/input";
 import { StudioAssetRow } from "@/components/ui/studio";
@@ -45,7 +44,6 @@ import { preferredMediaSrc } from "../bridge/native-asset-url";
 import { findMissingUploads, relinkUploadMedia } from "../bridge/media-reconciliation";
 import { MAX_NATIVE_BLOB_BYTES } from "../bridge/native-ingest";
 import { isNativeShell } from "../bridge/native-event-bridge";
-import { RecordScreenDialog } from "../recordly/ui/record-screen-dialog";
 import { promptEditorText } from "../editor-notice";
 import { formatMeta, matchesQuery, sortAssets, type MetadataFields, type SortState } from "./project-panel-menu-model";
 
@@ -749,7 +747,6 @@ const ProjectPanel: React.FC = () => {
   const [folderPicker, setFolderPicker] = useState<{ x: number; y: number; fileId: string } | null>(null);
   const [createMenu, setCreateMenu] = useState<{ x: number; y: number } | null>(null);
   const [panelTab, setPanelTab] = useState<"media" | "effects">("media");
-  const [recorderOpen, setRecorderOpen] = useState(false);
   const [panelMenu, setPanelMenu] = useState<{ x: number; y: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [sort, setSort] = useState<SortState>({ field: "name", desc: false });
@@ -1101,14 +1098,6 @@ const ProjectPanel: React.FC = () => {
               <span className="hidden xl:inline">Import</span>
             </button>
             <button
-              onClick={() => setRecorderOpen(true)}
-              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-[#202027] text-foreground border border-[#34343E] hover:border-[#3F3F4B] hover:bg-[#292932] transition-[background-color,border-color,color] whitespace-nowrap"
-              title="Record your screen"
-            >
-              <Monitor className="w-3 h-3 shrink-0" />
-              <span className="hidden xl:inline">Record</span>
-            </button>
-            <button
               onClick={(e) => setPanelMenu({ x: e.currentTarget.getBoundingClientRect().right - 170, y: e.currentTarget.getBoundingClientRect().bottom + 4 })}
               className="shrink-0 w-8 h-8 flex items-center justify-center rounded-md border border-border/40 bg-black/20 hover:bg-white/5 text-[13px]"
               title="Project panel menu"
@@ -1263,16 +1252,6 @@ const ProjectPanel: React.FC = () => {
         <EffectsTab />
       )}
 
-      <RecordScreenDialog
-        open={recorderOpen}
-        onOpenChange={setRecorderOpen}
-        onIngested={(result) => {
-          if (!result.ok) return;
-          void import("sonner").then(({ toast }) =>
-            toast.success("Screen recording added to the timeline"),
-          );
-        }}
-      />
     </div>
   );
 };

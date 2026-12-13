@@ -197,16 +197,16 @@ fn test_stack_reorder_rules() {
     let base = create_test_project("reorder_base");
     // Give the shared base a third effect so divergent reorders are distinguishable.
     let base = edited(&base, |p| {
-        p.clips.get_mut(CLIP).unwrap().applied_effects.push(fx("fx-lumetri-user", "lumetri-color", json!({}), true));
+        p.clips.get_mut(CLIP).unwrap().applied_effects.push(fx("fx-grade-user", "ocx-color-grade", json!({}), true));
         let c = p.clips.get_mut(CLIP).unwrap();
         c.effect_ids = c.applied_effects.iter().map(|e| e.id.clone()).collect();
     });
-    // Base: [fx-color-grading, fx-gaussian-blur, fx-lumetri-user]
+    // Base: [fx-color-grading, fx-gaussian-blur, fx-grade-user]
 
     // One-sided reorder (ours); theirs untouched -> ours honored cleanly.
     let ours = edited(&base, |p| {
         let c = p.clips.get_mut(CLIP).unwrap();
-        c.applied_effects.rotate_left(1); // [blur, lumetri-user, color-grading]
+        c.applied_effects.rotate_left(1); // [blur, grade-user, color-grading]
         c.effect_ids = c.applied_effects.iter().map(|e| e.id.clone()).collect();
     });
     let stack = merged_clip_stack(&base, &ours, &base);
@@ -215,7 +215,7 @@ fn test_stack_reorder_rules() {
     // Both reorder incompatibly -> OrderConflict; every entry preserved.
     let ours = edited(&base, |p| {
         let c = p.clips.get_mut(CLIP).unwrap();
-        let order = ["fx-lumetri-user", "fx-color-grading", "fx-gaussian-blur"];
+        let order = ["fx-grade-user", "fx-color-grading", "fx-gaussian-blur"];
         c.applied_effects.sort_by(|a, b| order.iter().position(|i| i == &a.id).cmp(&order.iter().position(|i| i == &b.id)));
         c.effect_ids = c.applied_effects.iter().map(|e| e.id.clone()).collect();
     });

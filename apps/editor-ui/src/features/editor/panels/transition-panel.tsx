@@ -299,7 +299,7 @@ const TransitionEditView: React.FC<{ transition: Transition }> = ({
   const engineDispatch = useEngineDispatch();
   const adoptedDef = useMemo(() => {
     return ADOPTED_TRANSITIONS.find(
-      (a) => a.hostKind === transition.kind || a.donorId === transition.kind
+      (a) => a.hostKind === transition.kind || a.id === transition.kind
     );
   }, [transition.kind]);
   const def = getTransitionDef(transition.kind);

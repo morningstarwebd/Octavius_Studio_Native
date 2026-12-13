@@ -491,7 +491,7 @@ fn coverage_transition_dissolve() {
                     input_a: Port::new("a"),
                     input_b: Port::new("b"),
                     progress: 0.5,
-                    kind: "cross-dissolve".into(),
+                    kind: "ocx-cross-dissolve".into(),
                     params: HashMap::new(),
                 },
                 RenderNode::Output {
@@ -555,7 +555,7 @@ fn coverage_transition_additive_dissolve() {
                     input_a: Port::new("a"),
                     input_b: Port::new("b"),
                     progress: 0.5,
-                    kind: "additive-dissolve".into(),
+                    kind: "ocx-additive-dissolve".into(),
                     params: HashMap::new(),
                 },
                 RenderNode::Output {
@@ -619,7 +619,7 @@ fn coverage_transition_push() {
                     input_a: Port::new("a"),
                     input_b: Port::new("b"),
                     progress: 0.5,
-                    kind: "push".into(),
+                    kind: "ocx-push".into(),
                     params: HashMap::from([("direction".into(), 0.0)]),
                 },
                 RenderNode::Output {
