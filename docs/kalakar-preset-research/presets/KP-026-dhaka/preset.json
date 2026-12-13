@@ -1,0 +1,152 @@
+{
+  "id": "KP-026",
+  "name": "Dhaka",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-dhaka",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "condensed",
+      "yellow-glow",
+      "chakra-petch"
+    ],
+    "description": "Isolates and enlarges the active emphasized word in bright yellow condensed uppercase Chakra Petch (scaleX(0.9)) with golden-olive shadow and yellow glow."
+  },
+  "typography": {
+    "font_family": "Chakra Petch",
+    "font_face": "Bold",
+    "font_weight": 700,
+    "font_size": 32,
+    "font_size_unit": "px (UI base; 163.2px on emphasized word)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 60,
+      "x": 2,
+      "y": 3,
+      "blur": 3
+    },
+    "emphasis_font_size_multiplier": 1.7,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": "#000000",
+    "active_word": "#FEFE00",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "emphasis_glow": "#FEFE00",
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 66.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "scaleX(0.9)"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Chakra Petch (Bold, 32px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 66.0%"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#FEFE00",
+      "size": 1.7,
+      "glow": "#FEFE00"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 60,
+      "x": 2,
+      "y": 3,
+      "blur": 3
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "scaleX(0.9) condensed Chakra Petch + drop-shadow(rgba(254,254,0,0.4) 0 5px 15px)",
+    "observations": [
+      "text-shadow: rgb(167,162,12) 4px 2px 2px on emphasized word."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "text-shadow: rgb(167,162,12) 4px 2px 2px on emphasized word."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
