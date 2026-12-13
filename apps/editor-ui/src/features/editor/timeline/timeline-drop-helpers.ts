@@ -210,7 +210,7 @@ export function handleTransitionDrop(params: {
   const rect = e.currentTarget.getBoundingClientRect();
   const x = e.clientX - rect.left + timelineScrollSync.get();
   const dropTimeMs = x > 0 ? pxToMs(x, pixelsPerMs) : 0;
-  const kind = dragData.kind || dragData.id || "cross-dissolve";
+  const kind = dragData.kind || dragData.id || "ocx-cross-dissolve";
   const transDurationMs = (dragData.duration || 1) * 1000;
 
   if (isTransitionDisabled(kind)) {
