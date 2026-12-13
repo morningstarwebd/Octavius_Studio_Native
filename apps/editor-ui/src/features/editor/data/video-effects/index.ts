@@ -9,7 +9,7 @@ export * from "./categories/blur";
 export * from "./categories/color";
 export * from "./categories/keying";
 export * from "./categories/distort";
-export * from "./categories/film-impact";
+export * from "./categories/ocx-looks";
 export * from "./categories/stylize";
 export * from "./categories/lights";
 export * from "./categories/generate";
