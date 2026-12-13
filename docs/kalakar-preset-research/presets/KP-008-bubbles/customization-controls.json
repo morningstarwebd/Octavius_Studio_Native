@@ -1,0 +1,27 @@
+{
+  "preset_id": "KP-008",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Roboto (Medium, 24px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 70.0%"
+    },
+    {
+      "name": "Colors",
+      "type": "palette",
+      "primary": "#FFFFFF",
+      "secondary": "#48A680",
+      "tertiary": "#FFFFFF"
+    },
+    {
+      "name": "Line Spacing",
+      "type": "number",
+      "value": 0.9
+    }
+  ]
+}
