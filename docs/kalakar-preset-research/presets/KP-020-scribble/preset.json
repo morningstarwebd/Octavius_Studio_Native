@@ -1,0 +1,145 @@
+{
+  "id": "KP-020",
+  "name": "Scribble",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-scribble",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "svg-scribble",
+      "script-emphasis",
+      "hand-drawn"
+    ],
+    "description": "Clean bold white OutfitBold sans paired with red YellowtailScribble script (#E0251C) and a hand-drawn red SVG scribble loop underline."
+  },
+  "typography": {
+    "font_family": "OutfitBold",
+    "font_face": "Regular",
+    "font_weight": 700,
+    "font_size": 20,
+    "font_size_unit": "px (UI base; 3x = 60px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "emphasis_font_family": "YellowtailScribble",
+    "emphasis_font_size_multiplier": 1.3,
+    "emphasis_computed_font_size_px": 78,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": "#E0251C",
+    "active_word": "#E0251C",
+    "inactive_word": null,
+    "highlight": "#E0251C",
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Rise · Pen underline",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "Template's own: Whip out",
+      "scope": "all_captions"
+    },
+    "hold": {
+      "type": "Template's own: Drift",
+      "scope": "all_captions"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "OutfitBold (Regular, 20px)"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "size": 1.3,
+      "font": "YellowtailScribble (Regular)"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "size": 1.0,
+      "font": "OutfitBold (Regular)"
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM + Inline SVG (Remotion 1080x1920)",
+    "mechanism": "Inline <svg width='240.27' height='168.88' viewBox='130.72 71.19 240.27 168.88'> with <path fill='#E0251C' fill-rule='evenodd'>",
+    "observations": [
+      "Emphasized word uses skewX(-4deg)."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Emphasized word uses skewX(-4deg)."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
