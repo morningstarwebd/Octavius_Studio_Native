@@ -5,9 +5,9 @@ import { ADOPTED_TRANSITIONS } from "./catalog";
 import type { AdoptedTransitionDef } from "./types";
 
 export function getAdoptedTransition(
-	donorId: string,
+	id: string,
 ): AdoptedTransitionDef | undefined {
-	return ADOPTED_TRANSITIONS.find((t) => t.donorId === donorId);
+	return ADOPTED_TRANSITIONS.find((t) => t.id === id);
 }
 
 export function getAdoptedByGroup(
