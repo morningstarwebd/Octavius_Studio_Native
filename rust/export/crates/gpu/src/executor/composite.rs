@@ -8,6 +8,10 @@ impl RenderGraphExecutor {
         node_id: &str,
         input: &Port,
         masks: &[MaskParams],
+        // F-04: false = straight-alpha output for the clip-mask ->
+        // fs_composite consumer; true = premultiplied output for the
+        // effect-mask -> hardware over-blend consumer.
+        premultiply: bool,
         previous: &HashMap<String, Arc<wgpu::Texture>>,
         frame_width: u32,
         frame_height: u32,
@@ -70,7 +74,7 @@ impl RenderGraphExecutor {
                     (size.width as f32, size.height as f32)
                 })
                 .unwrap_or((1.0, 1.0));
-            let uniform = shaders::MaskUniformParams::new(
+            let mut uniform = shaders::MaskUniformParams::new(
                 mask.x,
                 mask.y,
                 mask.width,
@@ -86,6 +90,7 @@ impl RenderGraphExecutor {
                 i == 0,
                 [matte.mode, matte.alpha, matte_w, matte_h],
             );
+            uniform.premultiply = if premultiply { 1.0 } else { 0.0 };
             let uniform_bytes = bytemuck::bytes_of(&uniform);
 
             let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {

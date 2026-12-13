@@ -637,34 +637,16 @@ impl TimelineRenderer {
                                     let dst_r = canvas[idx] as f64 / 255.0;
                                     let dst_g = canvas[idx + 1] as f64 / 255.0;
                                     let dst_b = canvas[idx + 2] as f64 / 255.0;
-                                    let out_r =
-                                        (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                                    let out_g =
-                                        (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                                    let out_b =
-                                        (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
+                                    let (out_r, out_g, out_b, out_a) = composite_blend(
+                                        dst_r, dst_g, dst_b, dst_a,
+                                        src_r, src_g, src_b, src_a,
+                                        BlendMode::Normal, 0.0,
+                                    ); // F-03: linear source-over for dissolve winners
                                     canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                     canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                     canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                     canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                                 }
-                            }
-                        } else if blend_mode == BlendMode::Normal {
-                            let out_a = src_a + dst_a * (1.0 - src_a);
-                            if out_a > 0.0 {
-                                let src_r = color[0] as f64 / 255.0;
-                                let src_g = color[1] as f64 / 255.0;
-                                let src_b = color[2] as f64 / 255.0;
-                                let dst_r = canvas[idx] as f64 / 255.0;
-                                let dst_g = canvas[idx + 1] as f64 / 255.0;
-                                let dst_b = canvas[idx + 2] as f64 / 255.0;
-                                let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                                let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                                let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                                canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                             }
                         } else {
                             let src_r = color[0] as f64 / 255.0;
@@ -765,25 +747,16 @@ impl TimelineRenderer {
                         if h < src_a {
                             let out_a = src_a + dst_a * (1.0 - src_a);
                             if out_a > 0.0 {
-                                let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                                let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                                let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
+                                let (out_r, out_g, out_b, out_a) = composite_blend(
+                                    dst_r, dst_g, dst_b, dst_a,
+                                    src_r, src_g, src_b, src_a,
+                                    BlendMode::Normal, 0.0,
+                                ); // F-03: linear source-over for dissolve winners
                                 canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                 canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                 canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                 canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                             }
-                        }
-                    } else if blend_mode == BlendMode::Normal {
-                        let out_a = src_a + dst_a * (1.0 - src_a);
-                        if out_a > 0.0 {
-                            let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                            let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                            let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                            canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                         }
                     } else {
                         let (out_r, out_g, out_b, out_a) = composite_blend(
@@ -926,28 +899,16 @@ impl TimelineRenderer {
                             if h < src_a {
                                 let out_a = src_a + dst_a * (1.0 - src_a);
                                 if out_a > 0.0 {
-                                    let out_r =
-                                        (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                                    let out_g =
-                                        (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                                    let out_b =
-                                        (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
+                                    let (out_r, out_g, out_b, out_a) = composite_blend(
+                                        dst_r, dst_g, dst_b, dst_a,
+                                        src_r, src_g, src_b, src_a,
+                                        BlendMode::Normal, 0.0,
+                                    ); // F-03: linear source-over for dissolve winners
                                     canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                     canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                     canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                     canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                                 }
-                            }
-                        } else if blend_mode == BlendMode::Normal {
-                            let out_a = src_a + dst_a * (1.0 - src_a);
-                            if out_a > 0.0 {
-                                let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                                let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                                let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                                canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                                canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                                canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                                canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                             }
                         } else {
                             let (out_r, out_g, out_b, out_a) = composite_blend(
@@ -1026,31 +987,16 @@ impl TimelineRenderer {
                                 let dst_r = canvas[idx] as f64 / 255.0;
                                 let dst_g = canvas[idx + 1] as f64 / 255.0;
                                 let dst_b = canvas[idx + 2] as f64 / 255.0;
-                                let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                                let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                                let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
+                                let (out_r, out_g, out_b, out_a) = composite_blend(
+                                    dst_r, dst_g, dst_b, dst_a,
+                                    src_r, src_g, src_b, src_a,
+                                    BlendMode::Normal, 0.0,
+                                ); // F-03: linear source-over for dissolve winners
                                 canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                 canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                 canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                                 canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                             }
-                        }
-                    } else if blend_mode == BlendMode::Normal {
-                        let out_a = src_a + dst_a * (1.0 - src_a);
-                        if out_a > 0.0 {
-                            let src_r = color[0] as f64 / 255.0;
-                            let src_g = color[1] as f64 / 255.0;
-                            let src_b = color[2] as f64 / 255.0;
-                            let dst_r = canvas[idx] as f64 / 255.0;
-                            let dst_g = canvas[idx + 1] as f64 / 255.0;
-                            let dst_b = canvas[idx + 2] as f64 / 255.0;
-                            let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                            let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                            let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                            canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                            canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                            canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                            canvas[idx + 3] = (out_a * 255.0 + 0.5) as u8;
                         }
                     } else {
                         let src_r = color[0] as f64 / 255.0;
@@ -1134,20 +1080,11 @@ impl TimelineRenderer {
                     }
                     let out_a = src_a + dst_a * (1.0 - src_a);
                     if out_a > 0.0 {
-                        let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                        let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                        let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                        canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                        canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                        canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                        canvas[i + 3] = (out_a * 255.0 + 0.5) as u8;
-                    }
-                } else if blend_mode == BlendMode::Normal {
-                    let out_a = src_a + dst_a * (1.0 - src_a);
-                    if out_a > 0.0 {
-                        let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                        let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                        let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
+                        let (out_r, out_g, out_b, out_a) = composite_blend(
+                            dst_r, dst_g, dst_b, dst_a,
+                            src_r, src_g, src_b, src_a,
+                            BlendMode::Normal, 0.0,
+                        ); // F-03: linear source-over for dissolve winners
                         canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                         canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                         canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;

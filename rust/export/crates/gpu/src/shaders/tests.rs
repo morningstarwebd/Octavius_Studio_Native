@@ -36,7 +36,7 @@ mod tests {
         assert_eq!(offset_of!(MaskUniformParams, matte_alpha), 56);
         assert_eq!(offset_of!(MaskUniformParams, matte_w), 60);
         assert_eq!(offset_of!(MaskUniformParams, matte_h), 64);
-        assert_eq!(offset_of!(MaskUniformParams, _pad0), 68);
+        assert_eq!(offset_of!(MaskUniformParams, premultiply), 68);
         assert_eq!(offset_of!(MaskUniformParams, _pad1), 72);
         assert_eq!(offset_of!(MaskUniformParams, _pad2), 76);
     }

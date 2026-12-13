@@ -54,9 +54,11 @@ async fn test_mask_rectangle_clips_alpha() {
             assert_eq!(chunk[0], 255, "col={} should be white inside mask", col);
             assert_eq!(chunk[3], 255, "col={} alpha should be 255 inside mask", col);
         } else {
+            // F-04 straight contract: RGB is preserved, alpha carries
+            // coverage (the compositor multiplies by src_a downstream).
             assert_eq!(
-                chunk[0], 0,
-                "col={} should be transparent outside mask",
+                chunk[0], 255,
+                "col={} straight rgb preserved outside mask (F-04)",
                 col
             );
             assert_eq!(chunk[3], 0, "col={} alpha should be 0 outside mask", col);
@@ -118,8 +120,8 @@ async fn test_mask_inverted() {
         let col = i % 4;
         if col < 2 {
             assert_eq!(
-                chunk[0], 0,
-                "col={} should be transparent inside inverted mask",
+                chunk[0], 255,
+                "col={} straight rgb preserved inside inverted mask (F-04)",
                 col
             );
             assert_eq!(
@@ -257,9 +259,10 @@ async fn test_mask_opacity_scales_alpha() {
                 col,
                 chunk[3]
             );
-            assert!(
-                chunk[0] < 255,
-                "col={} dimmed rgb is premultiplied, got {}",
+            // F-04: dimming lives in alpha only; straight RGB preserved.
+            assert_eq!(
+                chunk[0], 255,
+                "col={} straight rgb preserved, alpha dimmed (F-04), got {}",
                 col,
                 chunk[0]
             );

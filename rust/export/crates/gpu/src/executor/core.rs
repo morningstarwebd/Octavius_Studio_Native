@@ -1062,6 +1062,8 @@ impl RenderGraphExecutor {
                 node_id,
                 input,
                 masks,
+                // Clip mask feeds fs_composite (straight-alpha consumer).
+                false,
                 previous,
                 graph.frame_width,
                 graph.frame_height,

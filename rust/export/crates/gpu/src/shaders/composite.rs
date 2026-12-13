@@ -285,7 +285,9 @@ struct MaskParams {
     matte_alpha: f32,
     matte_w: f32,
     matte_h: f32,
-    _pad0: f32,
+    // F-04: 1.0 = return premultiplied RGB (effect-mask consumer, hardware
+    // over-blend); 0.0 = straight RGB (clip-mask consumer, fs_composite).
+    premultiply: f32,
     _pad1: f32,
     _pad2: f32,
 };
@@ -507,12 +509,19 @@ fn fs_mask(input: VertexOutput) -> @location(0) vec4<f32> {
     let base = select(prev, combine_start(params.combine), params.is_first > 0.5);
     let cov = clamp(combine_cov(base, vis, params.combine), 0.0, 1.0);
 
-    // Premultiply: the mask is the terminal clip over the background_color, and
-    // the graph's `alpha_mode` is Premultiplied, so the visible RGB must scale
-    // with coverage (rgb 0 where alpha 0, dimmed where alpha < 1). This matches
-    // the CPU mask path and the mask unit tests.
+    // F-04 alpha contract: coverage scales ALPHA in both modes. RGB
+    // representation is consumer-selected via `premultiply`:
+    //   clip mask (premultiply=0, straight): the following fs_composite
+    //     treats its source as straight and multiplies by src_a itself —
+    //     exactly like the CPU mask path (eff_opacity = opacity*cov).
+    //     Returning premultiplied RGB here double-multiplied partial
+    //     coverage (measured: 50% matte green GPU 138 vs CPU 188).
+    //   effect mask (premultiply=1): the hardware over-blend
+    //     (One, OneMinusSrcAlpha) in over_blend_composite expects
+    //     premultiplied source to compute mix(input, effected, cov).
     let masked = color.a * cov;
-    return vec4(color.rgb * masked, masked);
+    let rgb = select(color.rgb, color.rgb * masked, params.premultiply > 0.5);
+    return vec4(rgb, masked);
 }
 ";
 
@@ -557,8 +566,9 @@ pub struct MaskUniformParams {
     pub matte_w: f32,
     /// 64 — matte height for the load-to-uv mapping.
     pub matte_h: f32,
-    /// 68 — padding to a 16-byte multiple.
-    pub _pad0: f32,
+    /// 68 — F-04: 1.0 = premultiplied RGB output (effect-mask consumer);
+    /// 0.0 = straight RGB (clip-mask consumer, the default in `new`).
+    pub premultiply: f32,
     /// 72 — padding.
     pub _pad1: f32,
     /// 76 — padding.
@@ -598,7 +608,7 @@ impl MaskUniformParams {
             matte_alpha: matte[1],
             matte_w: matte[2],
             matte_h: matte[3],
-            _pad0: 0.0,
+            premultiply: 0.0,
             _pad1: 0.0,
             _pad2: 0.0,
         }
