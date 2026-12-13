@@ -301,9 +301,9 @@ fn transition_snapshot() -> ExportSnapshot {
     ];
     snapshot.transitions = vec![ExportTransition {
         id: "t1".into(),
-        kind: "cross-dissolve".into(),
+        kind: "ocx-cross-dissolve".into(),
         family: "dissolve".into(),
-        shader: "cross-dissolve".into(),
+        shader: "ocx-cross-dissolve".into(),
         outgoing_clip_id: "out".into(),
         incoming_clip_id: Some("inc".into()),
         duration_ms: 66.0,
