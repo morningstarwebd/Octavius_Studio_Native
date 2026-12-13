@@ -9,7 +9,8 @@ export type AnimationEntry =
 	| "karaoke"
 	| "typeIn"
 	| "slideUpImpact"
-	| "staggeredLineReveal";
+	| "staggeredLineReveal"
+	| "softFocus";
 
 export type WordBehaviorMode =
 	| "plain"
@@ -35,6 +36,21 @@ export type TemplateCategory =
 	| "retro"
 	| "glass";
 
+// Gradient fill for power / keyword words (wordBehavior.activeTypography).
+// Mirrors the clip-details `wordGradients` shape both renderers consume:
+// Rust reads `stops` (position 0..1) or colorA/colorB; the TS preview reads
+// the precomputed `gradient` CSS string when present, else colorA/colorB.
+// `angle` follows the CSS convention (0 = to top, 90 = to right, 180 = to
+// bottom), shared by the TS preview and the Rust text rasterizer.
+export interface ActiveWordGradient {
+	type?: "linear" | "radial";
+	angle?: number;
+	colorA?: string;
+	colorB?: string;
+	stops?: Array<{ color: string; position: number }>;
+	gradient?: string;
+}
+
 // Per-word typography applied to power / keyword words. `fontSize` is a
 // multiplier relative to `typography.fontSize` (1.08 == 8% larger); when a
 // field is omitted the power word inherits the base `typography`.
@@ -43,6 +59,8 @@ export interface ActiveTypography {
 	fontWeight?: number | string;
 	fontSize?: number;
 	fontStyle?: "normal" | "italic";
+	textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
+	gradient?: ActiveWordGradient;
 }
 
 export interface CaptionTemplate {
@@ -89,6 +107,9 @@ export interface CaptionTemplate {
 			radius: number;
 			color: string;
 			intensity?: number;
+			/** Layer opacity 0..1 (default 1). Soft halos at low opacity need
+			 *  this — intensity alone only scales the radius. */
+			opacity?: number;
 		};
 		stroke?: {
 			width: number;
