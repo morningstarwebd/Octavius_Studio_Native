@@ -1,0 +1,187 @@
+{
+  "id": "KP-021",
+  "name": "Shamani 2",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-shamani-2",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "condensed",
+      "3d-depth",
+      "canvas-extrusion",
+      "glow"
+    ],
+    "description": "Condensed heavy uppercase white BaroPlain with gray shadow and white glow, paired with glowing bright-yellow (#F8F636) emphasized words and 3D canvas extrusion."
+  },
+  "typography": {
+    "font_family": "BaroPlain",
+    "font_face": "Bold",
+    "font_weight": 700,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": 2,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#7F7B7B",
+      "opacity_percent": 100,
+      "x": 0,
+      "y": 0,
+      "blur": 25
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": "#7F7B7B",
+    "active_word": "#F8F636",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "glow": {
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 30,
+      "spread": 60,
+      "intensity": 2
+    },
+    "depth_3d": {
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 100,
+      "depth_percent": 75,
+      "angle_deg": 45
+    },
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Brighten and settle",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "Template's own: Slow zoom · Tracking drift",
+      "scope": "all_captions"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "BaroPlain (Bold, 24px)"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#F8F636",
+      "size": 1.0,
+      "glow": "#F8F636"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#39F916",
+      "size": 1.0,
+      "glow": "#39F916"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#7F7B7B",
+      "opacity_percent": 100,
+      "x": 0,
+      "y": 0,
+      "blur": 25
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 30,
+      "spread": 60,
+      "intensity": 2
+    },
+    {
+      "name": "3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 100,
+      "depth_percent": 75,
+      "angle_deg": 45
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM + HTML5 2D Canvas (Remotion 1080x1920)",
+    "mechanism": "CSS inline-grid layering + drop-shadow + text-shadow glow + per-word <canvas aria-hidden='true'> (439x75) 3D extrusion",
+    "observations": [
+      "Emphasis uses #F8F636; Spotlight uses #39F916."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Emphasis uses #F8F636; Spotlight uses #39F916."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
