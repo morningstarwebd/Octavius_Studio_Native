@@ -1,0 +1,150 @@
+{
+  "id": "KP-022",
+  "name": "Flicker",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-flicker",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "futuristic",
+      "center-screen",
+      "michroma",
+      "glow"
+    ],
+    "description": "Center-screen minimalist thin white HelveticaLight staggered above a giant wide futuristic ice-blue (#F0F6FC) Michroma word with soft glow."
+  },
+  "typography": {
+    "font_family": "HelveticaLight",
+    "font_face": "normal",
+    "font_weight": 400,
+    "font_size": 32,
+    "font_size_unit": "px (UI base; 96px line 0, 192px Michroma line 1)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 0.9,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "emphasis_font_family": "Michroma",
+    "emphasis_font_size_multiplier": 2.0,
+    "emphasis_computed_font_size_px": 192,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": "#F0F6FC",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "emphasis_glow": "#E4EFFB",
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 50.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Rise and fade",
+      "scope": "all_captions",
+      "observed_dom": "translateY(0.2588em) scale(0.281124) translateX(78.4px); opacity: 0.5556"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "HelveticaLight (32px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 50.0%"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#F0F6FC",
+      "size": 2.0,
+      "glow": "#E4EFFB",
+      "font": "Michroma"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#F0F6FC",
+      "size": 2.0,
+      "glow": "#E4EFFB",
+      "font": "Michroma"
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Michroma word uses -webkit-text-stroke: 0.03em rgb(240,246,252) + 4-directional drop-shadow glow",
+    "observations": [
+      "All Effects toggles OFF."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "All Effects toggles OFF."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
