@@ -62,11 +62,11 @@ mod transition_support_tests {
     #[test]
     fn unknown_kind_falls_back_to_cross_dissolve() {
         assert_eq!(
-            normalize_transition_kind("fi-unknown-kind-xyz"),
-            "cross-dissolve"
+            normalize_transition_kind("ocx-unknown-kind-xyz"),
+            "ocx-cross-dissolve"
         );
-        assert_eq!(normalize_transition_kind(""), "cross-dissolve");
-        assert_eq!(normalize_transition_kind("garbage"), "cross-dissolve");
+        assert_eq!(normalize_transition_kind(""), "ocx-cross-dissolve");
+        assert_eq!(normalize_transition_kind("garbage"), "ocx-cross-dissolve");
     }
 
     /// The formerly "hash/noise blocked" kinds now use the cross-backend
@@ -74,7 +74,7 @@ mod transition_support_tests {
     /// and WGSL) and pass parity — they must be exportable.
     #[test]
     fn former_hash_noise_kinds_are_now_exportable() {
-        for k in ["fi-chaos", "fi-typewriter-impact"] {
+        for k in ["ocx-chaos", "ocx-typewriter-impact"] {
             assert!(
                 validate_transition_supported(k).is_ok(),
                 "{} passed parity and must be exportable",
@@ -101,8 +101,8 @@ mod transition_support_tests {
     fn known_kind_passthrough() {
         assert_eq!(normalize_transition_kind("wipe"), "wipe");
         assert_eq!(
-            normalize_transition_kind("cross-dissolve"),
-            "cross-dissolve"
+            normalize_transition_kind("ocx-cross-dissolve"),
+            "ocx-cross-dissolve"
         );
     }
 
@@ -118,18 +118,18 @@ mod transition_support_tests {
         // So each `_legacy` id is adopted as its own Octavius kind, and the
         // donor's legacy kernel renders it.
         for (legacy, own) in [
-            ("cross_dissolve_legacy", "cross-dissolve-legacy"),
-            ("additive_dissolve_legacy", "additive-dissolve-legacy"),
-            ("film_dissolve_legacy", "film-dissolve-legacy"),
-            ("dip_to_black_legacy", "dip-to-black-legacy"),
-            ("dip_to_white_legacy", "dip-to-white-legacy"),
-            ("clock_wipe_legacy", "clock-wipe-legacy"),
-            ("radial_wipe_legacy", "radial-wipe-legacy"),
-            ("push_legacy", "push-legacy"),
-            ("whip_legacy", "whip-legacy"),
-            ("slide_legacy", "slide-legacy"),
-            ("cross_zoom_legacy", "cross-zoom-legacy"),
-            ("split_legacy", "split-legacy"),
+            ("cross_dissolve_legacy", "ocx-cross-dissolve-legacy"),
+            ("additive_dissolve_legacy", "ocx-additive-dissolve-legacy"),
+            ("film_dissolve_legacy", "ocx-film-dissolve-legacy"),
+            ("dip_to_black_legacy", "ocx-dip-to-black-legacy"),
+            ("dip_to_white_legacy", "ocx-dip-to-white-legacy"),
+            ("clock_wipe_legacy", "ocx-clock-wipe-legacy"),
+            ("radial_wipe_legacy", "ocx-radial-wipe-legacy"),
+            ("push_legacy", "ocx-push-legacy"),
+            ("whip_legacy", "ocx-whip-legacy"),
+            ("slide_legacy", "ocx-slide-legacy"),
+            ("cross_zoom_legacy", "ocx-cross-zoom-legacy"),
+            ("split_legacy", "ocx-split-legacy"),
         ] {
             assert_eq!(resolve_donor_transition_alias(legacy), own);
             assert_eq!(normalize_transition_kind(legacy), own);
@@ -147,9 +147,9 @@ mod transition_support_tests {
         // transitions/mod.rs:21), so it resolves to the cross dissolve.
         assert_eq!(
             resolve_donor_transition_alias("morph_cut"),
-            "cross-dissolve"
+            "ocx-cross-dissolve"
         );
-        assert_eq!(normalize_transition_kind("morph_cut"), "cross-dissolve");
+        assert_eq!(normalize_transition_kind("morph_cut"), "ocx-cross-dissolve");
     }
 
     /// PRA-03: the shared fail-closed export gate. Verified kinds (including
@@ -158,7 +158,7 @@ mod transition_support_tests {
     #[test]
     fn export_blockers_reject_unknown_and_empty_kinds() {
         let blockers = export_transition_blockers([
-            ("t-ok", "cross-dissolve", Some(1000.0)),
+            ("t-ok", "ocx-cross-dissolve", Some(1000.0)),
             ("t-wipe", "wipe", Some(2000.0)),
             ("t-donor", "morph_cut", Some(3000.0)),
             ("t-legacy", "cross_dissolve_legacy", Some(4000.0)),
@@ -204,16 +204,16 @@ mod transition_support_tests {
     #[test]
     fn fi_kinds_are_cpu_implemented_via_donor_spelling() {
         for kind in [
-            "fi-chaos",
-            "fi-earthquake",
-            "fi-mosaic-impact",
-            "fi-star-wipe-impact",
-            "fi-block-motion",
-            "fi-3d-roll",
-            "fi-mirror-impact",
-            "fi-glitch-2",
-            "fi-page-peel-impact",
-            "fi-stretch-impact",
+            "ocx-chaos",
+            "ocx-earthquake",
+            "ocx-mosaic-impact",
+            "ocx-star-wipe-impact",
+            "ocx-block-motion",
+            "ocx-3d-roll",
+            "ocx-mirror-impact",
+            "ocx-glitch-2",
+            "ocx-page-peel-impact",
+            "ocx-stretch-impact",
         ] {
             assert!(
                 is_cpu_implemented_transition_kind(kind),
@@ -222,12 +222,12 @@ mod transition_support_tests {
             );
         }
         assert!(
-            !is_cpu_implemented_transition_kind("fi-blur-to-color"),
+            !is_cpu_implemented_transition_kind("ocx-blur-to-color"),
             "no donor equivalent: stays GPU-only (loud CPU degrade)"
         );
         assert!(!is_cpu_implemented_transition_kind("no-such-kind"));
         // Non-fi kinds unaffected.
-        assert!(is_cpu_implemented_transition_kind("chaos"));
-        assert!(is_cpu_implemented_transition_kind("cross-dissolve"));
+        assert!(is_cpu_implemented_transition_kind("ocx-chaos"));
+        assert!(is_cpu_implemented_transition_kind("ocx-cross-dissolve"));
     }
 }
