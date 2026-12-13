@@ -6,6 +6,32 @@ use ner_snapshot::KeyframeTrack;
 use super::params::{flatten_lumetri_params, resolve_effect_param, set_effect_param};
 use crate::keyframe_eval;
 
+/// Catalogue-rebrand alias: historical effect kind spellings resolve to the
+/// canonical ocx-* kind so old saved projects keep working.
+pub fn canonical_effect_kind(kind: &str) -> &str {
+    match kind {
+        "lumetri-color" => "ocx-color-grade",
+        "fi-alpha-fx" => "ocx-fx-alpha-regal",
+        "fi-blur-fx" => "ocx-fx-velvet-blur",
+        "fi-vignette-fx" => "ocx-fx-noir-vignette",
+        "fi-mosaic-fx" => "ocx-fx-marble-mosaic",
+        "fi-rounded-crop-fx" => "ocx-fx-arched-crop",
+        "fi-stroke-fx" => "ocx-fx-gilded-stroke",
+        "fi-long-shadow-fx" => "ocx-fx-regal-shadow",
+        "fi-rgb-split-fx" => "ocx-fx-prism-split",
+        "fi-edge-glow-fx" => "ocx-fx-halo-edge",
+        "fi-echo-glow-fx" => "ocx-fx-echo-halo",
+        "fi-bokeh-blur-fx" => "ocx-fx-bokeh-velvet",
+        "fi-focus-blur-fx" => "ocx-fx-velvet-focus",
+        "fi-glint-fx" => "ocx-fx-diamond-glint",
+        "fi-light-leaks-fx" => "ocx-fx-aurora-leaks",
+        "fi-volumetric-rays-fx" => "ocx-fx-celestial-rays",
+        "fi-wonder-glow-fx" => "ocx-fx-stardust-glow",
+        "fi-camera-shake-fx" => "ocx-fx-tempest-shake",
+        other => other,
+    }
+}
+
 pub fn prepare_effect_params(
     effect: &Effect,
     keyframe_tracks: Option<&HashMap<String, KeyframeTrack>>,
@@ -22,11 +48,12 @@ pub fn prepare_effect_params(
 
     // Hex color params don't survive the f64 filter above. Decode them into
     // per-channel numeric keys so the canonical parser can consume them.
-    let hex_targets: &[(&str, &str)] = match effect.kind.as_str() {
+    let effect_kind = canonical_effect_kind(&effect.kind);
+    let hex_targets: &[(&str, &str)] = match effect_kind {
         // lighting-effects lightColor -> lightColorR/G/B (canonical light tint)
         "lighting-effects" => &[("lightColor", "lightColor")],
         // fi-stroke-fx outline color -> colorR/G/B
-        "fi-stroke-fx" => &[("color", "color")],
+        "ocx-fx-gilded-stroke" => &[("color", "color")],
         // tint duotone endpoints -> tintBlackR/G/B + tintWhiteR/G/B
         "tint" => &[("mapBlack", "tintBlack"), ("mapWhite", "tintWhite")],
         // ultra-key key color -> keyColorR/G/B
@@ -59,8 +86,8 @@ pub fn prepare_effect_params(
         "long-shadow" => &[("color", "color")],
         "drop-shadow" => &[("color", "color")],
         // Film Impact shadows/glows: the same donor kernels under FI names.
-        "fi-long-shadow-fx" => &[("color", "color")],
-        "fi-echo-glow-fx" => &[("glowColor", "glowColor")],
+        "ocx-fx-regal-shadow" => &[("color", "color")],
+        "ocx-fx-echo-halo" => &[("glowColor", "glowColor")],
         // Batch-5 hex bridges (donor generate effects).
         "grid" => &[("color", "color")],
         "circle" => &[("color", "color")],
@@ -90,7 +117,7 @@ pub fn prepare_effect_params(
             }
         }
     }
-    if effect.kind == "lighting-effects" {
+    if effect_kind == "lighting-effects" {
         // Select controls store strings ("spot" | "directional" | "omni");
         // map to the canonical light-type indices (0/1/2).
         let light_type = match effect.params.get("lightType").and_then(|v| v.as_str()) {
@@ -100,7 +127,7 @@ pub fn prepare_effect_params(
         };
         params.insert("lightType".to_string(), light_type);
     }
-    if effect.kind == "gaussian-blur" {
+    if effect_kind == "gaussian-blur" {
         // Select/toggle controls store non-numeric values; encode them into
         // numeric keys from_browser reads (0=both, 1=horizontal, 2=vertical).
         let dims = match effect.params.get("dimensions").and_then(|v| v.as_str()) {
@@ -115,7 +142,7 @@ pub fn prepare_effect_params(
         };
         params.insert("__gb_repeat_edge".to_string(), repeat);
     }
-    if effect.kind == "lumetri-color" {
+    if effect_kind == "ocx-color-grade" {
         // Nested values win over legacy flat keys (old flat saves keep
         // working).
         flatten_lumetri_params(&effect.params, &mut params);
@@ -259,12 +286,12 @@ pub fn prepare_effect_params(
     if let Some(ref nested) = nested_override {
         // Re-flatten with the animated nested values: they are canonical and
         // therefore win over a legacy flat key of the same leaf name.
-        if effect.kind == "lumetri-color" {
+        if effect_kind == "ocx-color-grade" {
             flatten_lumetri_params(nested, &mut params);
         }
     }
 
-    let kind = effect.kind.clone();
+    let kind = effect_kind.to_string();
     // Encode string selects the numeric from_browser map cannot see
     // (established pattern: bools arrive as 0.0/1.0, e.g. hslInvert).
     if kind == "wave-warp" {
