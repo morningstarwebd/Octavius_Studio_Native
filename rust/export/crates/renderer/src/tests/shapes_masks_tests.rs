@@ -535,7 +535,7 @@ fn test_css_fx_alpha_and_scale() {
     }
     let mk = |fx_opacity: f32, fx_scale: f32| EvaluatedEffect {
         effect_id: "e".to_string(),
-        kind: "fi-alpha-fx".to_string(),
+        kind: "ocx-fx-alpha-regal".to_string(),
         params: EffectParams {
             fx_opacity,
             fx_scale,
