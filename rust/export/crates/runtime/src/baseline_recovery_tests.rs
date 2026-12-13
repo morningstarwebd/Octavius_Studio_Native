@@ -424,7 +424,7 @@ async fn phase0_transition_between_two_clips_reaches_the_exported_file() {
     snap.total_frames = 60;
     snap.transitions = vec![ExportTransition {
         id: "dissolve".into(),
-        kind: "cross-dissolve".into(),
+        kind: "ocx-cross-dissolve".into(),
         family: String::new(),
         shader: String::new(),
         outgoing_clip_id: "outgoing".into(),
@@ -466,7 +466,7 @@ async fn color_lut_and_curve_export_matches_preview_and_forces_cpu() {
     let mut clip = src_clip("video", "video", "v1", &video);
     clip.applied_effects.push(Effect {
         id: "color-fx".into(),
-        kind: "lumetri-color".into(),
+        kind: "ocx-color-grade".into(),
         params: serde_json::from_value(serde_json::json!({
             "basicCorrection": { "inputLut": "sony-slog" },
             "curves": { "rgbCurves": {
@@ -549,7 +549,7 @@ async fn creative_look_export_matches_preview_and_changes_pixels() {
         let mut clip = src_clip("video", "video", "v1", &video);
         clip.applied_effects.push(Effect {
             id: "look-fx".into(),
-            kind: "lumetri-color".into(),
+            kind: "ocx-color-grade".into(),
             params: serde_json::from_value(serde_json::json!({
                 "curves": { "rgbCurves": {
                     "master": { "points": [ { "x": 64, "y": 40 }, { "x": 192, "y": 220 } ] }
