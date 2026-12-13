@@ -1,0 +1,158 @@
+{
+  "id": "KP-024",
+  "name": "Pop Up",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-green-pop",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "word-pop",
+      "neon-green",
+      "stroke",
+      "width-pulse"
+    ],
+    "description": "Punchy uppercase black-weight Montserrat captions with thick black text stroke and shadow; active word pops larger in neon green (#0BDD28) with horizontal width pulse."
+  },
+  "typography": {
+    "font_family": "Montserrat",
+    "font_face": "Black",
+    "font_weight": 900,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 72px normal, 96.48px active word)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.1,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 100,
+      "width": 4,
+      "css": "0.06em black"
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 90,
+      "x": 0,
+      "y": 0,
+      "blur": 8
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": "#0BDD28",
+    "active_word": "#0BDD28",
+    "inactive_word": "#FFFFFF",
+    "highlight": null,
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Grow",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "Template's own: Shrink back",
+      "scope": "all_captions"
+    },
+    "hold": {
+      "type": "Template's own: Width pulse",
+      "scope": "all_captions",
+      "observed_dom": "transform: scaleX(1.03778)"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {
+      "color": "#0BDD28",
+      "font_size_px": 96.48
+    },
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Montserrat (Black, 24px)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 90,
+      "x": 0,
+      "y": 0,
+      "blur": 8
+    },
+    {
+      "name": "Text Stroke",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 100,
+      "width": 4
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "-webkit-text-stroke: 0.06em black; paint-order: stroke; filter: drop-shadow(...) + container scaleX pulse",
+    "observations": [
+      "No Emphasis accordion in Text dialog."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "No Emphasis accordion in Text dialog."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
