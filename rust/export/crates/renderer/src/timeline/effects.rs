@@ -339,7 +339,7 @@ impl TimelineRenderer {
                         &format!("{}_f{}", clip_id, frame_idx),
                     );
                 }
-                "lumetri-color" => {
+                "ocx-color-grade" => {
                     lumetri::apply_lumetri_full(pixels, width, height, &effect.params);
                 }
                 "asc-cdl" => {
@@ -1483,24 +1483,24 @@ impl TimelineRenderer {
                 "corner-pin" => {
                     apply_corner_pin(pixels, width, height, effect.params.corner_pin);
                 }
-                // ── CSS-FX family (FilmImpact looks; distort now has real kernels) ──
+                // ── CSS-FX family (Octavius looks; distort now has real kernels) ──
                 // All rendered by one canonical stage chain matching the GPU
                 // generic shader and the browser's CSS buildFilter semantics.
-                "fi-camera-shake-fx"
-                | "fi-alpha-fx"
-                | "fi-blur-fx"
-                | "fi-vignette-fx"
-                | "fi-mosaic-fx"
-                | "fi-rounded-crop-fx"
-                | "fi-stroke-fx"
-                | "fi-edge-glow-fx"
-                | "fi-rgb-split-fx"
-                | "fi-bokeh-blur-fx"
-                | "fi-focus-blur-fx"
-                | "fi-glint-fx"
-                | "fi-light-leaks-fx"
-                | "fi-volumetric-rays-fx"
-                | "fi-wonder-glow-fx" => {
+                "ocx-fx-tempest-shake"
+                | "ocx-fx-alpha-regal"
+                | "ocx-fx-velvet-blur"
+                | "ocx-fx-noir-vignette"
+                | "ocx-fx-marble-mosaic"
+                | "ocx-fx-arched-crop"
+                | "ocx-fx-gilded-stroke"
+                | "ocx-fx-halo-edge"
+                | "ocx-fx-prism-split"
+                | "ocx-fx-bokeh-velvet"
+                | "ocx-fx-velvet-focus"
+                | "ocx-fx-diamond-glint"
+                | "ocx-fx-aurora-leaks"
+                | "ocx-fx-celestial-rays"
+                | "ocx-fx-stardust-glow" => {
                     apply_css_fx(pixels, width, height, &effect.params);
                 }
                 // `FI: Long Shadow FX` is the donor's long shadow under a
@@ -1509,7 +1509,7 @@ impl TimelineRenderer {
                 // element, so it was invisible in the browser too; the
                 // native version casts the donor's long shadow from the
                 // subject matte (see `subject_matte`).
-                "fi-long-shadow-fx" => {
+                "ocx-fx-regal-shadow" => {
                     apply_long_shadow(
                         pixels,
                         width,
@@ -1527,7 +1527,7 @@ impl TimelineRenderer {
                 // original drew the glow OUTSIDE the opaque element, so it
                 // was invisible; the native version runs the donor's echo
                 // glow kernel.
-                "fi-echo-glow-fx" => {
+                "ocx-fx-echo-halo" => {
                     apply_echo_glow(
                         pixels,
                         width,
