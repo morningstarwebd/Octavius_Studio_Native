@@ -271,6 +271,11 @@ fn ease_in_out(t: f64) -> f64 {
 /// suffix and dispatches on the BASE id, so `cross_dissolve_legacy` renders
 /// with the `cross_dissolve` kernel.
 pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
+    let mut canon = id;
+    for p in ["ocx-tr-", "ocx-", "fi-"] { if let Some(s) = canon.strip_prefix(p) { canon = s; break; } }
+    let id_owned = canon.replace('-', "_");
+    let id = id_owned.as_str();
+
     if !KINDS.contains(&id) {
         return None;
     }
