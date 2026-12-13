@@ -2,8 +2,67 @@ import type { CaptionTemplate } from "./caption-template-types";
 
 export const templates: CaptionTemplate[] = [
 {
-	"id": "kalakar-glow",
-	"name": "Kalakar Glow",
+	// Bodoni Radiance: white Libre Bodoni lowercase base with a soft white glow (source:
+	// 40px blur at 25% opacity); power words switch to huge Anton
+	// uppercase with a vertical yellow→orange gradient fill. Entrance is
+	// the template's soft-focus blur-in. Gradient angle 180 == CSS
+	// "to bottom" (both Octavius renderers share the CSS angle
+	// convention), matching the source's vertical gradient. Listed first
+	// so the recreation is easy to find in the gallery.
+	"id": "ocx-cap-bodoni-radiance",
+	"name": "Bodoni Radiance",
+	"category": "creator",
+	"typography": {
+		"fontFamily": "Libre Bodoni",
+		"fontWeight": 400,
+		"fontSize": 105,
+		"textTransform": "lowercase",
+		"lineHeight": 1,
+		"letterSpacing": -8
+	},
+	"colors": {
+		"text": "#FFFFFF",
+		"highlight": "#FF8400",
+		"glow": "#FFFFFF"
+	},
+	"effects": {
+		"glow": {
+			"radius": 40,
+			"color": "#FFFFFF",
+			"intensity": 2,
+			"opacity": 0.25
+		}
+	},
+	"wordBehavior": {
+		"mode": "keywordHighlight",
+		"activeWordColor": "#FF8400",
+		"activeTypography": {
+			"fontFamily": "Anton",
+			"fontWeight": 400,
+			"fontSize": 1.266,
+			"textTransform": "uppercase",
+			"gradient": {
+				"type": "linear",
+				"angle": 180,
+				"colorA": "#FFEC00",
+				"colorB": "#C14000",
+				"stops": [
+					{ "color": "#FFEC00", "position": 0 },
+					{ "color": "#FF8400", "position": 0.434 },
+					{ "color": "#C14000", "position": 1 }
+				],
+				"gradient": "linear-gradient(180deg, #FFEC00 0%, #FF8400 43.4%, #C14000 100%)"
+			}
+		}
+	},
+	"animation": {
+		"entry": "softFocus",
+		"durationMs": 400
+	}
+},
+{
+	"id": "ocx-cap-imperial-lime",
+	"name": "Imperial Lime",
 	"category": "neon",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -37,8 +96,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "kalakar",
-	"name": "Kalakar",
+	"id": "ocx-cap-regal-lime",
+	"name": "Regal Lime",
 	"category": "neon",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -71,8 +130,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "deep-glow",
-	"name": "Deep Glow",
+	"id": "ocx-cap-amethyst-pulse",
+	"name": "Amethyst Pulse",
 	"category": "neon",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -101,8 +160,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "kalakar-word",
-	"name": "Kalakar Word",
+	"id": "ocx-cap-sovereign-focus",
+	"name": "Sovereign Focus",
 	"category": "neon",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -133,8 +192,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "kalakar-shadow",
-	"name": "Kalakar Shadow",
+	"id": "ocx-cap-golden-scepter",
+	"name": "Golden Scepter",
 	"category": "bold",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -168,8 +227,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "hormozi-style",
-	"name": "Hormozi Style",
+	"id": "ocx-cap-chartreuse-monarch",
+	"name": "Chartreuse Monarch",
 	"category": "bold",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -202,8 +261,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "double-trouble",
-	"name": "Double Trouble",
+	"id": "ocx-cap-twin-crown",
+	"name": "Twin Crown",
 	"category": "bold",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -233,8 +292,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "devin-jatho",
-	"name": "Devin Jatho",
+	"id": "ocx-cap-violet-emperor",
+	"name": "Violet Emperor",
 	"category": "bold",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -263,8 +322,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "black-punch",
-	"name": "Black Punch",
+	"id": "ocx-cap-obsidian-punch",
+	"name": "Obsidian Punch",
 	"category": "bold",
 	"typography": {
 		"fontFamily": "Luckiest Guy",
@@ -297,8 +356,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "tabahi",
-	"name": "Tabahi",
+	"id": "ocx-cap-royal-impact",
+	"name": "Royal Impact",
 	"category": "bold",
 	"typography": {
 		"fontFamily": "Luckiest Guy",
@@ -332,8 +391,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "seedha-saadha",
-	"name": "Seedha Saadha",
+	"id": "ocx-cap-majestic-pop",
+	"name": "Majestic Pop",
 	"category": "bold",
 	"typography": {
 		"fontFamily": "Luckiest Guy",
@@ -366,8 +425,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "ziada",
-	"name": "Ziada",
+	"id": "ocx-cap-tiered-crown",
+	"name": "Tiered Crown",
 	"category": "bold",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -397,8 +456,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "mota",
-	"name": "Mota",
+	"id": "ocx-cap-emerald-regal",
+	"name": "Emerald Regal",
 	"category": "bold",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -421,8 +480,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "ali-abdaal",
-	"name": "Ali Abdaal",
+	"id": "ocx-cap-ivory-scholar",
+	"name": "Ivory Scholar",
 	"category": "minimal",
 	"typography": {
 		"fontFamily": "Poppins",
@@ -449,8 +508,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "clean-motion",
-	"name": "Clean Motion",
+	"id": "ocx-cap-alabaster-fade",
+	"name": "Alabaster Fade",
 	"category": "minimal",
 	"typography": {
 		"fontFamily": "Inter",
@@ -470,8 +529,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "clean-glow-style",
-	"name": "Clean Glow Style",
+	"id": "ocx-cap-pearl-glow",
+	"name": "Pearl Glow",
 	"category": "minimal",
 	"typography": {
 		"fontFamily": "Inter",
@@ -499,8 +558,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "kalakar-clean",
-	"name": "Kalakar Clean",
+	"id": "ocx-cap-ivory-serene",
+	"name": "Ivory Serene",
 	"category": "minimal",
 	"typography": {
 		"fontFamily": "Inter",
@@ -528,8 +587,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "search-bar",
-	"name": "Search Bar",
+	"id": "ocx-cap-regent-rise",
+	"name": "Regent Rise",
 	"category": "minimal",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -557,8 +616,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "dull",
-	"name": "Lobster Soft",
+	"id": "ocx-cap-velvet-script",
+	"name": "Velvet Script",
 	"category": "minimal",
 	"typography": {
 		"fontFamily": "Lobster",
@@ -591,8 +650,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "bubble-style",
-	"name": "Bubble Style",
+	"id": "ocx-cap-jade-bubble",
+	"name": "Jade Bubble",
 	"category": "viral",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -615,8 +674,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "editing-skool",
-	"name": "Editing Skool",
+	"id": "ocx-cap-crown-punch",
+	"name": "Crown Punch",
 	"category": "viral",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -641,8 +700,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "mr-beast-style-1",
-	"name": "Mr Beast Style 1",
+	"id": "ocx-cap-grand-impact",
+	"name": "Grand Impact",
 	"category": "viral",
 	"typography": {
 		"fontFamily": "Luckiest Guy",
@@ -675,8 +734,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "mr-beast-style-2",
-	"name": "Mr Beast Style 2",
+	"id": "ocx-cap-golden-thunder",
+	"name": "Golden Thunder",
 	"category": "viral",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -709,8 +768,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "highlighted-word",
-	"name": "Highlighted Word",
+	"id": "ocx-cap-amber-regal",
+	"name": "Amber Regal",
 	"category": "viral",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -732,8 +791,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "top-up",
-	"name": "Top Up",
+	"id": "ocx-cap-topaz-highlight",
+	"name": "Topaz Highlight",
 	"category": "viral",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -755,8 +814,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "zero-gravity",
-	"name": "Zero Gravity",
+	"id": "ocx-cap-ethereal-levitation",
+	"name": "Ethereal Levitation",
 	"category": "viral",
 	"typography": {
 		"fontFamily": "Bebas Neue",
@@ -784,8 +843,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "delhi",
-	"name": "Delhi",
+	"id": "ocx-cap-silver-cinema",
+	"name": "Silver Cinéma",
 	"category": "cinematic",
 	"typography": {
 		"fontFamily": "Inter",
@@ -814,8 +873,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "iman-gadzhi",
-	"name": "Iman Gadzhi",
+	"id": "ocx-cap-sovereign-statement",
+	"name": "Sovereign Statement",
 	"category": "creator",
 	"typography": {
 		"fontFamily": "Poppins",
@@ -843,8 +902,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "pixelated-word",
-	"name": "Pixelated Word",
+	"id": "ocx-cap-digital-duchess",
+	"name": "Digital Duchess",
 	"category": "retro",
 	"typography": {
 		"fontFamily": "VT323",
@@ -872,8 +931,8 @@ export const templates: CaptionTemplate[] = [
 	}
 },
 {
-	"id": "liquid-glass",
-	"name": "Liquid Glass",
+	"id": "ocx-cap-venetian-glass",
+	"name": "Venetian Glass",
 	"category": "glass",
 	"typography": {
 		"fontFamily": "Poppins",
@@ -906,7 +965,7 @@ export const templates: CaptionTemplate[] = [
 },
 ];
 
-export const DEFAULT_TEMPLATE_ID = "clean-motion";
+export const DEFAULT_TEMPLATE_ID = "ocx-cap-alabaster-fade";
 
 export const CATEGORY_LABELS: Record<string, string> = {
 	neon: "Neon",
@@ -934,6 +993,46 @@ export const TEMPLATE_MAP: Record<string, CaptionTemplate> = Object.fromEntries(
 	templates.map((t) => [t.id, t]),
 );
 
+/** Catalogue-rebrand alias: pre-rebrand template ids resolve to the
+ *  canonical ocx-cap-* id so old saved projects keep their preset. */
+export const LEGACY_CAPTION_TEMPLATE_ALIASES: Record<string, string> = {
+	"kalakar-gfxm": "ocx-cap-bodoni-radiance",
+	"kalakar-glow": "ocx-cap-imperial-lime",
+	"kalakar": "ocx-cap-regal-lime",
+	"deep-glow": "ocx-cap-amethyst-pulse",
+	"kalakar-word": "ocx-cap-sovereign-focus",
+	"kalakar-shadow": "ocx-cap-golden-scepter",
+	"hormozi-style": "ocx-cap-chartreuse-monarch",
+	"double-trouble": "ocx-cap-twin-crown",
+	"devin-jatho": "ocx-cap-violet-emperor",
+	"black-punch": "ocx-cap-obsidian-punch",
+	"tabahi": "ocx-cap-royal-impact",
+	"seedha-saadha": "ocx-cap-majestic-pop",
+	"ziada": "ocx-cap-tiered-crown",
+	"mota": "ocx-cap-emerald-regal",
+	"ali-abdaal": "ocx-cap-ivory-scholar",
+	"clean-motion": "ocx-cap-alabaster-fade",
+	"clean-glow-style": "ocx-cap-pearl-glow",
+	"kalakar-clean": "ocx-cap-ivory-serene",
+	"search-bar": "ocx-cap-regent-rise",
+	"dull": "ocx-cap-velvet-script",
+	"bubble-style": "ocx-cap-jade-bubble",
+	"editing-skool": "ocx-cap-crown-punch",
+	"mr-beast-style-1": "ocx-cap-grand-impact",
+	"mr-beast-style-2": "ocx-cap-golden-thunder",
+	"highlighted-word": "ocx-cap-amber-regal",
+	"top-up": "ocx-cap-topaz-highlight",
+	"zero-gravity": "ocx-cap-ethereal-levitation",
+	"delhi": "ocx-cap-silver-cinema",
+	"iman-gadzhi": "ocx-cap-sovereign-statement",
+	"pixelated-word": "ocx-cap-digital-duchess",
+	"liquid-glass": "ocx-cap-venetian-glass",
+};
+
+export function resolveCaptionTemplateId(id: string): string {
+	return LEGACY_CAPTION_TEMPLATE_ALIASES[id] ?? id;
+}
+
 export function getTemplate(id: string): CaptionTemplate {
-	return TEMPLATE_MAP[id] ?? TEMPLATE_MAP[DEFAULT_TEMPLATE_ID];
+	return TEMPLATE_MAP[resolveCaptionTemplateId(id)] ?? TEMPLATE_MAP[DEFAULT_TEMPLATE_ID];
 }
