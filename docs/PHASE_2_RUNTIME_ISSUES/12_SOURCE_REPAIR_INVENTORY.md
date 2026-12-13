@@ -32,7 +32,7 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
 | D9-PAR | C | Pixel aspect write-only downstream | SOURCE-LEVEL COMPLETE (`0956c859e`), desktop pending |
 | D6-DEFLT | C | Canvas/fps/duration default pluralism | SOURCE-LEVEL COMPLETE (`45a9495f9`, Batch 4), desktop pending |
 | D10-LOAD | B/C | Malformed sequence settings accepted at load | SOURCE-LEVEL COMPLETE (`45a9495f9`, Batch 4), desktop pending |
-| D4-VCS | B | VCS sequence ownership gaps (canvas/background/PAR, atomic rate) | ROOT CAUSE CONFIRMED (D4-lite done) |
+| D4-VCS | B | VCS sequence ownership gaps (canvas/background/PAR, atomic rate) | SOURCE-LEVEL COMPLETE (`a8cb13022`, Batch 5), desktop pending |
 | TRK-ORPHAN | D | Orphan classes on track/clip removal | INVESTIGATED |
 | PREBAKE | D | Render Previews In-to-Out behaviour | INVESTIGATED |
 | RAZOR | D | Razor/split frame precision | INVESTIGATED |
@@ -428,6 +428,36 @@ Fold into D3-ROUTE correction (route to canonical).
   independently (`merge/mod.rs`, `resolve_scope.rs` per audit). D4-lite
   (no invented timebase) landed in P0. Full completion = P2-1 in audit §5.
   Tests exist for adapter round-trips; extend per-field as implemented.
+- Implemented in `a8cb13022` (Batch 5, 8 files, +485/−64):
+  SequenceAdapter now owns `sequence.canvas.{width,height}` and
+  `sequence.background.{type,value}` alongside the D9 `pixel_aspect` slice
+  (schema rows, payload read, write with pair-atomic no-invent rules —
+  absent/partial payload components leave the candidate untouched, new
+  sequences take the payload pairs instead of defaults, `INVALID_CANVAS`
+  fatal at the publication gate mirroring `settings_validation`; fps
+  validation extended to non-finite/>1000, PAR to >1000). Validation was
+  extracted to `adapter/sequence_validation.rs` so `sequence.rs` stays at
+  the 400-line warning bound (new module 80 lines compliant). Domain
+  merge now treats fps+timebase as ONE atomic rate (`merge/mod.rs`):
+  one-sided pair edits merge cleanly wholesale; cross-aspect edits
+  (ours fps-only vs theirs timebase-only) conflict at both historical
+  paths instead of Frankensteining a clean-but-inconsistent pair;
+  resolution (`resolve_scope.rs`) applies the chosen side's WHOLE pair
+  for either path (mixed choices can never mix), and canvas/background/
+  pixel_aspect conflicts gained resolution arms (previously Unsupported).
+  Advisory `core_schema` aligned (canvas/background/PAR rows added;
+  adapter `sequence.duration` now carries the Duration/CommonTimeline
+  temporal semantics the advisory schema always declared). Tests:
+  `core_adapters_test` canvas/background round-trip incl. partial-payload
+  no-op, creation-from-payload, INVALID_CANVAS gate; `legacy_fail_closed`
+  cross-aspect conflict, one-sided clean pair merge, mixed-choice atomic
+  resolution, canvas resolution. Suites: core_adapters 7/7,
+  legacy_fail_closed 12/12, resolution_scope/inner/schema/contract green,
+  full octavius-vcs package green except `three_representation_test`
+  (4 tests) — proven identical on baseline `3666d1581` (pre-existing
+  D5 decode-duration hash divergence, not Batch 4/5, not chased).
+  Line-limit checker: 18 grandfathered violations (unchanged count; no
+  new violation introduced).
 - **NAV-01** is listed in §A above but is Category B by coordination
   (TS+Rust persistence); grouped with D3-ROUTE for menu-adjacent review,
   committed separately.
@@ -481,7 +511,8 @@ Fold into D3-ROUTE correction (route to canonical).
 7. **D6-DEFLT + D10-LOAD — done** (`45a9495f9`, Batch 4): user policy =
    1080×1920 pair fallback, counterpart fps/timebase repair, reject
    both-invalid/contradictory, repair-with-ledger + user notice.
-8. **D4-VCS** — largest; after D9 (PAR ownership rides the same adapter).
+8. **D4-VCS — done** (`a8cb13022`, Batch 5): canvas/background ownership,
+   atomic fps+timebase merge/resolve, schema alignment.
 9. **COLOR-DUP** — only with desktop screenshot evidence (qualification).
 10. **Category D items** — decisions/evidence first; no speculative fixes.
 
