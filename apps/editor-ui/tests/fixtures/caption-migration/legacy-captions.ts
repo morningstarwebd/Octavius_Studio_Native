@@ -181,7 +181,7 @@ export const LEGACY_CAPTION_FIXTURES: LegacyCaptionFixture[] = [
         stroke: { enabled: true, layers: [{ color: "#fff", width: 2, opacity: 1 }] },
         outline: { enabled: false, layers: [] },
       },
-      appliedTemplateId: "kalakar-glow",
+      appliedTemplateId: "ocx-cap-imperial-lime",
     },
   },
   {
