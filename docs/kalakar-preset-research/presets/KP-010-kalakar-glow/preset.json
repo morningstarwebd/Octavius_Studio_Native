@@ -1,0 +1,174 @@
+{
+  "id": "KP-010",
+  "name": "Kalakar Glow",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-kalakar-glow",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "splash",
+      "neon-lime",
+      "gradient",
+      "bloom"
+    ],
+    "description": "Center-screen Splash layout with huge uppercase Inter Black words featuring a horizontal neon-lime shimmer gradient, intense green outer bloom, and soft shadow."
+  },
+  "typography": {
+    "font_family": "Inter",
+    "font_face": "Extra Bold",
+    "font_weight": 900,
+    "font_size": 32,
+    "font_size_unit": "px (UI base; 209.92px computed on emphasized words)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 0.9,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 35,
+      "x": 5,
+      "y": 5,
+      "blur": 15
+    },
+    "emphasis_font_size_multiplier": 6.6,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {
+      "angle_deg": 90,
+      "stops": [
+        {
+          "color": "rgb(160, 216, 62)",
+          "position": "0% / 20% / 80% / 100%"
+        },
+        {
+          "color": "rgb(170, 220, 83)",
+          "position": "40% / 70%"
+        },
+        {
+          "color": "rgb(202, 233, 147)",
+          "position": "50%"
+        }
+      ]
+    },
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 50.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Splash / Center layout"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "None"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Layout",
+      "type": "toggle",
+      "value": "Splash / Center"
+    },
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Extra Bold, 32px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 50.0%"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#A0D83E",
+      "size": 6.6,
+      "font": "Inter (Black)",
+      "styles": "Uppercase"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 35,
+      "x": 5,
+      "y": 5,
+      "blur": 15
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "filter: drop-shadow(rgba(0,0,0,0.35) 5px 5px 15px) drop-shadow(rgb(160,216,62) 0px 0px 100px) + blurred backdrop span + linear-gradient background-clip: text",
+    "observations": [
+      "Backdrop span uses filter: blur(15px); width: 150%; height: 100%;"
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Backdrop span uses filter: blur(15px); width: 150%; height: 100%;"
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
