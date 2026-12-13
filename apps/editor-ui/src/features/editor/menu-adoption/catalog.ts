@@ -95,7 +95,6 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
           disabled: !clip,
           tooltip: clip ? undefined : noSelection,
         },
-        { id: "file.projectSettings", label: "Project Settings" },
       ],
     },
     {

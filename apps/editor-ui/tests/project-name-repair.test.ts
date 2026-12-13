@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -7,7 +9,7 @@ import { createEditorDispatcher } from "../src/features/editor/bridge/dispatch-f
 import { createEmptyProject, reducer, type EditorCommand } from "../src/features/editor/engine/engine-core";
 import { clearAll, setCanvas, setFps } from "../src/features/editor/engine/commands";
 import { loadProjectFromStorage, PROJECT_STORAGE_KEY, saveProjectToStorage } from "../src/features/editor/layout/editor-storage";
-import { NewProjectDialog, ProjectSettingsDialog } from "../src/features/editor/menu-adoption/dialogs";
+import { NewProjectDialog } from "../src/features/editor/menu-adoption/dialogs";
 import { acceptProjectName } from "../src/features/editor/project-name-action";
 import { ProjectNameLabel } from "../src/features/editor/project-name-label";
 
@@ -88,11 +90,14 @@ test("Navbar label renders the canonical name passed from project state", () => 
 });
 
 test("project settings rejects a whitespace-only name before confirmation", () => {
-	const html = renderToStaticMarkup(createElement(ProjectSettingsDialog, {
-		name: "   ", fps: 30, canvas: { width: 1920, height: 1080 },
-		onClose: () => undefined, onConfirm: () => { throw new Error("must not confirm"); },
-	}));
-	assert.match(html, /<button[^>]*disabled=""[^>]*>OK<\/button>/);
+	// D3-ROUTE: the legacy adoption ProjectSettingsDialog was retired; the
+	// canonical settings dialog (name-only editor) carries the same guard.
+	// Radix portals do not render under renderToStaticMarkup, so pin the
+	// guard at source level (same style as menu-adoption wiring tests).
+	const canonical = readFileSync(join(import.meta.dirname, "../src/features/editor/settings/project-settings-dialog.tsx"), "utf8");
+	assert.match(canonical, /Project name cannot be empty/);
+	assert.match(canonical, /disabled=\{Boolean\(nameError\)\}/);
+	assert.match(canonical, /if \(nameError\) return;/);
 	const newHtml = renderToStaticMarkup(createElement(NewProjectDialog, {
 		kind: "project", onClose: () => undefined, onConfirm: () => undefined,
 	}));

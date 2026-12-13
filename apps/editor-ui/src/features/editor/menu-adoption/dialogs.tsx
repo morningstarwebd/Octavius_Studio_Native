@@ -81,46 +81,6 @@ export function NewProjectDialog({ onClose, onConfirm, kind }: {
   );
 }
 
-export function ProjectSettingsDialog({ onClose, name, fps, canvas, onConfirm }: {
-  onClose: () => void;
-  name: string;
-  fps: number;
-  canvas: { width: number; height: number };
-  onConfirm: (draft: { name: string; fps: number; width: number; height: number }) => void;
-}) {
-  const [tab, setTab] = useState<"general" | "scratch" | "ingest">("general");
-  const [draft, setDraft] = useState({ name, fps, width: canvas.width, height: canvas.height });
-  return (
-    <DialogShell
-      title="Project Settings"
-      onClose={onClose}
-      footer={<><button className={ghostCls} onClick={onClose}>Cancel</button><button className={btnCls} disabled={!draft.name.trim()} onClick={() => onConfirm({ ...draft, name: draft.name.trim() })}>OK</button></>}
-    >
-      <div className="flex gap-1 border-b border-border/40">
-        {(["general", "scratch", "ingest"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-2 py-1 text-xs capitalize ${tab === t ? "text-primary border-b-2 border-primary" : "text-muted-foreground"}`}>{t === "general" ? "General" : t === "scratch" ? "Scratch Disks" : "Ingest Settings"}</button>
-        ))}
-      </div>
-      {tab === "general" ? (
-        <>
-          <label className="text-[11px] text-muted-foreground">Project name<input className={inputCls} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
-          <div className="flex gap-2">
-            <label className="flex-1 text-[11px] text-muted-foreground">Width<input className={inputCls} type="number" value={draft.width} onChange={(e) => setDraft({ ...draft, width: Math.max(16, Number(e.target.value) || 16) })} /></label>
-            <label className="flex-1 text-[11px] text-muted-foreground">Height<input className={inputCls} type="number" value={draft.height} onChange={(e) => setDraft({ ...draft, height: Math.max(16, Number(e.target.value) || 16) })} /></label>
-            <label className="flex-1 text-[11px] text-muted-foreground">FPS<input className={inputCls} type="number" min={1} max={120} value={draft.fps} onChange={(e) => setDraft({ ...draft, fps: Math.max(1, Math.min(120, Number(e.target.value) || 1)) })} /></label>
-          </div>
-        </>
-      ) : (
-        <div className="text-[11px] text-muted-foreground leading-relaxed">
-          {tab === "scratch"
-            ? "Media is stored in the project's own media store. This build has no separate scratch-disk setting."
-            : "Ingest runs automatically on import: media is probed, thumbnailed and indexed. No user-configurable ingest rules are available in this build."}
-        </div>
-      )}
-    </DialogShell>
-  );
-}
-
 export function AttributesDialog({ title, onClose, onConfirm }: {
   title: "Paste Attributes" | "Remove Attributes";
   onClose: () => void;
@@ -189,35 +149,6 @@ export function TransitionPickerDialog({ onClose, onSelect }: {
   );
 }
 
-export function PreferencesDialog({ onClose, onProjectSettings, onToggleGuides, onPreviewQuality, autoKeyframe, perfMode, onAutoKeyframe, onPerfMode }: {
-  onClose: () => void;
-  onProjectSettings: () => void;
-  onToggleGuides: () => void;
-  onPreviewQuality: (mode: "performance" | "balanced" | "quality" | "full") => void;
-  autoKeyframe: boolean;
-  perfMode: boolean;
-  onAutoKeyframe: (v: boolean) => void;
-  onPerfMode: (v: boolean) => void;
-}) {
-  return (
-    <DialogShell
-      title="Preferences"
-      subtitle="Settings that this build actually persists. Project-level settings live in Project Settings."
-      onClose={onClose}
-    >
-      <button className={`${ghostCls} text-left`} onClick={onProjectSettings}>Project Settings (canvas, frame rate, project name)</button>
-      <button className={`${ghostCls} text-left`} onClick={onToggleGuides}>Toggle program-monitor guides</button>
-      <button className={`${ghostCls} text-left`} onClick={() => onAutoKeyframe(!autoKeyframe)}>Auto keyframe: {autoKeyframe ? "On" : "Off"}</button>
-      <button className={`${ghostCls} text-left`} onClick={() => onPerfMode(!perfMode)}>Quiet perf mode: {perfMode ? "On" : "Off"} (takes effect on next load)</button>
-      <div className="flex items-center gap-1 flex-wrap">
-        <span className="text-[11px] text-muted-foreground w-full">Playback resolution</span>
-        {(["performance", "balanced", "quality", "full"] as const).map((mode) => (
-          <button key={mode} className={ghostCls} onClick={() => onPreviewQuality(mode)}>{mode}</button>
-        ))}
-      </div>
-    </DialogShell>
-  );
-}
 
 export function SimpleInfoDialog({ title, kind, onClose, native }: { title: string; kind: "about" | "requirements" | "guide"; onClose: () => void; native: boolean }) {
   const [tab, setTab] = useState<"about" | "contributors" | "models">(title.startsWith("About") ? "about" : "about");
