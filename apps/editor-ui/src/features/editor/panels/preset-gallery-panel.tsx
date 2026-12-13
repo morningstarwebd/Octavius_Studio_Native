@@ -11,6 +11,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useEngineSelector } from "../engine/engine-provider";
 import { selectActiveClip, selectSelection } from "../engine/selectors";
 import {
+	resolveCaptionTemplateId,
 	templates,
 } from "../data/caption-templates";
 import { applyCaptionTemplate } from "../data/caption-template-apply";
@@ -165,6 +166,7 @@ const PresetCard: React.FC<PresetCardProps> = ({
 				let scale = 1;
 				let opacity = 1;
 				let translateY = 0;
+				let blurPx = 0;
 
 				switch (template.animation.entry) {
 					case "fadeIn":
@@ -188,6 +190,11 @@ const PresetCard: React.FC<PresetCardProps> = ({
 						break;
 					case "wordReveal":
 						opacity = progress;
+						break;
+					case "softFocus":
+						opacity = progress;
+						scale = 0.87 + progress * 0.13;
+						blurPx = (1 - progress) * 9;
 						break;
 					case "karaoke":
 						scale = 0.9 + progress * 0.1;
@@ -258,6 +265,7 @@ const PresetCard: React.FC<PresetCardProps> = ({
 					ctx.shadowOffsetY = template.effects.shadow.y;
 				}
 
+				if (blurPx > 0) ctx.filter = `blur(${blurPx.toFixed(2)}px)`;
 				ctx.fillStyle = textColor;
 				ctx.fillText(word, 0, 0);
 				ctx.restore();
@@ -380,7 +388,7 @@ const PresetGalleryPanel: React.FC = () => {
 						<PresetCard
 							key={template.id}
 							template={template}
-							isActive={appliedTemplateId === template.id}
+							isActive={appliedTemplateId !== null && resolveCaptionTemplateId(appliedTemplateId) === template.id}
 							onClick={() => handleApplyPreset(template)}
 							fontsLoaded={fontsLoaded}
 						/>
