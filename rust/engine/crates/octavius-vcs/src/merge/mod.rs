@@ -126,10 +126,47 @@ pub fn three_way_merge_accumulate(
                 "sequence.duration", "sequence", &o.id,
                 b_opt.map(|b| &b.duration), &o.duration, &t.duration, &mut seq_conflicts,
             );
-            s.fps = entity::merge_scalar(
-                "sequence.fps", "sequence", &o.id,
-                b_opt.map(|b| &b.fps), &o.fps, &t.fps, &mut seq_conflicts,
-            );
+            // Batch 5 (D4): fps + timebase are ONE atomic rate value, not
+            // two independent scalars. Merging them separately could
+            // Frankenstein a pair neither side wrote (ours fps-only edit +
+            // theirs timebase-only edit merging "cleanly" into an
+            // inconsistent rate). The pair merges as a unit: unchanged or
+            // one-sided edits take that side's whole pair; divergent pair
+            // edits conflict at BOTH historical paths (existing resolution
+            // consumers keep working) with the candidate defaulting to
+            // ours — publication stays blocked until resolution applies a
+            // whole pair from one side (see resolve_scope.rs).
+            {
+                let b_rate = b_opt.map(|b| (b.fps, b.timebase));
+                let o_rate = (o.fps, o.timebase);
+                let t_rate = (t.fps, t.timebase);
+                let (merged_fps, merged_timebase) = if o_rate == t_rate {
+                    o_rate
+                } else if b_rate == Some(o_rate) {
+                    t_rate
+                } else if b_rate == Some(t_rate) {
+                    o_rate
+                } else {
+                    for path in ["sequence.fps", "sequence.timebase"] {
+                        seq_conflicts.push(MergeConflict::new(
+                            path,
+                            "sequence",
+                            &o.id,
+                            ConflictKind::ScalarDivergence,
+                            ConflictSide::Both,
+                            1,
+                            if b_opt.is_some() {
+                                format!("Conflicting edits on property {}", path)
+                            } else {
+                                format!("Conflicting edits on added entity property {}", path)
+                            },
+                        ));
+                    }
+                    o_rate
+                };
+                s.fps = merged_fps;
+                s.timebase = merged_timebase;
+            }
             s.canvas = entity::merge_scalar(
                 "sequence.canvas", "sequence", &o.id,
                 b_opt.map(|b| &b.canvas), &o.canvas, &t.canvas, &mut seq_conflicts,
@@ -137,10 +174,6 @@ pub fn three_way_merge_accumulate(
             s.background = entity::merge_scalar(
                 "sequence.background", "sequence", &o.id,
                 b_opt.map(|b| &b.background), &o.background, &t.background, &mut seq_conflicts,
-            );
-            s.timebase = entity::merge_scalar(
-                "sequence.timebase", "sequence", &o.id,
-                b_opt.map(|b| &b.timebase), &o.timebase, &t.timebase, &mut seq_conflicts,
             );
             // RS-5: persisting pixel aspect was silently taking ours.
             s.pixel_aspect = entity::merge_scalar(

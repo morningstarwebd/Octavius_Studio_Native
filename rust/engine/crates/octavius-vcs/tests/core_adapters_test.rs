@@ -1,6 +1,6 @@
 //! Task 5.2 verification: Core Slice Adapters (Project, Sequence, Track, Clip) (§B).
 
-use octavius_core::model::{create_empty_project, Clip, ClipType, PixelAspect, Sequence, SequenceTimebase, TimeRange, Track, TrackGroup, TrackType, Transform};
+use octavius_core::model::{create_empty_project, Background, CanvasSize, Clip, ClipType, PixelAspect, Sequence, SequenceTimebase, TimeRange, Track, TrackGroup, TrackType, Transform};
 use octavius_vcs::adapter::*;
 use serde_json::json;
 use std::sync::Arc;
@@ -53,7 +53,7 @@ fn test_sequence_adapter_and_rational_timebase() {
 
     p.sequences.insert("seq_1".to_string(), Sequence {
         id: "seq_1".to_string(), name: "Main Sequence".to_string(),
-        duration: 5000.0, fps: 29.97, canvas: Default::default(),
+        duration: 5000.0, fps: 29.97, canvas: CanvasSize { width: 1920, height: 1080 },
         track_ids: vec!["trk_v1".to_string()], background: Default::default(),
         timebase: Some(SequenceTimebase { num: 30000, den: 1001 }),
         pixel_aspect: None,
@@ -81,7 +81,7 @@ fn test_sequence_adapter_pixel_aspect_round_trip_d9() {
     p.sequences.clear();
     p.sequences.insert("seq_1".to_string(), Sequence {
         id: "seq_1".to_string(), name: "Main Sequence".to_string(),
-        duration: 5000.0, fps: 29.97, canvas: Default::default(),
+        duration: 5000.0, fps: 29.97, canvas: CanvasSize { width: 1920, height: 1080 },
         track_ids: vec!["trk_v1".to_string()], background: Default::default(),
         timebase: Some(SequenceTimebase { num: 30000, den: 1001 }),
         pixel_aspect: Some(PixelAspect { num: 8, den: 9 }),
@@ -122,6 +122,71 @@ fn test_sequence_adapter_pixel_aspect_round_trip_d9() {
     p.sequences.get_mut("seq_1").unwrap().pixel_aspect = Some(PixelAspect { num: 8, den: 0 });
     let violations = adapter.validate(&p).unwrap();
     assert!(violations.iter().any(|v| v.code == "ZERO_PIXEL_ASPECT"));
+}
+
+#[test]
+fn test_sequence_adapter_canvas_background_round_trip_d4() {
+    let adapter = SequenceAdapter::new();
+    let mut p = create_empty_project("My Project");
+    p.sequences.clear();
+    p.sequences.insert("seq_1".to_string(), Sequence {
+        id: "seq_1".to_string(), name: "Main Sequence".to_string(),
+        duration: 5000.0, fps: 29.97, canvas: CanvasSize { width: 720, height: 1280 },
+        track_ids: vec!["trk_v1".to_string()],
+        background: Background { bg_type: "image".to_string(), value: "file:///bg.png".to_string() },
+        timebase: Some(SequenceTimebase { num: 30000, den: 1001 }),
+        pixel_aspect: None,
+    });
+
+    // Read carries canvas + background into the payload (previously absent).
+    let state = adapter.read(&p).unwrap();
+    let seq_obj = &state.payload["sequences"]["seq_1"];
+    assert_eq!(seq_obj["canvas"]["width"], 720);
+    assert_eq!(seq_obj["canvas"]["height"], 1280);
+    assert_eq!(seq_obj["background"]["type"], "image");
+    assert_eq!(seq_obj["background"]["value"], "file:///bg.png");
+    assert!(adapter.validate(&p).unwrap().is_empty());
+
+    // Write applies payload canvas/background over divergent candidate values.
+    let mut candidate = p.clone();
+    {
+        let s = candidate.sequences.get_mut("seq_1").unwrap();
+        s.canvas = CanvasSize { width: 1920, height: 1080 };
+        s.background = Background { bg_type: "color".to_string(), value: "#123456".to_string() };
+    }
+    adapter.write(&mut candidate, &state).unwrap();
+    assert_eq!(candidate.sequences["seq_1"].canvas, CanvasSize { width: 720, height: 1280 });
+    assert_eq!(candidate.sequences["seq_1"].background.value, "file:///bg.png");
+
+    // Partial payload (width only) leaves the candidate pair untouched —
+    // canvas applies atomically or not at all.
+    let mut partial = state.clone();
+    partial.payload["sequences"]["seq_1"]["canvas"] = json!({ "width": 3840 });
+    candidate.sequences.get_mut("seq_1").unwrap().canvas = CanvasSize { width: 640, height: 360 };
+    adapter.write(&mut candidate, &partial).unwrap();
+    assert_eq!(candidate.sequences["seq_1"].canvas, CanvasSize { width: 640, height: 360 });
+
+    // Pre-D4 payload without the keys leaves candidate values untouched.
+    let mut legacy = state.clone();
+    legacy.payload["sequences"]["seq_1"].as_object_mut().unwrap().remove("canvas");
+    legacy.payload["sequences"]["seq_1"].as_object_mut().unwrap().remove("background");
+    candidate.sequences.get_mut("seq_1").unwrap().background =
+        Background { bg_type: "color".to_string(), value: "#abcdef".to_string() };
+    adapter.write(&mut candidate, &legacy).unwrap();
+    assert_eq!(candidate.sequences["seq_1"].background.value, "#abcdef");
+
+    // A sequence absent from the candidate is CREATED with the payload's
+    // canvas/background (previously reset to defaults).
+    let mut fresh = create_empty_project("Fresh");
+    fresh.sequences.clear();
+    adapter.write(&mut fresh, &state).unwrap();
+    assert_eq!(fresh.sequences["seq_1"].canvas, CanvasSize { width: 720, height: 1280 });
+    assert_eq!(fresh.sequences["seq_1"].background.bg_type, "image");
+
+    // Zero canvas is a fatal INVALID_CANVAS violation at the gate.
+    p.sequences.get_mut("seq_1").unwrap().canvas = CanvasSize { width: 0, height: 1080 };
+    let violations = adapter.validate(&p).unwrap();
+    assert!(violations.iter().any(|v| v.code == "INVALID_CANVAS" && v.severity == octavius_vcs::adapter::ViolationSeverity::Fatal));
 }
 
 #[test]
