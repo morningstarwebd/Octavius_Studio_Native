@@ -1,0 +1,149 @@
+{
+  "id": "KP-008",
+  "name": "Bubbles",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-bubble-style",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "pill-highlight",
+      "box-pop",
+      "single-line"
+    ],
+    "description": "Single-line white Roboto Medium captions where the active word pops inside a rounded sage-green (#48A680) pill highlight."
+  },
+  "typography": {
+    "font_family": "Roboto",
+    "font_face": "Medium",
+    "font_weight": 500,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 0.9,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": "#48A680",
+    "tertiary": "#FFFFFF",
+    "active_word": "#FFFFFF",
+    "inactive_word": "#FFFFFF",
+    "highlight": "#48A680",
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {
+      "active_word": "2px 3px 0.145em"
+    },
+    "border_radius_px": 10,
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Box pop",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Box pop",
+      "observed_dom": "backdrop span scale(1.06333) on active word"
+    },
+    "active_word": {
+      "background": "#48A680",
+      "border_radius_px": 10,
+      "scale": 1.06333
+    },
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Roboto (Medium, 24px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 70.0%"
+    },
+    {
+      "name": "Colors",
+      "type": "palette",
+      "primary": "#FFFFFF",
+      "secondary": "#48A680",
+      "tertiary": "#FFFFFF"
+    },
+    {
+      "name": "Line Spacing",
+      "type": "number",
+      "value": 0.9
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Active word injects <span aria-hidden='true'> backdrop with background-color: rgb(72,166,128), border-radius: 10px, transform: scale(1.06333)",
+    "observations": [
+      "Background toggle is omitted from Effects panel for this template."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Background toggle is omitted from Effects panel for this template."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
