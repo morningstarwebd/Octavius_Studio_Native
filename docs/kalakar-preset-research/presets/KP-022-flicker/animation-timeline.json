@@ -1,0 +1,34 @@
+{
+  "preset_id": "KP-022",
+  "name": "Flicker",
+  "timeline": [
+    {
+      "event": "caption_enter",
+      "target": "caption_container",
+      "trigger": "sentence_start",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Template's own: Rise and fade",
+        "scope": "all_captions",
+        "observed_dom": "translateY(0.2588em) scale(0.281124) translateX(78.4px); opacity: 0.5556"
+      }
+    },
+    {
+      "event": "active_word_transition",
+      "target": "word",
+      "trigger": "word_activation",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Same as other words"
+      }
+    }
+  ]
+}
