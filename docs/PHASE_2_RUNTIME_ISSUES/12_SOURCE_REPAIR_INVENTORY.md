@@ -23,11 +23,11 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
 | D5-EXP | C | Export window clamps to natural end, not effective duration | SOURCE-LEVEL COMPLETE (`c5c67236a`), desktop pending |
 | D3-ROUTE | A | Sequence/Project Settings menu routing split-brain | SOURCE-LEVEL COMPLETE (`bb2a2aed7`), desktop pending |
 | NAV-01 | B | Save a Copy repoints the current project path | SOURCE-LEVEL COMPLETE (`2b7451757`), desktop pending |
-| NAV-02 | A | Previous/Next Marker shortcut labels do not match bindings | ROOT CAUSE CONFIRMED |
+| NAV-02 | A | Previous/Next Marker shortcut labels do not match bindings | SOURCE-LEVEL COMPLETE (`7a8899829`, Batch 2), desktop pending |
 | NAV-03 | A | File Properties entry (adopted notice) | INVESTIGATED — works as designed |
 | NAV-04 | A | Edit>Preferences two different dialogs (base submenu vs adopted item) | SOURCE-LEVEL COMPLETE (`bb2a2aed7`, with D3-ROUTE), desktop pending |
-| TRK-DETECT | A | Audio-only track-height fallback mismatch in hit-testing | ROOT CAUSE CONFIRMED |
-| TRK-PAIR | A | `pairedTrackId` dangles after track removal | ROOT CAUSE CONFIRMED |
+| TRK-DETECT | A | Audio-only track-height fallback mismatch in hit-testing | SOURCE-LEVEL COMPLETE (`7a8899829`, Batch 2), desktop pending |
+| TRK-PAIR | A | `pairedTrackId` dangles after track removal | SOURCE-LEVEL COMPLETE (`7a8899829`, Batch 2), desktop pending |
 | COLOR-DUP | A | Duplicate Color Workspace card (user-reported) | INVESTIGATED — BLOCKED on desktop evidence |
 | D9-PAR | C | Pixel aspect write-only downstream | ROOT CAUSE CONFIRMED (Decision A approved) |
 | D6-DEFLT | C | Canvas/fps/duration default pluralism | ROOT CAUSE CONFIRMED |
@@ -260,6 +260,16 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
 - Tests: menu contract (labels match registered bindings); marker
   navigation unit (exists? verify `goToPrevious/NextMarker` coverage —
   add if absent).
+- Implemented in `7a8899829` (Batch 2): bindings now match donor labels —
+  `M` add, `Shift+M` next, `Ctrl+Shift+M` previous — via a pure, unit-tested
+  decision function (`panels/marker-shortcut-action.ts`); the previous
+  Shift+M add+open-editor behaviour is retired (editor opens from the pin
+  or Edit Marker menu). The Ctrl chord replicates the surface guard's
+  text-target/repeat/surface rules instead of bypassing arbitration.
+  Unbound adopted labels (`X`, `/`, `Ctrl+Shift+M` on Add Range Marker)
+  removed from the catalogue. Tests: `marker-shortcut-action.test.ts`
+  (binding table incl. null chords). Status: SOURCE-LEVEL COMPLETE /
+  DESKTOP QUALIFICATION PENDING.
 
 ### NAV-03 — File Properties (Get Media File Properties for Selection…)
 
@@ -297,6 +307,13 @@ Fold into D3-ROUTE correction (route to canonical).
 - Tests: pure hit-test cases (stub element rects) for audio-only geometry
   with unset heights; existing geometry/drop-resolver suites.
 - Risk: low (initial-state only; resized heights unaffected).
+- Implemented in `7a8899829` (Batch 2) as the state-init option
+  (`timeline.tsx` seeds `{ audio: 64 }` in audio-only mode), making the
+  segment-heights map the single source every consumer reads (render,
+  geometry totals, detection, resolver, headers). Tests:
+  `new-track-drop-resolver.test.ts` geometry at the initialized map +
+  source pin for the seed. Status: SOURCE-LEVEL COMPLETE / DESKTOP
+  QUALIFICATION PENDING.
 
 ### TRK-PAIR — Paired-track pointer dangles after track removal
 
@@ -309,6 +326,9 @@ Fold into D3-ROUTE correction (route to canonical).
   `pairedTrackId` on any remaining track pointing at the removed id.
 - Tests: reducer remove-track cases both languages (paired partner
   cleared; unrelated pairings untouched).
+- Implemented in `7a8899829` (Batch 2) in both reducers; tests in
+  `settings-system.test.ts` (TS) and `edit_ops_tests.rs` (Rust, cold-open
+  pair). Status: SOURCE-LEVEL COMPLETE / DESKTOP QUALIFICATION PENDING.
 
 ### COLOR-DUP — Duplicate Color Workspace card (user-reported)
 
