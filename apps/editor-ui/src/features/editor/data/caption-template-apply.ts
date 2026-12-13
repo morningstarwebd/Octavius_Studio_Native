@@ -48,7 +48,7 @@ export function buildTemplateDetailsPatch(
 		const g = template.effects.glow;
 		effects.glow = {
 			enabled: true,
-			layers: [{ color: g.color, blur: g.radius ?? 18, intensity: g.intensity ?? 1, spread: 0, opacity: 1, enabled: true }],
+			layers: [{ color: g.color, blur: g.radius ?? 18, intensity: g.intensity ?? 1, spread: 0, opacity: g.opacity ?? 1, enabled: true }],
 		};
 	} else {
 		effects.glow = { enabled: false, layers: [] };
@@ -81,6 +81,8 @@ export function buildTemplateDetailsPatch(
 	const wordWeights: Record<string, number | string> = {};
 	const wordFontStyles: Record<string, string> = {};
 	const wordSizes: Record<string, number> = {};
+	const wordTextTransforms: Record<string, string> = {};
+	const wordGradients: Record<string, unknown> = {};
 	if (activeTypography && words && words.length > 0) {
 		const baseSize = template.typography.fontSize ?? 120;
 		words.forEach((w, idx) => {
@@ -94,6 +96,10 @@ export function buildTemplateDetailsPatch(
 				wordFontStyles[key] = activeTypography.fontStyle;
 			if (activeTypography.fontSize !== undefined)
 				wordSizes[key] = Math.round(baseSize * activeTypography.fontSize);
+			if (activeTypography.textTransform !== undefined)
+				wordTextTransforms[key] = activeTypography.textTransform;
+			if (activeTypography.gradient !== undefined)
+				wordGradients[key] = activeTypography.gradient;
 		});
 	}
 
@@ -197,9 +203,9 @@ export function buildTemplateDetailsPatch(
 		wordSizes,
 		wordLetterSpacings: {},
 		wordWordSpacings: {},
-		wordTextTransforms: {},
+		wordTextTransforms,
 		wordTextAligns: {},
-		wordGradients: {},
+		wordGradients,
 		wordShadows: {},
 		wordGlows: {},
 		wordStrokes: {},
