@@ -5,7 +5,7 @@ use super::super::*;
 impl RenderGraphExecutor {
     pub(crate) fn create_dissolve_pipeline(&mut self, additive: bool) -> Result<()> {
         let label = if additive {
-            "additive_dissolve"
+            "ocx-tr-additive-dissolve"
         } else {
             "dissolve"
         };
@@ -137,7 +137,7 @@ impl RenderGraphExecutor {
     }
 
     pub(crate) fn create_non_additive_pipeline(&mut self) -> Result<()> {
-        let label = "non_additive_dissolve";
+        let label = "ocx-tr-non-additive-dissolve";
         let layout = self.blend_layout(label);
         let _ = self.shaders.get_or_compile(
             &self.device.device,
@@ -163,7 +163,7 @@ impl RenderGraphExecutor {
     }
 
     pub(crate) fn create_film_dissolve_pipeline(&mut self) -> Result<()> {
-        let label = "film_dissolve";
+        let label = "ocx-tr-film-dissolve";
         let layout = self.blend_layout(label);
         let _ = self.shaders.get_or_compile(
             &self.device.device,
