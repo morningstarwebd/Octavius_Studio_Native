@@ -1,7 +1,0 @@
-﻿asset: donor-transition-ids.txt
-title: FilmCraft transition id snapshot
-author: ArtCraft Team and the FilmCraft contributors
-source: filmcraft-main/crates/project/src/vtransition.rs at donor commit d38586847
-license: MIT OR Apache-2.0
-added: 2026-11-27 by Octavius export modernization
-notes: extracted id list used by adopted-transitions contract test; no donor path is read.
