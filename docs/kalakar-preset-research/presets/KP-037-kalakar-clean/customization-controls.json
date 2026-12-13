@@ -1,0 +1,20 @@
+{
+  "preset_id": "KP-037",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Regular, 24px)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 30,
+      "x": 1,
+      "y": 1,
+      "blur": 2
+    }
+  ]
+}
