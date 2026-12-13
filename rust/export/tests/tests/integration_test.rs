@@ -155,7 +155,7 @@ fn make_test_snapshot() -> ExportSnapshot {
         ],
         transitions: vec![ExportTransition {
             id: "trans-1".into(),
-            kind: "cross-dissolve".into(),
+            kind: "ocx-cross-dissolve".into(),
             outgoing_clip_id: "clip-1".into(),
             incoming_clip_id: None,
             duration_ms: 500.0,
@@ -226,7 +226,7 @@ fn test_preflight_valid_with_newly_supported_effects() {
     let mut snapshot = make_test_snapshot();
     snapshot.clips[0].applied_effects.push(Effect {
         id: "lumetri".into(),
-        kind: "lumetri-color".into(),
+        kind: "ocx-color-grade".into(),
         params: {
             let mut m = HashMap::new();
             m.insert("exposure".into(), serde_json::json!(0.5));
@@ -394,7 +394,7 @@ fn test_evaluation_transition_applies_easing() {
     // Add the transition between outgoing and incoming
     snapshot.transitions.push(ExportTransition {
         id: "trans-overlap".into(),
-        kind: "cross-dissolve".into(),
+        kind: "ocx-cross-dissolve".into(),
         outgoing_clip_id: "clip-1".into(),
         incoming_clip_id: Some("clip-incoming".into()),
         duration_ms: 1000.0,
@@ -581,7 +581,7 @@ fn test_all_effect_kinds_have_consistent_classification() {
         ),
         ("extract", TechnologyFamily::Native, PipelineStage::PreCrop),
         (
-            "lumetri-color",
+            "ocx-color-grade",
             TechnologyFamily::Native,
             PipelineStage::PreCrop,
         ),
