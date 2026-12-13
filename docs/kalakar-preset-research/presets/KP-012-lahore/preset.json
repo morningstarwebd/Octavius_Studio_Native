@@ -1,0 +1,177 @@
+{
+  "id": "KP-012",
+  "name": "Lahore",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-lahore",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "splash",
+      "devanagari-transliteration",
+      "neon-lime",
+      "bloom"
+    ],
+    "description": "Center-screen Splash layout pairing left-aligned white Inter Extra Bold with huge centered lime-green glowing Devanagari-transliterated emphasized words (Noto Sans Devanagari)."
+  },
+  "typography": {
+    "font_family": "Inter",
+    "font_face": "Extra Bold",
+    "font_weight": 800,
+    "font_size": 32,
+    "font_size_unit": "px (UI base; 96px line 0, 209.92px Devanagari line 1)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 0.9,
+    "text_alignment": "center (line 0 left-anchored)",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 35,
+      "x": 5,
+      "y": 5,
+      "blur": 15
+    },
+    "emphasis_font_family": "Noto Sans Devanagari (DOM transliterated) / Inter Black (UI)",
+    "emphasis_font_size_multiplier": 6.6,
+    "fallback_fonts": [
+      "Noto Sans Devanagari"
+    ]
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {
+      "angle_deg": 90,
+      "stops": [
+        {
+          "color": "rgb(160, 216, 62)",
+          "position": "0% / 20% / 80% / 100%"
+        },
+        {
+          "color": "rgb(170, 220, 83)",
+          "position": "40% / 70%"
+        },
+        {
+          "color": "rgb(202, 233, 147)",
+          "position": "50%"
+        }
+      ]
+    },
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 50.0
+    },
+    "anchor": "center (line 0 data-anchor='left', line 1 data-anchor='center')",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "mixed",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Splash / Center layout"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "None"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Layout",
+      "type": "toggle",
+      "value": "Splash / Center"
+    },
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Extra Bold, 32px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 50.0%"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#A0D83E",
+      "size": 6.6,
+      "font": "Inter (Black)",
+      "styles": "Uppercase"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 35,
+      "x": 5,
+      "y": 5,
+      "blur": 15
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Automatically transliterates emphasized English words to Devanagari (e.g. 'sessions' -> 'सेशन्स') using Noto Sans Devanagari + green bloom & gradient",
+    "observations": [
+      "Line 0 uses data-anchor='left'; Line 1 uses data-anchor='center'."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Line 0 uses data-anchor='left'; Line 1 uses data-anchor='center'."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
