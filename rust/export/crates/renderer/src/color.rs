@@ -449,7 +449,7 @@ pub(crate) fn dissolve_hash(x: i64, y: i64, seed: f64) -> f64 {
     ((h & 0x00FFFFFF) as f64) / 16777215.0
 }
 
-// â•â•â• CSS-FX family (distort + FilmImpact looks) â•â•â•
+// â•â•â• CSS-FX family (distort + Octavius looks) â•â•â•
 // One canonical stage chain shared by every effect in the family, executed in
 // the SAME order as the GPU generic shader and reproducing the browser's CSS
 // buildFilter semantics:
