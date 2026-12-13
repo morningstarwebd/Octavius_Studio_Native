@@ -30,8 +30,8 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
 | TRK-PAIR | A | `pairedTrackId` dangles after track removal | SOURCE-LEVEL COMPLETE (`7a8899829`, Batch 2), desktop pending |
 | COLOR-DUP | A | Duplicate Color Workspace card (user-reported) | INVESTIGATED — BLOCKED on desktop evidence |
 | D9-PAR | C | Pixel aspect write-only downstream | SOURCE-LEVEL COMPLETE (`0956c859e`), desktop pending |
-| D6-DEFLT | C | Canvas/fps/duration default pluralism | ROOT CAUSE CONFIRMED |
-| D10-LOAD | B/C | Malformed sequence settings accepted at load | ROOT CAUSE CONFIRMED |
+| D6-DEFLT | C | Canvas/fps/duration default pluralism | SOURCE-LEVEL COMPLETE (`45a9495f9`, Batch 4), desktop pending |
+| D10-LOAD | B/C | Malformed sequence settings accepted at load | SOURCE-LEVEL COMPLETE (`45a9495f9`, Batch 4), desktop pending |
 | D4-VCS | B | VCS sequence ownership gaps (canvas/background/PAR, atomic rate) | ROOT CAUSE CONFIRMED (D4-lite done) |
 | TRK-ORPHAN | D | Orphan classes on track/clip removal | INVESTIGATED |
 | PREBAKE | D | Render Previews In-to-Out behaviour | INVESTIGATED |
@@ -153,6 +153,14 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
   fallback unified to 30/1 on unified routes), P0 (bounds).
 - Proposed: one documented fallback table applied at load + selectors
   (shared with D10-LOAD policy decision). No silent masking.
+- Implemented in `45a9495f9` (Batch 4, 20 files, +1401/−78) per the
+  user-approved policy: canonical canvas fallback is **1080×1920 applied
+  as a pair** (valid landscape/square/custom preserved verbatim); playback
+  fallback unified from 1920×1080, core `select_canvas` `(0,0)` sentinel
+  retired in favour of the same pair fallback; `select_fps`/`scene_fps`
+  derive from a valid timebase when fps is invalid; `select_frame_rate`
+  last resort unified FPS_24 → FPS_30. Duration pluralism had already
+  been closed by D5 (effective semantics); unchanged here.
 
 ### D10-LOAD — Load paths accept malformed sequence settings
 
@@ -166,6 +174,34 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
   (reject-by-name vs repair-with-ledger) — decision needed before coding.
 - Tests when implemented: malformed fixtures (den=0, fps=0/NaN, canvas
   0×0/huge) load per policy in TS+Rust; valid projects byte-preserved.
+- Implemented in `45a9495f9` (Batch 4): one repair-with-ledger policy in
+  both languages. FPS/timebase table — both valid+consistent preserved
+  (non-canonical gcd-reduced, ledgered); fps-only valid derives timebase
+  (preset snap / continued fraction / millihertz, canonicalized);
+  timebase-only valid derives fps; **both invalid → reject by name;
+  both valid but contradictory (|Δ| > 0.0005) → reject, never guess**.
+  No silent 30/1 for malformed persisted values. Invalid PAR repairs to
+  square 1:1 (absent stays absent). Rust: raw-JSON normalization in
+  `octavius-format` (`load_repair.rs`) on all three decode paths before
+  typed deserialization, `FormatError::InvalidSequenceSettings` precise
+  errors, `LoadedProject.repairs` ledger; file-decode only, VCS snapshot
+  bytes untouched (D5 precedent). TS: `settings/load-sequence-repair.ts`
+  mirrors the table; `LOAD_PROJECT` applies it fail-closed (rejection
+  returns the live state untouched); boot restore pre-checks so the
+  notice/rejection surfaces instead of selector masking. Observability:
+  the ledger rides the Tauri load/hydrate `{project, repairs}` envelope
+  (client unwraps, tolerates legacy bare projects) and File Open shows
+  "Repairs applied on load: …" via `showEditorNotice`; boot shows the
+  same. Selectors (TS canvas/fps/timebase, Rust core + playback scene,
+  TS export snapshot canvas) share the one validity table. Tests: TS
+  `load-sequence-repair.test.ts` (every table row + reducer fail-closed +
+  selector alignment) and persistence-envelope contract; Rust
+  `octavius-format` decode tests (every row incl. malformed JSON and both
+  envelope paths), core selector tests. Suites: TS 102/102 focused +
+  typecheck clean; format 22/22 lib, core 311/311, app 280/280, shell
+  project_io 16/16. Pre-existing playback GPU-policy trio fails with its
+  recorded baseline signature (rendered 1080×1920 vs requested 64×36) —
+  unchanged, not chased.
 
 ## A — Small functional/UI corrections
 
@@ -384,9 +420,8 @@ Fold into D3-ROUTE correction (route to canonical).
 
 ## B — Medium repairs (not yet root-caused beyond audit)
 
-- **D10-LOAD** (above, §C): policy decision required (reject-by-name vs
-  repair-with-ledger) for fps/canvas/timebase/PAR; duration already
-  repair-at-load (D5).
+- **D10-LOAD** (above, §C): DONE in Batch 4 (`45a9495f9`) — repair-with-
+  ledger, reject only unrepresentable pairs.
 - **D4-VCS**: adapter lacks canvas ownership (whole-object conflicts),
   background/PAR absent from reads and reset on write
   (`adapter/sequence.rs` per audit), project merge resolves fps/timebase
@@ -443,8 +478,9 @@ Fold into D3-ROUTE correction (route to canonical).
    D3-ROUTE commit only if it stays reviewable; otherwise its own).
 6. **D9-PAR** — Decision A approved; medium wiring (preview/export/
    connector) with square-path regression gates.
-7. **D6-DEFLT + D10-LOAD** — one policy decision first (reject vs
-   repair-ledger), then a single fallback table applied at load/selectors.
+7. **D6-DEFLT + D10-LOAD — done** (`45a9495f9`, Batch 4): user policy =
+   1080×1920 pair fallback, counterpart fps/timebase repair, reject
+   both-invalid/contradictory, repair-with-ledger + user notice.
 8. **D4-VCS** — largest; after D9 (PAR ownership rides the same adapter).
 9. **COLOR-DUP** — only with desktop screenshot evidence (qualification).
 10. **Category D items** — decisions/evidence first; no speculative fixes.
