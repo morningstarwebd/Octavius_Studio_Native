@@ -4,10 +4,10 @@
 export type AdoptedTransitionStatus = "ready" | "partial" | "pending-kernel";
 
 export interface AdoptedTransitionDef {
-	/** FilmCraft donor id (`filmcraft-main/crates/project/src/vtransition.rs`). */
-	donorId: string;
+	/** FilmCraft original id (`filmcraft-main/crates/project/src/vtransition.rs`). */
+	id: string;
 	name: string;
-	/** Donor family. */
+	/** Original family. */
 	group:
 		| "Dissolve"
 		| "Wipe"
@@ -25,7 +25,7 @@ export interface AdoptedTransitionDef {
 	 * kernel kind; partial rows name the existing panel kind.
 	 */
 	hostKind?: string;
-	/** For partial: exactly what differs from the donor. For pending: why. */
+	/** For partial: exactly what differs from the original. For pending: why. */
 	note: string;
 	defaultDurationMs?: number;
 }
