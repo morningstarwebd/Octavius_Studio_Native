@@ -208,7 +208,7 @@ mod tests {
         // (Batch A real CPU kernels); FI stays disabled; stylize is enabled
         // now that all 10 kinds have real kernels (Wave 3).
         assert!(!octavius_core::effects::is_effect_disabled("gaussian-blur"));
-        assert!(octavius_core::effects::is_effect_disabled("fi-blur-fx"));
+        assert!(octavius_core::effects::is_effect_disabled("ocx-fx-velvet-blur"));
         assert!(!octavius_core::effects::is_effect_disabled(
             "lens-distortion"
         ));
