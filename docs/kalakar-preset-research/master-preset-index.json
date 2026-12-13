@@ -1,0 +1,548 @@
+{
+  "source": "https://app.kalakar.io/editor",
+  "scope": "built-in-presets-only",
+  "capturedAt": "2026-12-12T03:31:00+05:30",
+  "totalBuiltInPresets": 49,
+  "freeCount": 4,
+  "premiumCount": 45,
+  "presets": [
+    {
+      "id": "KP-001",
+      "name": "GFXM",
+      "slug": "builtin-gfxm",
+      "tier": "Premium",
+      "previewEngine": "img",
+      "fonts": [],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-002",
+      "name": "Ali Abdaal",
+      "slug": "builtin-ali-abdaal",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Poppins"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-003",
+      "name": "Double Trouble",
+      "slug": "builtin-double-trouble",
+      "tier": "Free",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Montserrat",
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-004",
+      "name": "Lala",
+      "slug": "builtin-lala",
+      "tier": "Premium",
+      "previewEngine": "img",
+      "fonts": [],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-005",
+      "name": "Delhi",
+      "slug": "builtin-delhi",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "InstrumentSans",
+        "InstrumentSerifItalic"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-006",
+      "name": "Kalakar Motion",
+      "slug": "builtin-kalakar-motion",
+      "tier": "Premium",
+      "previewEngine": "canvas",
+      "fonts": [
+        "InstrumentSerifItalic",
+        "Anton"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-007",
+      "name": "Kathmandu",
+      "slug": "builtin-kathmandu",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Montserrat"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-008",
+      "name": "Bubbles",
+      "slug": "builtin-bubble-style",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Roboto"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-009",
+      "name": "IJ Template",
+      "slug": "builtin-ij-template",
+      "tier": "Premium",
+      "previewEngine": "img",
+      "fonts": [],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-010",
+      "name": "Kalakar Glow",
+      "slug": "builtin-kalakar-glow",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-011",
+      "name": "Clean Motion",
+      "slug": "builtin-clean-motion",
+      "tier": "Free",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-012",
+      "name": "Lahore",
+      "slug": "builtin-lahore",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-013",
+      "name": "Goa",
+      "slug": "builtin-goa",
+      "tier": "Premium",
+      "previewEngine": "svg",
+      "fonts": [
+        "Onest",
+        "Parisienne"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-014",
+      "name": "Islamabad",
+      "slug": "builtin-islamabad",
+      "tier": "Premium",
+      "previewEngine": "svg",
+      "fonts": [
+        "Anton",
+        "Caveat"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-015",
+      "name": "Mumbai",
+      "slug": "builtin-mumbai",
+      "tier": "Premium",
+      "previewEngine": "canvas",
+      "fonts": [
+        "SmartSansStdBold"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-016",
+      "name": "Karachi",
+      "slug": "builtin-karachi",
+      "tier": "Premium",
+      "previewEngine": "canvas",
+      "fonts": [
+        "AcreRegular",
+        "Bitter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-017",
+      "name": "Shamani",
+      "slug": "builtin-shamani",
+      "tier": "Premium",
+      "previewEngine": "canvas",
+      "fonts": [
+        "TheBoldFont"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-018",
+      "name": "Dynamic",
+      "slug": "builtin-dynamic",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter",
+        "InstrumentSerifItalic"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-019",
+      "name": "Devin Jatho 2.0",
+      "slug": "builtin-devin-jatho-2.0",
+      "tier": "Premium",
+      "previewEngine": "canvas",
+      "fonts": [
+        "SairaExtraBoldWide"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-020",
+      "name": "Scribble",
+      "slug": "builtin-scribble",
+      "tier": "Premium",
+      "previewEngine": "svg",
+      "fonts": [
+        "OutfitBold",
+        "YellowtailScribble"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-021",
+      "name": "Shamani 2",
+      "slug": "builtin-shamani-2",
+      "tier": "Premium",
+      "previewEngine": "canvas",
+      "fonts": [
+        "BaroPlain"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-022",
+      "name": "Flicker",
+      "slug": "builtin-flicker",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "HelveticaLight",
+        "Michroma"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-023",
+      "name": "Underline",
+      "slug": "builtin-underline",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-024",
+      "name": "Pop Up",
+      "slug": "builtin-green-pop",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Montserrat"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-025",
+      "name": "New York",
+      "slug": "builtin-new-york",
+      "tier": "Premium",
+      "previewEngine": "canvas",
+      "fonts": [
+        "Pixellari"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-026",
+      "name": "Dhaka",
+      "slug": "builtin-dhaka",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-027",
+      "name": "Kalakar Shadow",
+      "slug": "builtin-kalakar-shadow",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-028",
+      "name": "Kalakar",
+      "slug": "builtin-kalakar",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-029",
+      "name": "Hormozi Style",
+      "slug": "builtin-hormozi-style",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Anton"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-030",
+      "name": "Editing Skool",
+      "slug": "builtin-editing-skool",
+      "tier": "Free",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-031",
+      "name": "Mr Beast Style 1",
+      "slug": "builtin-mr-beast-style-1",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "LuckiestGuy"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-032",
+      "name": "Mr Beast Style 2",
+      "slug": "builtin-mr-beast-style-2",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Futura"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-033",
+      "name": "Iman Gadzhi",
+      "slug": "builtin-iman-gadzhi",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "MonaSans"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-034",
+      "name": "Devin Jatho",
+      "slug": "builtin-devin-jatho",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Montserrat"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-035",
+      "name": "Highlighted Word",
+      "slug": "builtin-highlighted-word",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Montserrat"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-036",
+      "name": "Clean Glow Style",
+      "slug": "builtin-clean-glow-style",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-037",
+      "name": "Kalakar Clean",
+      "slug": "builtin-kalakar-clean",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "JSON_COMPLETED"
+    },
+    {
+      "id": "KP-038",
+      "name": "Black Punch",
+      "slug": "builtin-black-punch",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Anton"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-039",
+      "name": "Kalakar Word",
+      "slug": "builtin-kalakar-word",
+      "tier": "Free",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-040",
+      "name": "Pixelated Word",
+      "slug": "builtin-pixelated-word",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "VPPixel"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-041",
+      "name": "Ziada",
+      "slug": "builtin-ziada",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Inter"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-042",
+      "name": "Liquid Glass",
+      "slug": "builtin-liquid-glass",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-043",
+      "name": "Top Up",
+      "slug": "builtin-top-up",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Poppins"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-044",
+      "name": "Mota",
+      "slug": "builtin-mota",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "TheBoldFont"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-045",
+      "name": "Tabahi",
+      "slug": "builtin-tabahi",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "KomikaAxis"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-046",
+      "name": "Deep Glow",
+      "slug": "builtin-deep-glow",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "TheBoldFont"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-047",
+      "name": "Seedha Saadha",
+      "slug": "builtin-seedha-saadha",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "RubikBlack"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-048",
+      "name": "Thora Cinematic",
+      "slug": "builtin-thora-cinematic",
+      "tier": "Premium",
+      "previewEngine": "svg",
+      "fonts": [
+        "Montserrat"
+      ],
+      "status": "DISCOVERED"
+    },
+    {
+      "id": "KP-049",
+      "name": "Zero Gravity",
+      "slug": "builtin-zero-gravity",
+      "tier": "Premium",
+      "previewEngine": "html-css",
+      "fonts": [
+        "Montserrat"
+      ],
+      "status": "DISCOVERED"
+    }
+  ]
+}
