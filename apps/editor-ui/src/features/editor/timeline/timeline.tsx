@@ -120,7 +120,14 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
         audioEditorStore.setSnapEnabled(typeof v === "function" ? v(audioEditorStore.getState().snapEnabled) : v)
     : setLocalSnapEnabled;
   const [showRulers, setShowRulers] = useState(true);
-  const [segmentHeights, setSegmentHeights] = useState<Record<string, number>>({});
+  // TRK-DETECT: seed the audio lane height in audio-only mode so render,
+  // geometry totals and hit-testing all read one initialized map instead
+  // of falling back to divergent defaults (64 render vs 36 detection).
+  const [segmentHeights, setSegmentHeights] = useState<Record<string, number>>(() => {
+    const initial: Record<string, number> = {};
+    if (audioOnly) initial.audio = 64;
+    return initial;
+  });
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [, setDropError] = useState<string | null>(null);

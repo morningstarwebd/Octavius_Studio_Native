@@ -298,6 +298,16 @@ impl AppState {
         self.audio.lock().pause();
         // PRA-06: pause supersedes any pending play intent explicitly
         // (non-transport bumps now only retarget — see core.rs).
+        // Phase 1 (Issue #1) instrumentation: record when a pause actually
+        // cancels an armed preroll, with the arm's age, so swallowed-intent
+        // reports can be attributed (transition-only line).
+        if let Some(armed) = self.playback_preroll.lock().as_ref() {
+            tracing::info!(
+                target: "native_preview",
+                age_ms = armed.started.elapsed().as_millis() as u64,
+                "[NATIVE-PREVIEW][TRANSPORT] pause cancelled armed preroll"
+            );
+        }
         self.clear_armed_preroll();
         // Park the preview workers until the next transition.
         self.bump_preview_generation();

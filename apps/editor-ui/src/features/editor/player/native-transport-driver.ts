@@ -232,10 +232,29 @@ let lastAppliedLoop: { enabled: boolean; inMs: number; outMs: number } | null =
 // preroll. The paused-frame scrubber must not interpret that short accepted
 // Play window as a real pause and issue a competing still render.
 let nativePlayPending = false;
+const nativePlayPendingListeners = new Set<() => void>();
+
+function setNativePlayPending(value: boolean): void {
+	if (nativePlayPending === value) return;
+	nativePlayPending = value;
+	for (const listener of [...nativePlayPendingListeners]) listener();
+}
 
 export function isNativeTransportPlayPending(): boolean {
 	return nativePlayPending;
 }
+
+/** Subscribe to nativePlayPending changes (preroll pending UI state). */
+export function subscribeNativePlayPending(listener: () => void): () => void {
+	nativePlayPendingListeners.add(listener);
+	return () => {
+		nativePlayPendingListeners.delete(listener);
+	};
+}
+
+// Monotonic stamp of the latest driveNativeTransport intent, for the
+// transition-applied log's intent-age readout (Issue #1 latency instrumentation).
+let lastTransportIntentAtMs = 0;
 
 function transportSequence(t: NativePlaybackTransport): number | null {
 	return typeof t.sequence === "number" && Number.isFinite(t.sequence) ? t.sequence : null;
@@ -312,9 +331,12 @@ export function applyNativeTransport(
 	const transitioned =
 		sequenceAdvanced || sequence === null || t.playing !== wasPlaying;
 	if (isNativeShell() && transitioned) {
+		const intentAgeMs =
+			lastTransportIntentAtMs > 0 ? Math.round(performance.now() - lastTransportIntentAtMs) : -1;
 		pvLog(
-			`transport applied src=${source} seq=${sequence ?? "-"} playing=${t.playing} playhead=${t.playhead_ms}ms`,
+			`transport applied src=${source} seq=${sequence ?? "-"} playing=${t.playing} playhead=${t.playhead_ms}ms intent_age_ms=${intentAgeMs}`,
 		);
+		lastTransportIntentAtMs = 0;
 	}
 	lastAppliedPlayheadMs = t.playhead_ms;
 	lastAppliedPlaying = t.playing;
@@ -323,7 +345,7 @@ export function applyNativeTransport(
 		inMs: t.loop_in_ms,
 		outMs: t.loop_out_ms,
 	};
-	if (t.playing) nativePlayPending = false;
+	if (t.playing) setNativePlayPending(false);
 	adoptTransportAnchor({
 		sequence: sequence ?? 0,
 		anchor_playhead_ms: t.playhead_ms,
@@ -465,8 +487,9 @@ export function driveNativeTransport(
 			: intent.type === "loop" ? ` in=${intent.inMs} out=${intent.outMs}`
 			: intent.type === "toggle" ? ` currentlyPlaying=${intent.currentlyPlaying}`
 			: "";
+		lastTransportIntentAtMs = performance.now();
 		pvLog(
-			`transport intent=${intent.type}${detail} rev=${NATIVE_BUILD_REV} installed=${installed}`,
+			`transport intent=${intent.type}${detail} rev=${NATIVE_BUILD_REV} installed=${installed} t=${Math.round(lastTransportIntentAtMs)}`,
 		);
 	}
 	if (!installed) {
@@ -490,8 +513,8 @@ export function driveNativeTransport(
 		(intent.type === "toggle" && intent.currentlyPlaying) ||
 		intent.type === "seek" ||
 		intent.type === "stepFrames";
-	if (startsPlayback) nativePlayPending = true;
-	else if (abandonsPendingPlay) nativePlayPending = false;
+	if (startsPlayback) setNativePlayPending(true);
+	else if (abandonsPendingPlay) setNativePlayPending(false);
 	recordExecution("timeline.transport", "native", `intent:${intent.type}`);
 
 	const route = (): Promise<NativePlaybackTransport | null> => {
@@ -523,7 +546,7 @@ export function driveNativeTransport(
 		// A paused response is expected while preroll is rendering. Only a
 		// missing/failed dispatch releases the pending intent; the first
 		// authoritative playing event clears it in applyNativeTransport.
-		if (startsPlayback && !t) nativePlayPending = false;
+		if (startsPlayback && !t) setNativePlayPending(false);
 		return t;
 	});
 }
@@ -611,7 +634,7 @@ export function uninstallNativeTransportDriver(): void {
 	lastAppliedPlayheadMs = 0;
 	lastAppliedPlaying = false;
 	lastAppliedLoop = null;
-	nativePlayPending = false;
+	setNativePlayPending(false);
 	uninstallNativePlayheadClock();
 	unsubscribeAuthority?.();
 	unsubscribeAuthority = null;

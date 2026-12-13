@@ -19,6 +19,8 @@ export interface ExportSnapshot {
   fps: number;
   width: number;
   height: number;
+  /** Sequence pixel aspect (D9). Absent = square pixels. */
+  pixelAspect?: { num: number; den: number };
   durationMs: number;
   startFrame: number;
   endFrame: number;

@@ -53,3 +53,23 @@ export function mergeProgress(
     },
   };
 }
+
+/**
+ * A locally queued export (Phase 3, Issue #11): settings captured at Queue
+ * time, NOT yet started natively. Queueing must defer rendering (Resolve
+ * Deliver-page model); starting happens only via explicit Start.
+ */
+export interface QueuedJob {
+  id: string;
+  name: string;
+  config: ExportConfiguration;
+  queuedAt: number;
+}
+
+export function enqueueJob(list: QueuedJob[], job: QueuedJob): QueuedJob[] {
+  return [...list, job];
+}
+
+export function dequeueJob(list: QueuedJob[], id: string): QueuedJob[] {
+  return list.filter((job) => job.id !== id);
+}

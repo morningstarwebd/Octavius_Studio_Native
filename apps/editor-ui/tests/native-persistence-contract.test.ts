@@ -80,6 +80,18 @@ test("saveProject and loadProject send opaque tokens, never paths", async () => 
 	]);
 });
 
+test("NAV-01: saveCopyProject issues the copy literal and begin uses the saveCopy operation", async () => {
+	const calls: Call[] = [];
+	const client = createNativePersistenceClient(recordingInvoke(calls, { path: "/v/copy", bytes: 7 }));
+
+	assert.deepEqual(await client.beginProjectIo("saveCopy"), { path: "/v/copy", bytes: 7 });
+	assert.deepEqual(await client.saveCopyProject("copy-token"), { path: "/v/copy", bytes: 7 });
+	assert.deepEqual(calls, [
+		{ command: "octavius_project_io_begin", args: { operation: "saveCopy" } },
+		{ command: "octavius_project_save_copy", args: { token: "copy-token" } },
+	]);
+});
+
 test("saveCurrentProject/newProject/getProject issue their literals", async () => {
 	const calls: Call[] = [];
 	const client = createNativePersistenceClient(recordingInvoke(calls, {}));
@@ -119,8 +131,29 @@ test("hydrateProject pushes the TS project object under a gate-visible literal",
 	const project = { clips: {}, tracks: {}, name: "boot" };
 	const client = createNativePersistenceClient(recordingInvoke(calls, project));
 
-	assert.deepEqual(await client.hydrateProject(project), project);
+	assert.deepEqual(await client.hydrateProject(project), { project, repairs: [] });
 	assert.deepEqual(calls, [{ command: "octavius_project_hydrate", args: { project } }]);
+});
+
+test("D6/D10: load/hydrate unwrap the repair envelope the shell returns", async () => {
+	// Batch 4: octavius_project_load/hydrate return { project, repairs } so
+	// decode-time repairs surface as a user notice. The client unwraps the
+	// envelope; a bare project object (older shell/test double) is tolerated
+	// as { project, repairs: [] }.
+	const envelope = {
+		project: { clips: {}, name: "opened" },
+		repairs: [
+			{ sequenceId: "s1", field: "canvas", original: "missing", repaired: "1080×1920", reason: "fallback" },
+		],
+	};
+	const client = createNativePersistenceClient(recordingInvoke([], envelope));
+	assert.deepEqual(await client.loadProject("opaque-token"), envelope);
+
+	const legacy = createNativePersistenceClient(recordingInvoke([], { clips: {} }));
+	assert.deepEqual(await legacy.loadProject("opaque-token"), {
+		project: { clips: {} },
+		repairs: [],
+	});
 });
 
 test("hydrateProject rejections propagate (never swallowed)", async () => {

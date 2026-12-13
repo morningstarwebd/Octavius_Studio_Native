@@ -47,8 +47,8 @@ impl ExportConfig {
     }
 }
 
-/// Decode the project's sequence canvas; defaults to the runtime's
-/// 1920×1080 if a sequence isn't present (matching `scene_canvas`).
+/// Decode the project's sequence canvas; defaults to the canonical
+/// portrait fallback if a sequence isn't present (matching `scene_canvas`).
 fn export_canvas(project: &Project, cfg: &ExportConfig) -> (u32, u32) {
     if let (Some(w), Some(h)) = (cfg.width, cfg.height) {
         return (w.max(2), h.max(2));

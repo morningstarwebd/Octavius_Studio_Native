@@ -473,6 +473,7 @@ mod tests {
                 params: std::collections::HashMap::new(),
             },
             master_volume: 1.0,
+            pixel_aspect: None,
         }
     }
 
@@ -484,6 +485,16 @@ mod tests {
         assert_eq!(canonical::ROTATE, "rotate");
         assert_eq!(canonical::SCALE_X, "scaleX");
         assert_eq!(canonical::EFFECT_PARAM_KEY_PREFIX, "effect.");
+    }
+
+    #[test]
+    fn colormatte_hex_color_reaches_export_project_state() {
+        let mut snapshot = base_snapshot();
+        snapshot.clips[0]
+            .details
+            .insert("color".to_string(), serde_json::json!("#3B82F6"));
+        let state = ProjectState::from_snapshot(snapshot).expect("valid matte snapshot");
+        assert_eq!(state.clips[0].colormatte_color, Some([59, 130, 246, 255]));
     }
 
     #[test]

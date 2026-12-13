@@ -23,6 +23,11 @@ import {
 import type { PreviewGuideState } from "../../scene/guides/types";
 import { computeTrimEdge, clipSourceRate, clipIsReversed } from "../trim-logic";
 import { planRippleDelete, applyRippleDeletePlan } from "../ripple-delete";
+import {
+  MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, MAX_FPS, canonicalRational, rationalFromFpsInput,
+  validateSequenceSettings,
+} from "../../settings/sequence-settings-model";
+import { normalizeSequenceSettingsOnLoad } from "../../settings/load-sequence-repair";
 import { planOverwriteCommands } from "../../timeline/timeline-overwrite";
 
 // ─── Reducer ──────────────────────────────────────────────────────────────────
@@ -42,6 +47,58 @@ function deepEqualValue(a: unknown, b: unknown): boolean {
   const keys = Object.keys(ar);
   if (keys.length !== Object.keys(br).length) return false;
   return keys.every((k) => k in br && deepEqualValue(ar[k], br[k]));
+}
+
+/**
+ * Phase 4 D5: grow-only maintenance of the persisted root duration.
+ * `stored >= contentEnd` invariant — candidates outside the root
+ * sequence's tracks never grow it; deletion paths never call this.
+ */
+function growRootDuration(
+  next: Project,
+  candidates: ReadonlyArray<{ trackId: string; end: number }>,
+): Project {
+  const seq = next.sequences[next.rootSequenceId];
+  if (!seq) return next;
+  const rootTracks = new Set(seq.trackIds ?? []);
+  let target = seq.duration;
+  for (const c of candidates) {
+    if (!rootTracks.has(c.trackId) || !Number.isFinite(c.end)) continue;
+    target = Math.max(target, Math.ceil(c.end));
+  }
+  if (!(target > seq.duration)) return next;
+  return {
+    ...next,
+    sequences: {
+      ...next.sequences,
+      [next.rootSequenceId]: { ...seq, duration: target },
+    },
+  };
+}
+
+/** Phase 4 D5 load normalization (explicit): raise stored root duration to
+ * at least the ceiled content end. Never shrinks; empty timelines keep
+ * their stored value (10000 floor applies in effective-duration reads). */
+function normalizeLoadedDuration(project: Project): Project {
+  const seq = project.sequences[project.rootSequenceId];
+  if (!seq) return project;
+  const rootTracks = new Set(seq.trackIds ?? []);
+  let max = 0;
+  for (const c of Object.values(project.clips ?? {})) {
+    if (!rootTracks.has(c?.trackId)) continue;
+    const to = c?.display?.to;
+    if (typeof to === "number" && to > max) max = to;
+  }
+  const contentEnd = max > 0 ? Math.ceil(max) : 0;
+  const stored = typeof seq.duration === "number" && Number.isFinite(seq.duration) ? seq.duration : 0;
+  if (!(contentEnd > stored)) return project;
+  return {
+    ...project,
+    sequences: {
+      ...project.sequences,
+      [project.rootSequenceId]: { ...seq, duration: contentEnd },
+    },
+  };
 }
 
 /**
@@ -376,7 +433,12 @@ export function reducer(state: Project, command: EditorCommand): Project {
     // ── Bulk load ──────────────────────────────────────────────────────────
     case "LOAD_PROJECT": {
       const migrated = quarantineUnsupportedEffectKinds(migrateAudioSaturationKinds(command.payload.project));
-      const project = migrated;
+      // Batch 4 (D6+D10): one load policy for canvas/fps/timebase/PAR —
+      // repair with ledger (the caller surfaces the notice) or reject the
+      // whole load fail-closed, preserving the live project untouched.
+      const normalized = normalizeSequenceSettingsOnLoad(migrated);
+      if ("error" in normalized) return state;
+      const project = normalizeLoadedDuration(normalized.project);
       const rawPlayhead = project.ui?.playheadTime ?? 0;
       const clamped = clampPlayheadToContent(project, rawPlayhead);
       if (clamped === rawPlayhead) return project;
@@ -407,6 +469,11 @@ export function reducer(state: Project, command: EditorCommand): Project {
       if (!track) return state;
       const newTracks = { ...state.tracks };
       delete newTracks[trackId];
+      // TRK-PAIR: clear the surviving partner's back-reference so no stale
+      // pairedTrackId dangles at a deleted track.
+      for (const [tid, t] of Object.entries(newTracks)) {
+        if (t.pairedTrackId === trackId) newTracks[tid] = { ...t, pairedTrackId: undefined };
+      }
       const newClips = { ...state.clips };
       const doomed = new Set(track.clipIds);
       for (const cid of track.clipIds) delete newClips[cid];
@@ -601,30 +668,33 @@ export function reducer(state: Project, command: EditorCommand): Project {
       
       newTrack.clipIds.push(clonedClip.id);
 
-      return {
-        ...state,
-        clips: {
-          ...state.clips,
-          [clonedClip.id]: clonedClip,
-        },
-        tracks: {
-          ...state.tracks,
-          [newTrack.id]: newTrack,
-        },
-        sequences: {
-          ...state.sequences,
-          [state.rootSequenceId]: {
-            ...seq,
-            trackIds: [
-              ...seq.trackIds.slice(0, insertIndex),
-              newTrack.id,
-              ...seq.trackIds.slice(insertIndex),
-            ],
+      return growRootDuration(
+        {
+          ...state,
+          clips: {
+            ...state.clips,
+            [clonedClip.id]: clonedClip,
           },
+          tracks: {
+            ...state.tracks,
+            [newTrack.id]: newTrack,
+          },
+          sequences: {
+            ...state.sequences,
+            [state.rootSequenceId]: {
+              ...seq,
+              trackIds: [
+                ...seq.trackIds.slice(0, insertIndex),
+                newTrack.id,
+                ...seq.trackIds.slice(insertIndex),
+              ],
+            },
+          },
+          keyframesByClip: cloneClipKeyframes(state.keyframesByClip, clip.id, clonedClip.id),
+          ui: { ...state.ui, selection: [clonedClip.id] },
         },
-        keyframesByClip: cloneClipKeyframes(state.keyframesByClip, clip.id, clonedClip.id),
-        ui: { ...state.ui, selection: [clonedClip.id] },
-      };
+        [{ trackId: newTrack.id, end: clonedClip.display.to }],
+      );
     }
 
     // ── Clip CRUD ────────────────────────────────────────────────────────────
@@ -640,11 +710,14 @@ export function reducer(state: Project, command: EditorCommand): Project {
         appliedEffects: clip.appliedEffects ?? [],
         trackId: tid,
       };
-      return {
-        ...state,
-        clips: { ...state.clips, [newClip.id]: newClip },
-        tracks: { ...state.tracks, [tid]: { ...track, clipIds: [...track.clipIds, newClip.id] } },
-      };
+      return growRootDuration(
+        {
+          ...state,
+          clips: { ...state.clips, [newClip.id]: newClip },
+          tracks: { ...state.tracks, [tid]: { ...track, clipIds: [...track.clipIds, newClip.id] } },
+        },
+        [{ trackId: tid, end: newClip.display.to }],
+      );
     }
 
     case "DELETE_CLIP": {
@@ -912,30 +985,33 @@ export function reducer(state: Project, command: EditorCommand): Project {
       
       newTrack.clipIds.push(clonedClip.id);
 
-      return {
-        ...state,
-        clips: {
-          ...state.clips,
-          [clonedClip.id]: clonedClip,
-        },
-        tracks: {
-          ...state.tracks,
-          [newTrack.id]: newTrack,
-        },
-        sequences: {
-          ...state.sequences,
-          [state.rootSequenceId]: {
-            ...seq,
-            trackIds: [
-              ...seq.trackIds.slice(0, insertIndex),
-              newTrack.id,
-              ...seq.trackIds.slice(insertIndex),
-            ],
+      return growRootDuration(
+        {
+          ...state,
+          clips: {
+            ...state.clips,
+            [clonedClip.id]: clonedClip,
           },
+          tracks: {
+            ...state.tracks,
+            [newTrack.id]: newTrack,
+          },
+          sequences: {
+            ...state.sequences,
+            [state.rootSequenceId]: {
+              ...seq,
+              trackIds: [
+                ...seq.trackIds.slice(0, insertIndex),
+                newTrack.id,
+                ...seq.trackIds.slice(insertIndex),
+              ],
+            },
+          },
+          keyframesByClip: cloneClipKeyframes(state.keyframesByClip, clip.id, clonedClip.id),
+          ui: { ...state.ui, selection: [clonedClip.id] },
         },
-        keyframesByClip: cloneClipKeyframes(state.keyframesByClip, clip.id, clonedClip.id),
-        ui: { ...state.ui, selection: [clonedClip.id] },
-      };
+        [{ trackId: newTrack.id, end: clonedClip.display.to }],
+      );
     }
 
     // ── Link clips into a group — all clips share a linkGroupId ───────────────
@@ -1171,7 +1247,10 @@ export function reducer(state: Project, command: EditorCommand): Project {
           };
         }
       }
-      return { ...state, clips: { ...state.clips, [clipId]: updated }, tracks };
+      return growRootDuration(
+        { ...state, clips: { ...state.clips, [clipId]: updated }, tracks },
+        [{ trackId: updated.trackId, end: updated.display.to }],
+      );
     }
 
     // ── Clip property update — plain deep merge, no markers ──────────────────
@@ -1188,22 +1267,26 @@ export function reducer(state: Project, command: EditorCommand): Project {
         delete newDetails.appliedEffects;
       }
 
-      return {
-        ...state,
-        clips: {
-          ...state.clips,
-          [clipId]: {
-            ...clip,
-            ...(name !== undefined ? { name } : {}),
-            appliedEffects: appliedEffects !== undefined ? appliedEffects : clip.appliedEffects,
-            display:   display   ? { ...clip.display,   ...display   } : clip.display,
-            trim:      trim      ? { ...clip.trim,      ...trim      } : clip.trim,
-            transform: transform ? { ...clip.transform, ...transform } : clip.transform,
-            details:   newDetails,
-            keyframeIds: keyframeIds !== undefined ? keyframeIds : clip.keyframeIds,
+      const mergedDisplay = display ? { ...clip.display, ...display } : clip.display;
+      return growRootDuration(
+        {
+          ...state,
+          clips: {
+            ...state.clips,
+            [clipId]: {
+              ...clip,
+              ...(name !== undefined ? { name } : {}),
+              appliedEffects: appliedEffects !== undefined ? appliedEffects : clip.appliedEffects,
+              display: mergedDisplay,
+              trim:      trim      ? { ...clip.trim,      ...trim      } : clip.trim,
+              transform: transform ? { ...clip.transform, ...transform } : clip.transform,
+              details:   newDetails,
+              keyframeIds: keyframeIds !== undefined ? keyframeIds : clip.keyframeIds,
+            },
           },
         },
-      };
+        [{ trackId: clip.trackId, end: mergedDisplay.to }],
+      );
     }
 
     // ── Explicit trim (timeline drag) ────────────────────────────────────────
@@ -1212,13 +1295,16 @@ export function reducer(state: Project, command: EditorCommand): Project {
       const clip = state.clips[clipId];
       if (!clip) return state;
       if (clipIsLocked(state, clipId)) return state;
-      return {
-        ...state,
-        clips: {
-          ...state.clips,
-          [clipId]: { ...clip, display, trim: trim ?? clip.trim },
+      return growRootDuration(
+        {
+          ...state,
+          clips: {
+            ...state.clips,
+            [clipId]: { ...clip, display, trim: trim ?? clip.trim },
+          },
         },
-      };
+        [{ trackId: clip.trackId, end: display.to }],
+      );
     }
 
     // ── Edge-trim: non-destructive recovery + ripple ──
@@ -1238,7 +1324,10 @@ export function reducer(state: Project, command: EditorCommand): Project {
       const transitions = { ...state.transitions };
       for (const [id, t] of Object.entries(nextTransitions)) transitions[id] = t;
       for (const id of removedTransitionIds) delete transitions[id];
-      return { ...state, clips, transitions };
+      return growRootDuration(
+        { ...state, clips, transitions },
+        Object.values(nextClips).map((c) => ({ trackId: c.trackId, end: c.display.to })),
+      );
     }
 
     // ── Effect commands ──────────────────────────────────────────────────────
@@ -1635,13 +1724,21 @@ export function reducer(state: Project, command: EditorCommand): Project {
     case "SET_CANVAS": {
       const seq = state.sequences[state.rootSequenceId];
       if (!seq) return state;
+      const { width, height } = command.payload;
+      // Phase 4 D2: validate before mutation; invalid dims leave state untouched.
+      if (
+        !Number.isInteger(width) || !Number.isInteger(height) ||
+        width <= 0 || height <= 0 ||
+        width > MAX_CANVAS_SIDE || height > MAX_CANVAS_SIDE ||
+        width * height > MAX_CANVAS_PIXELS
+      ) return state;
       return {
         ...state,
         sequences: {
           ...state.sequences,
           [state.rootSequenceId]: {
             ...seq,
-            canvas: { width: command.payload.width, height: command.payload.height },
+            canvas: { width, height },
           },
         },
       };
@@ -1650,13 +1747,21 @@ export function reducer(state: Project, command: EditorCommand): Project {
     case "SET_FPS": {
       const seq = state.sequences[state.rootSequenceId];
       if (!seq) return state;
+      const fps = command.payload.fps;
+      // Phase 4 D1/D2/D11: joint boundary — validate, derive the exact
+      // rational, and write fps+timebase atomically. Invalid input is
+      // rejected (state untouched), never clamped.
+      if (!Number.isFinite(fps) || fps <= 0 || fps > MAX_FPS) return state;
+      const timebase = rationalFromFpsInput(String(fps));
+      if (!timebase) return state;
       return {
         ...state,
         sequences: {
           ...state.sequences,
           [state.rootSequenceId]: {
             ...seq,
-            fps: command.payload.fps,
+            fps: timebase.num / timebase.den,
+            timebase,
           },
         },
       };
@@ -1666,6 +1771,14 @@ export function reducer(state: Project, command: EditorCommand): Project {
       const seq = state.sequences[state.rootSequenceId];
       if (!seq) return state;
       const { width, height, fpsNum, fpsDen, parNum, parDen } = command.payload;
+      // Phase 4 D2/D8: validate first (fail closed), then gcd-canonicalize.
+      if (validateSequenceSettings({
+        width, height,
+        fps: { num: fpsNum, den: fpsDen },
+        pixelAspect: { num: parNum, den: parDen },
+      }).length > 0) return state;
+      const fps = canonicalRational(fpsNum, fpsDen);
+      const pixelAspect = canonicalRational(parNum, parDen);
       return {
         ...state,
         sequences: {
@@ -1673,9 +1786,9 @@ export function reducer(state: Project, command: EditorCommand): Project {
           [state.rootSequenceId]: {
             ...seq,
             canvas: { width, height },
-            fps: fpsDen > 0 ? fpsNum / fpsDen : seq.fps,
-            timebase: { num: fpsNum, den: fpsDen },
-            pixelAspect: { num: parNum, den: parDen },
+            fps: fps.num / fps.den,
+            timebase: fps,
+            pixelAspect,
           },
         },
       };

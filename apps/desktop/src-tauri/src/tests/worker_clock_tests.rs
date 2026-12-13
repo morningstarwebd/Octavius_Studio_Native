@@ -592,6 +592,79 @@ fn pause_and_seek_supersede_armed_preroll_pra06() {
 }
 
 #[test]
+fn rapid_play_pause_play_preroll_keeps_only_latest_intent_p1() {
+    // Issue #1 (Phase 1): Play -> Pause -> Play inside the preroll window.
+    // The pause must cancel the first arm deterministically, and the second
+    // play must be the intent that promotes — no swallowed or resurrected
+    // earlier intent, and no stuck-paused outcome.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(250.0);
+
+    app.transport_play();
+    assert!(app.playback_preroll.lock().is_some(), "first play arms");
+
+    app.transport_pause();
+    assert!(app.playback_preroll.lock().is_none(), "pause during preroll cancels the arm");
+    assert!(!app.playback.lock().transport.playing, "pause intent holds");
+
+    let second = app.transport_play();
+    assert!(!second.playing, "second play re-arms preroll (paused snapshot)");
+    let armed = app.playback_preroll.lock().clone().expect("second play re-arms");
+    assert_eq!(250.0, armed.time_ms);
+
+    app.promote_playback_preroll(&armed, content_upper_ms(&app));
+    assert!(
+        app.playback.lock().transport.playing,
+        "latest play intent promotes to playing"
+    );
+}
+
+#[test]
+fn second_play_during_preroll_keeps_single_arm_p1() {
+    // A redundant Play while preroll is armed is idempotent: paused snapshot
+    // returned, the SAME arm (identity + deadline) survives, and promotion
+    // still starts playback. The frontend pending latch is what converts a
+    // user toggle here into Pause; natively the intent must not duplicate.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(250.0);
+    app.transport_play();
+    let first = app.playback_preroll.lock().clone().expect("armed");
+
+    let again = app.transport_play_checked().expect("redundant play accepted");
+    assert!(!again.playing, "redundant play during preroll returns paused snapshot");
+    let after = app.playback_preroll.lock().clone().expect("arm survives redundant play");
+    assert_eq!(first.started, after.started, "deadline preserved — intent not restarted");
+    assert_eq!(first.time_ms, after.time_ms);
+    assert_eq!(first.generation, after.generation);
+
+    app.promote_playback_preroll(&after, content_upper_ms(&app));
+    assert!(app.playback.lock().transport.playing, "single arm promotes exactly once");
+    assert!(app.playback_preroll.lock().is_none(), "promotion consumes the arm");
+}
+
+#[test]
+fn stale_promote_after_pause_does_not_start_playback_p1() {
+    // Pause during preroll clears the slot; a late promotion attempt carrying
+    // the pre-pause identity must no-op (identity check), never start playback.
+    let app = seeded_app();
+    app.preview_configure(true, 320, 240);
+    app.transport_seek(250.0);
+    app.transport_play();
+    let armed = app.playback_preroll.lock().clone().expect("armed");
+
+    app.transport_pause();
+    app.promote_playback_preroll(&armed, content_upper_ms(&app));
+
+    assert!(
+        !app.playback.lock().transport.playing,
+        "cancelled intent must never promote"
+    );
+    assert!(app.playback_preroll.lock().is_none());
+}
+
+#[test]
 fn play_refusal_reason_only_fires_on_empty_timeline_pra06fu1() {
     // PRA-06-FU1: the IPC play contract distinguishes refusal (error) from
     // an armed preroll (paused snapshot) via this one predicate. Empty or

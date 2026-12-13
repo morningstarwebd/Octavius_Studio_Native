@@ -293,7 +293,8 @@ pub(crate) fn remove_clip_everywhere(project: &mut Project, clip_id: &str) -> bo
     for id in dead {
         project.transitions.remove(&id);
     }
-    refresh_sequence_duration(project);
+    // Phase 4 D5: no duration shrink on delete — the persisted duration is
+    // grow-only (see `grow_sequence_duration` in the reduce post-step).
     true
 }
 

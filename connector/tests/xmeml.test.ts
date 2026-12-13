@@ -99,3 +99,14 @@ describe("srt writer", () => {
     assert.equal(buildSrt(snap), "");
   });
 });
+
+describe("xmeml pixel aspect (D9)", () => {
+  it("declares square by default and the sequence PAR when set", () => {
+    const snap = makeSnapshot();
+    const square = buildXmeml(snap, classify(snap, { destination: "premiere" }));
+    assert.ok(square.includes("<anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio>"));
+    snap.pixelAspect = { num: 8, den: 9 };
+    const par = buildXmeml(snap, classify(snap, { destination: "premiere" }));
+    assert.ok(par.includes("<anamorphic>TRUE</anamorphic><pixelaspectratio>8:9</pixelaspectratio>"));
+  });
+});

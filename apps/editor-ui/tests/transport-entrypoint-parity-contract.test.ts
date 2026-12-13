@@ -408,8 +408,11 @@ test("the preview transport's play/pause control drives the clock too", () => {
 	// clock call (the leg that was missing) so a regression reports the real
 	// cause instead of "anchor not found".
 	const src = read("src/features/editor/scene/preview-transport.tsx");
+	// Phase 1 (Issue #1): the toggle now branches on effectivePlaying
+	// (isPlaying || pending) so a press inside the preroll window cancels
+	// the pending start on BOTH legs instead of re-issuing Play.
 	const marker =
-		'driveNativeTransport({ type: "toggle", currentlyPlaying: isPlaying })';
+		'driveNativeTransport({ type: "toggle", currentlyPlaying: effectivePlaying })';
 	const at = src.indexOf(marker);
 	assert.ok(
 		at !== -1,
@@ -432,6 +435,10 @@ test("the preview transport's play/pause control drives the clock too", () => {
 	assert.ok(
 		handler.includes("driveNativeAudio("),
 		"the preview transport's play/pause control must drive the sink as well",
+	);
+	assert.ok(
+		handler.includes("isPlaying || playPending"),
+		"both legs must branch on the pending latch, not store isPlaying alone",
 	);
 });
 

@@ -73,6 +73,43 @@ pub mod crop_keys {
     pub const LEFT: &str = "cropLeft";
 }
 
+/// Sequence pixel aspect ratio (D9): storage pixels are `num:den`
+/// rectangles; display width = storage width × num/den. Additive optional
+/// field per the SNAPSHOT_VERSION compatibility rule above — absent means
+/// square (1:1), and square snapshots serialize without it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PixelAspect {
+    pub num: u32,
+    pub den: u32,
+}
+
+impl PixelAspect {
+    /// Canonicalized valid PAR, or `None` for zero/invalid components.
+    pub fn new(num: u32, den: u32) -> Option<Self> {
+        if num == 0 || den == 0 {
+            return None;
+        }
+        let g = gcd_u32(num, den);
+        Some(Self {
+            num: num / g,
+            den: den / g,
+        })
+    }
+
+    pub fn is_square(self) -> bool {
+        self.num == self.den
+    }
+}
+
+pub(crate) fn gcd_u32(mut a: u32, mut b: u32) -> u32 {
+    while b != 0 {
+        let t = b;
+        b = a % b;
+        a = t;
+    }
+    a.max(1)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExportSnapshot {
     pub version: u32,
@@ -106,6 +143,9 @@ pub struct ExportSnapshot {
     /// Project master gain applied post-mix (live session + export), 1.0 = unity.
     #[serde(default = "default_master_volume")]
     pub master_volume: f32,
+    /// Sequence pixel aspect (D9). Absent = square pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_aspect: Option<PixelAspect>,
 }
 
 fn default_master_volume() -> f32 {
@@ -367,4 +407,51 @@ pub struct GlobalGrading {
     pub enabled: bool,
     #[serde(default)]
     pub params: std::collections::HashMap<String, serde_json::Value>,
+}
+
+#[cfg(test)]
+mod pixel_aspect_tests {
+    use super::*;
+
+    #[test]
+    fn new_canonicalizes_and_rejects_zero() {
+        assert_eq!(
+            PixelAspect::new(16, 18),
+            Some(PixelAspect { num: 8, den: 9 })
+        );
+        assert_eq!(PixelAspect::new(0, 9), None);
+        assert_eq!(PixelAspect::new(8, 0), None);
+        assert!(PixelAspect { num: 2, den: 2 }.is_square());
+        assert!(!PixelAspect { num: 8, den: 9 }.is_square());
+    }
+
+    #[test]
+    fn snapshot_without_pixel_aspect_deserializes_as_none() {
+        // Legacy v2 wire shape: no pixel_aspect key at all.
+        let legacy = serde_json::json!({
+            "version": 2, "evaluator_version": 1, "scene_revision": 1,
+            "id": "legacy", "fps": 30.0, "width": 720, "height": 480,
+            "duration_ms": 1000.0, "start_frame": 0, "end_frame": 30,
+            "total_frames": 30,
+        });
+        let snap: ExportSnapshot = serde_json::from_value(legacy).expect("legacy snapshot");
+        assert_eq!(snap.pixel_aspect, None);
+
+        let with_par = serde_json::json!({
+            "version": 2, "evaluator_version": 1, "scene_revision": 1,
+            "id": "par", "fps": 30.0, "width": 720, "height": 480,
+            "duration_ms": 1000.0, "start_frame": 0, "end_frame": 30,
+            "total_frames": 30, "pixel_aspect": { "num": 8, "den": 9 },
+        });
+        let snap: ExportSnapshot = serde_json::from_value(with_par).expect("par snapshot");
+        assert_eq!(
+            snap.pixel_aspect,
+            Some(PixelAspect { num: 8, den: 9 })
+        );
+        // Square snapshots serialize without the key (historical bytes).
+        let mut square = snap.clone();
+        square.pixel_aspect = None;
+        let encoded = serde_json::to_string(&square).expect("encode");
+        assert!(!encoded.contains("pixel_aspect"), "{encoded}");
+    }
 }

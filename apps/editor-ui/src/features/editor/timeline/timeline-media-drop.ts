@@ -171,6 +171,18 @@ export function prepareMediaDrop({
     };
   }
 
+  const matteColor = dragData.color ?? dragData.details?.color;
+  if (fileType === "colormatte" &&
+      (typeof matteColor !== "string" || !/^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/.test(matteColor))) {
+    setDropError("Color Matte needs a valid #RRGGBB or #RRGGBBAA color.");
+    return {
+      mockUpload: null,
+      effectiveTargetTrackId: null,
+      sourceRange,
+      createdPreviewTrackId,
+    };
+  }
+
   const nativeSrc =
     preferredMediaSrc({
       nativePath: dragData.nativePath ?? dragData.details?.nativePath ?? null,
@@ -195,6 +207,7 @@ export function prepareMediaDrop({
     height: dragData.height || 1080,
     fps: dragData.fps || 30,
     type: fileType as any,
+    ...(fileType === "colormatte" ? { color: matteColor } : {}),
   };
 
   const dropRect = resolveTimelineContent(timelineElement, timelineContentRef).getBoundingClientRect();

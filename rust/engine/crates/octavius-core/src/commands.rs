@@ -991,13 +991,14 @@ pub fn set_track_effects(
 pub fn set_canvas(width: u32, height: u32) -> EditorCommand {
     EditorCommand::SetCanvas { width, height }
 }
-/// TS: `setFps(fps)` — factory clamps to 1..120; the reducer writes the value.
+/// TS: `setFps(fps)` — no silent clamping (Phase 4 D11); the reducer
+/// validates against the unified bound and derives the rational timebase
+/// atomically with the float shadow (D1).
 pub fn set_fps(fps: f64) -> EditorCommand {
-    EditorCommand::SetFps {
-        fps: fps.max(1.0).min(120.0),
-    }
+    EditorCommand::SetFps { fps }
 }
-/// TS: `setSequenceSettings(values)` — validated at both boundaries.
+/// TS: `setSequenceSettings(values)` — validation lives in the reducer
+/// (Phase 4 D2), not in this factory.
 #[allow(clippy::too_many_arguments)]
 pub fn set_sequence_settings(
     width: u32,

@@ -268,7 +268,13 @@ export function coerceConfig(raw: unknown, caps?: EncoderCapabilities | null): E
       ...(rateControl === "vbr"
         ? {
             maxBitrateKbps: num(v.maxBitrateKbps, base.video.maxBitrateKbps!, 1, 1_000_000),
-            bufferSizeKb: num(v.bufferSizeKb, base.video.bufferSizeKb!, 0, 1_000_000),
+            // Issue #11: the native H.264 encoder carries no VBV/buffer
+            // model (EncoderConfig has no buffer field), so bufferSizeKb is
+            // dropped for that backend instead of being silently ignored.
+            // The FFmpeg muxer path honors it via -bufsize.
+            ...(v.backend === "native-h264"
+              ? {}
+              : { bufferSizeKb: num(v.bufferSizeKb, base.video.bufferSizeKb!, 0, 1_000_000) }),
           }
         : {}),
       ...(rateControl === "cq" ? { quality: num(v.quality, scale.default, scale.min, scale.max) } : {}),

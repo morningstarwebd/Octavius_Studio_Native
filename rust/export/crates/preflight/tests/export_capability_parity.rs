@@ -460,6 +460,7 @@ fn snapshot_with_cpu_only_effect_is_not_blocked_by_preflight() {
             fonts: vec![],
             global_grading: GlobalGrading::default(),
             master_volume: 1.0,
+            pixel_aspect: None,
         }
     }
 

@@ -208,19 +208,8 @@ fn snapshot_clips(project: &Project) -> Vec<ExportClip> {
 pub fn project_to_audio_snapshot(project: &Project) -> ExportSnapshot {
     let fps = scene_fps(project);
     let (width, height) = scene_canvas(project);
-    let duration_ms = {
-        let natural: f64 = project
-            .clips
-            .values()
-            .map(|c| c.display.to)
-            .fold(0.0, f64::max)
-            .round();
-        if natural > 0.0 {
-            natural
-        } else {
-            select_duration_ms(project)
-        }
-    };
+    // Phase 4 D5: effective duration (max of stored and content end).
+    let duration_ms = select_duration_ms(project);
     let total = total_frames(fps, duration_ms);
 
     let mut tracks: Vec<ExportTrack> = project.tracks.values().map(snapshot_track).collect();
@@ -276,6 +265,15 @@ pub fn project_to_audio_snapshot(project: &Project) -> ExportSnapshot {
         keyframes_by_clip: keyframes,
         fonts,
         master_volume: project.master_volume,
+        // D9: carry the sequence pixel aspect so downstream consumers
+        // (muxer SAR, connector) see the same PAR the editor holds.
+        pixel_aspect: project
+            .sequences
+            .get(&project.root_sequence_id)
+            .and_then(|s| s.pixel_aspect)
+            .and_then(|pa| {
+                ner_protocol::snapshot::PixelAspect::new(pa.num, pa.den)
+            }),
         global_grading: GlobalGrading {
             enabled: project.global_grading.enabled,
             params,

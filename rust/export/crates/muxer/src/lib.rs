@@ -45,6 +45,9 @@ pub struct Mp4Muxer {
     /// The resolved export target. Defaults to H.264/AAC in MP4, which is
     /// exactly what this type produced before the profile existed.
     profile: MuxProfile,
+    /// D9: sample aspect ratio to signal in the container (`setsar`),
+    /// canonicalized; `None` = square (nothing written, historical args).
+    pixel_aspect: Option<(u32, u32)>,
 }
 
 /// The export target every `Mp4Muxer` starts from: H.264, AAC, MP4, high
@@ -76,6 +79,15 @@ pub fn prores_profile() -> MuxProfile {
         ColorRange::Full,
     )
     .expect("the ProRes 4444 profile is legal by construction")
+}
+
+fn gcd_u32(mut a: u32, mut b: u32) -> u32 {
+    while b != 0 {
+        let t = b;
+        b = a % b;
+        a = t;
+    }
+    a.max(1)
 }
 
 /// Where a mux path's audio comes from. `Wav` is muxer-owned temp audio
@@ -138,7 +150,22 @@ impl Mp4Muxer {
             fps_den,
             color_range: ColorRange::Full,
             profile: default_profile(),
+            pixel_aspect: None,
         }
+    }
+
+    /// D9: signal an anamorphic sample aspect ratio in the container.
+    /// Invalid pairs and square (after gcd reduction) clear the setting, so
+    /// square exports keep byte-identical historical arguments.
+    pub fn with_pixel_aspect(mut self, num: u32, den: u32) -> Self {
+        if num == 0 || den == 0 {
+            self.pixel_aspect = None;
+            return self;
+        }
+        let g = gcd_u32(num, den);
+        let pair = (num / g, den / g);
+        self.pixel_aspect = if pair == (1, 1) { None } else { Some(pair) };
+        self
     }
 
     /// ffmpeg `-framerate`/`-r` argument for this muxer: the canonical
@@ -265,6 +292,12 @@ impl Mp4Muxer {
     fn push_video_args(&self, cmd: &mut Command) {
         for arg in self.profile.video_args() {
             cmd.arg(arg);
+        }
+        // D9: anamorphic containers declare their sample aspect; players
+        // stretch storage pixels to display width on read. Absent for
+        // square exports (historical command lines are unchanged).
+        if let Some((num, den)) = self.pixel_aspect {
+            cmd.arg("-vf").arg(format!("setsar={num}/{den}"));
         }
     }
 

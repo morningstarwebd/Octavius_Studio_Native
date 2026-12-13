@@ -242,6 +242,7 @@ fn base_snapshot(id: &str, total_frames: u32, duration_ms: f64) -> ExportSnapsho
         fonts: vec![],
         global_grading: Default::default(),
         master_volume: 1.0,
+        pixel_aspect: None,
     }
 }
 

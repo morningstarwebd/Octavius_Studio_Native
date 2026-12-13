@@ -45,6 +45,12 @@ pub struct ProjectFile {
     #[serde(default)]
     pub octave_version: Option<String>,
     pub project: Project,
+    /// Batch 4 (D6/D10): decode-time sequence-settings repairs applied
+    /// while loading this project (empty for valid files). Surfaced to
+    /// the UI as a load notice via the Tauri load/hydrate envelope;
+    /// never persisted into the project file itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub load_repairs: Vec<octavius_format::LoadRepair>,
 }
 
 
@@ -168,6 +174,7 @@ pub fn load_project_from_file(path: &Path) -> Result<(Project, ProjectFile)> {
         schema_version: loaded.schema_version,
         octave_version: loaded.generator,
         project: loaded.project.clone(),
+        load_repairs: loaded.repairs.clone(),
     };
     Ok((loaded.project, meta))
 }
@@ -190,6 +197,7 @@ pub fn load_project_from_value(value: &Value) -> Result<(Project, ProjectFile)> 
         schema_version: loaded.schema_version,
         octave_version: loaded.generator,
         project: loaded.project.clone(),
+        load_repairs: loaded.repairs.clone(),
     };
     Ok((loaded.project, meta))
 }

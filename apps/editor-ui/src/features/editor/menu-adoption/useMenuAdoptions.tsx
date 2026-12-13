@@ -98,6 +98,8 @@ export interface UseMenuAdoptionsOptions {
   onSave?: () => void;
   onFind?: () => void;
   onCreateTrack?: () => void;
+  onSequenceSettings?: () => void;
+  onPreferences?: (category?: string) => void;
   projectName?: string;
   onProjectNameChange?: (name: string) => void;
   panelVisibility?: Record<string, boolean>;
@@ -131,9 +133,9 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
         return;
       case "file.saveCopy": {
         try {
-          const begun = await nativePersistenceClient.beginProjectIo("save");
+          const begun = await nativePersistenceClient.beginProjectIo("saveCopy");
           if (!begun) return;
-          const saved = await nativePersistenceClient.saveProject(begun.token);
+          const saved = await nativePersistenceClient.saveCopyProject(begun.token);
           showEditorNotice(saved ? `Copy saved (${saved.bytes} bytes).` : "Save is unavailable outside the desktop app.");
         } catch (error) {
           showEditorNotice(`Save a Copy failed: ${error instanceof Error ? error.message : error}`);
@@ -147,9 +149,6 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
         if (!clip) return;
         showEditorNotice(`${clip.name} · ${clip.type} · ${clip.trackId} · ${Math.round(clip.to - clip.from)} ms`);
         return;
-      case "file.projectSettings":
-        setDialog({ kind: "settings" });
-        return;
       case "export.edl":
         downloadInterchange(buildEdl(engineStore.getState()), `${(engineStore.getState() as any).name || "project"}.edl`, "text/plain");
         showEditorNotice("EDL downloaded.");
@@ -159,7 +158,7 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
         showEditorNotice("Final Cut Pro XML downloaded.");
         return;
       case "edit.preferences":
-        setDialog({ kind: "preferences" });
+        options.onPreferences?.();
         return;
       case "edit.pasteInsert": {
         const buffer = getClipboard();
@@ -244,7 +243,7 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
         return;
       }
       case "sequence.settings":
-        setDialog({ kind: "settings" });
+        options.onSequenceSettings?.();
         return;
       case "sequence.addEdit":
       case "sequence.addEditAll":
@@ -362,7 +361,7 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
         return;
       }
     }
-  }, [ctx, dispatch, options.onFind, options.onSave, options.panelVisibility, options.setPanelVisible]);
+  }, [ctx, dispatch, options.onFind, options.onSave, options.onSequenceSettings, options.onPreferences, options.panelVisibility, options.setPanelVisible]);
 
   const toView = useCallback((item: AdoptedMenuItem): AdoptedMenuItemView => ({
     label: item.label,

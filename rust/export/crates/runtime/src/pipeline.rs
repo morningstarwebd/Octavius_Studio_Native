@@ -695,8 +695,17 @@ pub async fn run_export_job(
     // the user actually asked for are the ones used. The illegal-pairing
     // sentence surfaces as a Mux error naming both sides BEFORE the first
     // frame renders.
-    let muxer_base =
+    let mut muxer_base =
         Mp4Muxer::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
+    // D9: signal SAR only for storage-faithful exports (output dims equal
+    // the snapshot's storage dims). Resampled exports already map storage
+    // anisotropically onto the chosen display dims, so their pixels must
+    // stay square-signalled.
+    if settings.width == snapshot.width && settings.height == snapshot.height {
+        if let Some(pa) = snapshot.pixel_aspect {
+            muxer_base = muxer_base.with_pixel_aspect(pa.num, pa.den);
+        }
+    }
     let muxer = match &config {
         Some(c) => muxer_base
             .try_with_config(c)
@@ -1283,6 +1292,7 @@ mod tests {
             fonts: vec![],
             global_grading: Default::default(),
             master_volume: 1.0,
+            pixel_aspect: None,
         }
     }
 

@@ -1305,7 +1305,15 @@ pub(crate) async fn run_export_pipeline(
 
     let frames = encoder.take_frames();
     let encode_elapsed = encode_start.elapsed().as_millis();
-    let muxer = Mp4Muxer::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den)
+    let mut muxer_base =
+        Mp4Muxer::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
+    // D9: signal SAR only for storage-faithful exports (see pipeline.rs).
+    if settings.width == snapshot.width && settings.height == snapshot.height {
+        if let Some(pa) = snapshot.pixel_aspect {
+            muxer_base = muxer_base.with_pixel_aspect(pa.num, pa.den);
+        }
+    }
+    let muxer = muxer_base
         .try_with_settings(&settings)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
 

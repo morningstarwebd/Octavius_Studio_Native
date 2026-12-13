@@ -17,6 +17,10 @@ pub const PROJECT_IO_CAP_TTL: Duration = Duration::from_secs(5 * 60);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectIoOperation {
     Save,
+    /// NAV-01: dialog save that must NOT become the working path. The
+    /// project identity (id, assets) is preserved; only the retained
+    /// current-project binding differs from `Save`.
+    SaveCopy,
     Load,
 }
 
@@ -25,6 +29,7 @@ impl ProjectIoOperation {
     pub fn from_command(value: &str) -> Result<Self, String> {
         match value {
             "save" => Ok(Self::Save),
+            "saveCopy" => Ok(Self::SaveCopy),
             "open" | "load" => Ok(Self::Load),
             other => Err(format!("unknown project I/O operation: {other}")),
         }
@@ -33,6 +38,7 @@ impl ProjectIoOperation {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Save => "save",
+            Self::SaveCopy => "saveCopy",
             Self::Load => "load",
         }
     }

@@ -191,14 +191,16 @@ function makeProjectWithClips(
   return project;
 }
 
-test("clampPlayheadToContent: stored 10200ms clamped to 9109.104ms when content ends there", () => {
+test("clampPlayheadToContent: D5 effective bound is stored 10000 when stored exceeds content end 9109.104", () => {
   const project = makeProjectWithClips([
     { id: "clipA", from: 0, to: 5000 },
     { id: "clipB", from: 5000, to: 9109.104 },
   ], 10000);
 
+  // Phase 4 D5 Option A: upper bound = max(stored, ceil(contentEnd)) =
+  // max(10000, 9110) = 10000 (pre-D5 min-bound returned 9109.104).
   const result = clampPlayheadToContent(project, 10200);
-  assert.equal(result, 9109.104, "playhead should clamp to max clip display.to");
+  assert.equal(result, 10000, "playhead should clamp to the effective duration");
 });
 
 test("clampPlayheadToContent: valid transition-overlap time (8500ms) remains unchanged", () => {
@@ -227,16 +229,18 @@ test("clampPlayheadToContent: negative playhead clamped to 0", () => {
   assert.equal(result, 0, "negative playhead should clamp to 0");
 });
 
-test("clampPlayheadToContent: seq.duration below naturalEnd uses seq.duration", () => {
+test("clampPlayheadToContent: D5 seq.duration below content end uses content end", () => {
   const project = makeProjectWithClips([
     { id: "clipA", from: 0, to: 9109.104 },
-  ], 8000); // seq.duration < naturalEnd
+  ], 8000); // seq.duration < contentEnd
 
+  // Phase 4 D5 Option A: upper bound = max(8000, ceil(9109.104)) = 9110,
+  // so 9000 passes through (pre-D5 min-bound clamped to 8000).
   const result = clampPlayheadToContent(project, 9000);
-  assert.equal(result, 8000, "should clamp to seq.duration when it is the tighter bound");
+  assert.equal(result, 9000, "stale stored value must not cap scrubbing below content");
 });
 
-test("SET_PLAYHEAD: reducer clamps to naturalEndMs", () => {
+test("SET_PLAYHEAD: reducer clamps to the D5 effective duration", () => {
   const project = makeProjectWithClips([
     { id: "clipA", from: 0, to: 5000 },
     { id: "clipB", from: 5000, to: 9109.104 },
@@ -253,12 +257,12 @@ test("SET_PLAYHEAD: reducer clamps to naturalEndMs", () => {
   const state = engineStore.getState();
   assert.equal(
     state.ui.playheadTime,
-    9109.104,
-    "SET_PLAYHEAD should clamp to naturalEndMs",
+    10000,
+    "SET_PLAYHEAD should clamp to effective duration max(stored, contentEnd)",
   );
 });
 
-test("LOAD_PROJECT: restores stale playheadTime clamped to content end", () => {
+test("LOAD_PROJECT: restores stale playheadTime clamped to effective duration (D5)", () => {
   const project = makeProjectWithClips([
     { id: "clipA", from: 0, to: 5000 },
     { id: "clipB", from: 5000, to: 9109.104 },
@@ -275,7 +279,7 @@ test("LOAD_PROJECT: restores stale playheadTime clamped to content end", () => {
   const state = engineStore.getState();
   assert.equal(
     state.ui.playheadTime,
-    9109.104,
-    "LOAD_PROJECT should clamp restored playheadTime to content end",
+    10000,
+    "LOAD_PROJECT should clamp restored playheadTime to effective duration",
   );
 });

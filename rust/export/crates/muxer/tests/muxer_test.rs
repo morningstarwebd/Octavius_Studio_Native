@@ -195,3 +195,60 @@ fn test_muxer_atomic_write() {
     let _ = std::fs::remove_file(&output_path);
     let _ = std::fs::remove_dir(&output_dir);
 }
+
+fn probe_sample_aspect_ratio(path: &std::path::Path) -> String {
+    let ffprobe_path = find_ffprobe().expect("ffprobe not found");
+    let output = std::process::Command::new(&ffprobe_path)
+        .arg("-v")
+        .arg("quiet")
+        .arg("-print_format")
+        .arg("json")
+        .arg("-show_streams")
+        .arg(path)
+        .output()
+        .expect("ffprobe spawn");
+    let value: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("ffprobe json");
+    // ffprobe omits the key entirely for square SAR; absence means 1:1.
+    value["streams"][0]["sample_aspect_ratio"]
+        .as_str()
+        .unwrap_or("1:1")
+        .to_string()
+}
+
+/// D9: a non-square pixel aspect is signalled in the container (SAR);
+/// square canonicalizes away so historical command lines are unchanged.
+#[test]
+fn test_muxer_signals_pixel_aspect_sar_d9() {
+    let (width, height) = (64u32, 64u32);
+    let frames: Vec<EncodedChunk> = (0..3)
+        .map(|i| EncodedChunk {
+            rgba: vec![255u8, 0, 0, 255].repeat((width * height) as usize),
+            width,
+            height,
+            pts: i,
+        })
+        .collect();
+    let output_dir = std::env::temp_dir().join("ner_muxer_sar_d9");
+    std::fs::create_dir_all(&output_dir).unwrap();
+
+    let par_path = output_dir.join("par.mp4");
+    let _ = std::fs::remove_file(&par_path);
+    Mp4Muxer::new(width, height, 10)
+        .with_pixel_aspect(16, 18)
+        .mux(&frames, None, 0, 0, par_path.to_str().unwrap(), None)
+        .expect("SAR mux must succeed");
+    assert_eq!(probe_sample_aspect_ratio(&par_path), "8:9");
+
+    let square_path = output_dir.join("square.mp4");
+    let _ = std::fs::remove_file(&square_path);
+    Mp4Muxer::new(width, height, 10)
+        .with_pixel_aspect(2, 2)
+        .mux(&frames, None, 0, 0, square_path.to_str().unwrap(), None)
+        .expect("square mux must succeed");
+    assert_ne!(probe_sample_aspect_ratio(&square_path), "8:9");
+
+    let _ = std::fs::remove_file(&par_path);
+    let _ = std::fs::remove_file(&square_path);
+    let _ = std::fs::remove_dir(&output_dir);
+}

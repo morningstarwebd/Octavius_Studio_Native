@@ -166,6 +166,7 @@ fn timeline(w: u32, h: u32, fps: u32, frames: u32, video: &Path, audio: &Path) -
         clips: vec![media_clip("video", video), media_clip("audio", audio)],
         transitions: vec![], keyframes_by_clip: Default::default(), fonts: vec![],
         global_grading: Default::default(), master_volume: 1.0,
+        pixel_aspect: None,
     }
 }
 

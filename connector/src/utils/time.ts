@@ -23,12 +23,13 @@ export function formatSrtTime(ms: number): string {
 }
 
 export function isNtscFps(fps: number): boolean {
-  // 23.976 ≈ 24*1000/1001, 29.97 ≈ 30*1000/1001
-  return Math.abs(fps - 23.976) < 0.01 || Math.abs(fps - 29.97) < 0.01;
+  // 23.976 ≈ 24*1000/1001, 29.97 ≈ 30*1000/1001, 59.94 ≈ 60*1000/1001
+  return Math.abs(fps - 23.976) < 0.01 || Math.abs(fps - 29.97) < 0.01 || Math.abs(fps - 59.94) < 0.01;
 }
 
 export function xmemlTimebase(fps: number): number {
   if (Math.abs(fps - 23.976) < 0.01) return 24;
   if (Math.abs(fps - 29.97) < 0.01) return 30;
+  if (Math.abs(fps - 59.94) < 0.01) return 60;
   return Math.round(fps);
 }

@@ -295,3 +295,38 @@ test("production call paths are wired, not just unit-tested", () => {
   const interactions = read("scene/interactions.tsx");
   assert.match(interactions, /snappable=\{shiftHeld \|\| snapToGuides\}/);
 });
+
+test("D3 routing: adopted Sequence Settings and Preferences reach canonical dialogs", () => {
+  const hookSrc = read("menu-adoption/useMenuAdoptions.tsx");
+  assert.match(hookSrc, /case "sequence\.settings":\s*\n\s*options\.onSequenceSettings\?\.\(\);/);
+  assert.match(hookSrc, /case "edit\.preferences":\s*\n\s*options\.onPreferences\?\.\(\);/);
+  assert.doesNotMatch(hookSrc, /kind: "settings"/);
+  assert.doesNotMatch(hookSrc, /kind: "preferences"/);
+  assert.doesNotMatch(hookSrc, /file\.projectSettings/);
+
+  const sections = buildAdoptionSections(ctx());
+  const ids = sections.flatMap((s) => s.items.map((i) => i.id));
+  assert.ok(!ids.includes("file.projectSettings"), "legacy adopted Project Settings row must be gone");
+  assert.ok(ids.includes("sequence.settings"));
+  assert.ok(ids.includes("edit.preferences"));
+
+  const menuBar = read("menu-bar.tsx");
+  assert.match(menuBar, /onSequenceSettings: openSequenceSettings/);
+  assert.match(menuBar, /onPreferences: openPreferences/);
+});
+
+test("NAV-01 routing: Save a Copy uses the copy operation, Save As keeps the save operation", () => {
+  const hookSrc = read("menu-adoption/useMenuAdoptions.tsx");
+  assert.match(hookSrc, /case "file\.saveCopy":[\s\S]*?beginProjectIo\("saveCopy"\)/);
+  assert.match(hookSrc, /case "file\.saveCopy":[\s\S]*?saveCopyProject\(begun\.token\)/);
+  const navbar = read("navbar.tsx");
+  assert.match(navbar, /handleSaveAs[\s\S]*?beginProjectIo\("save"\)[\s\S]*?saveProject\(begun\.token\)/);
+});
+
+test("D3 routing: merged File menu has exactly one Project Settings entry (canonical)", async () => {
+  const { getMenuItems } = await import("../src/features/editor/menu-bar");
+  const merged = mergeAdoptedMenus(getMenuItems(), buildAdoptionSections(ctx()), (item) => ({ ...item, onClick: () => {} }));
+  const projectSettings = merged.File.filter((r) => (r.label ?? "").startsWith("Project Settings"));
+  assert.equal(projectSettings.length, 1);
+  assert.equal(projectSettings[0].label, "Project Settings…");
+});

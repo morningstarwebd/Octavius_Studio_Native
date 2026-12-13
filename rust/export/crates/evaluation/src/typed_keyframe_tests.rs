@@ -52,6 +52,7 @@ fn snapshot_with(track: ExportKeyframeTrack) -> ExportSnapshot {
         fonts: vec![],
         global_grading: Default::default(),
         master_volume: 1.0,
+        pixel_aspect: None,
     }
 }
 
