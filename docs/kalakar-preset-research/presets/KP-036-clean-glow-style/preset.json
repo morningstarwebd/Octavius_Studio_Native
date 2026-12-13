@@ -1,0 +1,138 @@
+{
+  "id": "KP-036",
+  "name": "Clean Glow Style",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-clean-glow-style",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "clean",
+      "white-glow",
+      "inter"
+    ],
+    "description": "Clean mixed-case white Inter Regular captions surrounded by a bright centered white bloom/glow (Blur 14, 90%)."
+  },
+  "typography": {
+    "font_family": "Inter",
+    "font_face": "Regular",
+    "font_weight": 400,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#FFFFFF",
+      "opacity_percent": 90,
+      "x": 0,
+      "y": 0,
+      "blur": 14
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": "#FFFFFF",
+    "active_word": "#FFFFFF",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Regular, 24px)"
+    },
+    {
+      "name": "Drop Shadow (Glow)",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 90,
+      "x": 0,
+      "y": 0,
+      "blur": 14
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "filter: drop-shadow(rgba(255, 255, 255, 0.9) 0px 0px 14px)",
+    "observations": [
+      "Uses Drop Shadow effect with #FFFFFF at 0,0,14 for bloom."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Uses Drop Shadow effect with #FFFFFF at 0,0,14 for bloom."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
