@@ -167,30 +167,30 @@ impl RenderGraphExecutor {
             }
 
             "slide"
-            | "whip"
-            | "cross-zoom"
-            | "fi-block-motion"
-            | "fi-pop-motion"
-            | "fi-pull-motion"
-            | "fi-spring-motion"
-            | "fi-stretch-impact"
-            | "fi-motion-camera"
-            | "fi-motion-tween"
-            | "fi-film-roll"
-            | "fi-mirror-impact"
-            | "fi-slice"
-            | "fi-split-impact"
-            | "fi-stretch-wipe"
-            | "fi-panel-wipe"
-            | "fi-plateau-wipe"
-            | "fi-shape-flow"
-            | "fi-wave-impact"
-            | "vr-gradient-wipe"
-            | "vr-iris-wipe"
-            | "fi-burn-chroma"
-            | "fi-star-wipe-impact"
-            | "fi-typewriter-impact"
-            | "fi-chaos" => {
+            | "ocx-whip"
+            | "ocx-cross-zoom"
+            | "ocx-block-motion"
+            | "ocx-pop-motion"
+            | "ocx-pull-motion"
+            | "ocx-spring-motion"
+            | "ocx-stretch-impact"
+            | "ocx-motion-camera"
+            | "ocx-motion-tween"
+            | "ocx-film-roll"
+            | "ocx-mirror-impact"
+            | "ocx-slice"
+            | "ocx-split-impact"
+            | "ocx-stretch-wipe"
+            | "ocx-panel-wipe"
+            | "ocx-plateau-wipe"
+            | "ocx-shape-flow"
+            | "ocx-wave-impact"
+            | "ocx-vr-gradient-wipe"
+            | "ocx-vr-iris-wipe"
+            | "ocx-burn-chroma"
+            | "ocx-star-wipe-impact"
+            | "ocx-typewriter-impact"
+            | "ocx-chaos" => {
                 if self.transform_pipelines.get(kind).is_none() {
                     self.get_or_create_transform_pipeline(kind)?;
                 }
@@ -201,7 +201,7 @@ impl RenderGraphExecutor {
                 let (ref pipeline, ref layout) = **arc;
                 let (p1, p2, p3) = match kind {
                     "slide" => (params.get("direction").copied().unwrap_or(1.0), 0.0, 0.0),
-                    "whip" => (
+                    "ocx-whip" => (
                         params.get("direction").copied().unwrap_or(1.0),
                         0.0,
                         params
@@ -210,35 +210,35 @@ impl RenderGraphExecutor {
                             .copied()
                             .unwrap_or(30.0),
                     ),
-                    "cross-zoom" => (0.0, 0.0, params.get("zoomAmount").copied().unwrap_or(200.0)),
-                    "fi-pop-motion" | "fi-pull-motion" | "fi-spring-motion" | "fi-block-motion"
-                    | "fi-film-roll" | "fi-mirror-impact" | "fi-stretch-wipe"
-                    | "fi-plateau-wipe" => {
+                    "ocx-cross-zoom" => (0.0, 0.0, params.get("zoomAmount").copied().unwrap_or(200.0)),
+                    "ocx-pop-motion" | "ocx-pull-motion" | "ocx-spring-motion" | "ocx-block-motion"
+                    | "ocx-film-roll" | "ocx-mirror-impact" | "ocx-stretch-wipe"
+                    | "ocx-plateau-wipe" => {
                         (params.get("intensity").copied().unwrap_or(50.0), 0.0, 0.0)
                     }
-                    "fi-panel-wipe" => (
+                    "ocx-panel-wipe" => (
                         params.get("intensity").copied().unwrap_or(50.0),
                         params.get("panels").copied().unwrap_or(4.0),
                         0.0,
                     ),
-                    "fi-shape-flow" => (0.0, params.get("shape").copied().unwrap_or(0.0), 0.0),
-                    "fi-wave-impact" => (
+                    "ocx-shape-flow" => (0.0, params.get("shape").copied().unwrap_or(0.0), 0.0),
+                    "ocx-wave-impact" => (
                         params.get("intensity").copied().unwrap_or(50.0),
                         params.get("amplitude").copied().unwrap_or(50.0),
                         0.0,
                     ),
-                    "vr-gradient-wipe" | "vr-iris-wipe" => {
+                    "ocx-vr-gradient-wipe" | "ocx-vr-iris-wipe" => {
                         (params.get("intensity").copied().unwrap_or(50.0), 0.0, 0.0)
                     }
-                    "fi-motion-camera" => {
+                    "ocx-motion-camera" => {
                         (0.0, params.get("cameraMove").copied().unwrap_or(0.0), 0.0)
                     }
-                    "fi-slice" => (
+                    "ocx-slice" => (
                         params.get("intensity").copied().unwrap_or(50.0),
                         params.get("slices").copied().unwrap_or(8.0),
                         0.0,
                     ),
-                    "fi-split-impact" => (
+                    "ocx-split-impact" => (
                         params.get("intensity").copied().unwrap_or(50.0),
                         params.get("orientation").copied().unwrap_or(0.0),
                         0.0,
@@ -611,10 +611,10 @@ impl RenderGraphExecutor {
                 // `shaders::WIPE_FRAGMENT`. Previously rendered by the
                 // parameterized Mask-Wipe Core (approximation).
                 let (def_bands, def_softness, def_orientation, def_width, def_height) = match kind {
-                    "checkerboard" => (0.0, 0.0, 0.0, 50.0, 50.0),
-                    "random-blocks" => (0.0, 0.0, 0.0, 30.0, 30.0),
-                    "vr-random-blocks" => (0.0, 0.0, 0.0, 30.0, 30.0),
-                    "random-wipe" => (0.0, 0.0, 0.0, 0.0, 0.0),
+                    "ocx-checkerboard" => (0.0, 0.0, 0.0, 50.0, 50.0),
+                    "ocx-random-blocks" => (0.0, 0.0, 0.0, 30.0, 30.0),
+                    "ocx-vr-random-blocks" => (0.0, 0.0, 0.0, 30.0, 30.0),
+                    "ocx-random-wipe" => (0.0, 0.0, 0.0, 0.0, 0.0),
                     _ => (4.0, 0.0, 0.0, 0.0, 0.0),
                 };
                 let bands = params
@@ -648,7 +648,7 @@ impl RenderGraphExecutor {
                     .map(|v| *v as f32)
                     .unwrap_or(90.0);
                 let def_feather = match kind {
-                    "soft-wipe" => 300.0,
+                    "ocx-soft-wipe" => 300.0,
                     _ => 0.0,
                 };
                 let feather = params
@@ -661,7 +661,7 @@ impl RenderGraphExecutor {
                     .or_else(|| params.get("borderWidth"))
                     .map(|v| *v as f32)
                     .unwrap_or(0.0);
-                let (border_r, border_g, border_b) = if kind == "neon-wipe" {
+                let (border_r, border_g, border_b) = if kind == "ocx-neon-wipe" {
                     let r = params.get("colorR").copied().unwrap_or(0.2) as f32;
                     let g = params.get("colorG").copied().unwrap_or(0.9) as f32;
                     let b = params.get("colorB").copied().unwrap_or(1.0) as f32;
@@ -684,7 +684,7 @@ impl RenderGraphExecutor {
                         .unwrap_or(0.0) as f32;
                     (r, g, b)
                 };
-                let glow = params.get("glow").map(|v| *v as f32).unwrap_or(40.0);
+                let glow = params.get("ocx-glow").map(|v| *v as f32).unwrap_or(40.0);
                 let amount = params
                     .get("amount")
                     .map(|v| *v as f32 / 100.0)
@@ -746,7 +746,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "additive-dissolve" => {
+            "ocx-additive-dissolve" => {
                 if self.additive_dissolve_pipeline.is_none() {
                     self.create_dissolve_pipeline(true)?;
                 }
@@ -794,7 +794,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "push" => {
+            "ocx-push" => {
                 if self.push_pipeline.is_none() {
                     self.create_push_pipeline()?;
                 }
@@ -844,7 +844,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "cross-dissolve" => {
+            "ocx-cross-dissolve" => {
                 if self.dissolve_pipeline.is_none() {
                     self.create_dissolve_pipeline(false)?;
                 }
@@ -996,7 +996,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "iris-box" | "rectangle" => {
+            "ocx-iris-box" | "rectangle" => {
                 if self.iris_box_pipeline.is_none() {
                     self.create_iris_box_pipeline()?;
                 }
@@ -1094,7 +1094,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "dip-to-black" => {
+            "ocx-dip-to-black" => {
                 if self.dip_to_black_pipeline.is_none() {
                     self.create_dip_to_black_pipeline()?;
                 }
@@ -1141,7 +1141,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "dip-to-white" => {
+            "ocx-dip-to-white" => {
                 if self.dip_to_white_pipeline.is_none() {
                     self.create_dip_to_white_pipeline()?;
                 }
@@ -1246,7 +1246,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "page-peel" => {
+            "ocx-page-peel" => {
                 if self.page_peel_pipeline.is_none() {
                     self.create_page_peel_pipeline()?;
                 }
@@ -1293,7 +1293,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "page-turn" => {
+            "ocx-page-turn" => {
                 if self.page_turn_pipeline.is_none() {
                     self.create_page_turn_pipeline()?;
                 }
@@ -1340,7 +1340,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "iris-diamond" => {
+            "ocx-iris-diamond" => {
                 if self.iris_diamond_pipeline.is_none() {
                     self.create_iris_diamond_pipeline()?;
                 }
@@ -1387,7 +1387,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "iris-cross" => {
+            "ocx-iris-cross" => {
                 if self.iris_cross_pipeline.is_none() {
                     self.create_iris_cross_pipeline()?;
                 }
@@ -1481,7 +1481,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "non-additive-dissolve" => {
+            "ocx-non-additive-dissolve" => {
                 if self.non_additive_dissolve_pipeline.is_none() {
                     self.create_non_additive_pipeline()?;
                 }
@@ -1528,7 +1528,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "film-dissolve" => {
+            "ocx-film-dissolve" => {
                 if self.film_dissolve_pipeline.is_none() {
                     self.create_film_dissolve_pipeline()?;
                 }
@@ -1582,7 +1582,7 @@ impl RenderGraphExecutor {
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "fi-mosaic-impact" => {
+            "ocx-mosaic-impact" => {
                 if self.fi_mosaic_impact_pipeline.is_none() {
                     self.create_fi_mosaic_impact_pipeline()?;
                 }
