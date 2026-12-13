@@ -79,20 +79,20 @@ fn panel_source() -> String {
 
 /// Extract the panel's user-selectable transition kinds from the editor
 /// source: literal `kind: "x"` fields plus `make*("id", "kind", ...)`
-/// factory invocations (FilmImpact/Immersive builders pass `kind` as an
+/// factory invocations (Octavius/Immersive builders pass `kind` as an
 /// argument, so a plain `kind:` grep misses them).
 fn panel_kinds() -> Vec<String> {
     let src = panel_source();
     let mut kinds: Vec<String> = Vec::new();
 
-    // Literal definitions: kind: "cross-zoom"
+    // Literal definitions: kind: "ocx-cross-zoom"
     for cap in regex_lite(&src, r#"kind:\s*"([^"]+)""#) {
         kinds.push(cap);
     }
-    // Factory invocations: makeFilmImpact*("t-id", "fi-kind", ...) / makeImmersive(...)
+    // Factory invocations: makeOctavius*("t-id", "ocx-kind", ...) / makeImmersive(...)
     for cap in regex_lite(
         &src,
-        r#"make(?:FilmImpact\w+|Immersive)\(\s*"[^"]+"\s*,\s*"([^"]+)""#,
+        r#"make(?:Octavius\w+|Immersive)\(\s*"[^"]+"\s*,\s*"([^"]+)""#,
     ) {
         kinds.push(cap);
     }
@@ -161,7 +161,10 @@ fn regex_lite(src: &str, pattern: &str) -> Vec<String> {
 /// of the `fi-*`/`vr-*` extended catalog. These must have a dedicated CPU
 /// implementation (never a cross-dissolve degrade on the CPU fallback path).
 fn is_core_kind(kind: &str) -> bool {
-    !(kind.starts_with("fi-") || kind.starts_with("vr-"))
+    // Extended catalogues (formerly fi-*/vr-* spellings, now ocx-*) are
+    // GPU-first: they are exempt from the dedicated-CPU-kernel requirement.
+    const EXTENDED: &[&str] = &["ocx-3d-roll", "ocx-3d-spin", "ocx-block-motion", "ocx-blur-to-color", "ocx-burn-chroma", "ocx-chaos", "ocx-earthquake", "ocx-film-roll", "ocx-flicker", "ocx-flip-motion", "ocx-fold-motion", "ocx-glitch-2", "ocx-liquid-distortion", "ocx-louver", "ocx-mirror-impact", "ocx-mosaic-impact", "ocx-motion-camera", "ocx-motion-tween", "ocx-page-peel-impact", "ocx-panel-wipe", "ocx-plateau-wipe", "ocx-pop-motion", "ocx-pull-motion", "ocx-shape-flow", "ocx-slice", "ocx-spin-motion", "ocx-split-impact", "ocx-spring-motion", "ocx-star-wipe-impact", "ocx-stretch-impact", "ocx-stretch-wipe", "ocx-text-animator", "ocx-typewriter-impact", "ocx-vhs-damage", "ocx-wave-impact"];
+    !(kind.starts_with("ocx-vr-") || EXTENDED.contains(&kind))
 }
 
 #[test]
