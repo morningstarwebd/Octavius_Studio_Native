@@ -1,0 +1,33 @@
+{
+  "source": "https://app.kalakar.io/editor (Editing Tools > Transitions)",
+  "scopes": ["All captions", "Emphasized words"],
+  "inPresets": {
+    "count": 26,
+    "groups": {
+      "Basic": ["None", "Fade", "Pop", "Zoom", "Scale"],
+      "Slide": ["Slide Up", "Slide Down", "Slide Left", "Slide Right", "Rise Up", "Rise Down", "Blur Rise"],
+      "Bouncy": ["Hook Left", "Hook Right", "Punch", "Slam", "Wobble", "Drop", "Bounce", "Spin In"],
+      "Typing": ["Typewriter", "Type On", "Expand"],
+      "Effects": ["Flicker", "Glitch", "Soft Focus"]
+    }
+  },
+  "outPresets": {
+    "count": 26,
+    "groups": {
+      "Basic": ["None", "Fade", "Pop", "Zoom", "Scale"],
+      "Slide": ["Slide Up", "Slide Down", "Slide Left", "Slide Right", "Rise Up", "Rise Down", "Blur Rise"],
+      "Bouncy": ["Hook Left", "Hook Right", "Punch", "Slam", "Wobble", "Drop", "Bounce", "Spin In"],
+      "Typing": ["Typewriter", "Type On", "Expand"],
+      "Effects": ["Flicker", "Glitch", "Soft Focus"]
+    }
+  },
+  "holdPresets": {
+    "count": 11,
+    "groups": {
+      "Basic": ["None"],
+      "Gentle": ["Float", "Pulse", "Sway", "Drift", "Wave"],
+      "Lively": ["Jitter", "Shake", "Jiggle"],
+      "Style": ["Rainbow", "Font Shuffle"]
+    }
+  }
+}
