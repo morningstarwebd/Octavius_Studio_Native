@@ -211,6 +211,11 @@ fn rot(x: f32, y: f32, deg: f32) -> (f32, f32) {
 ///
 /// Donor `wipe.rs:129-272`, transcribed.
 pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
+    let mut canon = id;
+    for p in ["ocx-tr-", "ocx-", "fi-"] { if let Some(s) = canon.strip_prefix(p) { canon = s; break; } }
+    let id_owned = canon.replace('-', "_");
+    let id = id_owned.as_str();
+
     let st = WipeStyle::of(&c.tx);
     let (cx, cy) = c.center();
     let (w, h) = (c.wf, c.hf);
