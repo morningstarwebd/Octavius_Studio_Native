@@ -91,10 +91,10 @@ test("defaultTransitionParams keeps each control's authored type", () => {
 });
 
 test("registry defs produce usable defaults (colors stay hex)", () => {
-  const dip = getTransitionDef("dip-to-white");
+  const dip = getTransitionDef("ocx-dip-to-white");
   assert.ok(dip, "dip-to-white must be registered");
   assert.equal(defaultTransitionParams(dip!).dipColor, "#ffffff");
-  const film = getTransitionDef("film-dissolve");
+  const film = getTransitionDef("ocx-film-dissolve");
   assert.ok(film);
   assert.equal(readNumberParam({}, film!.controls[1]), 30);
 });
