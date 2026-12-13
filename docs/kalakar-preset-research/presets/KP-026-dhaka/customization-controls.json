@@ -1,0 +1,32 @@
+{
+  "preset_id": "KP-026",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Chakra Petch (Bold, 32px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 66.0%"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#FEFE00",
+      "size": 1.7,
+      "glow": "#FEFE00"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 60,
+      "x": 2,
+      "y": 3,
+      "blur": 3
+    }
+  ]
+}
