@@ -27,6 +27,7 @@ import {
   MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, MAX_FPS, canonicalRational, rationalFromFpsInput,
   validateSequenceSettings,
 } from "../../settings/sequence-settings-model";
+import { normalizeSequenceSettingsOnLoad } from "../../settings/load-sequence-repair";
 import { planOverwriteCommands } from "../../timeline/timeline-overwrite";
 
 // ─── Reducer ──────────────────────────────────────────────────────────────────
@@ -432,7 +433,12 @@ export function reducer(state: Project, command: EditorCommand): Project {
     // ── Bulk load ──────────────────────────────────────────────────────────
     case "LOAD_PROJECT": {
       const migrated = quarantineUnsupportedEffectKinds(migrateAudioSaturationKinds(command.payload.project));
-      const project = normalizeLoadedDuration(migrated);
+      // Batch 4 (D6+D10): one load policy for canvas/fps/timebase/PAR —
+      // repair with ledger (the caller surfaces the notice) or reject the
+      // whole load fail-closed, preserving the live project untouched.
+      const normalized = normalizeSequenceSettingsOnLoad(migrated);
+      if ("error" in normalized) return state;
+      const project = normalizeLoadedDuration(normalized.project);
       const rawPlayhead = project.ui?.playheadTime ?? 0;
       const clamped = clampPlayheadToContent(project, rawPlayhead);
       if (clamped === rawPlayhead) return project;

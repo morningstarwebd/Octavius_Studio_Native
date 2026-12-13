@@ -21,8 +21,8 @@
  * Usage (the transition MUST include the TS hydration):
  *
  *   await runProjectSwitch(async () => {
- *     const project = await nativePersistenceClient.loadProject(token);
- *     if (project) await hydrateFromNativeProject(project);
+ *     const loaded = await nativePersistenceClient.loadProject(token);
+ *     if (loaded) await hydrateFromNativeProject(loaded.project);
  *   });
  *
  * Belt and braces: `hydrateFromNativeProject` calls `fenceProjectSwitch`,

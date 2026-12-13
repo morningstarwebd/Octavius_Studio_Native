@@ -21,7 +21,8 @@ import { getFamily } from "../../transitions/family-map";
 import { resolveUniformBag } from "../../transitions/params";
 import { getTransitionDef } from "../../data/video-transitions";
 import { TRANSITION_DEFAULT_UNIFORMS } from "../../transitions/uniform-defaults";
-import { rationalFromFpsInput } from "../../settings/sequence-settings-model";
+import { rationalFromFpsInput, DEFAULT_SEQUENCE_SETTINGS } from "../../settings/sequence-settings-model";
+import { validCanvasPair } from "../../settings/load-sequence-repair";
 
 const FONT_WEIGHT_SUFFIXES = [
   "regular", "bold", "light", "medium", "semibold", "demibold",
@@ -99,7 +100,14 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
   if (!rootSeq) throw new Error("No root sequence found");
 
   const { fps, fpsNum, fpsDen } = sequenceFrameRate(rootSeq);
-  const { width, height } = rootSeq.canvas ?? { width: 1080, height: 1920 };
+  // Batch 4 (D6): validate the canvas pair — a malformed pair (0×0, partial,
+  // over-bound) exports at the canonical portrait fallback, never at 0-huge
+  // dims. Loaded projects are already normalized; this is defense for
+  // snapshot builds from unnormalized in-memory states.
+  const { width, height } = validCanvasPair(rootSeq.canvas) ?? {
+    width: DEFAULT_SEQUENCE_SETTINGS.width,
+    height: DEFAULT_SEQUENCE_SETTINGS.height,
+  };
 
   // Compute frame range from mark in/out — use natural end (from clips) like the player does
   const markIn = project.ui?.markIn ?? null;

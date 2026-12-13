@@ -83,6 +83,46 @@ export interface NativeProjectIo {
  */
 export type NativeProjectJson = Record<string, unknown>;
 
+/**
+ * One Batch-4 (D6/D10) load repair, produced by the Rust decode-time
+ * normalization and carried back so the UI can surface it as a notice —
+ * repairs are observable to the user, never merely logged. Mirrors
+ * `octavius_format::LoadRepair`.
+ */
+export interface LoadRepair {
+	sequenceId: string;
+	field: string;
+	original: string;
+	repaired: string;
+	reason: string;
+}
+
+/** `octavius_project_load` / `octavius_project_hydrate` wire envelope. */
+export interface LoadedProjectEnvelope {
+	project: NativeProjectJson;
+	repairs: LoadRepair[];
+}
+
+/**
+ * Unwrap the load envelope. Tolerates a bare project object (older shell
+ * builds / test doubles) by treating it as `{ project, repairs: [] }`.
+ */
+function unwrapLoadedProject(result: unknown): LoadedProjectEnvelope | null {
+	if (result === null || result === undefined) return null;
+	const record = result as Record<string, unknown>;
+	if (
+		typeof record === "object" &&
+		record.project !== null &&
+		typeof record.project === "object"
+	) {
+		return {
+			project: record.project as NativeProjectJson,
+			repairs: Array.isArray(record.repairs) ? (record.repairs as LoadRepair[]) : [],
+		};
+	}
+	return { project: record, repairs: [] };
+}
+
 /** Picker dialog kind. `saveCopy` picks a destination without retaining it
  * as the active project's working path (NAV-01). */
 export type ProjectPickerKind = "save" | "open" | "saveCopy";
@@ -110,8 +150,9 @@ export interface NativePersistenceClient {
 	saveCopyProject(token: string): Promise<NativeProjectIo | null>;
 	/** Repeat-save to the path Rust retained; null when no file is open. */
 	saveCurrentProject(): Promise<NativeProjectIo | null>;
-	/** Load a dialog-selected file via its capability token. */
-	loadProject(token: string): Promise<Record<string, unknown> | null>;
+	/** Load a dialog-selected file via its capability token. Returns the
+	 * project plus the decode-time repair ledger (Batch 4 D6/D10). */
+	loadProject(token: string): Promise<LoadedProjectEnvelope | null>;
 	/** Reset to a fresh project in the native store; returns it for hydration. */
 	newProject(name?: string): Promise<Record<string, unknown> | null>;
 	/** Read the native project (verification / hydration source). */
@@ -122,7 +163,7 @@ export interface NativePersistenceClient {
 	 * loudly on shape mismatch — silently keeping the old store while the UI
 	 * shows another project is the defect this exists to remove.
 	 */
-	hydrateProject(project: NativeProjectJson): Promise<Record<string, unknown> | null>;
+	hydrateProject(project: NativeProjectJson): Promise<LoadedProjectEnvelope | null>;
 }
 
 /**
@@ -166,8 +207,8 @@ export function createNativePersistenceClient(
 		loadProject: (token: string) => {
 			fenceProjectSwitch();
 			return ordering(() =>
-				invoke<NativeProjectJson>("octavius_project_load", { token }),
-			);
+				invoke<unknown>("octavius_project_load", { token }),
+			).then(unwrapLoadedProject);
 		},
 
 		newProject: (name?: string) => {
@@ -182,8 +223,8 @@ export function createNativePersistenceClient(
 		hydrateProject: (project: NativeProjectJson) => {
 			fenceProjectSwitch();
 			return ordering(() =>
-				invoke<NativeProjectJson>("octavius_project_hydrate", { project }),
-			);
+				invoke<unknown>("octavius_project_hydrate", { project }),
+			).then(unwrapLoadedProject);
 		},
 	};
 }

@@ -218,7 +218,7 @@ pub(crate) fn octavius_project_load(
         .project_io_caps
         .lock()
         .consume(&token, ProjectIoOperation::Load)?;
-    let (mut project, _meta) =
+    let (mut project, meta) =
         persistence_ops::load_project_from_file(&path).map_err(|e| format!("{e:#}"))?;
     // RS-2: File Open is a load path into live state — run the full
     // publication gate so an invalid project file fails closed instead
@@ -253,7 +253,14 @@ pub(crate) fn octavius_project_load(
     // Play-critical path (no-op when already warm or CPU-forced).
     state.kick_gpu_warm();
     let store = state.store.lock();
-    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+    let project_value = serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))?;
+    drop(store);
+    // Batch 4 (D6/D10): the repair ledger rides the return envelope so the
+    // UI surfaces it as a load notice instead of hiding applied repairs.
+    Ok(serde_json::json!({
+        "project": project_value,
+        "repairs": meta.load_repairs,
+    }))
 }
 
 /// Boot hydrate: swap the managed store to a project object pushed by the UI
@@ -278,7 +285,7 @@ pub(crate) fn octavius_project_hydrate(
     state: State<'_, AppState>,
     project: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let (mut project, _meta) =
+    let (mut project, meta) =
         persistence_ops::load_project_from_value(&project).map_err(|e| format!("{e:#}"))?;
     materialize_loaded_project(&state, &mut project);
     super::media::allow_linked_video_sources(&app, &project);
@@ -302,7 +309,12 @@ pub(crate) fn octavius_project_hydrate(
     // the GPU off the Play-critical path (no-op when already warm).
     state.kick_gpu_warm();
     let store = state.store.lock();
-    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+    let project_value = serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))?;
+    drop(store);
+    Ok(serde_json::json!({
+        "project": project_value,
+        "repairs": meta.load_repairs,
+    }))
 }
 
 /// F3 step 2 legacy materialization, shared by File Open and boot hydrate:

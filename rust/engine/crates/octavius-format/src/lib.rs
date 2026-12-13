@@ -8,6 +8,9 @@
 //!   partially parsed or corrupted.
 
 pub mod atomic;
+mod load_repair;
+
+use load_repair::normalize_sequence_settings_on_load;
 pub mod autosave;
 pub mod recovery;
 
@@ -58,11 +61,31 @@ pub enum FormatError {
     #[error("Migration from schema v{from} failed: {reason}")]
     Migration { from: u32, reason: String },
 
+    /// Batch 4 (D10): a sequence's persisted fps/timebase pair cannot be
+    /// reconstructed safely (both invalid, or valid but contradictory).
+    /// The load is refused by name — never repaired by guessing.
+    #[error("Invalid sequence settings in sequence '{sequence_id}': {reason}")]
+    InvalidSequenceSettings { sequence_id: String, reason: String },
+
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
+}
+
+/// One Batch-4 (D6/D10) load repair applied by decode-time sequence
+/// normalization: the sequence, field, original persisted value, repaired
+/// value, and the policy reason. Carried to the UI so repairs are
+/// observable (a load notice), never merely logged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadRepair {
+    pub sequence_id: String,
+    pub field: String,
+    pub original: String,
+    pub repaired: String,
+    pub reason: String,
 }
 
 /// Result of loading a project file.
@@ -72,6 +95,8 @@ pub struct LoadedProject {
     pub schema_version: u32,
     pub format: Option<String>,
     pub generator: Option<String>,
+    /// Decode-time sequence-settings repairs (Batch 4; empty for valid files).
+    pub repairs: Vec<LoadRepair>,
 }
 
 #[derive(Serialize)]
@@ -179,6 +204,8 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
                 }
             }
 
+            let mut migrated_doc = migrated_doc;
+            let repairs = normalize_sequence_settings_on_load(&mut migrated_doc)?;
             let env: EnvelopeIn = serde_json::from_value(migrated_doc)
                 .map_err(|e| FormatError::Corrupt(format!("Envelope deserialization error: {e}")))?;
 
@@ -189,12 +216,14 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
                 schema_version: CURRENT_SCHEMA_VERSION,
                 format: Some(format_str.to_string()),
                 generator: env.generator,
+                repairs,
             });
         }
     }
 
     // Case 2: Legacy envelope (`schemaVersion` + `project` without `format`)
     if raw_val.get("schemaVersion").is_some() && raw_val.get("project").is_some() && raw_val.get("clips").is_none() {
+        let repairs = normalize_sequence_settings_on_load(&mut raw_val)?;
         let legacy: LegacyEnvelope = serde_json::from_value(raw_val)
             .map_err(|e| FormatError::Corrupt(format!("Legacy envelope error: {e}")))?;
         if legacy.schema_version > CURRENT_SCHEMA_VERSION {
@@ -210,11 +239,13 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
             schema_version: legacy.schema_version,
             format: Some("legacy.octavius".to_string()),
             generator: legacy.octave_version,
+            repairs,
         });
     }
 
     // Case 3: Bare Project JSON
     migrate_legacy_transition_placement(&mut raw_val);
+    let repairs = normalize_sequence_settings_on_load(&mut raw_val)?;
     let mut project: Project = serde_json::from_value(raw_val)
         .map_err(|e| FormatError::Corrupt(format!("Bare project parse failed: {e}")))?;
     normalize_duration_on_load(&mut project);
@@ -224,6 +255,7 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
         schema_version: CURRENT_SCHEMA_VERSION,
         format: None,
         generator: None,
+        repairs,
     })
 }
 
@@ -233,6 +265,7 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
 /// the ceiled content end on load. Never shrinks; empty timelines keep
 /// their stored value. Applied only at file decode, never to VCS snapshot
 /// bytes (historical snapshots stay byte-identical).
+// Sequence-settings load normalization lives in `load_repair` (Batch 4).
 fn normalize_duration_on_load(project: &mut Project) {
     let content_end = octavius_core::selectors::content_end_ms(project);
     let root_id = project.root_sequence_id.clone();
@@ -405,6 +438,220 @@ mod tests {
                 other => panic!("Expected InvalidSchemaVersion for {bad}, got {other:?}"),
             }
         }
+    }
+
+    // ── Batch 4 (D6 + D10) load policy ───────────────────────────────────
+
+    fn raw_project() -> Value {
+        let proj = create_test_project("D6D10 Test");
+        serde_json::to_value(&proj).expect("serialize fixture")
+    }
+
+    fn root_id(raw: &Value) -> String {
+        raw["rootSequenceId"].as_str().expect("root id").to_string()
+    }
+
+    fn root_seq_mut(raw: &mut Value) -> &mut serde_json::Map<String, Value> {
+        let id = root_id(raw);
+        raw["sequences"][&id].as_object_mut().expect("root sequence object")
+    }
+
+    fn decode_raw(raw: &Value) -> Result<LoadedProject, FormatError> {
+        decode(&serde_json::to_vec(raw).expect("bytes"))
+    }
+
+    #[test]
+    fn d6d10_valid_project_preserved_with_empty_ledger() {
+        let mut raw = raw_project();
+        let id = root_id(&raw);
+        {
+            let seq = root_seq_mut(&mut raw);
+            seq["canvas"] = serde_json::json!({ "width": 1920, "height": 1080 });
+            seq["fps"] = serde_json::json!(24000.0 / 1001.0);
+            seq["timebase"] = serde_json::json!({ "num": 24000, "den": 1001 });
+        }
+        let loaded = decode_raw(&raw).expect("valid project must load");
+        assert!(loaded.repairs.is_empty(), "valid project needs no repairs: {:?}", loaded.repairs);
+        let seq = &loaded.project.sequences[&id];
+        assert_eq!((seq.canvas.width, seq.canvas.height), (1920, 1080));
+        assert_eq!(seq.timebase, Some(octavius_core::model::SequenceTimebase { num: 24000, den: 1001 }));
+    }
+
+    #[test]
+    fn d10_fps_valid_timebase_invalid_derives_timebase() {
+        let mut raw = raw_project();
+        let id = root_id(&raw);
+        {
+            let seq = root_seq_mut(&mut raw);
+            seq["fps"] = serde_json::json!(30000.0 / 1001.0);
+            seq["timebase"] = serde_json::json!({ "num": 30000, "den": 0 });
+        }
+        let loaded = decode_raw(&raw).expect("derivable project must load");
+        let seq = &loaded.project.sequences[&id];
+        assert_eq!(seq.timebase, Some(octavius_core::model::SequenceTimebase { num: 30000, den: 1001 }));
+        assert_eq!(loaded.repairs.len(), 1);
+        assert_eq!(loaded.repairs[0].field, "timebase");
+        assert_eq!(loaded.repairs[0].repaired, "30000/1001");
+        assert_eq!(loaded.repairs[0].sequence_id, id);
+    }
+
+    #[test]
+    fn d10_timebase_valid_fps_invalid_derives_fps() {
+        // fps = 0
+        let mut raw = raw_project();
+        let id = root_id(&raw);
+        {
+            let seq = root_seq_mut(&mut raw);
+            seq["fps"] = serde_json::json!(0);
+            seq["timebase"] = serde_json::json!({ "num": 24000, "den": 1001 });
+        }
+        let loaded = decode_raw(&raw).expect("derivable project must load");
+        assert_eq!(loaded.project.sequences[&id].fps, 24000.0 / 1001.0);
+        assert!(loaded.repairs.iter().any(|r| r.field == "fps" && r.original == "0"));
+
+        // fps key entirely missing
+        let mut raw = raw_project();
+        let id2 = root_id(&raw);
+        {
+            let seq = root_seq_mut(&mut raw);
+            seq.remove("fps");
+            seq["timebase"] = serde_json::json!({ "num": 30, "den": 1 });
+        }
+        let loaded = decode_raw(&raw).expect("missing fps must derive from timebase");
+        assert_eq!(loaded.project.sequences[&id2].fps, 30.0);
+    }
+
+    #[test]
+    fn d10_both_invalid_and_contradictory_reject_by_name() {
+        // Both invalid (fps 0 + den 0)
+        let mut raw = raw_project();
+        let id = root_id(&raw);
+        {
+            let seq = root_seq_mut(&mut raw);
+            seq["fps"] = serde_json::json!(0);
+            seq["timebase"] = serde_json::json!({ "num": 30, "den": 0 });
+        }
+        match decode_raw(&raw) {
+            Err(FormatError::InvalidSequenceSettings { sequence_id, reason }) => {
+                assert_eq!(sequence_id, id);
+                assert!(reason.contains("both fps"), "{reason}");
+                assert!(reason.contains("no silent default"), "{reason}");
+            }
+            other => panic!("expected InvalidSequenceSettings, got {other:?}"),
+        }
+
+        // Both missing
+        let mut raw = raw_project();
+        {
+            let seq = root_seq_mut(&mut raw);
+            seq.remove("fps");
+            seq.remove("timebase");
+        }
+        assert!(matches!(
+            decode_raw(&raw),
+            Err(FormatError::InvalidSequenceSettings { .. })
+        ));
+
+        // Valid but contradictory: fps 30 vs timebase 24/1
+        let mut raw = raw_project();
+        {
+            let seq = root_seq_mut(&mut raw);
+            seq["fps"] = serde_json::json!(30);
+            seq["timebase"] = serde_json::json!({ "num": 24, "den": 1 });
+        }
+        match decode_raw(&raw) {
+            Err(FormatError::InvalidSequenceSettings { reason, .. }) => {
+                assert!(reason.contains("contradicts"), "{reason}");
+                assert!(reason.contains("refusing to guess"), "{reason}");
+            }
+            other => panic!("expected contradiction rejection, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn d6_canvas_pair_fallback_and_preservation() {
+        // Missing canvas → canonical portrait pair
+        let mut raw = raw_project();
+        let id = root_id(&raw);
+        root_seq_mut(&mut raw).remove("canvas");
+        let loaded = decode_raw(&raw).expect("missing canvas must repair");
+        let seq = &loaded.project.sequences[&id];
+        assert_eq!((seq.canvas.width, seq.canvas.height), (1080, 1920));
+        assert!(loaded.repairs.iter().any(|r| r.field == "canvas" && r.original == "missing"));
+
+        // Partial / zero / over-bound sides → whole-pair fallback
+        for canvas in [
+            serde_json::json!({ "width": 1920 }),
+            serde_json::json!({ "width": 0, "height": 1080 }),
+            serde_json::json!({ "width": 20000, "height": 100 }),
+            serde_json::json!({ "width": 16384, "height": 16384 }),
+            serde_json::json!({ "width": 1920.5, "height": 1080 }),
+        ] {
+            let mut raw = raw_project();
+            let id = root_id(&raw);
+            root_seq_mut(&mut raw)["canvas"] = canvas.clone();
+            let loaded = decode_raw(&raw).expect("invalid canvas must repair");
+            let seq = &loaded.project.sequences[&id];
+            assert_eq!((seq.canvas.width, seq.canvas.height), (1080, 1920), "canvas {canvas}");
+        }
+    }
+
+    #[test]
+    fn d10_noncanonical_timebase_canonicalizes_and_par_repairs() {
+        let mut raw = raw_project();
+        let id = root_id(&raw);
+        {
+            let seq = root_seq_mut(&mut raw);
+            seq["fps"] = serde_json::json!(24);
+            seq["timebase"] = serde_json::json!({ "num": 48, "den": 2 });
+            seq["pixelAspect"] = serde_json::json!({ "num": 8, "den": 0 });
+        }
+        let loaded = decode_raw(&raw).expect("canonicalizable project must load");
+        let seq = &loaded.project.sequences[&id];
+        assert_eq!(seq.timebase, Some(octavius_core::model::SequenceTimebase { num: 24, den: 1 }));
+        assert_eq!(
+            seq.pixel_aspect,
+            Some(octavius_core::model::PixelAspect { num: 1, den: 1 })
+        );
+        assert!(loaded.repairs.iter().any(|r| r.field == "timebase" && r.repaired == "24/1"));
+        assert!(loaded.repairs.iter().any(|r| r.field == "pixelAspect" && r.repaired == "1:1"));
+    }
+
+    #[test]
+    fn d10_malformed_json_and_envelope_paths() {
+        // Syntactically malformed JSON is Corrupt, never a partial load.
+        match decode(b"{not json") {
+            Err(FormatError::Corrupt(_)) => {}
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+
+        // Legacy envelope: canvas repair applies inside the envelope too.
+        let mut raw = raw_project();
+        let id = root_id(&raw);
+        root_seq_mut(&mut raw).remove("canvas");
+        let legacy = serde_json::json!({ "schemaVersion": 1, "project": raw });
+        let loaded = decode(&serde_json::to_vec(&legacy).expect("bytes")).expect("legacy envelope loads");
+        assert_eq!(
+            (loaded.project.sequences[&id].canvas.width, loaded.project.sequences[&id].canvas.height),
+            (1080, 1920)
+        );
+
+        // Versioned envelope: contradictory pair rejects by name.
+        let mut raw = raw_project();
+        {
+            let seq = root_seq_mut(&mut raw);
+            seq["fps"] = serde_json::json!(30);
+            seq["timebase"] = serde_json::json!({ "num": 24, "den": 1 });
+        }
+        let enveloped = serde_json::json!({
+            "format": FORMAT_PROJECT,
+            "schema_version": CURRENT_SCHEMA_VERSION,
+            "project": raw,
+        });
+        assert!(matches!(
+            decode(&serde_json::to_vec(&enveloped).expect("bytes")),
+            Err(FormatError::InvalidSequenceSettings { .. })
+        ));
     }
 }
 

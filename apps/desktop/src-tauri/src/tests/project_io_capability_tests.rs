@@ -170,6 +170,9 @@ fn rs2_load_accepts_valid_legacy_project() {
     let loaded = octavius_project_load(app.handle().clone(), app.state::<AppState>(), token)
         .expect("valid legacy project must load");
     assert!(loaded.is_object());
+    // Batch 4: load returns the { project, repairs } envelope.
+    assert_eq!(loaded["project"]["id"], valid.id);
+    assert!(loaded["repairs"].as_array().is_some_and(|r| r.is_empty()));
     assert_eq!(state.store.lock().project.id, valid.id, "store holds the loaded project");
     let _ = fs::remove_dir_all(&root);
 }

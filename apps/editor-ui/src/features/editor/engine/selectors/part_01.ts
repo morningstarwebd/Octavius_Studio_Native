@@ -1,6 +1,13 @@
 // Part 1 of the split module (mechanical; logic unchanged).
 import type { Project, Clip, Track, Sequence, KeyframeTrack, TimelineMarker, Transition } from "../engine-core";
 import { getTrackGroup } from "../engine-core";
+import {
+  validCanvasPair,
+  validFps,
+  validTimebase,
+  deriveTimebaseFromFps,
+} from "../../settings/load-sequence-repair";
+import { DEFAULT_SEQUENCE_SETTINGS } from "../../settings/sequence-settings-model";
 
 
 // Safe array getter
@@ -414,36 +421,38 @@ export function selectDuration(p: Project): number {
 
 export function selectFps(p: Project): number {
   const seq = getRootSequence(p);
-  return seq?.fps ?? 30;
+  // Batch 4 (D6): one validity table — a valid fps wins; an invalid/missing
+  // fps derives from a valid timebase; 30 remains only the no-sequence
+  // last resort (load normalization rejects persisted both-invalid pairs,
+  // so that state is unreachable for loaded projects).
+  const fps = validFps(seq?.fps);
+  if (fps !== null) return fps;
+  const tb = validTimebase(seq?.timebase);
+  if (tb) return tb.value;
+  return 30;
 }
 
 export function selectCanvasSize(p: Project): { width: number; height: number } {
   const seq = getRootSequence(p);
-  const canvas = seq?.canvas;
-  // Canonical default is the product's portrait 1080x1920. A portrait project
-  // must never silently become landscape when a field is missing or malformed.
-  if (
-    !Number.isFinite(canvas?.width) ||
-    !Number.isFinite(canvas?.height) ||
-    (canvas?.width ?? 0) <= 0 ||
-    (canvas?.height ?? 0) <= 0
-  ) {
-    return { width: 1080, height: 1920 };
+  // Canonical fallback is the product's portrait 1080x1920, applied to the
+  // canvas PAIR as a whole (Batch 4 D6): any missing/invalid part replaces
+  // both sides — a portrait project never silently becomes landscape, and
+  // a valid landscape pair is preserved verbatim.
+  const pair = validCanvasPair(seq?.canvas);
+  if (!pair) {
+    return { width: DEFAULT_SEQUENCE_SETTINGS.width, height: DEFAULT_SEQUENCE_SETTINGS.height };
   }
-  return { width: canvas!.width, height: canvas!.height };
+  return pair;
 }
 
 /** Exact rational timebase; legacy projects derive it from the numeric fps. */
 export function selectTimebase(p: Project): { num: number; den: number } {
   const seq = getRootSequence(p);
-  const tb = seq?.timebase;
-  if (tb && Number.isInteger(tb.num) && Number.isInteger(tb.den) && tb.num > 0 && tb.den > 0) {
-    return { num: tb.num, den: tb.den };
-  }
-  const fps = seq?.fps ?? 30;
-  if (!Number.isFinite(fps) || fps <= 0) return { num: 30, den: 1 };
-  const rounded = Math.round(fps * 1000);
-  return { num: rounded, den: 1000 };
+  const tb = validTimebase(seq?.timebase);
+  if (tb) return tb.canonical;
+  const fps = validFps(seq?.fps);
+  if (fps !== null) return deriveTimebaseFromFps(fps);
+  return { num: 30, den: 1 };
 }
 
 /** Pixel aspect ratio; square pixels when a legacy project has no value. */

@@ -131,8 +131,29 @@ test("hydrateProject pushes the TS project object under a gate-visible literal",
 	const project = { clips: {}, tracks: {}, name: "boot" };
 	const client = createNativePersistenceClient(recordingInvoke(calls, project));
 
-	assert.deepEqual(await client.hydrateProject(project), project);
+	assert.deepEqual(await client.hydrateProject(project), { project, repairs: [] });
 	assert.deepEqual(calls, [{ command: "octavius_project_hydrate", args: { project } }]);
+});
+
+test("D6/D10: load/hydrate unwrap the repair envelope the shell returns", async () => {
+	// Batch 4: octavius_project_load/hydrate return { project, repairs } so
+	// decode-time repairs surface as a user notice. The client unwraps the
+	// envelope; a bare project object (older shell/test double) is tolerated
+	// as { project, repairs: [] }.
+	const envelope = {
+		project: { clips: {}, name: "opened" },
+		repairs: [
+			{ sequenceId: "s1", field: "canvas", original: "missing", repaired: "1080×1920", reason: "fallback" },
+		],
+	};
+	const client = createNativePersistenceClient(recordingInvoke([], envelope));
+	assert.deepEqual(await client.loadProject("opaque-token"), envelope);
+
+	const legacy = createNativePersistenceClient(recordingInvoke([], { clips: {} }));
+	assert.deepEqual(await legacy.loadProject("opaque-token"), {
+		project: { clips: {} },
+		repairs: [],
+	});
 });
 
 test("hydrateProject rejections propagate (never swallowed)", async () => {

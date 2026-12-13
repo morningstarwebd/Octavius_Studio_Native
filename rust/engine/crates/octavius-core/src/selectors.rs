@@ -208,32 +208,69 @@ pub fn select_audible_volume_targets(project: &Project) -> Vec<String> {
     out
 }
 
-/// TS `selectFps` — root sequence fps.
+/// Canonical canvas fallback (Batch 4 D6): portrait 1080×1920, applied to
+/// the pair as a whole whenever the persisted canvas is missing/invalid.
+pub const FALLBACK_CANVAS: (u32, u32) = (1080, 1920);
+
+fn valid_fps_value(fps: f64) -> bool {
+    fps.is_finite() && fps > 0.0 && fps <= crate::settings_validation::MAX_FPS
+}
+
+fn valid_canvas_pair(w: u32, h: u32) -> bool {
+    w > 0
+        && h > 0
+        && w <= crate::settings_validation::MAX_CANVAS_SIDE
+        && h <= crate::settings_validation::MAX_CANVAS_SIDE
+        && u64::from(w) * u64::from(h) <= crate::settings_validation::MAX_CANVAS_PIXELS
+}
+
+/// TS `selectFps` — root sequence fps. Batch 4 (D6): one validity table —
+/// a valid fps wins; an invalid/missing fps derives from a valid timebase;
+/// 30 remains only the no-sequence last resort (load normalization rejects
+/// persisted both-invalid pairs at decode, so that state is unreachable
+/// for loaded projects).
 pub fn select_fps(project: &Project) -> f64 {
-    project
-        .sequences
-        .get(&project.root_sequence_id)
-        .map(|s| s.fps)
-        .unwrap_or(30.0)
+    let Some(seq) = project.sequences.get(&project.root_sequence_id) else {
+        return 30.0;
+    };
+    if valid_fps_value(seq.fps) {
+        return seq.fps;
+    }
+    if let Some(tb) = seq.timebase {
+        if tb.num > 0 && tb.den > 0 {
+            let value = tb.num as f64 / tb.den as f64;
+            if valid_fps_value(value) {
+                return value;
+            }
+        }
+    }
+    30.0
 }
 
 /// The root sequence's EXACT rate — the rational timebase is the preview
 /// pipeline's authoritative frame clock.
 ///
 /// Derivation order: the sequence's persisted `timebase` (the only exact
-/// record), then the preset derivation from the persisted `fps` float, then
-/// a normalized rational approximation, and only as a last resort FPS_24
-/// (never silently inventing a different rate than 24/1 — the model's own
-/// default).
+/// record), then the normalized rational approximation from the persisted
+/// `fps` float, and only as a last resort FPS_30 — the one canonical
+/// no-sequence rate shared with TS `selectTimebase` (Batch 4 D6 unified
+/// the old FPS_24 last resort, which disagreed with every other reader).
 pub fn select_frame_rate(project: &Project) -> crate::time::FrameRate {
     let Some(seq) = project.sequences.get(&project.root_sequence_id) else {
-        return crate::time::FrameRate::FPS_24;
+        return crate::time::FrameRate::FPS_30;
     };
     // Persisted timebase (or the preset derivation from the persisted float)
     // wins. Only if that fails — e.g. an exotic rate the presets do not name —
-    // approximate rationally from the float itself. Never invent 24.
-    seq.timebase()
-        .unwrap_or_else(|_| crate::time::FrameRate::from_f64(seq.fps))
+    // approximate rationally from the float itself. `FrameRate::from_f64`
+    // falls back to FPS_24 for non-finite input, so gate on validity first
+    // and use the canonical FPS_30 last resort instead.
+    seq.timebase().unwrap_or_else(|_| {
+        if valid_fps_value(seq.fps) {
+            crate::time::FrameRate::from_f64(seq.fps)
+        } else {
+            crate::time::FrameRate::FPS_30
+        }
+    })
 }
 
 /// Root sequence canvas size.
@@ -241,14 +278,19 @@ pub fn select_frame_rate(project: &Project) -> crate::time::FrameRate {
 /// Mirrors [`select_fps`]: the root sequence is the program monitor's frame of
 /// reference, so callers that need "the canvas" (preview sizing, fallback
 /// element geometry) must not reach into `sequences` directly and pick a
-/// different one. `(0, 0)` means "no canvas known" — the same convention
-/// `render_monitor` uses to mean "derive from the sequence".
+/// different one. Batch 4 (D6): the fallback is the canonical portrait
+/// [`FALLBACK_CANVAS`] applied to the PAIR as a whole — any missing/invalid
+/// part (zero, over-bound side/area, or no root sequence) replaces both
+/// sides; a valid landscape pair is preserved verbatim. (The pre-Batch-4
+/// `(0, 0)` "unknown" sentinel disagreed with TS/playback and is retired;
+/// no production caller consumed it as a sentinel.)
 pub fn select_canvas(project: &Project) -> (u32, u32) {
-    project
-        .sequences
-        .get(&project.root_sequence_id)
-        .map(|s| (s.canvas.width, s.canvas.height))
-        .unwrap_or((0, 0))
+    match project.sequences.get(&project.root_sequence_id) {
+        Some(seq) if valid_canvas_pair(seq.canvas.width, seq.canvas.height) => {
+            (seq.canvas.width, seq.canvas.height)
+        }
+        _ => FALLBACK_CANVAS,
+    }
 }
 
 #[cfg(test)]
@@ -268,9 +310,43 @@ mod tests {
             "default project must have a canvas, got {w}x{h}"
         );
 
-        // An unknown root id degrades to "no canvas known", not a panic.
+        // An unknown root id degrades to the canonical portrait fallback
+        // (Batch 4 D6), not a panic and not (0, 0).
         project.root_sequence_id = "missing".into();
-        assert_eq!((0, 0), select_canvas(&project));
+        assert_eq!((1080, 1920), select_canvas(&project));
+    }
+
+    #[test]
+    fn select_canvas_fallback_pair_and_valid_landscape_d6() {
+        let mut project = create_empty_project("P");
+        let root = project.root_sequence_id.clone();
+        // Valid landscape preserved verbatim.
+        let seq = project.sequences.get_mut(&root).unwrap();
+        seq.canvas.width = 1920;
+        seq.canvas.height = 1080;
+        assert_eq!((1920, 1080), select_canvas(&project));
+        // One invalid side replaces the whole pair.
+        project.sequences.get_mut(&root).unwrap().canvas.height = 0;
+        assert_eq!((1080, 1920), select_canvas(&project));
+        // Over-bound area also replaces the pair.
+        let seq = project.sequences.get_mut(&root).unwrap();
+        seq.canvas.width = 16_384;
+        seq.canvas.height = 16_384;
+        assert_eq!((1080, 1920), select_canvas(&project));
+    }
+
+    #[test]
+    fn select_fps_derives_from_timebase_when_fps_invalid_d6() {
+        let mut project = create_empty_project("P");
+        let root = project.root_sequence_id.clone();
+        let seq = project.sequences.get_mut(&root).unwrap();
+        seq.fps = 0.0;
+        seq.timebase = Some(crate::model::SequenceTimebase { num: 24, den: 1 });
+        assert_eq!(select_fps(&project), 24.0);
+        assert_eq!(
+            select_frame_rate(&project),
+            crate::time::FrameRate::FPS_24
+        );
     }
 
     fn clip(id: &str, from: f64, to: f64) -> Clip {

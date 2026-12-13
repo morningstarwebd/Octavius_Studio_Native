@@ -22,9 +22,12 @@ use octavius_core::model::{
 pub const DEFAULT_DURATION_MS: f64 = 10_000.0;
 /// `selectFps` / `LiveEvaluationInput.fps` fallback.
 pub const DEFAULT_FPS: f64 = 30.0;
-/// `LiveEvaluationInput` canvas fallbacks.
-pub const DEFAULT_CANVAS_W: u32 = 1920;
-pub const DEFAULT_CANVAS_H: u32 = 1080;
+/// `LiveEvaluationInput` canvas fallbacks. Batch 4 (D6): the canonical
+/// portrait 1080×1920 shared with TS `selectCanvasSize` and core
+/// `select_canvas` — the old 1920×1080 playback-only fallback silently
+/// flipped portrait projects to landscape whenever the canvas was absent.
+pub const DEFAULT_CANVAS_W: u32 = 1080;
+pub const DEFAULT_CANVAS_H: u32 = 1920;
 /// `filter-active-clips.ts`: `BOUNDARY_EPSILON_MS = 0.5`.
 pub const BOUNDARY_EPSILON_MS: f64 = 0.5;
 /// Program-monitor raster size (16:9; cheap enough to re-render per
@@ -38,19 +41,40 @@ pub fn root_sequence(project: &Project) -> Option<&Sequence> {
     project.sequences.get(&project.root_sequence_id)
 }
 
-/// `selectFps`: `seq?.fps ?? 30`.
+/// `selectFps`: valid root fps, else derived from a valid timebase, else
+/// the 30.0 last resort (Batch 4 D6 — same table as core `select_fps`).
 pub fn scene_fps(project: &Project) -> f64 {
-    let fps = root_sequence(project).map(|s| s.fps).unwrap_or(DEFAULT_FPS);
-    if fps > 0.0 {
-        fps
-    } else {
-        DEFAULT_FPS
+    let Some(seq) = root_sequence(project) else {
+        return DEFAULT_FPS;
+    };
+    if seq.fps.is_finite() && seq.fps > 0.0 && seq.fps <= 1000.0 {
+        return seq.fps;
     }
+    if let Some(tb) = seq.timebase {
+        if tb.num > 0 && tb.den > 0 {
+            let value = tb.num as f64 / tb.den as f64;
+            if value.is_finite() && value > 0.0 && value <= 1000.0 {
+                return value;
+            }
+        }
+    }
+    DEFAULT_FPS
 }
 
 pub fn scene_canvas(project: &Project) -> (u32, u32) {
     match root_sequence(project) {
-        Some(s) if s.canvas.width > 0 && s.canvas.height > 0 => (s.canvas.width, s.canvas.height),
+        // Batch 4 (D6): validate the pair against the P0 bounds; any
+        // invalid part falls back to the canonical portrait pair.
+        Some(s)
+            if s.canvas.width > 0
+                && s.canvas.height > 0
+                && s.canvas.width <= octavius_core::settings_validation::MAX_CANVAS_SIDE
+                && s.canvas.height <= octavius_core::settings_validation::MAX_CANVAS_SIDE
+                && u64::from(s.canvas.width) * u64::from(s.canvas.height)
+                    <= octavius_core::settings_validation::MAX_CANVAS_PIXELS =>
+        {
+            (s.canvas.width, s.canvas.height)
+        }
         _ => (DEFAULT_CANVAS_W, DEFAULT_CANVAS_H),
     }
 }
