@@ -1,0 +1,34 @@
+{
+  "preset_id": "KP-023",
+  "name": "Underline",
+  "timeline": [
+    {
+      "event": "caption_enter",
+      "target": "caption_container",
+      "trigger": "sentence_start",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Template's own: Marker sweep",
+        "scope": "all_captions",
+        "observed_dom": "width: 35.4848% animated sweep behind line"
+      }
+    },
+    {
+      "event": "active_word_transition",
+      "target": "word",
+      "trigger": "word_activation",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Same as other words"
+      }
+    }
+  ]
+}
