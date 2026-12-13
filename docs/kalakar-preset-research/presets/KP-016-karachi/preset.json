@@ -1,0 +1,193 @@
+{
+  "id": "KP-016",
+  "name": "Karachi",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-karachi",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "editorial",
+      "wide-tracking",
+      "metallic-red",
+      "3d-depth"
+    ],
+    "description": "Wide-tracked uppercase white AcreRegular paired with large crimson-red metallic gradient Bitter Extra Bold display tier."
+  },
+  "typography": {
+    "font_family": "AcreRegular",
+    "font_face": "Regular",
+    "font_weight": 400,
+    "font_size": 18,
+    "font_size_unit": "px (UI base; 54px computed)",
+    "letter_spacing": 10,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 30,
+      "x": 3,
+      "y": 4,
+      "blur": 23
+    },
+    "secondary_font_family": "Bitter",
+    "secondary_font_face": "Extra Bold",
+    "secondary_font_size": 54,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": "#000000",
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {
+      "target": "secondary",
+      "angle_deg": 180,
+      "stops": [
+        {
+          "color": "#E70022",
+          "position": "0% / 30.7% / 70.6% / 100%"
+        },
+        {
+          "color": "#E78794",
+          "position": "55%"
+        }
+      ]
+    },
+    "glow": {
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 50,
+      "spread": 25,
+      "intensity": 2
+    },
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Rise and grow",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "Template's own: Fade out",
+      "scope": "all_captions"
+    },
+    "hold": {
+      "type": "Template's own: Tracking ramp",
+      "scope": "all_captions"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "AcreRegular (Regular, 18px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "Bitter (Extra Bold, 54px)"
+    },
+    {
+      "name": "Letter Spacing",
+      "type": "number",
+      "value": 10
+    },
+    {
+      "name": "Primary Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 30,
+      "x": 3,
+      "y": 4,
+      "blur": 23
+    },
+    {
+      "name": "Primary Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 50,
+      "spread": 25,
+      "intensity": 2
+    },
+    {
+      "name": "Secondary 3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 35,
+      "depth_percent": 45,
+      "angle_deg": 45
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Primary AcreRegular with wide tracking + Secondary Bitter Extra Bold with 5-stop crimson gradient",
+    "observations": [
+      "Emphasis accordion not present in Text dialog."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Emphasis accordion not present in Text dialog."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
