@@ -1,0 +1,138 @@
+{
+  "id": "KP-023",
+  "name": "Underline",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-underline",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "highlighter-sweep",
+      "clip-path",
+      "pink"
+    ],
+    "description": "Clean semi-bold white Inter captions with an animated jagged-edge hot-pink (#FF1493) highlighter sweep moving behind the spoken words."
+  },
+  "typography": {
+    "font_family": "Inter",
+    "font_face": "Semi Bold",
+    "font_weight": 600,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": "#FF1493",
+    "active_word": "#FFFFFF",
+    "inactive_word": null,
+    "highlight": "#FF1493",
+    "background": "#FF1493",
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {
+      "width": 48,
+      "height": 24
+    },
+    "border_radius_px": 24,
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Marker sweep",
+      "scope": "all_captions",
+      "observed_dom": "width: 35.4848% animated sweep behind line"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Semi Bold, 24px)"
+    },
+    {
+      "name": "Background",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FF1493",
+      "opacity_percent": 100,
+      "border_radius": 24,
+      "width": 48,
+      "height": 24
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Animated <span aria-hidden='true'> with background-color: rgb(255,20,147), clip-path: polygon(...), transform: skewX(-3deg)",
+    "observations": [
+      "No Emphasis accordion in Text dialog."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "No Emphasis accordion in Text dialog."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
