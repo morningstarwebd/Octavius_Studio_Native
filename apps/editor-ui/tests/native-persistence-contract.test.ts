@@ -80,6 +80,18 @@ test("saveProject and loadProject send opaque tokens, never paths", async () => 
 	]);
 });
 
+test("NAV-01: saveCopyProject issues the copy literal and begin uses the saveCopy operation", async () => {
+	const calls: Call[] = [];
+	const client = createNativePersistenceClient(recordingInvoke(calls, { path: "/v/copy", bytes: 7 }));
+
+	assert.deepEqual(await client.beginProjectIo("saveCopy"), { path: "/v/copy", bytes: 7 });
+	assert.deepEqual(await client.saveCopyProject("copy-token"), { path: "/v/copy", bytes: 7 });
+	assert.deepEqual(calls, [
+		{ command: "octavius_project_io_begin", args: { operation: "saveCopy" } },
+		{ command: "octavius_project_save_copy", args: { token: "copy-token" } },
+	]);
+});
+
 test("saveCurrentProject/newProject/getProject issue their literals", async () => {
 	const calls: Call[] = [];
 	const client = createNativePersistenceClient(recordingInvoke(calls, {}));

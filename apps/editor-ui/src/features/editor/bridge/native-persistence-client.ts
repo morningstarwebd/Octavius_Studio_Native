@@ -83,8 +83,9 @@ export interface NativeProjectIo {
  */
 export type NativeProjectJson = Record<string, unknown>;
 
-/** Picker dialog kind. */
-export type ProjectPickerKind = "save" | "open";
+/** Picker dialog kind. `saveCopy` picks a destination without retaining it
+ * as the active project's working path (NAV-01). */
+export type ProjectPickerKind = "save" | "open" | "saveCopy";
 
 /** Opaque dialog capability. `display` is a UI label, never a path. */
 export interface ProjectIoBegin {
@@ -104,6 +105,9 @@ export interface NativePersistenceClient {
 	beginProjectIo(kind: ProjectPickerKind): Promise<ProjectIoBegin | null>;
 	/** Persist the NATIVE store using a dialog-issued capability token. */
 	saveProject(token: string): Promise<NativeProjectIo | null>;
+	/** NAV-01: persist a copy to the dialog path WITHOUT retaining it as the
+	 * current project path. Later ordinary saves still target the original. */
+	saveCopyProject(token: string): Promise<NativeProjectIo | null>;
 	/** Repeat-save to the path Rust retained; null when no file is open. */
 	saveCurrentProject(): Promise<NativeProjectIo | null>;
 	/** Load a dialog-selected file via its capability token. */
@@ -152,6 +156,9 @@ export function createNativePersistenceClient(
 
 		saveProject: (token: string) =>
 			ordering(() => invoke<NativeProjectIo>("octavius_project_save", { token })),
+
+		saveCopyProject: (token: string) =>
+			ordering(() => invoke<NativeProjectIo>("octavius_project_save_copy", { token })),
 
 		saveCurrentProject: () =>
 			ordering(() => invoke<NativeProjectIo | null>("octavius_project_save_current")),

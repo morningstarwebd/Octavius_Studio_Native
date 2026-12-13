@@ -133,9 +133,9 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
         return;
       case "file.saveCopy": {
         try {
-          const begun = await nativePersistenceClient.beginProjectIo("save");
+          const begun = await nativePersistenceClient.beginProjectIo("saveCopy");
           if (!begun) return;
-          const saved = await nativePersistenceClient.saveProject(begun.token);
+          const saved = await nativePersistenceClient.saveCopyProject(begun.token);
           showEditorNotice(saved ? `Copy saved (${saved.bytes} bytes).` : "Save is unavailable outside the desktop app.");
         } catch (error) {
           showEditorNotice(`Save a Copy failed: ${error instanceof Error ? error.message : error}`);

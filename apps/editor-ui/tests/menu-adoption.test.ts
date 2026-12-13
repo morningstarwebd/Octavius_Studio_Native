@@ -315,6 +315,14 @@ test("D3 routing: adopted Sequence Settings and Preferences reach canonical dial
   assert.match(menuBar, /onPreferences: openPreferences/);
 });
 
+test("NAV-01 routing: Save a Copy uses the copy operation, Save As keeps the save operation", () => {
+  const hookSrc = read("menu-adoption/useMenuAdoptions.tsx");
+  assert.match(hookSrc, /case "file\.saveCopy":[\s\S]*?beginProjectIo\("saveCopy"\)/);
+  assert.match(hookSrc, /case "file\.saveCopy":[\s\S]*?saveCopyProject\(begun\.token\)/);
+  const navbar = read("navbar.tsx");
+  assert.match(navbar, /handleSaveAs[\s\S]*?beginProjectIo\("save"\)[\s\S]*?saveProject\(begun\.token\)/);
+});
+
 test("D3 routing: merged File menu has exactly one Project Settings entry (canonical)", async () => {
   const { getMenuItems } = await import("../src/features/editor/menu-bar");
   const merged = mergeAdoptedMenus(getMenuItems(), buildAdoptionSections(ctx()), (item) => ({ ...item, onClick: () => {} }));

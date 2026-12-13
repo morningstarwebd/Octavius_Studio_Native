@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use tauri::Manager as _;
 
 use crate::commands::project::{
-    octavius_project_load, octavius_project_save, octavius_project_save_current,
+    octavius_project_load, octavius_project_save, octavius_project_save_copy,
+    octavius_project_save_current,
 };
 use crate::state::{ProjectIoCapabilities, ProjectIoOperation};
 use crate::AppState;
@@ -209,6 +210,140 @@ fn project_name_survives_save_as_load_rename_and_repeat_save() {
     octavius_project_load(app.handle().clone(), app.state::<AppState>(), load_token)
         .expect("reopen renamed project");
     assert_eq!(state.store.lock().project.name, "Second Cut");
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn read_project_identity(path: &PathBuf) -> (String, String) {
+    let value: serde_json::Value =
+        serde_json::from_slice(&fs::read(path).expect("project file must exist"))
+            .expect("project file must be bare project JSON");
+    (
+        value["id"].as_str().expect("id").to_string(),
+        value["name"].as_str().expect("name").to_string(),
+    )
+}
+
+fn rename_store_project(app: &AppState, name: &str) {
+    let mut project = app.store.lock().project.clone();
+    project.name = name.into();
+    app.store.lock().replace_project(project);
+}
+
+/// NAV-01 critical scenario: open A → Save a Copy as B → edit A → ordinary
+/// Save still targets A; B stays an independent snapshot of the copy-time
+/// contents. Identity (project id) is intentionally preserved — assets key
+/// off it; independence is the working path, not a minted id.
+#[test]
+fn save_copy_keeps_working_path_and_later_save_targets_original_nav01() {
+    let root = tmp_root("save-copy-scenario");
+    let app = AppState::new();
+    let path_a = root.join("project-a.octavius");
+    let path_b = root.join("project-b.octavius");
+
+    rename_store_project(&app, "Project A");
+    let project_id = app.store.lock().project.id.clone();
+
+    // Save As A: A becomes the working path.
+    let token_a = issue(&app, path_a.clone(), ProjectIoOperation::Save);
+    tauri::async_runtime::block_on(octavius_project_save(state_from(&app), token_a))
+        .expect("Save As A");
+    assert_eq!(*app.current_project_path.lock(), Some(path_a.clone()));
+
+    // Simulate unsaved-edit recovery state, then edit and Save a Copy to B.
+    *app.recovery_first_dirty.lock() = Some(std::time::Instant::now());
+    rename_store_project(&app, "Project A edited");
+    let token_copy = issue(&app, path_b.clone(), ProjectIoOperation::SaveCopy);
+    let copied = tauri::async_runtime::block_on(octavius_project_save_copy(
+        state_from(&app),
+        token_copy,
+    ))
+    .expect("Save a Copy must write B");
+    assert_eq!(copied.path, path_b.to_string_lossy());
+    assert_eq!(
+        *app.current_project_path.lock(),
+        Some(path_a.clone()),
+        "copy must not repoint the working path"
+    );
+    assert!(
+        app.recovery_first_dirty.lock().is_some(),
+        "copy must not clear the original's recovery-dirty marker"
+    );
+
+    // Continue editing A; ordinary Save must update A only.
+    rename_store_project(&app, "Project A final");
+    tauri::async_runtime::block_on(octavius_project_save_current(state_from(&app)))
+        .expect("ordinary save")
+        .expect("current path present");
+
+    assert_eq!(
+        read_project_identity(&path_a),
+        (project_id.clone(), "Project A final".into())
+    );
+    assert_eq!(
+        read_project_identity(&path_b),
+        (project_id, "Project A edited".into()),
+        "B remains the independent copy-time snapshot"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn save_copy_wrong_operation_and_bogus_tokens_fail_closed_nav01() {
+    let root = tmp_root("save-copy-wrong-op");
+    let app = AppState::new();
+    let path_a = root.join("project-a.octavius");
+    let path_b = root.join("project-b.octavius");
+    *app.current_project_path.lock() = Some(path_a.clone());
+
+    let copy_token = issue(&app, path_b.clone(), ProjectIoOperation::SaveCopy);
+    let err = tauri::async_runtime::block_on(octavius_project_save(
+        state_from(&app),
+        copy_token,
+    ))
+    .unwrap_err();
+    assert!(err.contains("presented for save"), "{err}");
+    assert!(!path_b.exists());
+
+    let save_token = issue(&app, path_b.clone(), ProjectIoOperation::Save);
+    let err = tauri::async_runtime::block_on(octavius_project_save_copy(
+        state_from(&app),
+        save_token,
+    ))
+    .unwrap_err();
+    assert!(err.contains("presented for saveCopy"), "{err}");
+    assert!(!path_b.exists());
+
+    let err = tauri::async_runtime::block_on(octavius_project_save_copy(
+        state_from(&app),
+        "bogus-token".into(),
+    ))
+    .unwrap_err();
+    assert!(err.contains("invalid or already-used"), "{err}");
+    assert_eq!(*app.current_project_path.lock(), Some(path_a));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn save_copy_overwrites_existing_destination_nav01() {
+    let root = tmp_root("save-copy-overwrite");
+    let app = AppState::new();
+    let path_b = root.join("existing.octavius");
+    fs::write(&path_b, b"stale junk").expect("seed destination");
+    rename_store_project(&app, "Copy Contents");
+
+    let token = issue(&app, path_b.clone(), ProjectIoOperation::SaveCopy);
+    tauri::async_runtime::block_on(octavius_project_save_copy(state_from(&app), token))
+        .expect("copy over existing destination");
+    let (_, name) = read_project_identity(&path_b);
+    assert_eq!(name, "Copy Contents");
+    assert!(
+        app.current_project_path.lock().is_none(),
+        "copy onto a fresh app must not invent a working path"
+    );
+    assert_eq!(
+        ProjectIoOperation::from_command("saveCopy"),
+        Ok(ProjectIoOperation::SaveCopy)
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
