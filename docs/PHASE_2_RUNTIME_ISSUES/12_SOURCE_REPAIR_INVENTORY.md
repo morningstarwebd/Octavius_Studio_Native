@@ -29,7 +29,7 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
 | TRK-DETECT | A | Audio-only track-height fallback mismatch in hit-testing | SOURCE-LEVEL COMPLETE (`7a8899829`, Batch 2), desktop pending |
 | TRK-PAIR | A | `pairedTrackId` dangles after track removal | SOURCE-LEVEL COMPLETE (`7a8899829`, Batch 2), desktop pending |
 | COLOR-DUP | A | Duplicate Color Workspace card (user-reported) | INVESTIGATED — BLOCKED on desktop evidence |
-| D9-PAR | C | Pixel aspect write-only downstream | ROOT CAUSE CONFIRMED (Decision A approved) |
+| D9-PAR | C | Pixel aspect write-only downstream | SOURCE-LEVEL COMPLETE (`0956c859e`), desktop pending |
 | D6-DEFLT | C | Canvas/fps/duration default pluralism | ROOT CAUSE CONFIRMED |
 | D10-LOAD | B/C | Malformed sequence settings accepted at load | ROOT CAUSE CONFIRMED |
 | D4-VCS | B | VCS sequence ownership gaps (canvas/background/PAR, atomic rate) | ROOT CAUSE CONFIRMED (D4-lite done) |
@@ -107,6 +107,40 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
   export geometry at PAR 2:1 vs 1:1, VCS adapter PAR round-trip (with D4).
 - Risk: medium — touches preview raster path shared with square projects;
   square-path regression tests must stay byte-identical.
+- Implemented in `0956c859e` (36 files, +442/−12) per Decision A:
+  VCS SequenceAdapter now owns `pixel_aspect.{num,den}` (schema rows,
+  payload read/write with the D4-lite no-invent rule, `ZERO_PIXEL_ASPECT`
+  fatal validation mirroring timebase); TS preview threads the real PAR
+  through the single `squarePixels` funnel (geometry math was already
+  PAR-aware) including `displayModeZoom`; export snapshot carries
+  `pixelAspect` (TS type+writer canonicalized, Rust protocol
+  `PixelAspect` additive-optional field — absent = square, no version
+  bump per the snapshot compat rule — desktop/audio builders set it);
+  connector XMEML declares anamorphic/PAR; muxer signals SAR
+  (`setsar`) via the single `push_video_args` funnel, wired in both
+  runtime pipelines **only for storage-faithful exports** (output dims ==
+  snapshot dims) — resampled exports already map storage anisotropically
+  onto the chosen display dims, so their pixels correctly stay
+  square-signalled. Tests: preview-geometry PAR cases, snapshot carry,
+  connector XMEML PAR/square, protocol canonicalization + legacy
+  deserialization, VCS round-trip/legacy-untouched/zero-validation,
+  muxer real-encode SAR probe (8:9 signalled, square cleared). Suites:
+  TS 63/63 + connector 5/5, protocol 57/57, VCS adapter/schema suites,
+  muxer SAR test, core 309/309 (Batch 2), typechecks clean (editor-ui +
+  connector via editor-ui tsc), `cargo check` clean for ner-runtime/
+  ner-snapshot/ner-evaluation/ner-preflight/ner-audio/octavius-playback/
+  octavius-tauri-shell libs+tests.
+- Remaining limitations (honest): (1) the native HWND presenter path
+  (when the swapchain is live instead of the WebGPU canvas) has no
+  PAR-aware letterbox source-side — its geometry is computed in Rust
+  elsewhere and was not found to funnel through TS `preview-geometry`;
+  desktop qualification must confirm which presenter is live for a
+  non-square sequence. (2) Picture-sequence image2 exports and the
+  native elementary-stream-copy mux path do not signal SAR (no container
+  SAR to write / stream-copy cannot insert filters). (3) Stage box
+  remains storage-sized, so >1 PAR preview letterboxes inside it
+  (geometrically correct, cosmetic chrome) — display-sized stage layout
+  is a desktop-phase polish decision.
 
 ### D6-DEFLT — Default pluralism for missing sequence settings
 
