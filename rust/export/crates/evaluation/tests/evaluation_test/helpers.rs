@@ -16,7 +16,7 @@ pub fn make_effect(id: &str, kind: &str, params: Vec<(&str, f64)>) -> Effect {
 }
 
 pub fn make_transition(easing: &str) -> Transition {
-    make_transition_kind("cross-dissolve", easing)
+    make_transition_kind("ocx-cross-dissolve", easing)
 }
 
 pub fn make_transition_kind(kind: &str, easing: &str) -> Transition {
