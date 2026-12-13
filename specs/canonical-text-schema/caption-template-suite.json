@@ -7,8 +7,8 @@
   "templateCount": 30,
   "templates": [
     {
-      "templateId": "kalakar-glow",
-      "name": "Kalakar Glow",
+      "templateId": "ocx-cap-imperial-lime",
+      "name": "Imperial Lime",
       "category": "neon",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -105,7 +105,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "kalakar-glow",
+        "appliedTemplateId": "ocx-cap-imperial-lime",
         "words": [
           {
             "word": "Your",
@@ -915,8 +915,8 @@
       ]
     },
     {
-      "templateId": "kalakar",
-      "name": "Kalakar",
+      "templateId": "ocx-cap-regal-lime",
+      "name": "Regal Lime",
       "category": "neon",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -1013,7 +1013,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "kalakar",
+        "appliedTemplateId": "ocx-cap-regal-lime",
         "words": [
           {
             "word": "Your",
@@ -1823,8 +1823,8 @@
       ]
     },
     {
-      "templateId": "deep-glow",
-      "name": "Deep Glow",
+      "templateId": "ocx-cap-amethyst-pulse",
+      "name": "Amethyst Pulse",
       "category": "neon",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -1917,7 +1917,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "deep-glow",
+        "appliedTemplateId": "ocx-cap-amethyst-pulse",
         "words": [
           {
             "word": "Your",
@@ -2695,8 +2695,8 @@
       ]
     },
     {
-      "templateId": "kalakar-word",
-      "name": "Kalakar Word",
+      "templateId": "ocx-cap-sovereign-focus",
+      "name": "Sovereign Focus",
       "category": "neon",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -2785,7 +2785,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "kalakar-word",
+        "appliedTemplateId": "ocx-cap-sovereign-focus",
         "words": [
           {
             "word": "Your",
@@ -3523,8 +3523,8 @@
       ]
     },
     {
-      "templateId": "kalakar-shadow",
-      "name": "Kalakar Shadow",
+      "templateId": "ocx-cap-golden-scepter",
+      "name": "Golden Scepter",
       "category": "bold",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -3621,7 +3621,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "kalakar-shadow",
+        "appliedTemplateId": "ocx-cap-golden-scepter",
         "words": [
           {
             "word": "Your",
@@ -4359,8 +4359,8 @@
       ]
     },
     {
-      "templateId": "hormozi-style",
-      "name": "Hormozi Style",
+      "templateId": "ocx-cap-chartreuse-monarch",
+      "name": "Chartreuse Monarch",
       "category": "bold",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -4460,7 +4460,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "hormozi-style",
+        "appliedTemplateId": "ocx-cap-chartreuse-monarch",
         "words": [
           {
             "word": "Your",
@@ -5230,8 +5230,8 @@
       ]
     },
     {
-      "templateId": "double-trouble",
-      "name": "Double Trouble",
+      "templateId": "ocx-cap-twin-crown",
+      "name": "Twin Crown",
       "category": "bold",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -5316,7 +5316,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "double-trouble",
+        "appliedTemplateId": "ocx-cap-twin-crown",
         "words": [
           {
             "word": "Your",
@@ -6022,8 +6022,8 @@
       ]
     },
     {
-      "templateId": "devin-jatho",
-      "name": "Devin Jatho",
+      "templateId": "ocx-cap-violet-emperor",
+      "name": "Violet Emperor",
       "category": "bold",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -6116,7 +6116,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "devin-jatho",
+        "appliedTemplateId": "ocx-cap-violet-emperor",
         "words": [
           {
             "word": "Your",
@@ -6822,8 +6822,8 @@
       ]
     },
     {
-      "templateId": "black-punch",
-      "name": "Black Punch",
+      "templateId": "ocx-cap-obsidian-punch",
+      "name": "Obsidian Punch",
       "category": "bold",
       "details": {
         "fontFamily": "Luckiest Guy",
@@ -6923,7 +6923,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "black-punch",
+        "appliedTemplateId": "ocx-cap-obsidian-punch",
         "words": [
           {
             "word": "Your",
@@ -7693,8 +7693,8 @@
       ]
     },
     {
-      "templateId": "tabahi",
-      "name": "Tabahi",
+      "templateId": "ocx-cap-royal-impact",
+      "name": "Royal Impact",
       "category": "bold",
       "details": {
         "fontFamily": "Luckiest Guy",
@@ -7794,7 +7794,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "tabahi",
+        "appliedTemplateId": "ocx-cap-royal-impact",
         "words": [
           {
             "word": "Your",
@@ -8564,8 +8564,8 @@
       ]
     },
     {
-      "templateId": "seedha-saadha",
-      "name": "Seedha Saadha",
+      "templateId": "ocx-cap-majestic-pop",
+      "name": "Majestic Pop",
       "category": "bold",
       "details": {
         "fontFamily": "Luckiest Guy",
@@ -8665,7 +8665,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "seedha-saadha",
+        "appliedTemplateId": "ocx-cap-majestic-pop",
         "words": [
           {
             "word": "Your",
@@ -9435,8 +9435,8 @@
       ]
     },
     {
-      "templateId": "ziada",
-      "name": "Ziada",
+      "templateId": "ocx-cap-tiered-crown",
+      "name": "Tiered Crown",
       "category": "bold",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -9521,7 +9521,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "ziada",
+        "appliedTemplateId": "ocx-cap-tiered-crown",
         "words": [
           {
             "word": "Your",
@@ -10227,8 +10227,8 @@
       ]
     },
     {
-      "templateId": "mota",
-      "name": "Mota",
+      "templateId": "ocx-cap-emerald-regal",
+      "name": "Emerald Regal",
       "category": "bold",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -10313,7 +10313,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "mota",
+        "appliedTemplateId": "ocx-cap-emerald-regal",
         "words": [
           {
             "word": "Your",
@@ -11019,8 +11019,8 @@
       ]
     },
     {
-      "templateId": "ali-abdaal",
-      "name": "Ali Abdaal",
+      "templateId": "ocx-cap-ivory-scholar",
+      "name": "Ivory Scholar",
       "category": "minimal",
       "details": {
         "fontFamily": "Poppins",
@@ -11105,7 +11105,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "ali-abdaal",
+        "appliedTemplateId": "ocx-cap-ivory-scholar",
         "words": [
           {
             "word": "Your",
@@ -11811,8 +11811,8 @@
       ]
     },
     {
-      "templateId": "clean-motion",
-      "name": "Clean Motion",
+      "templateId": "ocx-cap-alabaster-fade",
+      "name": "Alabaster Fade",
       "category": "minimal",
       "details": {
         "fontFamily": "Inter",
@@ -11896,7 +11896,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "clean-motion",
+        "appliedTemplateId": "ocx-cap-alabaster-fade",
         "words": [
           {
             "word": "Your",
@@ -12602,8 +12602,8 @@
       ]
     },
     {
-      "templateId": "clean-glow-style",
-      "name": "Clean Glow Style",
+      "templateId": "ocx-cap-pearl-glow",
+      "name": "Pearl Glow",
       "category": "minimal",
       "details": {
         "fontFamily": "Inter",
@@ -12696,7 +12696,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "clean-glow-style",
+        "appliedTemplateId": "ocx-cap-pearl-glow",
         "words": [
           {
             "word": "Your",
@@ -13474,8 +13474,8 @@
       ]
     },
     {
-      "templateId": "kalakar-clean",
-      "name": "Kalakar Clean",
+      "templateId": "ocx-cap-ivory-serene",
+      "name": "Ivory Serene",
       "category": "minimal",
       "details": {
         "fontFamily": "Inter",
@@ -13568,7 +13568,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "kalakar-clean",
+        "appliedTemplateId": "ocx-cap-ivory-serene",
         "words": [
           {
             "word": "Your",
@@ -14274,8 +14274,8 @@
       ]
     },
     {
-      "templateId": "search-bar",
-      "name": "Search Bar",
+      "templateId": "ocx-cap-regent-rise",
+      "name": "Regent Rise",
       "category": "minimal",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -14360,7 +14360,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "search-bar",
+        "appliedTemplateId": "ocx-cap-regent-rise",
         "words": [
           {
             "word": "Your",
@@ -15066,7 +15066,7 @@
       ]
     },
     {
-      "templateId": "dull",
+      "templateId": "ocx-cap-velvet-script",
       "name": "Dull",
       "category": "minimal",
       "details": {
@@ -15167,7 +15167,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "dull",
+        "appliedTemplateId": "ocx-cap-velvet-script",
         "words": [
           {
             "word": "Your",
@@ -15937,8 +15937,8 @@
       ]
     },
     {
-      "templateId": "bubble-style",
-      "name": "Bubble Style",
+      "templateId": "ocx-cap-jade-bubble",
+      "name": "Jade Bubble",
       "category": "viral",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -16024,7 +16024,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "bubble-style",
+        "appliedTemplateId": "ocx-cap-jade-bubble",
         "words": [
           {
             "word": "Your",
@@ -16730,8 +16730,8 @@
       ]
     },
     {
-      "templateId": "editing-skool",
-      "name": "Editing Skool",
+      "templateId": "ocx-cap-crown-punch",
+      "name": "Crown Punch",
       "category": "viral",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -16818,7 +16818,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "editing-skool",
+        "appliedTemplateId": "ocx-cap-crown-punch",
         "words": [
           {
             "word": "Your",
@@ -17524,8 +17524,8 @@
       ]
     },
     {
-      "templateId": "mr-beast-style-1",
-      "name": "Mr Beast Style 1",
+      "templateId": "ocx-cap-grand-impact",
+      "name": "Grand Impact",
       "category": "viral",
       "details": {
         "fontFamily": "Luckiest Guy",
@@ -17625,7 +17625,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "mr-beast-style-1",
+        "appliedTemplateId": "ocx-cap-grand-impact",
         "words": [
           {
             "word": "Your",
@@ -18395,8 +18395,8 @@
       ]
     },
     {
-      "templateId": "mr-beast-style-2",
-      "name": "Mr Beast Style 2",
+      "templateId": "ocx-cap-golden-thunder",
+      "name": "Golden Thunder",
       "category": "viral",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -18496,7 +18496,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "mr-beast-style-2",
+        "appliedTemplateId": "ocx-cap-golden-thunder",
         "words": [
           {
             "word": "Your",
@@ -19266,8 +19266,8 @@
       ]
     },
     {
-      "templateId": "highlighted-word",
-      "name": "Highlighted Word",
+      "templateId": "ocx-cap-amber-regal",
+      "name": "Amber Regal",
       "category": "viral",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -19352,7 +19352,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "highlighted-word",
+        "appliedTemplateId": "ocx-cap-amber-regal",
         "words": [
           {
             "word": "Your",
@@ -20058,8 +20058,8 @@
       ]
     },
     {
-      "templateId": "top-up",
-      "name": "Top Up",
+      "templateId": "ocx-cap-topaz-highlight",
+      "name": "Topaz Highlight",
       "category": "viral",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -20144,7 +20144,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "top-up",
+        "appliedTemplateId": "ocx-cap-topaz-highlight",
         "words": [
           {
             "word": "Your",
@@ -20850,8 +20850,8 @@
       ]
     },
     {
-      "templateId": "zero-gravity",
-      "name": "Zero Gravity",
+      "templateId": "ocx-cap-ethereal-levitation",
+      "name": "Ethereal Levitation",
       "category": "viral",
       "details": {
         "fontFamily": "Bebas Neue",
@@ -20936,7 +20936,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "zero-gravity",
+        "appliedTemplateId": "ocx-cap-ethereal-levitation",
         "words": [
           {
             "word": "Your",
@@ -21642,8 +21642,8 @@
       ]
     },
     {
-      "templateId": "delhi",
-      "name": "Delhi",
+      "templateId": "ocx-cap-silver-cinema",
+      "name": "Silver Cinéma",
       "category": "cinematic",
       "details": {
         "fontFamily": "Inter",
@@ -21737,7 +21737,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "delhi",
+        "appliedTemplateId": "ocx-cap-silver-cinema",
         "words": [
           {
             "word": "Your",
@@ -22515,8 +22515,8 @@
       ]
     },
     {
-      "templateId": "iman-gadzhi",
-      "name": "Iman Gadzhi",
+      "templateId": "ocx-cap-sovereign-statement",
+      "name": "Sovereign Statement",
       "category": "creator",
       "details": {
         "fontFamily": "Poppins",
@@ -22600,7 +22600,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "iman-gadzhi",
+        "appliedTemplateId": "ocx-cap-sovereign-statement",
         "words": [
           {
             "word": "Your",
@@ -23306,8 +23306,8 @@
       ]
     },
     {
-      "templateId": "pixelated-word",
-      "name": "Pixelated Word",
+      "templateId": "ocx-cap-digital-duchess",
+      "name": "Digital Duchess",
       "category": "retro",
       "details": {
         "fontFamily": "VT323",
@@ -23391,7 +23391,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "pixelated-word",
+        "appliedTemplateId": "ocx-cap-digital-duchess",
         "words": [
           {
             "word": "Your",
@@ -24097,8 +24097,8 @@
       ]
     },
     {
-      "templateId": "liquid-glass",
-      "name": "Liquid Glass",
+      "templateId": "ocx-cap-venetian-glass",
+      "name": "Venetian Glass",
       "category": "glass",
       "details": {
         "fontFamily": "Poppins",
@@ -24182,7 +24182,7 @@
         "wordRotations": {},
         "wordScales": {},
         "wordOpacities": {},
-        "appliedTemplateId": "liquid-glass",
+        "appliedTemplateId": "ocx-cap-venetian-glass",
         "words": [
           {
             "word": "Your",
