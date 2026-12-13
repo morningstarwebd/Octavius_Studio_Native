@@ -86,7 +86,7 @@ function seedClip(label: string, from = 1000, to = 3000) {
   engineStore.dispatch(
     applyEffect(
       clipId,
-      "lumetri-color",
+      "ocx-color-grade",
       {
         basicCorrection: {
           whiteBalance: { temperature: 0, tint: 7 },
