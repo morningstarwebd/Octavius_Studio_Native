@@ -1,15 +1,15 @@
 {
   "effects": [
-    { "kind": "lumetri-color", "old": "Lumetri Color", "new": "Color Grading" },
+    { "kind": "ocx-color-grade", "old": "Lumetri Color", "new": "Color Grading" },
     { "kind": "ultra-key", "old": "Ultra Key", "new": "Chroma Key" },
     { "kind": "color-key", "old": "Color Key", "new": "Simple Color Key" },
     { "kind": "cineon-converter", "old": "Cineon Converter", "new": "Log Density Conversion" },
     { "kind": "guitar-suite", "old": "GuitarSuite", "new": "Guitar Processing" }
   ],
   "categoryLabels": [
-    { "id": "film-impact-essential", "old": "Film Impact Essential FX", "new": "Essentials" },
-    { "id": "film-impact-lights", "old": "Film Impact Lights & Blurs FX", "new": "Light & Focus" },
-    { "id": "film-impact-motion", "old": "Film Impact Motion FX", "new": "Motion" },
-    { "id": "film-impact-tools", "old": "Film Impact Tools FX", "new": "Utilities" }
+    { "id": "regal-essentials", "old": "Film Impact Essential FX", "new": "Essentials" },
+    { "id": "luminous", "old": "Film Impact Lights & Blurs FX", "new": "Light & Focus" },
+    { "id": "kinetic", "old": "Film Impact Motion FX", "new": "Motion" },
+    { "id": "atelier-tools", "old": "Film Impact Tools FX", "new": "Utilities" }
   ]
 }
