@@ -91,7 +91,7 @@ export const ME_GRADING: Capability[] = [
 		category: "grading",
 		label: "Apply grading",
 		description: "Apply Lumetri color grading to a clip.",
-		engineApi: "applyEffect('lumetri-color')",
+		engineApi: "applyEffect('ocx-color-grade')",
 		resolver: "clip",
 		destructive: false,
 		approval: false,
