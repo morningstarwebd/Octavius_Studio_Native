@@ -28,7 +28,7 @@ pub(crate) fn apply_transition_pixel(
 
     match kind {
         // â”€â”€ Dissolve family (CPU fallback â€” same as transition_opacity) â”€â”€
-        "cross-dissolve" | "fade" => {
+        "ocx-cross-dissolve" | "fade" => {
             // The GPU mixes in LINEAR light: the render target is
             // `Rgba8UnormSrgb`, so the sampled texels are linear and the
             // write re-encodes. The retired CPU arm lerped the sRGB BYTES,
@@ -39,11 +39,11 @@ pub(crate) fn apply_transition_pixel(
             // space the GPU uses.
             mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, p, a_a)
         }
-        "additive-dissolve" => {
+        "ocx-additive-dissolve" => {
             // THE DONOR'S LAW (donor `transitions/legacy.rs:107-112`):
             //
             // ```text
-            // "additive_dissolve" => {
+            // "ocx-tr-additive-dissolve" => {
             //     let (ka, kb) = ((2.0 * (1.0 - p)).min(1.0), (2.0 * p).min(1.0));
             //     out.px = (x * ka + y * kb).min(1.0);
             // }
@@ -82,23 +82,23 @@ pub(crate) fn apply_transition_pixel(
         // These are DONOR-FAITHFUL: the donor's `dissolve.rs` maths is used
         // as-is, including its burn order, luma threshold, hold window and
         // non-additive brightness comparison.
-        "burn-alpha" | "dip-to-color" | "luma-fade" | "non-additive-dissolve" => {
+        "ocx-burn-alpha" | "ocx-dip-to-color" | "ocx-luma-fade" | "ocx-non-additive-dissolve" => {
             use vendor::transitions::dissolve as donor;
             use vendor::transitions::Tx;
             let tx = Tx::new(kind, p, params, w, h);
             let a = vendor::transitions::decode(a_r, a_g, a_b, a_a);
             let b = vendor::transitions::decode(b_r, b_g, b_b, b_a);
             let c = match kind {
-                "burn-alpha" => donor::burn_alpha(&tx, a, b, x as f32 + 0.5, y as f32 + 0.5),
-                "dip-to-color" => donor::dip_to_color(&tx, a, b),
-                "luma-fade" => donor::luma_fade(&tx, a, b),
+                "ocx-burn-alpha" => donor::burn_alpha(&tx, a, b, x as f32 + 0.5, y as f32 + 0.5),
+                "ocx-dip-to-color" => donor::dip_to_color(&tx, a, b),
+                "ocx-luma-fade" => donor::luma_fade(&tx, a, b),
                 _ => donor::non_additive_dissolve(&tx, a, b),
             };
             vendor::transitions::encode(c)
         }
         // â”€â”€ Push: B pushes A out â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         // direction: 0=left, 1=right, 2=up, 3=down (default 0=left)
-        "push" => {
+        "ocx-push" => {
             let direction = params.get("direction").copied().unwrap_or(0.0) as i32;
             let (boundary, _uv_a, _uv_b) = match direction {
                 0 => {
@@ -208,7 +208,7 @@ pub(crate) fn apply_transition_pixel(
             }
         }
         // â”€â”€ Iris box: rectangular reveal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        "iris-box" | "rectangle" => {
+        "ocx-iris-box" | "rectangle" => {
             let half = p * 0.5;
             if (uv_x - 0.5).abs() < half && (uv_y - 0.5).abs() < half {
                 (b_r, b_g, b_b, b_a)
@@ -217,7 +217,7 @@ pub(crate) fn apply_transition_pixel(
             }
         }
         // â”€â”€ Iris diamond: diamond-shaped reveal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        "iris-diamond" => {
+        "ocx-iris-diamond" => {
             let dx = (uv_x - 0.5).abs();
             let dy = (uv_y - 0.5).abs();
             let dist = dx + dy;
@@ -229,7 +229,7 @@ pub(crate) fn apply_transition_pixel(
             }
         }
         // â”€â”€ Iris cross: cross-shaped reveal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        "iris-cross" => {
+        "ocx-iris-cross" => {
             let dx = (uv_x - 0.5).abs();
             let dy = (uv_y - 0.5).abs();
             let arm_width = p * 0.3;
@@ -281,7 +281,7 @@ pub(crate) fn apply_transition_pixel(
             }
         }
         // â”€â”€ Page peel: simplified peel effect â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        "page-peel" | "page-turn" => {
+        "ocx-page-peel" | "ocx-page-turn" => {
             // The VERTICAL FOLD model, ported from the native WGSL, so the CPU
             // and the GPU draw the same transition.
             //
@@ -290,7 +290,7 @@ pub(crate) fn apply_transition_pixel(
             // `x = 1 - progress` — two different transitions under one kind.
             let fold_pos = 1.0 - p;
             let dist_to_fold = uv_x - fold_pos;
-            if kind == "page-peel" {
+            if kind == "ocx-page-peel" {
                 // PAGE PEEL: the outgoing side folds away with a shadow.
                 if dist_to_fold > 0.0 {
                     let shadow = ((dist_to_fold - 0.0) / 0.15).clamp(0.0, 1.0);
@@ -330,7 +330,7 @@ pub(crate) fn apply_transition_pixel(
             }
         }
         // â”€â”€ Dip to black: both clips fade through black â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        "dip-to-black" => {
+        "ocx-dip-to-black" => {
             let black_phase = if p < 0.5 {
                 1.0 - p * 2.0
             } else {
@@ -351,7 +351,7 @@ pub(crate) fn apply_transition_pixel(
             }
         }
         // â”€â”€ Dip to white: both clips fade through white â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        "dip-to-white" => {
+        "ocx-dip-to-white" => {
             // The dip COLOUR, not a hard-coded white. The canonical colour
             // convention is 0..1 channels (`dipColorR/G/B`), the same one the
             // GLSL and the WGSL use.
@@ -394,7 +394,7 @@ pub(crate) fn apply_transition_pixel(
 
         // â”€â”€ CHECKERBOARD: fs_checkerboard (shaders.rs:114) â”€â”€
         // ── CHECKERBOARD: fs_checkerboard (shaders.rs:114) ──
-        "checkerboard" => {
+        "ocx-checkerboard" => {
             let count_w = params
                 .get("u_width")
                 .or_else(|| params.get("width"))
@@ -416,7 +416,7 @@ pub(crate) fn apply_transition_pixel(
             mix_srgb(a_r, a_g, a_b, b_r, b_g, b_b, edge, a_a)
         }
         // ── RANDOM_BLOCKS: fs_random_blocks (shaders.rs:128) ──
-        "random-blocks" => {
+        "ocx-random-blocks" => {
             // The panel's control is `blockSize` (px); `width` / `height` are
             // the retired spellings, kept as aliases. The GPU's
             // `fs_random_blocks` uses the same 30 px default.
@@ -442,7 +442,7 @@ pub(crate) fn apply_transition_pixel(
             mix_srgb(a_r, a_g, a_b, b_r, b_g, b_b, edge, a_a)
         }
         // ── RANDOM_WIPE: fs_random_wipe (shaders.rs:157) ──
-        "random-wipe" => {
+        "ocx-random-wipe" => {
             let n = random_wipe_hash((uv_x * w as f32).floor() as i32);
             let local_p = ((p - n * 0.5) / (1.0 - n * 0.5)).clamp(0.0, 1.0);
             // step(uv.y, localP): 1 when localP >= uv.y
@@ -454,7 +454,7 @@ pub(crate) fn apply_transition_pixel(
         // ── BARN_DOORS: MASK_WIPE v2 (shaders.rs:644) — linear-space blend ──
 
         // ── INSET: MASK_WIPE v5 (shaders.rs:682) ──
-        "inset" => {
+        "ocx-inset" => {
             let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 0.15 * 0.08;
             let scale = 1.0 - p;
             let d_x = (uv_x - 0.5).abs();
@@ -477,7 +477,7 @@ pub(crate) fn apply_transition_pixel(
             mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, edge, a_a)
         }
         // â”€â”€ PINWHEEL: MASK_WIPE v7 (shaders.rs:700) â”€â”€
-        "pinwheel" => {
+        "ocx-pinwheel" => {
             let blades = params.get("blades").copied().unwrap_or(4.0).max(1.0) as f32;
             let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 0.15 * 0.15;
             let aspect = (w as f32 / h as f32).max(0.0001);
@@ -499,7 +499,7 @@ pub(crate) fn apply_transition_pixel(
             mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, edge, a_a)
         }
         // â”€â”€ RADIAL_WIPE: MASK_WIPE v4 (shaders.rs:670) â”€â”€
-        "radial-wipe" => {
+        "ocx-radial-wipe" => {
             let angle_deg = params
                 .get("angle")
                 .or_else(|| params.get("startAngle"))
@@ -525,7 +525,7 @@ pub(crate) fn apply_transition_pixel(
             mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, edge, a_a)
         }
         // â”€â”€ SPIRAL_BOXES: MASK_WIPE v10 (shaders.rs:726) â”€â”€
-        "spiral-boxes" => {
+        "ocx-spiral-boxes" => {
             let aspect = (w as f32 / h as f32).max(0.0001);
             let cx = (uv_x - 0.5) * aspect;
             let cy = uv_y - 0.5;
@@ -538,7 +538,7 @@ pub(crate) fn apply_transition_pixel(
             mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, edge, a_a)
         }
         // â”€â”€ WEDGE_WIPE: MASK_WIPE v12 (shaders.rs:744) â”€â”€
-        "wedge-wipe" => {
+        "ocx-wedge-wipe" => {
             let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 0.15 * 0.2;
             let aspect = (w as f32 / h as f32).max(0.0001);
             let cx = (uv_x - 0.5) * aspect;
@@ -559,7 +559,7 @@ pub(crate) fn apply_transition_pixel(
         // â”€â”€ ZIG_ZAG_BLOCKS: MASK_WIPE v13 (shaders.rs:754) â”€â”€
 
         // â”€â”€ CENTER_SPLIT: MASK_WIPE v14 (shaders.rs:769) â”€â”€
-        "center-split" => {
+        "ocx-center-split" => {
             // The panel's control is `splitDirection` (a SELECT), and the
             // encoder turns it into the OPTION INDEX: 0 = horizontal,
             // 1 = vertical. `splitDir` / `orientation` are the retired
@@ -611,7 +611,7 @@ pub(crate) fn apply_transition_pixel(
         // â”€â”€ FILM_DISSOLVE: fs_film_dissolve (shaders.rs:2303) â”€â”€
         // Optical-printer curve. Inputs: sRGB texels â†’ lin_to_srgb3 = decode
         // (no-op on decoded values) â†’ fl_lin Î³2.2 â†’ curve â†’ fl_unlin Î³0.4545.
-        "film-dissolve" => {
+        "ocx-film-dissolve" => {
             // The panel's control is `u_exposure`; `exposure` is the
             // retired spelling, kept as an alias.
             let exposure = params
@@ -860,7 +860,7 @@ pub(crate) fn sample_buf_clamped(src: &[u8], w: usize, h: usize, sx: f64, sy: f6
 /// Band-slide samples A at per-band shifted UVs; whip/cross-zoom blur along
 /// multi-tap kernels.
 pub(crate) fn is_frame_level_transition(kind: &str) -> bool {
-    matches!(kind, "whip" | "cross-zoom" | "band-slide")
+    matches!(kind, "ocx-whip" | "ocx-cross-zoom" | "ocx-band-slide")
         // The ported DONOR transitions are IMAGE-LEVEL: they resample A and
         // B away from the current pixel (a mosaic samples at a block
         // centre, a wipe samples along a field, a card flip samples a
@@ -953,7 +953,7 @@ pub(crate) fn apply_transition_frame(
 
     match kind {
         // â”€â”€ WHIP: fs_whip (shaders.rs:3171) â€” directional motion-blur slide â”€â”€
-        "whip" => {
+        "ocx-whip" => {
             let dir = params.get("direction").copied().unwrap_or(1.0) as f32;
             // The panel's control is `blur` (the donor's parameter name);
             // `blurAmount` is the retired spelling, kept as an alias.
@@ -1028,7 +1028,7 @@ pub(crate) fn apply_transition_frame(
         }
 
         // â”€â”€ CROSS_ZOOM: fs_cross_zoom (shaders.rs:3200) â€” zoom + radial blur â”€â”€
-        "cross-zoom" => {
+        "ocx-cross-zoom" => {
             let zoom = params.get("zoomAmount").copied().unwrap_or(200.0) as f32 / 100.0;
             let sin_p = (p * std::f32::consts::PI).sin();
             let scale_a = 1.0 + p * (zoom - 1.0);
@@ -1152,7 +1152,7 @@ pub(crate) fn apply_transition_frame(
         }
 
         // â”€â”€ BAND_SLIDE: fs_transform_core v==3 (shaders.rs:1923) â€” strip slide â”€â”€
-        "band-slide" => {
+        "ocx-band-slide" => {
             let direction = params.get("direction").copied().unwrap_or(0.0) as f32;
             let bands = params.get("bands").copied().unwrap_or(4.0).max(1.0) as f32;
             for y in 0..h {
