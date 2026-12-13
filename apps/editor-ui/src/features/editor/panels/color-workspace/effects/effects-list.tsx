@@ -44,7 +44,7 @@ export function EffectsList() {
     if (!activeClip) return;
     const commands = [];
     for (const eff of appliedEffects) {
-      if (eff.kind === "lumetri-color" || eff.kind === "cc-lumetri") {
+      if (eff.kind === "ocx-color-grade" || eff.kind === "cc-lumetri") {
         commands.push(
           updateEffectParams(
             activeClip.id,
