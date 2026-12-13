@@ -31,10 +31,10 @@ static CTL_FI_ALPHA_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_ALPHA_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-alpha-fx",
-    kind: "fi-alpha-fx",
-    name: "FI: Alpha FX",
-    category: "film-impact-essential",
+    id: "ocx-fx-alpha-regal",
+    kind: "ocx-fx-alpha-regal",
+    name: "Alpha Regal",
+    category: "regal-essentials",
     description: "Film Impact alpha transparency effect with custom falloff curves.",
     disabled_category: true,
     controls: CTL_FI_ALPHA_FX,
@@ -67,10 +67,10 @@ static CTL_FI_BLUR_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_BLUR_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-blur-fx",
-    kind: "fi-blur-fx",
-    name: "FI: Blur FX",
-    category: "film-impact-essential",
+    id: "ocx-fx-velvet-blur",
+    kind: "ocx-fx-velvet-blur",
+    name: "Velvet Blur",
+    category: "regal-essentials",
     description: "Film Impact smooth blur with GPU-accelerated quality.",
     disabled_category: true,
     controls: CTL_FI_BLUR_FX,
@@ -139,10 +139,10 @@ static CTL_FI_VIGNETTE_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_VIGNETTE_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-vignette-fx",
-    kind: "fi-vignette-fx",
-    name: "FI: Vignette FX",
-    category: "film-impact-essential",
+    id: "ocx-fx-noir-vignette",
+    kind: "ocx-fx-noir-vignette",
+    name: "Noir Vignette",
+    category: "regal-essentials",
     description: "Adds a cinematic vignette (dark or light) around the clip edges.",
     disabled_category: true,
     controls: CTL_FI_VIGNETTE_FX,
@@ -187,10 +187,10 @@ static CTL_FI_MOSAIC_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_MOSAIC_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-mosaic-fx",
-    kind: "fi-mosaic-fx",
-    name: "FI: Mosaic FX",
-    category: "film-impact-essential",
+    id: "ocx-fx-marble-mosaic",
+    kind: "ocx-fx-marble-mosaic",
+    name: "Marble Mosaic",
+    category: "regal-essentials",
     description: "Pixelation / mosaic censoring or stylistic effect.",
     disabled_category: true,
     controls: CTL_FI_MOSAIC_FX,
@@ -223,10 +223,10 @@ static CTL_FI_ROUNDED_CROP_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_ROUNDED_CROP_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-rounded-crop-fx",
-    kind: "fi-rounded-crop-fx",
-    name: "FI: Rounded Crop FX",
-    category: "film-impact-essential",
+    id: "ocx-fx-arched-crop",
+    kind: "ocx-fx-arched-crop",
+    name: "Arched Crop",
+    category: "regal-essentials",
     description: "Crops the clip with rounded corners, useful for social media framing.",
     disabled_category: true,
     controls: CTL_FI_ROUNDED_CROP_FX,
@@ -271,10 +271,10 @@ static CTL_FI_STROKE_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_STROKE_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-stroke-fx",
-    kind: "fi-stroke-fx",
-    name: "FI: Stroke FX",
-    category: "film-impact-essential",
+    id: "ocx-fx-gilded-stroke",
+    kind: "ocx-fx-gilded-stroke",
+    name: "Gilded Stroke",
+    category: "regal-essentials",
     description: "Adds a coloured stroke/outline around the clip boundary.",
     disabled_category: true,
     controls: CTL_FI_STROKE_FX,
@@ -331,10 +331,10 @@ static CTL_FI_LONG_SHADOW_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_LONG_SHADOW_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-long-shadow-fx",
-    kind: "fi-long-shadow-fx",
-    name: "FI: Long Shadow FX",
-    category: "film-impact-essential",
+    id: "ocx-fx-regal-shadow",
+    kind: "ocx-fx-regal-shadow",
+    name: "Regal Shadow",
+    category: "regal-essentials",
     description: "Generates a stylised long flat shadow.",
     disabled_category: true,
     controls: CTL_FI_LONG_SHADOW_FX,
@@ -367,10 +367,10 @@ static CTL_FI_RGB_SPLIT_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_RGB_SPLIT_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-rgb-split-fx",
-    kind: "fi-rgb-split-fx",
-    name: "FI: RGB Split FX",
-    category: "film-impact-lights",
+    id: "ocx-fx-prism-split",
+    kind: "ocx-fx-prism-split",
+    name: "Prism Split",
+    category: "luminous",
     description: "Chromatic aberration / RGB channel split effect.",
     disabled_category: true,
     controls: CTL_FI_RGB_SPLIT_FX,
@@ -415,10 +415,10 @@ static CTL_FI_EDGE_GLOW_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_EDGE_GLOW_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-edge-glow-fx",
-    kind: "fi-edge-glow-fx",
-    name: "FI: Edge Glow FX",
-    category: "film-impact-lights",
+    id: "ocx-fx-halo-edge",
+    kind: "ocx-fx-halo-edge",
+    name: "Halo Edge",
+    category: "luminous",
     description: "Neon glow added to high-contrast edges.",
     disabled_category: true,
     controls: CTL_FI_EDGE_GLOW_FX,
@@ -475,10 +475,10 @@ static CTL_FI_ECHO_GLOW_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_ECHO_GLOW_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-echo-glow-fx",
-    kind: "fi-echo-glow-fx",
-    name: "FI: Echo Glow FX",
-    category: "film-impact-lights",
+    id: "ocx-fx-echo-halo",
+    kind: "ocx-fx-echo-halo",
+    name: "Echo Halo",
+    category: "luminous",
     description: "Multi-layered glow with echoing falloff.",
     disabled_category: true,
     controls: CTL_FI_ECHO_GLOW_FX,
@@ -527,10 +527,10 @@ static CTL_FI_BOKEH_BLUR_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_BOKEH_BLUR_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-bokeh-blur-fx",
-    kind: "fi-bokeh-blur-fx",
-    name: "FI: Bokeh Blur FX",
-    category: "film-impact-lights",
+    id: "ocx-fx-bokeh-velvet",
+    kind: "ocx-fx-bokeh-velvet",
+    name: "Bokeh Velvet",
+    category: "luminous",
     description: "Photographic bokeh blur simulating shallow depth of field.",
     disabled_category: true,
     controls: CTL_FI_BOKEH_BLUR_FX,
@@ -587,10 +587,10 @@ static CTL_FI_FOCUS_BLUR_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_FOCUS_BLUR_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-focus-blur-fx",
-    kind: "fi-focus-blur-fx",
-    name: "FI: Focus Blur FX",
-    category: "film-impact-lights",
+    id: "ocx-fx-velvet-focus",
+    kind: "ocx-fx-velvet-focus",
+    name: "Velvet Focus",
+    category: "luminous",
     description: "Radial blur that keeps center sharp and blurs edges.",
     disabled_category: true,
     controls: CTL_FI_FOCUS_BLUR_FX,
@@ -647,10 +647,10 @@ static CTL_FI_GLINT_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_GLINT_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-glint-fx",
-    kind: "fi-glint-fx",
-    name: "FI: Glint FX",
-    category: "film-impact-lights",
+    id: "ocx-fx-diamond-glint",
+    kind: "ocx-fx-diamond-glint",
+    name: "Diamond Glint",
+    category: "luminous",
     description: "Star-shaped light glint on bright areas.",
     disabled_category: true,
     controls: CTL_FI_GLINT_FX,
@@ -695,10 +695,10 @@ static CTL_FI_LIGHT_LEAKS_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_LIGHT_LEAKS_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-light-leaks-fx",
-    kind: "fi-light-leaks-fx",
-    name: "FI: Light Leaks FX",
-    category: "film-impact-lights",
+    id: "ocx-fx-aurora-leaks",
+    kind: "ocx-fx-aurora-leaks",
+    name: "Aurora Leaks",
+    category: "luminous",
     description: "Organic light leak overlays in warm or cool tones.",
     disabled_category: true,
     controls: CTL_FI_LIGHT_LEAKS_FX,
@@ -767,10 +767,10 @@ static CTL_FI_VOLUMETRIC_RAYS_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_VOLUMETRIC_RAYS_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-volumetric-rays-fx",
-    kind: "fi-volumetric-rays-fx",
-    name: "FI: Volumetric Rays FX",
-    category: "film-impact-lights",
+    id: "ocx-fx-celestial-rays",
+    kind: "ocx-fx-celestial-rays",
+    name: "Celestial Rays",
+    category: "luminous",
     description: "God rays / volumetric light shafts emanating from a point.",
     disabled_category: true,
     controls: CTL_FI_VOLUMETRIC_RAYS_FX,
@@ -831,10 +831,10 @@ static CTL_FI_WONDER_GLOW_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_WONDER_GLOW_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-wonder-glow-fx",
-    kind: "fi-wonder-glow-fx",
-    name: "FI: Wonder Glow FX",
-    category: "film-impact-lights",
+    id: "ocx-fx-stardust-glow",
+    kind: "ocx-fx-stardust-glow",
+    name: "Stardust Glow",
+    category: "luminous",
     description: "Dreamy soft glow perfect for music and beauty work.",
     disabled_category: true,
     controls: CTL_FI_WONDER_GLOW_FX,
@@ -903,10 +903,10 @@ static CTL_FI_CAMERA_SHAKE_FX: &[EffectControl] = &[
     },
 ];
 pub(crate) static DEF_FI_CAMERA_SHAKE_FX: VideoEffectDef = VideoEffectDef {
-    id: "fi-camera-shake-fx",
-    kind: "fi-camera-shake-fx",
-    name: "FI: Camera Shake FX",
-    category: "film-impact-motion",
+    id: "ocx-fx-tempest-shake",
+    kind: "ocx-fx-tempest-shake",
+    name: "Tempest Shake",
+    category: "kinetic",
     description: "Simulates handheld or impact camera shake.",
     disabled_category: true,
     controls: CTL_FI_CAMERA_SHAKE_FX,
