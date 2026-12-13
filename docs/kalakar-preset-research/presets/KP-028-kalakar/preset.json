@@ -1,0 +1,136 @@
+{
+  "id": "KP-028",
+  "name": "Kalakar",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-kalakar",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "splash",
+      "neon-lime",
+      "signature"
+    ],
+    "description": "Splash layout pairing white Inter Regular left-aligned with massive neon lime-green (#C8FF00) uppercase Inter Black centered at 50%, 50%."
+  },
+  "typography": {
+    "font_family": "Inter",
+    "font_face": "Regular",
+    "font_weight": 400,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 72px normal, 210px emphasized)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 0.9,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "emphasis_font_size_multiplier": 8.8,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": "#C8FF00",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 50.0
+    },
+    "anchor": "center (line 0 left, line 1 center)",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "mixed",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Splash layout"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Layout",
+      "type": "toggle",
+      "value": "Splash"
+    },
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Regular, 24px)"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#C8FF00",
+      "size": 8.8,
+      "font": "Inter (Black)",
+      "styles": "Uppercase"
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Pure HTML/CSS spans with 210px uppercase #C8FF00 emphasized words",
+    "observations": [
+      "All Effects toggles OFF."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "All Effects toggles OFF."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
