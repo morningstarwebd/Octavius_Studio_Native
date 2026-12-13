@@ -66,6 +66,78 @@ async fn test_composite_red_blue() {
     }
 }
 
+/// F-03 parity anchor (GPU side): 50%-opacity Normal red over opaque blue
+/// must composite in LINEAR light: out_lin=(0.5,0,0.5) -> encoded
+/// ~(188,0,188). The CPU twin is
+/// `f03_composite_clip_semi_red_over_blue_pixel_is_linear` in ner-renderer
+/// (same source, opacity, and expected pixel). Gamma-space compositing
+/// would give (128,0,128) and fail both tests.
+#[tokio::test]
+async fn test_composite_semi_red_over_blue_is_linear() {
+    let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
+        return;
+    };
+    let graph = RenderGraph {
+        nodes: vec![
+            RenderNode::SolidColor {
+                node_id: "blue".into(),
+                color: [0.0, 0.0, 1.0, 1.0],
+                width: 2.0,
+                height: 2.0,
+            },
+            RenderNode::SolidColor {
+                node_id: "red".into(),
+                color: [1.0, 0.0, 0.0, 1.0],
+                width: 2.0,
+                height: 2.0,
+            },
+            RenderNode::Composite {
+                node_id: "composite".into(),
+                layers: vec![
+                    CompositeLayer {
+                        input: Port::new("blue"),
+                        blend_mode: BlendMode::Normal,
+                        opacity: 1.0,
+                        z_index: 0,
+                        ..CompositeLayer::default()
+                    },
+                    CompositeLayer {
+                        input: Port::new("red"),
+                        blend_mode: BlendMode::Normal,
+                        opacity: 0.5,
+                        z_index: 1,
+                        dest_rect: Some(LayerRect {
+                            x: 0.0,
+                            y: 0.0,
+                            width: 2.0,
+                            height: 2.0,
+                        }),
+                        ..CompositeLayer::default()
+                    },
+                ],
+            },
+            RenderNode::Output {
+                node_id: "output".into(),
+                input: Port::new("composite"),
+            },
+        ],
+        output_node: "output".into(),
+        frame_width: 2,
+        frame_height: 2,
+        background_color: [0.0, 0.0, 0.0, 1.0],
+        alpha_mode: AlphaMode::Premultiplied,
+        color_space: ColorSpace::Srgb,
+    };
+    let pixels = executor.execute(&graph, &HashMap::new(), 0, 0).unwrap();
+    for (x, y) in [(0, 0), (1, 1)] {
+        let p = pixel_at(&pixels, 2, x, y);
+        assert!(p[0] >= 180 && p[0] <= 196, "R ({x},{y}) = {} (linear ~188)", p[0]);
+        assert!(p[1] <= 8, "G ({x},{y}) = {}", p[1]);
+        assert!(p[2] >= 180 && p[2] <= 196, "B ({x},{y}) = {} (linear ~188)", p[2]);
+        assert_eq!(p[3], 255);
+    }
+}
+
 fn placed_composite_graph(w: u32, h: u32, dest: LayerRect) -> RenderGraph {
     RenderGraph {
         nodes: vec![

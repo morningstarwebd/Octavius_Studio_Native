@@ -223,8 +223,12 @@ fn feather_and_expansion_compose_in_the_authored_order() {
         row(&plain)
     );
     assert!(green(&cpu, 5) > 0, "the grown edge is still feathered");
+    // F-03/F-04 linear contract: low coverages encode brighter than the
+    // old gamma ramp (alpha ~0.035 -> 53 encoded, not <32). The bound now
+    // pins decay + boundedness under linear compositing; CPU/GPU parity
+    // above is the load-bearing assertion.
     assert!(
-        green(&cpu, 7) < green(&cpu, 6) && green(&cpu, 7) < 32,
+        green(&cpu, 7) < green(&cpu, 6) && green(&cpu, 7) < 64,
         "the ramp decays and stays bounded, got {:?}",
         row(&cpu)
     );

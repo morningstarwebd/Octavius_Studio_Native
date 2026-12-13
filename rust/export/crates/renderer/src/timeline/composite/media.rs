@@ -285,16 +285,20 @@ impl TimelineRenderer {
                         let h = dissolve_hash(canvas_px_x, canvas_px_y, blend_param);
                         if h < src_a {
                             // source wins — normal source-over composite at full src_a
-                            let out_a = src_a + dst_a * (1.0 - src_a);
-                            if out_a > 0.0 {
-                                let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                                let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                                let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                                canvas[dst_idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[dst_idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[dst_idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                                canvas[dst_idx + 3] = (out_a * 255.0) as u8;
-                            }
+                            // F-03: winning pixels composite with Normal
+                            // source-over in LINEAR light (GPU dissolve does
+                            // the same over linear-sampled values), via the
+                            // shared composite_blend contract.
+                            let (out_r, out_g, out_b, out_a) = composite_blend(
+                                dst_r, dst_g, dst_b, dst_a,
+                                src_r, src_g, src_b, src_a,
+                                BlendMode::Normal,
+                                0.0,
+                            );
+                            canvas[dst_idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[dst_idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[dst_idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            canvas[dst_idx + 3] = (out_a * 255.0 + 0.5) as u8;
                         } else {
                             // backdrop wins — leave canvas unchanged
                         }
@@ -312,10 +316,10 @@ impl TimelineRenderer {
                             blend_mode,
                             blend_param,
                         );
-                        canvas[dst_idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[dst_idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[dst_idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                        canvas[dst_idx + 3] = (out_a * 255.0) as u8;
+                        canvas[dst_idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[dst_idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[dst_idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[dst_idx + 3] = (out_a * 255.0 + 0.5) as u8;
                     }
                 }
                 sections.split(diagnose, &mut detail.blend_ns);

@@ -126,6 +126,9 @@ impl RenderGraphExecutor {
                     &format!("{}_{}", node_id, i),
                     &Port::new("__fx_masked_input"),
                     &effect.masks,
+                    // Effect-mask consumer over-blends with hardware
+                    // One/OneMinusSrcAlpha: needs premultiplied source.
+                    true,
                     &prev,
                     src_w,
                     src_h,

@@ -173,10 +173,10 @@ pub fn parallel_composite_clip(
                         blend_mode,
                         blend_param,
                     );
-                    canvas_row[dst_idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
-                    canvas_row[dst_idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
-                    canvas_row[dst_idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
-                    canvas_row[dst_idx + 3] = (out_a * 255.0) as u8;
+                    canvas_row[dst_idx] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    canvas_row[dst_idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    canvas_row[dst_idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    canvas_row[dst_idx + 3] = (out_a * 255.0 + 0.5) as u8;
                 }
             }
         });
@@ -292,17 +292,14 @@ fn composite_blend(
     _blend_mode: BlendMode,
     _blend_param: f64,
 ) -> (f64, f64, f64, f64) {
-    // Placeholder - in real implementation this would be the full composite_blend function
-    let alpha_out = _src_a + _dst_a * (1.0 - _src_a);
-    if alpha_out <= 0.0 {
-        return (0.0, 0.0, 0.0, 0.0);
-    }
-
-    let r = (_src_r * _src_a + _dst_r * _dst_a * (1.0 - _src_a)) / alpha_out;
-    let g = (_src_g * _src_a + _dst_g * _dst_a * (1.0 - _src_a)) / alpha_out;
-    let b = (_src_b * _src_a + _dst_b * _dst_a * (1.0 - _src_a)) / alpha_out;
-
-    (r, g, b, alpha_out)
+    // F-03: delegate to the shared linear-light contract. The previous
+    // gamma-space source-over stub ignored blend_mode entirely and would
+    // have diverged from every other CPU/GPU path if revived.
+    super::composite_blend(
+        _dst_r, _dst_g, _dst_b, _dst_a,
+        _src_r, _src_g, _src_b, _src_a,
+        _blend_mode, _blend_param,
+    )
 }
 
 #[cfg(test)]

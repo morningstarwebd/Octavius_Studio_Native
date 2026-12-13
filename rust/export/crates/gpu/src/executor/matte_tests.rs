@@ -73,7 +73,7 @@ async fn matte_frame_drives_mask_coverage() {
         ..Default::default()
     }];
     let out = exec
-        .render_mask("m", &Port::new("src"), &masks, &prev, w, h)
+        .render_mask("m", &Port::new("src"), &masks, false, &prev, w, h)
         .expect("matte mask pass");
     let pixels = exec.readback_texture(&out, w, h, 0).expect("readback");
 
@@ -103,7 +103,7 @@ async fn missing_matte_frame_fails_the_pass() {
         ..Default::default()
     }];
     assert!(
-        exec.render_mask("m", &Port::new("src"), &masks, &prev, w, h)
+        exec.render_mask("m", &Port::new("src"), &masks, false, &prev, w, h)
             .is_err(),
         "a missing matte frame under the fail policy must error"
     );
@@ -126,7 +126,7 @@ async fn transparent_missing_policy_renders_zero_coverage() {
         ..Default::default()
     }];
     let out = exec
-        .render_mask("m", &Port::new("src"), &masks, &prev, w, h)
+        .render_mask("m", &Port::new("src"), &masks, false, &prev, w, h)
         .expect("explicit transparent policy");
     let pixels = exec.readback_texture(&out, w, h, 0).expect("readback");
     assert!(pixels.chunks(4).all(|p| p[3] == 0), "coverage must be 0");

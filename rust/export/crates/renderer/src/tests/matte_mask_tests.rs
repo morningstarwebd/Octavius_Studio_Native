@@ -385,3 +385,56 @@ fn cpu_and_gpu_render_the_same_matte_mask() {
     assert_eq!(cpu_px(4).1, 0, "x=4 is the first excluded column on CPU");
     assert_eq!(gpu_px(4).1, 0, "x=4 is the first excluded column on GPU");
 }
+
+/// F-04 regression: PARTIAL matte coverage (128/255 ~= 0.502) on both
+/// backends. Contract: mask coverage scales ALPHA only (straight RGB),
+/// on CPU (`eff_opacity = opacity * coverage`) and GPU alike; the
+/// compositor then source-overs in linear. Green fill over opaque black
+/// at coverage 0.502: out_lin_g = 0.502 -> encoded ~= 188.
+/// The GPU fs_mask shader previously wrote PREMULTIPLIED rgb
+/// (`rgb * a*cov`), and fs_composite treats its source as straight and
+/// multiplies by src_a again -> green darkened to ~137 on GPU only.
+/// Binary mattes (above) cannot see this; uniform 128 exposes it.
+#[test]
+fn cpu_and_gpu_render_partial_matte_coverage_identically() {
+    let frame = shape(vec![matte_mask(0.0, 8, 8, MissingMattePolicy::Fail)]);
+    let uniform_half = vec![128u8; 8 * 8];
+    let provider = shared(provider(&[(0.0, uniform_half)], 8, 8));
+
+    let mut cpu = RenderPipeline::with_backend_blocking(8, 8, Some(Backend::Cpu));
+    cpu.set_matte_provider(Some(Arc::clone(&provider)));
+    let cpu_out = cpu.render_frame(&frame, &HashMap::new()).unwrap();
+
+    let mut gpu = RenderPipeline::with_backend_blocking(8, 8, None);
+    if gpu.backend() != Backend::Gpu {
+        eprintln!("SKIP cpu_and_gpu_render_partial_matte_coverage_identically: no GPU adapter available");
+        return;
+    }
+    gpu.set_matte_provider(Some(provider));
+    let gpu_out = gpu.render_frame(&frame, &HashMap::new()).unwrap();
+    assert_eq!(
+        gpu.last_backend(),
+        Backend::Gpu,
+        "parity requires the GPU executor to have rendered this frame"
+    );
+
+    for (x, y) in [(2, 2), (4, 4), (6, 5)] {
+        let cpu_px = pixel_at(&cpu_out.rgba, 8, x, y);
+        let gpu_px = pixel_at(&gpu_out.rgba, 8, x, y);
+        assert!(
+            pixel_close(cpu_px, gpu_px, 3),
+            "partial coverage pixel ({x},{y}) differs: cpu={cpu_px:?} gpu={gpu_px:?}"
+        );
+        // Absolute anchor (not just relative parity): ~50% green over
+        // black in linear encodes to ~188. Double-multiplied premult
+        // would land near 137 on the defective backend.
+        for (name, px) in [("cpu", cpu_px), ("gpu", gpu_px)] {
+            assert!(
+                px.1 >= 182 && px.1 <= 194,
+                "{name} ({x},{y}) green must be ~188 at 50% coverage, got {px:?}"
+            );
+            assert!(px.0 <= 3 && px.2 <= 3, "{name} ({x},{y}) must stay pure green, got {px:?}");
+            assert_eq!(px.3, 255, "{name} ({x},{y}) alpha");
+        }
+    }
+}

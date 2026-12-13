@@ -137,13 +137,13 @@ fn test_composite_block_transform_rotate_90() {
     );
     assert_eq!(
         pixel_at(&canvas, 10, 5, 0),
-        (0, 0, 255, 255),
-        "90Â°: top row samples blue"
+        (255, 0, 0, 255),
+        "90Â°: top row samples red (F-02: +90 clockwise puts left/red on top, right/blue on bottom)"
     );
     assert_eq!(
         pixel_at(&canvas, 10, 5, 9),
-        (255, 0, 0, 255),
-        "90Â°: bottom row samples red"
+        (0, 0, 255, 255),
+        "90Â°: bottom row samples blue"
     );
 }
 
@@ -154,6 +154,270 @@ fn test_composite_block_transform_rotate_90() {
 // scale/rotate about the pivot); E6 (raster clipping at the canvas edge)
 // is verified in E2's edge-anchor case. The graph-side bounds contract
 // (clamping, scale-independence) is locked in the render-graph tests.
+
+// ── F-02 regression suite: block-transform rotation direction ──────────
+// Shared contract (y-down, x-right; CSS positive = clockwise):
+//   forward  dest = pivot + R(+theta) * scale * (src - pivot_src)
+//   sampling src  = pivot_src + R(-theta) * rel / |scale|   (GPU fs_transform,
+//                   media CPU composite_clip, and parallel.rs all do this)
+// composite_block_transform previously applied R(+theta) again while
+// sampling, i.e. it painted the rotation mirrored (effective -theta).
+// The quadrant source below is non-square (12x6) with four distinct
+// quadrant colours so mirror errors cannot hide behind symmetry.
+// Sample points sit at texel centres inside quadrant interiors.
+
+fn f02_quadrant_source() -> Vec<u8> {
+    // 12x6: TL red, TR green, BL blue, BR yellow.
+    let mut src = vec![0u8; 12 * 6 * 4];
+    for y in 0..6u32 {
+        for x in 0..12u32 {
+            let c: [u8; 4] = match (x < 6, y < 3) {
+                (true, true) => [255, 0, 0, 255],
+                (false, true) => [0, 255, 0, 255],
+                (true, false) => [0, 0, 255, 255],
+                (false, false) => [255, 255, 0, 255],
+            };
+            let i = ((y * 12 + x) * 4) as usize;
+            src[i..i + 4].copy_from_slice(&c);
+        }
+    }
+    src
+}
+
+fn f02_render_block(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    canvas_w: u32,
+    canvas_h: u32,
+    dst_x: f64,
+    dst_y: f64,
+    rotate: f64,
+    anchor_x: f64,
+    anchor_y: f64,
+) -> Vec<u8> {
+    let mut canvas = vec![0u8; (canvas_w * canvas_h * 4) as usize];
+    composite_block_transform(
+        &mut canvas,
+        canvas_w,
+        canvas_h,
+        src,
+        src_w,
+        src_h,
+        dst_x,
+        dst_y,
+        1.0,
+        1.0,
+        rotate,
+        anchor_x,
+        anchor_y,
+        false,
+        false,
+        src_w as f64,
+        src_h as f64,
+    );
+    canvas
+}
+
+#[test]
+fn f02_rotate_0_quadrants_identity() {
+    let src = f02_quadrant_source();
+    let canvas = f02_render_block(&src, 12, 6, 40, 40, 20.0, 20.0, 0.0, 0.5, 0.5);
+    assert_eq!(pixel_at(&canvas, 40, 22, 21), (255, 0, 0, 255), "0deg TL red");
+    assert_eq!(pixel_at(&canvas, 40, 29, 21), (0, 255, 0, 255), "0deg TR green");
+    assert_eq!(pixel_at(&canvas, 40, 22, 24), (0, 0, 255, 255), "0deg BL blue");
+    assert_eq!(pixel_at(&canvas, 40, 29, 24), (255, 255, 0, 255), "0deg BR yellow");
+}
+
+#[test]
+fn f02_rotate_plus90_quadrants_clockwise() {
+    // R(+90) clockwise (y-down): TL->NE, TR->SE, BR->SW, BL->NW.
+    // Dest quadrants: NW=BL blue, NE=TL red, SE=TR green, SW=BR yellow.
+    // The pre-fix CPU path sampled with R(+theta) and painted the mirror
+    // image of this (NW=green, NE=yellow, SE=blue, SW=red).
+    let src = f02_quadrant_source();
+    let canvas = f02_render_block(&src, 12, 6, 40, 40, 20.0, 20.0, 90.0, 0.5, 0.5);
+    assert_eq!(pixel_at(&canvas, 40, 24, 19), (0, 0, 255, 255), "+90 NW blue (from BL)");
+    assert_eq!(pixel_at(&canvas, 40, 27, 19), (255, 0, 0, 255), "+90 NE red (from TL)");
+    assert_eq!(pixel_at(&canvas, 40, 27, 25), (0, 255, 0, 255), "+90 SE green (from TR)");
+    assert_eq!(pixel_at(&canvas, 40, 24, 25), (255, 255, 0, 255), "+90 SW yellow (from BR)");
+}
+
+#[test]
+fn f02_rotate_minus90_quadrants_counterclockwise() {
+    // R(-90): TL->SW, TR->NW, BR->NE, BL->SE.
+    let src = f02_quadrant_source();
+    let canvas = f02_render_block(&src, 12, 6, 40, 40, 20.0, 20.0, -90.0, 0.5, 0.5);
+    assert_eq!(pixel_at(&canvas, 40, 24, 19), (0, 255, 0, 255), "-90 NW green (from TR)");
+    assert_eq!(pixel_at(&canvas, 40, 27, 19), (255, 255, 0, 255), "-90 NE yellow (from BR)");
+    assert_eq!(pixel_at(&canvas, 40, 27, 25), (0, 0, 255, 255), "-90 SE blue (from BL)");
+    assert_eq!(pixel_at(&canvas, 40, 24, 25), (255, 0, 0, 255), "-90 SW red (from TL)");
+}
+
+#[test]
+fn f02_rotate_45_east_marker_moves_southeast() {
+    // Non-right angle: an east-of-pivot marker under R(+45) (y-down
+    // clockwise) must land SOUTHEAST of the pivot. The defective inverse
+    // map placed it northeast (effective -45).
+    let mut src = vec![0u8; 20 * 20 * 4];
+    for y in 8..12u32 {
+        for x in 16..20u32 {
+            let i = ((y * 20 + x) * 4) as usize;
+            src[i..i + 4].copy_from_slice(&[255, 0, 0, 255]);
+        }
+    }
+    let canvas = f02_render_block(&src, 20, 20, 60, 60, 20.0, 20.0, 45.0, 0.5, 0.5);
+    let (mut sx, mut sy, mut n) = (0f64, 0f64, 0f64);
+    for y in 0..60u32 {
+        for x in 0..60u32 {
+            let (r, g, _b, a) = pixel_at(&canvas, 60, x, y);
+            if a > 0 && r > 150 && (r as i32 - g as i32) > 50 {
+                sx += x as f64;
+                sy += y as f64;
+                n += 1.0;
+            }
+        }
+    }
+    assert!(n >= 4.0, "east marker must paint red-dominant pixels, got {n}");
+    let (cx, cy) = (sx / n, sy / n);
+    // Pivot dest = dst + anchor*box = (30, 30).
+    assert!(
+        cx > 30.0 && cy > 30.0,
+        "+45 east marker centroid must be southeast of pivot (30,30), got ({cx:.1},{cy:.1})"
+    );
+    let dist = ((cx - 30.0).powi(2) + (cy - 30.0).powi(2)).sqrt();
+    assert!(
+        (4.0..10.0).contains(&dist),
+        "marker centroid distance from pivot should be ~5.7 (8px at 45deg), got {dist:.2}"
+    );
+}
+
+#[test]
+fn f02_anchor_corner_pivot_rotate90() {
+    // Anchor (0,0): the pivot is the source top-left corner, fixed at dst.
+    // Under R(+90) the TL (red) quadrant near the pivot must appear
+    // SOUTHWEST of the pivot in dest space (forward: (sx,sy)->(-sy,sx)
+    // relative to pivot), and dest space EAST of the pivot is outside the
+    // rotated content (transparent).
+    let src = f02_quadrant_source();
+    let canvas = f02_render_block(&src, 12, 6, 40, 40, 20.0, 20.0, 90.0, 0.0, 0.0);
+    assert_eq!(
+        pixel_at(&canvas, 40, 19, 21),
+        (255, 0, 0, 255),
+        "corner anchor +90: TL red lands southwest of pivot"
+    );
+    assert_eq!(
+        pixel_at(&canvas, 40, 21, 21),
+        (0, 0, 0, 0),
+        "corner anchor +90: east of pivot is outside rotated content"
+    );
+}
+
+// ── F-03 regression: Normal blending colour space ──────────────────────
+// Contract (GPU fs_composite, gpu/shaders/composite.rs:157-185; pinned by
+// gpu executor_test compositing.rs "50% white over blue" ~= 188):
+// ALL blend modes composite in LINEAR light. Textures are Rgba8UnormSrgb,
+// so sampling auto-decodes to linear and writes re-encode. The CPU
+// composite_blend previously special-cased Normal in gamma space, so a
+// 50% red over blue gave (128,0,128) on CPU vs (~188,0,~188) on GPU.
+// Linear reference (Python): srgb_to_linear(1)=1; over(...)=0.5 linear;
+// linear_to_srgb(0.5)=0.73536 -> byte 188.
+
+#[test]
+fn f03_normal_blend_red_over_blue_is_linear() {
+    let (r, g, b, a) = composite_blend(
+        0.0, 0.0, 1.0, 1.0, // dst blue opaque (encoded)
+        1.0, 0.0, 0.0, 0.5, // src red alpha 0.5 (encoded)
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((r - 0.7354).abs() < 0.002, "R linear-over encoded: got {r}");
+    assert!(g.abs() < 0.002, "G: got {g}");
+    assert!((b - 0.7354).abs() < 0.002, "B linear-over encoded: got {b}");
+    assert!((a - 1.0).abs() < 1e-9, "A: got {a}");
+}
+
+#[test]
+fn f03_normal_blend_white_over_blue_matches_gpu_test() {
+    // CPU twin of the GPU executor test expectation (~188,~188,255).
+    let (r, g, b, a) = composite_blend(
+        0.0, 0.0, 1.0, 1.0,
+        1.0, 1.0, 1.0, 0.5,
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((r - 0.7354).abs() < 0.002, "R: got {r}");
+    assert!((g - 0.7354).abs() < 0.002, "G: got {g}");
+    assert!((b - 1.0).abs() < 0.002, "B: got {b}");
+    assert!((a - 1.0).abs() < 1e-9, "A: got {a}");
+}
+
+#[test]
+fn f03_normal_blend_opaque_and_transparent_identities() {
+    // Opaque source wins exactly (both spaces agree at alpha=1).
+    let (r, g, b, _a) = composite_blend(
+        0.2, 0.4, 0.6, 1.0,
+        0.9, 0.1, 0.3, 1.0,
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((r - 0.9).abs() < 0.002 && (g - 0.1).abs() < 0.002 && (b - 0.3).abs() < 0.002,
+        "opaque src must win: got ({r},{g},{b})");
+    // Transparent source leaves dst untouched.
+    let (r, g, b, a) = composite_blend(
+        0.2, 0.4, 0.6, 0.8,
+        0.9, 0.1, 0.3, 0.0,
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((r - 0.2).abs() < 0.002 && (g - 0.4).abs() < 0.002 && (b - 0.6).abs() < 0.002 && (a - 0.8).abs() < 1e-9,
+        "transparent src must keep dst: got ({r},{g},{b},{a})");
+    // Semi-transparent over semi-transparent (reference computed in linear):
+    // dst blue a=0.5, src red a=0.5 -> out_a=0.75,
+    // lin_r=(1*0.5)/0.75=0.667 -> enc 0.836; lin_b=(1*0.5*0.5)/0.75=0.333 -> enc 0.612.
+    let (r, g, b, a) = composite_blend(
+        0.0, 0.0, 1.0, 0.5,
+        1.0, 0.0, 0.0, 0.5,
+        BlendMode::Normal,
+        0.0,
+    );
+    assert!((a - 0.75).abs() < 1e-9, "out_a: got {a}");
+    assert!((r - 0.836).abs() < 0.003, "R semi/semi: got {r}");
+    assert!(g.abs() < 0.002, "G semi/semi: got {g}");
+    assert!((b - 0.612).abs() < 0.003, "B semi/semi: got {b}");
+}
+
+#[test]
+fn f03_composite_clip_semi_red_over_blue_pixel_is_linear() {
+    // Pixel-level: media composite_clip (Normal) of a 50%-opacity opaque
+    // red source over an opaque blue canvas must paint ~(188,0,188),
+    // matching the GPU composite shader — not gamma (128,0,128).
+    let renderer = TimelineRenderer::new(16, 16);
+    let src = solid_src(8, 8, [255, 0, 0, 255]);
+    let mut canvas = vec![0u8; 16 * 16 * 4];
+    for px in canvas.chunks_exact_mut(4) {
+        px.copy_from_slice(&[0, 0, 255, 255]);
+    }
+    let mut clip = video_clip_for_test(4.0, 4.0, 1.0, 0.0, 0.5, 0.5);
+    clip.compositing.opacity = 0.5;
+    renderer
+        .composite_clip(
+            &mut canvas,
+            &src,
+            8,
+            8,
+            &clip,
+            0,
+            false,
+            &mut CompositeDetail::default(),
+        )
+        .unwrap();
+    let (r, g, b, a) = pixel_at(&canvas, 16, 6, 6);
+    assert!(
+        (r as i16 - 188).abs() <= 3 && (b as i16 - 188).abs() <= 3 && g <= 3 && a == 255,
+        "50% red over blue pixel must be ~(188,0,188,255), got ({r},{g},{b},{a})"
+    );
+}
 
 #[test]
 fn test_e2_transform_origin_fixed_point_noncenter_anchor() {

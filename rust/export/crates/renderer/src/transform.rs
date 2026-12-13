@@ -101,12 +101,15 @@ pub(crate) fn composite_block_transform(
             // Forward rotation is R(+Î¸) â€” the browser Preview / CSS clockwise
             // convention (y-down screen space). The INVERSE (sampling) map of
             // [[c, âˆ’s],[s, c]] is [[c, s],[âˆ’s, c]]â€¦ applied to rel that reads:
-            // rx = cÂ·relx âˆ’ sÂ·rely, ry = sÂ·relx + cÂ·rely. These signs make the
-            // source RIGHT column land on the destination TOP row at +90Â°,
-            // matching test_composite_block_transform_rotate_90 and the GPU
-            // shader contract.
-            let rx = rel_x * cos - rel_y * sin;
-            let ry = rel_x * sin + rel_y * cos;
+            // rx = c*relx + s*rely, ry = -s*relx + c*rely (F-02 fix: this is
+            // R(-theta), the transpose of the forward matrix above). At +90deg
+            // the source RIGHT column lands on the destination BOTTOM row and
+            // the source LEFT column on the TOP row, matching the GPU
+            // fs_transform shader and the media composite_clip CPU path.
+            // The previous signs applied R(+theta) a second time while
+            // sampling, painting every rotation mirrored.
+            let rx = rel_x * cos + rel_y * sin;
+            let ry = -rel_x * sin + rel_y * cos;
             let mut sx = rx * inv_sx + px_pivot;
             let mut sy = ry * inv_sy + py_pivot;
             if flip_x {

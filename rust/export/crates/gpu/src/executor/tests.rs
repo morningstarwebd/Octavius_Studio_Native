@@ -73,6 +73,110 @@ mod transform_regression_tests {
             );
         }
     }
+
+    /// F-02 parity anchor: the GPU `fs_transform` sampling map must place
+    /// the four quadrants of this asymmetric 12x6 source exactly where the
+    /// CPU `composite_block_transform` contract (renderer crate,
+    /// `f02_rotate_plus90_quadrants_clockwise` /
+    /// `f02_rotate_minus90_quadrants_counterclockwise`) places them:
+    ///   +90 (clockwise, y-down): NW=blue  NE=red    SE=green  SW=yellow
+    ///   -90:                     NW=green NE=yellow SE=blue   SW=red
+    /// Sample points are quadrant interiors, so bilinear/sRGB round-trip
+    /// tolerance is +/-2 LSB per channel. If no GPU adapter is available
+    /// this test SKIP-prints and passes vacuously (existing convention);
+    /// a passing run must therefore be read together with the absence of
+    /// the SKIP line in the test output.
+    #[tokio::test]
+    async fn f02_gpu_transform_quadrants_match_cpu_contract() {
+        let dev = match GpuDevice::new().await.expect("GpuDevice::new panicked") {
+            Some(d) => d,
+            None => {
+                eprintln!("SKIP f02_gpu_transform_quadrants_match_cpu_contract: no GPU adapter available");
+                return;
+            }
+        };
+        let mut exec = RenderGraphExecutor::new(dev);
+        let (sw, sh) = (12u32, 6u32);
+        let mut rgba = vec![0u8; (sw * sh * 4) as usize];
+        for y in 0..sh {
+            for x in 0..sw {
+                let c: [u8; 4] = match (x < 6, y < 3) {
+                    (true, true) => [255, 0, 0, 255],
+                    (false, true) => [0, 255, 0, 255],
+                    (true, false) => [0, 0, 255, 255],
+                    (false, false) => [255, 255, 0, 255],
+                };
+                let i = ((y * sw + x) * 4) as usize;
+                rgba[i..i + 4].copy_from_slice(&c);
+            }
+        }
+        let tex = Arc::new(exec.create_render_target(sw, sh, "src").0);
+        exec.write_texture_aligned(&tex, &rgba, sw, sh, "src");
+        let mut prev: HashMap<String, Arc<wgpu::Texture>> = HashMap::new();
+        prev.insert("src".to_string(), tex);
+
+        // (rotate_deg, NW, NE, SE, SW)
+        let cases: [(f64, [u8; 4], [u8; 4], [u8; 4], [u8; 4]); 2] = [
+            (
+                90.0,
+                [0, 0, 255, 255],
+                [255, 0, 0, 255],
+                [0, 255, 0, 255],
+                [255, 255, 0, 255],
+            ),
+            (
+                -90.0,
+                [0, 255, 0, 255],
+                [255, 255, 0, 255],
+                [0, 0, 255, 255],
+                [255, 0, 0, 255],
+            ),
+        ];
+        for (rotate, nw, ne, se, swc) in cases {
+            let out = exec
+                .render_transform(
+                    "t",
+                    &Port::new("src"),
+                    // Builder-resolved AABB-local pivot (-min of the forward
+                    // AABB, render-graph builder.rs:549-557): for this
+                    // symmetric 12x6 box at +/-90deg, min=(-3,-6), so the
+                    // pivot in the 6x12 output texture is (3,6) — NOT
+                    // anchor*source (6,3), which is only correct unrotated.
+                    3.0,
+                    6.0,
+                    1.0,
+                    1.0,
+                    rotate,
+                    0.5,
+                    0.5,
+                    false,
+                    false,
+                    sw as f32,
+                    sh as f32,
+                    &prev,
+                    0,
+                )
+                .expect("render_transform failed");
+            let (ow, oh) = (out.size().width, out.size().height);
+            assert_eq!((ow, oh), (6, 12), "rotated AABB must be 6x12, got {ow}x{oh}");
+            let pixels = exec
+                .readback_texture(&out, ow, oh, 0)
+                .expect("readback failed");
+            let px = |x: u32, y: u32| -> [u8; 4] {
+                let i = ((y * ow + x) * 4) as usize;
+                [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+            };
+            let near = |got: [u8; 4], want: [u8; 4]| {
+                got.iter()
+                    .zip(want.iter())
+                    .all(|(g, w)| (*g as i16 - *w as i16).abs() <= 2)
+            };
+            assert!(near(px(1, 2), nw), "rotate {rotate} NW: got {:?} want {:?}", px(1, 2), nw);
+            assert!(near(px(4, 2), ne), "rotate {rotate} NE: got {:?} want {:?}", px(4, 2), ne);
+            assert!(near(px(4, 9), se), "rotate {rotate} SE: got {:?} want {:?}", px(4, 9), se);
+            assert!(near(px(1, 9), swc), "rotate {rotate} SW: got {:?} want {:?}", px(1, 9), swc);
+        }
+    }
 }
 
 #[cfg(test)]
