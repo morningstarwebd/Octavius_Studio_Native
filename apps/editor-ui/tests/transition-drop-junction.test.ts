@@ -26,7 +26,7 @@ function dropAt(allClips: ReturnType<typeof videoClip>[], clientX: number): Disp
 	const dispatched: Dispatched[] = [];
 	handleTransitionDrop({
 		e: { currentTarget: { getBoundingClientRect: () => ({ left: 0 }) }, clientX } as never,
-		dragData: { kind: "cross-dissolve", duration: 1 },
+		dragData: { kind: "ocx-cross-dissolve", duration: 1 },
 		pixelsPerMs: 1,
 		allClips: allClips as never,
 		dispatch: (cmd) => dispatched.push(cmd as Dispatched),
