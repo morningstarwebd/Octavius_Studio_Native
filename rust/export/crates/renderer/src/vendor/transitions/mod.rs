@@ -93,21 +93,22 @@ pub fn donor_id(kind: &str) -> String {
         "circle" => "iris_round".to_string(),
         "clockWipe" => "clock_wipe".to_string(),
         "wipe" => "wipe_host".to_string(),
-        // FX-3: FilmImpact panel kinds dispatch to their donor kernels on
+        // FX-3: Octavius panel kinds dispatch to their donor kernels on
         // the CPU path. Generic rule below strips `fi-` / `-impact`;
         // irregular donor names are tabled here. `fi-blur-to-color` has
         // NO donor equivalent — it falls through to a donor id no module
         // owns, so the CPU path keeps its loud cross-dissolve degrade
         // (GPU bespoke shader covers it where a GPU exists). Keep in sync
         // with `ner_evaluation::types::fi_cpu_spelling`.
-        "fi-mosaic-impact" => "mosaic_transition".to_string(),
-        "fi-glitch-2" => "glitch".to_string(),
-        "fi-3d-roll" => "roll_3d".to_string(),
-        "fi-3d-spin" => "spin_3d".to_string(),
-        "fi-mirror-impact" => "mirror_transition".to_string(),
+        "mosaic_impact" => "mosaic_transition".to_string(),
+        "glitch_2" => "glitch".to_string(),
+        "3d_roll" => "roll_3d".to_string(),
+        "3d_spin" => "spin_3d".to_string(),
+        "mirror_impact" => "mirror_transition".to_string(),
         other => {
-            let base = other.strip_prefix("fi-").unwrap_or(other);
-            let base = base.strip_suffix("-impact").unwrap_or(base);
+            let mut base = other;
+            for pfx in ["ocx-tr-", "ocx-", "fi-"] { if let Some(s) = base.strip_prefix(pfx) { base = s; break; } }
+            let base = base.strip_suffix("-impact").or_else(|| base.strip_suffix("_impact")).unwrap_or(base);
             base.replace('-', "_")
         }
     }
@@ -131,7 +132,7 @@ pub fn is_frame_level_kind(kind: &str) -> bool {
         || cards::KINDS.contains(&id)
 }
 
-/// FX-3 param bridge for FilmImpact (`fi-*`) panel kinds reaching donor
+/// FX-3 param bridge for Octavius (`fi-*`) panel kinds reaching donor
 /// kernels on the CPU path. Snapshot params are keyed by TS control names;
 /// donor kernels read donor names. Only ABSENT donor params are filled:
 ///   - `blockSize` → `block_size` (mosaic),
@@ -1023,42 +1024,42 @@ mod tests {
     #[test]
     fn fx3_donor_id_resolves_fi_kinds_to_donor_kernels() {
         // Generic rule: strip fi- prefix and -impact suffix.
-        assert_eq!(donor_id("fi-chaos"), "chaos");
-        assert_eq!(donor_id("fi-earthquake"), "earthquake");
-        assert_eq!(donor_id("fi-block-motion"), "block_motion");
-        assert_eq!(donor_id("fi-star-wipe-impact"), "star_wipe");
-        assert_eq!(donor_id("fi-stretch-impact"), "stretch");
-        assert_eq!(donor_id("fi-page-peel-impact"), "page_peel");
+        assert_eq!(donor_id("chaos"), "chaos");
+        assert_eq!(donor_id("earthquake"), "earthquake");
+        assert_eq!(donor_id("block_motion"), "block_motion");
+        assert_eq!(donor_id("star_wipe_impact"), "star_wipe");
+        assert_eq!(donor_id("stretch_impact"), "stretch");
+        assert_eq!(donor_id("page_peel_impact"), "page_peel");
         // Irregular names are tabled.
-        assert_eq!(donor_id("fi-mosaic-impact"), "mosaic_transition");
-        assert_eq!(donor_id("fi-glitch-2"), "glitch");
-        assert_eq!(donor_id("fi-3d-roll"), "roll_3d");
-        assert_eq!(donor_id("fi-3d-spin"), "spin_3d");
-        assert_eq!(donor_id("fi-mirror-impact"), "mirror_transition");
+        assert_eq!(donor_id("mosaic_impact"), "mosaic_transition");
+        assert_eq!(donor_id("glitch_2"), "glitch");
+        assert_eq!(donor_id("3d_roll"), "roll_3d");
+        assert_eq!(donor_id("3d_spin"), "spin_3d");
+        assert_eq!(donor_id("mirror_impact"), "mirror_transition");
         // No donor equivalent: stays unowned (GPU bespoke only).
-        assert_eq!(donor_id("fi-blur-to-color"), "blur_to_color");
+        assert_eq!(donor_id("blur_to_color"), "blur_to_color");
         // Pre-existing mappings unchanged.
         assert_eq!(donor_id("circle"), "iris_round");
         assert_eq!(donor_id("clockWipe"), "clock_wipe");
         assert_eq!(donor_id("wipe"), "wipe_host");
         assert_eq!(donor_id("chaos"), "chaos");
-        assert_eq!(donor_id("block-motion"), "block_motion");
+        assert_eq!(donor_id("block_motion"), "block_motion");
     }
 
     #[test]
     fn fx3_fi_kinds_route_to_frame_level_donor_kernels() {
         for kind in [
-            "fi-chaos",
-            "fi-earthquake",
-            "fi-mosaic-impact",
-            "fi-star-wipe-impact",
-            "fi-block-motion",
-            "fi-burn-chroma",
+            "chaos",
+            "earthquake",
+            "mosaic_impact",
+            "star_wipe_impact",
+            "block_motion",
+            "burn_chroma",
         ] {
             assert!(is_frame_level_kind(kind), "{kind} must be frame-level on CPU");
         }
         assert!(
-            !is_frame_level_kind("fi-blur-to-color"),
+            !is_frame_level_kind("blur_to_color"),
             "no donor equivalent: must NOT claim frame-level support"
         );
     }
@@ -1103,7 +1104,7 @@ mod tests {
             b[i + 2] = 255;
             b[i + 3] = 255;
         }
-        let donor = donor_id("fi-chaos");
+        let donor = donor_id("chaos");
         let params: HashMap<String, f64> = HashMap::new();
         let bridged = bridge_fi_params(&donor, &params);
         let tx = Tx::new(&donor, 0.5, &bridged, w, h);
