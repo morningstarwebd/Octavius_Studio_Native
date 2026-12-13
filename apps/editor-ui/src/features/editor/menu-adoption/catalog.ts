@@ -206,8 +206,8 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
       menu: "Markers",
       after: "Add Marker",
       items: [
-        { id: "markers.markClip", label: "Mark Clip", shortcut: "X", disabled: !clip, tooltip: clip ? undefined : clipMissing },
-        { id: "markers.markSelection", label: "Mark Selection", shortcut: "/", disabled: ctx.selectedIds.length === 0, tooltip: ctx.selectedIds.length ? undefined : noSelection },
+        { id: "markers.markClip", label: "Mark Clip", disabled: !clip, tooltip: clip ? undefined : clipMissing },
+        { id: "markers.markSelection", label: "Mark Selection", disabled: ctx.selectedIds.length === 0, tooltip: ctx.selectedIds.length ? undefined : noSelection },
         { id: "markers.clearIn", label: "Clear In", disabled: ctx.markIn == null, tooltip: ctx.markIn != null ? undefined : "No Mark In set" },
         { id: "markers.clearOut", label: "Clear Out", disabled: ctx.markOut == null, tooltip: ctx.markOut != null ? undefined : "No Mark Out set" },
         { id: "markers.gotoIn", label: "Go to In", disabled: ctx.markIn == null, tooltip: ctx.markIn != null ? undefined : "No Mark In set" },
@@ -218,7 +218,7 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
       menu: "Markers",
       after: "Clear All Markers",
       items: [
-        { id: "markers.addRange", label: "Add Range Marker", shortcut: "Ctrl+Shift+M", disabled: !hasRange(ctx), tooltip: hasRange(ctx) ? undefined : noRange },
+        { id: "markers.addRange", label: "Add Range Marker", disabled: !hasRange(ctx), tooltip: hasRange(ctx) ? undefined : noRange },
         { id: "markers.addChapter", label: "Add Chapter Marker…", disabled: !ctx.hasMarkers && ctx.markIn == null, tooltip: "Set a mark or add a marker first" },
       ],
     },

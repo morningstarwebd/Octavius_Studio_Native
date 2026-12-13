@@ -61,6 +61,13 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
             if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
                 seq.track_ids.retain(|t| t != &trackId);
             }
+            // TRK-PAIR: clear the surviving partner's back-reference so no
+            // stale paired_track_id dangles at a deleted track.
+            for other in project.tracks.values_mut() {
+                if other.paired_track_id.as_deref() == Some(trackId.as_str()) {
+                    other.paired_track_id = None;
+                }
+            }
             true
         }
         EditorCommand::UpdateTrack {

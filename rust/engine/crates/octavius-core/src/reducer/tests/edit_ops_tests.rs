@@ -197,6 +197,32 @@ fn remove_track_drops_its_clips() {
 }
 
 #[test]
+fn remove_track_clears_partner_pairing_trkpair() {
+    // Cold-open project pairs its V1/A1 lanes; removing one side must clear
+    // the survivor's back-reference instead of leaving it dangling.
+    let mut p = create_empty_project("t");
+    let video_id = p
+        .tracks
+        .values()
+        .find(|t| t.track_type == TrackType::Video)
+        .expect("cold-open video track")
+        .id
+        .clone();
+    let audio_id = p.tracks[&video_id]
+        .paired_track_id
+        .clone()
+        .expect("cold-open pair must exist");
+    assert!(reduce(
+        &mut p,
+        EditorCommand::RemoveTrack {
+            trackId: audio_id.clone()
+        }
+    ));
+    assert!(!p.tracks.contains_key(&audio_id));
+    assert_eq!(p.tracks[&video_id].paired_track_id, None);
+}
+
+#[test]
 fn delete_clip_command_expands_to_whole_link_group() {
     let mut p = create_empty_project("t");
     reduce(

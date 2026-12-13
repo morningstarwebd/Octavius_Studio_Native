@@ -463,6 +463,11 @@ export function reducer(state: Project, command: EditorCommand): Project {
       if (!track) return state;
       const newTracks = { ...state.tracks };
       delete newTracks[trackId];
+      // TRK-PAIR: clear the surviving partner's back-reference so no stale
+      // pairedTrackId dangles at a deleted track.
+      for (const [tid, t] of Object.entries(newTracks)) {
+        if (t.pairedTrackId === trackId) newTracks[tid] = { ...t, pairedTrackId: undefined };
+      }
       const newClips = { ...state.clips };
       const doomed = new Set(track.clipIds);
       for (const cid of track.clipIds) delete newClips[cid];

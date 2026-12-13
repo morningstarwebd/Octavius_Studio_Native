@@ -397,6 +397,26 @@ test("D5: LOAD_PROJECT normalizes stored duration up to content end (ledgered)",
   assert.equal(loaded.sequences[rootId].duration, 5001);
 });
 
+test("TRK-PAIR: REMOVE_TRACK clears the survivor's pairedTrackId", () => {
+  const base = createEmptyProject();
+  const rootId = base.rootSequenceId;
+  const withPair = {
+    ...base,
+    tracks: {
+      ...base.tracks,
+      v1: { id: "v1", type: "video", group: "video", name: "V1", order: 0, locked: false, muted: false, hidden: false, clipIds: [], pairedTrackId: "a1" },
+      a1: { id: "a1", type: "audio", group: "audio", name: "A1", order: 1, locked: false, muted: false, hidden: false, clipIds: [], pairedTrackId: "v1" },
+    },
+    sequences: {
+      ...base.sequences,
+      [rootId]: { ...base.sequences[rootId], trackIds: ["v1", "a1"] },
+    },
+  } as typeof base;
+  const removed = reducer(withPair, { type: "REMOVE_TRACK", payload: { trackId: "a1" } } as never);
+  assert.equal(removed.tracks["a1"], undefined);
+  assert.equal(removed.tracks["v1"].pairedTrackId, undefined, "survivor must not dangle at the removed track");
+});
+
 test("SET_CANVAS rejects invalid dimensions without mutation", () => {
   const before = createEmptyProject();
   for (const [width, height] of [[0, 1080], [1920, 0], [20_000, 100], [16_384, 16_384]] as const) {
