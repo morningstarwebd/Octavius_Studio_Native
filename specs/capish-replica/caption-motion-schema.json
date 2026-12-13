@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.studio/schemas/capish-replica/caption-motion-schema.json",
+  "title": "Capish Studio Caption & Motion Graphics Preset Schema",
+  "description": "Replicable schema covering Caption Templates, Interactive Motion Graphics FX, Transitions, 3D Transforms, and Audio/Voice configuration observed on capish.in/editor.",
+  "type": "object",
+  "required": ["id", "name", "categories", "style", "transitions", "transform3D"],
+  "properties": {
+    "id": { "type": "string" },
+    "name": { "type": "string" },
+    "categories": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "Popular",
+          "Multiline",
+          "Trending",
+          "Behind the Person",
+          "Editorial",
+          "Neon & FX",
+          "Real Estate",
+          "Creators"
+        ]
+      }
+    },
+    "preview": {
+      "type": "object",
+      "properties": {
+        "thumbnailUrl": { "type": "string", "description": "/template-previews/<slug>.webp" },
+        "hoverVideoUrl": { "type": "string", "description": "/template-previews/<slug>.mp4" },
+        "liveCanvasMode": { "type": "boolean", "description": "True for flagship interactive FX templates" }
+      }
+    },
+    "style": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "object",
+          "properties": {
+            "mode": { "enum": ["Auto", "Behind", "Normal"] },
+            "behindWordPx": { "type": "number", "default": 65 },
+            "frontWordsPx": { "type": "number", "default": 34 }
+          }
+        },
+        "textColor": {
+          "type": "object",
+          "properties": {
+            "hex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "default": "#FFFFFF" },
+            "target": { "enum": ["Front", "Behind", "Active", "Custom"] }
+          }
+        },
+        "typography": {
+          "type": "object",
+          "properties": {
+            "target": { "enum": ["Auto", "Behind", "2 Lines", "Key", "All"] },
+            "behindWordFont": { "type": "string", "example": "VioletFunnelSerifItalic" },
+            "frontWordsFont": { "type": "string", "example": "VioletFunnelSansBold" },
+            "textCase": { "enum": ["AA", "Aa", "aa", "U"] },
+            "opacityPercent": { "type": "number", "minimum": 0, "maximum": 100, "default": 100 },
+            "shadowBlurPx": { "type": "number", "minimum": 0, "default": 14 }
+          }
+        }
+      }
+    },
+    "motionGraphics": {
+      "type": "object",
+      "description": "Present on interactive Motion Graphics & Depth templates (e.g. Violet Funnel FX, Ember Mosaic Pulse, Liquid Glass Collage, Real Estate Halo).",
+      "properties": {
+        "conceptCardsAndBeats": {
+          "type": "object",
+          "properties": {
+            "cardFrequency": { "enum": ["2-3x Per Video", "Every Beat", "No Card"] },
+            "cardDiagramStyle": { "enum": ["Auto Mix", "Purple Funnel", "Decision List"] }
+          }
+        },
+        "palette": {
+          "type": "object",
+          "properties": {
+            "ribbonAndFunnelHex": { "type": "string", "default": "#8E4BFF" },
+            "maskBoundaryGlowHex": { "type": "string", "default": "#A462FF" },
+            "glassCardTintHex": { "type": "string", "default": "#F3EFF8" },
+            "setupPillHex": { "type": "string", "default": "#FAF6EE" },
+            "heroTextHex": { "type": "string", "default": "#FFFFFF" }
+          }
+        },
+        "depthAuraRibbonAndDots": {
+          "type": "object",
+          "properties": {
+            "subjectDepthMasking": { "type": "boolean", "default": true },
+            "maskBoundaryGlowPercent": { "type": "number", "minimum": 0, "maximum": 100, "default": 82 },
+            "ribbonGlowPercent": { "type": "number", "minimum": 0, "maximum": 100, "default": 100 },
+            "dotGridOpacityPercent": { "type": "number", "minimum": 0, "maximum": 100, "default": 54 },
+            "captionScalePercent": { "type": "number", "minimum": 10, "maximum": 300, "default": 100 }
+          }
+        },
+        "elementsAndTransitions": {
+          "type": "object",
+          "properties": {
+            "floating3DSpheres": { "type": "boolean", "default": true },
+            "orbitingBgIconsAndDashedLines": { "type": "boolean", "default": true },
+            "bottomIconTimelineBar": { "type": "boolean", "default": true },
+            "smoothWhipBlurTransitions": { "type": "boolean", "default": true }
+          }
+        },
+        "positionAnchor": {
+          "type": "object",
+          "properties": {
+            "behindOriginXPercent": { "type": "number", "default": 32 },
+            "behindOriginYPercent": { "type": "number", "default": 25 }
+          }
+        }
+      }
+    },
+    "transitions": {
+      "type": "object",
+      "properties": {
+        "scope": { "enum": ["Whole Line", "Per Word"] },
+        "dynamicSpeechTiming": { "type": "boolean" },
+        "inPreset": { "type": "string", "description": "One of 31 Entrance presets" },
+        "outPreset": { "type": "string", "description": "One of 47 Exit presets" }
+      }
+    },
+    "transform3D": {
+      "type": "object",
+      "properties": {
+        "layer": { "enum": ["Behind Object", "Front Text"] },
+        "applyTo": { "enum": ["All captions", "Selected line"] },
+        "preset": { "enum": ["Flat", "Tilt Left", "Tilt Right", "Floor", "Ceiling", "Lean Back", "Angled"] },
+        "tiltXDeg": { "type": "number", "default": 0 },
+        "tiltYDeg": { "type": "number", "default": 0 },
+        "rollDeg": { "type": "number", "default": 0 },
+        "depthZPercent": { "type": "number", "default": 0 },
+        "perspectivePercent": { "type": "number", "default": 50 },
+        "videoMotionEffect": { "enum": ["Off", "Zoom In", "Zoom Out", "In & Out"] }
+      }
+    },
+    "audioAndVoice": {
+      "type": "object",
+      "properties": {
+        "audioPreset": {
+          "enum": [
+            "Title Reveal", "Data Build", "Product Demo", "Story Payoff", "Quick Montage",
+            "Soft Taps", "Word Accent", "Simple Sweep"
+          ]
+        },
+        "wordSyncedSfx": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "filter": { "enum": ["All", "SFX", "Muted"] },
+            "granularity": { "enum": ["Sentence", "Words"] }
+          }
+        },
+        "voiceEnhancer": {
+          "type": "object",
+          "properties": {
+            "profile": { "enum": ["Studio Mic", "Crowd Killer", "Creator Punch", "Natural Clean"] },
+            "crowdRemovalPercent": { "type": "number", "default": 90 },
+            "studioClarityPercent": { "type": "number", "default": 80 }
+          }
+        }
+      }
+    }
+  }
+}

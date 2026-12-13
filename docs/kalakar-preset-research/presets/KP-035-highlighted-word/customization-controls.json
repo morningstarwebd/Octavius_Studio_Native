@@ -1,0 +1,16 @@
+{
+  "preset_id": "KP-035",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Montserrat (Semi Bold, 24px)"
+    },
+    {
+      "name": "Colors",
+      "type": "palette",
+      "primary": "#FFFFFF",
+      "secondary": "#F5A623"
+    }
+  ]
+}

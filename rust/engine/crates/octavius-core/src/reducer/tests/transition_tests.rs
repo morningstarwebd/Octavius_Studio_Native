@@ -179,7 +179,7 @@ fn the_caller_owns_the_transition_id() {
         crate::commands::apply_transition_with_id(
             "a",
             Some("b".into()),
-            "cross-dissolve",
+            "ocx-cross-dissolve",
             500.0,
             HashMap::new(),
             None,
@@ -241,7 +241,7 @@ fn a_caller_without_an_id_still_gets_a_transition() {
         crate::commands::apply_transition(
             "a",
             Some("b".into()),
-            "cross-dissolve",
+            "ocx-cross-dissolve",
             500.0,
             HashMap::new(),
             None,

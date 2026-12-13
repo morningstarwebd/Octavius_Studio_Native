@@ -1,0 +1,49 @@
+{
+  "preset_id": "KP-015",
+  "controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "SmartSansStdBold (Black, 24px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "Kaushan Script (Regular, 34px)"
+    },
+    {
+      "name": "Color",
+      "type": "gradient",
+      "value": "#FFF7D6",
+      "angle": 180
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#7A7949",
+      "opacity_percent": 100,
+      "x": 5,
+      "y": 5,
+      "blur": 40
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FAF830",
+      "opacity_percent": 40,
+      "spread": 25,
+      "intensity": 2
+    },
+    {
+      "name": "3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#7A7949",
+      "opacity_percent": 40,
+      "depth_percent": 55,
+      "angle_deg": 45
+    }
+  ]
+}

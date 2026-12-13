@@ -4,7 +4,7 @@
 //!   - `project.global_grading.enabled` — the Color workspace master switch;
 //!   - `project.global_grading.params` — the Lumetri-module parameter bag.
 //!
-//! Clip-level grading (lumetri-color applied effects: basicCorrection /
+//! Clip-level grading (ocx-color-grade applied effects: basicCorrection /
 //! creative / colorWheelsAndMatch / curves / hslSecondary / vignette /
 //! inputLUT) is OWNED BY EffectAdapter — this adapter never touches
 //! `clip.applied_effects` or any key thereof. Keyframed grading properties

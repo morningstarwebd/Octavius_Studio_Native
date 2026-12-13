@@ -58,7 +58,7 @@ fn test_technology_family_classify_native() {
         "tint",
         "color-balance",
         "extract",
-        "lumetri-color",
+        "ocx-color-grade",
         "asc-cdl",
         "drop-shadow",
         "offset",
@@ -121,7 +121,7 @@ fn test_pipeline_stage_for_effect_pre_crop() {
         "tint",
         "color-balance",
         "extract",
-        "lumetri-color",
+        "ocx-color-grade",
         "asc-cdl",
     ];
     for kind in &pre_crop {
@@ -422,7 +422,7 @@ fn test_classify_and_stage_consistency() {
         "basic-3d",
         "offset",
         "reduce-interlace-flicker",
-        "lumetri-color",
+        "ocx-color-grade",
         "asc-cdl",
     ];
     for kind in &kinds {

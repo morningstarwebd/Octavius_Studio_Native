@@ -1,0 +1,31 @@
+{
+  "preset_id": "KP-022",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "HelveticaLight (32px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 50.0%"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#F0F6FC",
+      "size": 2.0,
+      "glow": "#E4EFFB",
+      "font": "Michroma"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#F0F6FC",
+      "size": 2.0,
+      "glow": "#E4EFFB",
+      "font": "Michroma"
+    }
+  ]
+}

@@ -265,80 +265,80 @@ fn mse_rgb(a: &[u8], b: &[u8]) -> f64 {
 /// The transition kinds the native runtime claims to support. Kept in sync with
 /// `SUPPORTED_TRANSITION_KINDS` in ner-evaluation (the fail-loud gate source).
 const SUPPORTED_18: &[&str] = &[
-    "additive-dissolve",
-    "push",
-    "cross-dissolve",
+    "ocx-additive-dissolve",
+    "ocx-push",
+    "ocx-cross-dissolve",
     "slide",
     "wipe",
     "circle",
     "iris-round",
-    "iris-box",
+    "ocx-iris-box",
     "rectangle",
     "clockWipe",
-    "dip-to-black",
-    "dip-to-white",
+    "ocx-dip-to-black",
+    "ocx-dip-to-white",
     "star",
-    "page-peel",
-    "page-turn",
-    "iris-diamond",
-    "iris-cross",
+    "ocx-page-peel",
+    "ocx-page-turn",
+    "ocx-iris-diamond",
+    "ocx-iris-cross",
     "fade",
     // ── Blend family (Phase 5B port) ──
-    "non-additive-dissolve",
-    "film-dissolve",
-    "fi-mosaic-impact",
+    "ocx-non-additive-dissolve",
+    "ocx-film-dissolve",
+    "ocx-mosaic-impact",
     // ── Wipe family (Mask-Wipe Core port) ──
-    "checkerboard",
-    "inset",
-    "pinwheel",
-    "radial-wipe",
-    "random-blocks",
-    "random-wipe",
-    "spiral-boxes",
-    "wedge-wipe",
-    "center-split",
-    "fi-typewriter-impact",
-    "fi-burn-chroma",
-    "fi-chaos",
-    "fi-star-wipe-impact",
-    "fi-shape-flow",
-    "fi-panel-wipe",
-    "fi-plateau-wipe",
-    "fi-stretch-wipe",
-    "fi-wave-impact",
-    "vr-gradient-wipe",
-    "vr-iris-wipe",
-    "vr-random-blocks",
+    "ocx-checkerboard",
+    "ocx-inset",
+    "ocx-pinwheel",
+    "ocx-radial-wipe",
+    "ocx-random-blocks",
+    "ocx-random-wipe",
+    "ocx-spiral-boxes",
+    "ocx-wedge-wipe",
+    "ocx-center-split",
+    "ocx-typewriter-impact",
+    "ocx-burn-chroma",
+    "ocx-chaos",
+    "ocx-star-wipe-impact",
+    "ocx-shape-flow",
+    "ocx-panel-wipe",
+    "ocx-plateau-wipe",
+    "ocx-stretch-wipe",
+    "ocx-wave-impact",
+    "ocx-vr-gradient-wipe",
+    "ocx-vr-iris-wipe",
+    "ocx-vr-random-blocks",
     // ── Transform family (Transform Core port) ──
-    "whip",
-    "band-slide",
-    "cross-zoom",
-    "fi-block-motion",
-    "fi-pop-motion",
-    "fi-pull-motion",
-    "fi-spring-motion",
-    "fi-stretch-impact",
-    "fi-motion-camera",
-    "fi-motion-tween",
-    "fi-film-roll",
-    "fi-mirror-impact",
-    "fi-slice",
-    "fi-split-impact",
+    "ocx-whip",
+    "ocx-band-slide",
+    "ocx-cross-zoom",
+    "ocx-block-motion",
+    "ocx-pop-motion",
+    "ocx-pull-motion",
+    "ocx-spring-motion",
+    "ocx-stretch-impact",
+    "ocx-motion-camera",
+    "ocx-motion-tween",
+    "ocx-film-roll",
+    "ocx-mirror-impact",
+    "ocx-slice",
+    "ocx-split-impact",
     // ── Perspective family (faithful bespoke ports, Phase 5C) ──
-    "fi-flip-motion",
-    "fi-fold-motion",
-    "fi-spin-motion",
-    "fi-3d-roll",
-    "fi-3d-spin",
-    "fi-louver",
-    "fi-page-peel-impact",
+    "ocx-flip-motion",
+    "ocx-fold-motion",
+    "ocx-spin-motion",
+    "ocx-3d-roll",
+    "ocx-3d-spin",
+    "ocx-louver",
+    "ocx-page-peel-impact",
     // ── Distortion family (faithful bespoke ports) ──
-    "fi-glitch-2",
-    "fi-blur-to-color",
-    "vr-spherical-blur",
-    "linear-wipe",
-    "soft-wipe",
-    "neon-wipe",
+    "ocx-glitch-2",
+    "ocx-blur-to-color",
+    "ocx-vr-spherical-blur",
+    "ocx-linear-wipe",
+    "ocx-soft-wipe",
+    "ocx-neon-wipe",
 ];
 
 #[test]
@@ -388,7 +388,7 @@ fn transition_parity_all_18() {
 
             for &kind in SUPPORTED_18 {
                 let snap = transition_snapshot(kind, empty.clone());
-                let is_dissolve = matches!(kind, "cross-dissolve" | "additive-dissolve" | "fade");
+                let is_dissolve = matches!(kind, "ocx-cross-dissolve" | "ocx-additive-dissolve" | "fade");
 
                 // 1. Render every frame on the authoritative backend + determinism.
                 let mut frames: Vec<Vec<u8>> = Vec::new();
@@ -441,7 +441,7 @@ fn transition_parity_all_18() {
                         kind, inc_mse[f_inc]
                     ));
                 }
-                let is_cut_style = matches!(kind, "fi-motion-camera");
+                let is_cut_style = matches!(kind, "ocx-motion-camera");
                 let (lo, hi) = (f_out.min(f_inc), f_out.max(f_inc));
 
                 // 5. Backend parity (report-only unless GPU_FATAL).
@@ -473,7 +473,7 @@ fn transition_parity_all_18() {
                 // are exempt.
                 let is_fi_vr = kind.starts_with("fi-") || kind.starts_with("vr-");
                 if other_backend == Backend::Cpu && !is_dissolve && !is_cut_style && !is_fi_vr {
-                    let dissolve_snap = transition_snapshot("cross-dissolve", empty.clone());
+                    let dissolve_snap = transition_snapshot("ocx-cross-dissolve", empty.clone());
                     let mut degrade_frames: Vec<u32> = Vec::new();
                     for f in ((lo + 1)..hi).map(|i| i as u32) {
                         let as_kind = render_pipe_frame(&mut other_pipe, &snap, f).await;
@@ -528,7 +528,7 @@ fn transition_parity_all_18() {
 
             if dump {
                 manifest.snapshot_hash =
-                    compute_snapshot_hash(&transition_snapshot("cross-dissolve", empty.clone()));
+                    compute_snapshot_hash(&transition_snapshot("ocx-cross-dissolve", empty.clone()));
                 manifest.save("transition-parity-18");
             }
 

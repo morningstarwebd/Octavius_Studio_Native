@@ -330,14 +330,14 @@ fn quoted_after(line: &str, marker: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
-/// The kind of a FACTORY-built definition: `makeFilmImpact*(..., "kind", ...)`
+/// The kind of a FACTORY-built definition: `makeOctavius*(..., "kind", ...)`
 /// or `makeImmersive(..., "kind", ...)`.
 fn factory_kind(line: &str) -> Option<String> {
     let t = line.trim();
     // The kind is the SECOND string argument of the factory call.
     let after = t.find("= make")?;
     let t = &t[after + 2..];
-    if !(t.starts_with("makeFilmImpact") || t.starts_with("makeImmersive")) {
+    if !(t.starts_with("makeOctavius") || t.starts_with("makeImmersive")) {
         return None;
     }
     // The kind is the SECOND string argument.
@@ -501,7 +501,7 @@ fn every_cpu_implemented_kind_is_known_catalogue_and_tiered() {
 fn the_repository_has_a_local_donor_inventory_to_check_against() {
     // The donor inventory is now owned by Octavius. This gate must pass with
     // the donor checkout absent, which is the definition of independence.
-    let p: PathBuf = donor_inventory_path();
+    let p: PathBuf = catalog_inventory_path();
     assert!(p.is_file(), "the local donor id snapshot is missing: {}", p.display());
 }
 
@@ -578,7 +578,7 @@ fn adopted_rows() -> Vec<(String, String, Option<String>)> {
             "partial(" => "partial",
             _ => "pending-kernel",
         };
-        let donor_id = args.first().cloned().unwrap_or_default();
+        let catalog_id = args.first().cloned().unwrap_or_default();
         // `ready` and `partial` rows carry a host kind; `pending` rows do
         // not.
         let host = if status == "pending-kernel" {
@@ -586,24 +586,22 @@ fn adopted_rows() -> Vec<(String, String, Option<String>)> {
         } else {
             args.get(3).cloned()
         };
-        rows.push((donor_id, status.to_string(), host));
+        rows.push((catalog_id, status.to_string(), host));
         i = j + 1;
     }
     rows
 }
 
-/// The donor's transition ids transferred into Octavius as an attributed local
-/// fixture (donor commit d38586847). No test may read the donor checkout:
-/// FilmCraft is a temporary source, not a repository dependency.
-const DONOR_IDS_FIXTURE: &str = "rust/export/tests/fixtures/donor-transition-ids.txt";
+/// The Octavius transition catalogue ids (ocx-tr-*) as a local snapshot fixture.
+const CATALOG_IDS_FIXTURE: &str = "rust/export/tests/fixtures/original-transition-ids.txt";
 
-fn donor_inventory_path() -> PathBuf {
-    repo_root().join(DONOR_IDS_FIXTURE)
+fn catalog_inventory_path() -> PathBuf {
+    repo_root().join(CATALOG_IDS_FIXTURE)
 }
 
-/// The donor's own transition ids, from the local attributed snapshot.
-fn donor_ids() -> std::collections::BTreeSet<String> {
-    let src = std::fs::read_to_string(donor_inventory_path()).unwrap_or_else(|e| {
+/// The catalogue ids, from the local snapshot.
+fn catalog_ids() -> std::collections::BTreeSet<String> {
+    let src = std::fs::read_to_string(catalog_inventory_path()).unwrap_or_else(|e| {
         panic!("cannot read the local donor id snapshot: {e}")
     });
     src.lines()
@@ -614,25 +612,25 @@ fn donor_ids() -> std::collections::BTreeSet<String> {
 }
 
 #[test]
-fn every_adopted_catalogue_row_names_a_real_donor_transition() {
-    let donor = donor_ids();
+fn every_adopted_catalogue_row_names_a_real_catalog_transition() {
+    let donor = catalog_ids();
     let mut bad = Vec::new();
-    for (donor_id, status, _) in adopted_rows() {
-        if donor_id.is_empty() {
+    for (catalog_id, status, _) in adopted_rows() {
+        if catalog_id.is_empty() {
             bad.push("<empty donor id>".to_string());
             continue;
         }
-        if !donor.contains(&donor_id) {
+        if !donor.contains(&catalog_id) {
             bad.push(format!(
-                "{}: the donor has no transition with this id (the catalogue has drifted)",
-                donor_id
+                "{}: the catalogue has no transition with this id (the catalogue has drifted)",
+                catalog_id
             ));
         }
         let _ = status;
     }
     assert!(
         bad.is_empty(),
-        "the Adopted catalogue names transitions the donor does not have:
+        "the Adopted catalogue names transitions the catalogue does not have:
   {}",
         bad.join("\n  ")
     );
@@ -641,7 +639,7 @@ fn every_adopted_catalogue_row_names_a_real_donor_transition() {
 #[test]
 fn every_ready_adopted_row_names_a_dispatched_transition() {
     let mut bad = Vec::new();
-    for (donor_id, status, host) in adopted_rows() {
+    for (catalog_id, status, host) in adopted_rows() {
         let Some(host) = host else { continue };
         if status != "ready" {
             continue;
@@ -649,7 +647,7 @@ fn every_ready_adopted_row_names_a_dispatched_transition() {
         if !CPU_IMPLEMENTED_TRANSITION_KINDS.contains(&host.as_str()) {
             bad.push(format!(
                 "{}: the ready row's host kind '{}' has no CPU kernel",
-                donor_id, host
+                catalog_id, host
             ));
             continue;
         }
@@ -658,13 +656,13 @@ fn every_ready_adopted_row_names_a_dispatched_transition() {
         if gpu == cpu_only {
             bad.push(format!(
                 "{}: the ready row's host kind '{}' is in neither rendering tier",
-                donor_id, host
+                catalog_id, host
             ));
         }
         if !VERIFIED_TRANSITION_KINDS.contains(&host.as_str()) {
             bad.push(format!(
                 "{}: the ready row's host kind '{}' is not verified",
-                donor_id, host
+                catalog_id, host
             ));
         }
     }
@@ -678,7 +676,7 @@ fn every_ready_adopted_row_names_a_dispatched_transition() {
 #[test]
 fn every_adopted_row_with_a_host_kind_is_dispatched() {
     let mut bad = Vec::new();
-    for (donor_id, status, host) in adopted_rows() {
+    for (catalog_id, status, host) in adopted_rows() {
         let Some(host) = host else { continue };
         if status == "pending-kernel" {
             continue;
@@ -686,7 +684,7 @@ fn every_adopted_row_with_a_host_kind_is_dispatched() {
         if !CPU_IMPLEMENTED_TRANSITION_KINDS.contains(&host.as_str()) {
             bad.push(format!(
                 "{}: the host kind '{}' has no CPU kernel, so the row does nothing",
-                donor_id, host
+                catalog_id, host
             ));
         }
     }

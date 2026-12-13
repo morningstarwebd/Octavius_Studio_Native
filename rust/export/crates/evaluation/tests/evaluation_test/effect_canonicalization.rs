@@ -258,7 +258,7 @@ fn test_evaluate_effect_lumetri_nested_params_flattened() {
     );
     let effect = Effect {
         id: "e1".to_string(),
-        kind: "lumetri-color".to_string(),
+        kind: "ocx-color-grade".to_string(),
         params: p,
         enabled: true,
     };
@@ -289,7 +289,7 @@ fn test_evaluate_effect_lumetri_input_lut_string_select_reaches_params() {
     );
     let effect = Effect {
         id: "e-lut".to_string(),
-        kind: "lumetri-color".to_string(),
+        kind: "ocx-color-grade".to_string(),
         params: p,
         enabled: true,
     };
@@ -304,7 +304,7 @@ fn test_evaluate_effect_lumetri_input_lut_string_select_reaches_params() {
     legacy.insert("inputLut".to_string(), serde_json::json!("red-log"));
     let effect = Effect {
         id: "e-legacy".to_string(),
-        kind: "lumetri-color".to_string(),
+        kind: "ocx-color-grade".to_string(),
         params: legacy,
         enabled: true,
     };
@@ -326,7 +326,7 @@ fn test_evaluate_effect_lumetri_input_lut_string_select_reaches_params() {
 fn test_evaluate_effect_creative_look_semantic_id_and_intensity_reach_params() {
     let effect = |creative: serde_json::Value| Effect {
         id: "e-look".to_string(),
-        kind: "lumetri-color".to_string(),
+        kind: "ocx-color-grade".to_string(),
         params: HashMap::from([("creative".to_string(), creative)]),
         enabled: true,
     };
@@ -365,7 +365,7 @@ fn test_creative_look_parameter_contract_matrix() {
     let evaluate = |creative: serde_json::Value| {
         let effect = Effect {
             id: "e-contract".to_string(),
-            kind: "lumetri-color".to_string(),
+            kind: "ocx-color-grade".to_string(),
             params: HashMap::from([("creative".to_string(), creative)]),
             enabled: true,
         };
@@ -415,7 +415,7 @@ fn test_creative_look_parameter_contract_matrix() {
     // Legacy flat values still resolve through the same mapping.
     let effect = Effect {
         id: "e-legacy-look".to_string(),
-        kind: "lumetri-color".to_string(),
+        kind: "ocx-color-grade".to_string(),
         params: HashMap::from([
             ("look".to_string(), serde_json::json!("muted")),
             ("creativeIntensity".to_string(), serde_json::json!(75.0)),

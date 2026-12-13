@@ -4,7 +4,7 @@
 /// `test_transition_gate_predicate_matches_the_source`).
 fn renderer_takes_transition_path(kind: &str, progress: f64, has_pair: bool) -> bool {
     let is_edge = !has_pair;
-    let is_dissolve = matches!(kind, "cross-dissolve" | "additive-dissolve" | "fade");
+    let is_dissolve = matches!(kind, "ocx-cross-dissolve" | "ocx-additive-dissolve" | "fade");
     (is_edge || !is_dissolve) && progress >= 0.0 && progress <= 1.0
 }
 
@@ -12,7 +12,7 @@ fn renderer_takes_transition_path(kind: &str, progress: f64, has_pair: bool) -> 
 /// the boundary frames really are the ones the strict form dropped.
 fn renderer_took_transition_path_before_fix(kind: &str, progress: f64, has_pair: bool) -> bool {
     let is_edge = !has_pair;
-    let is_dissolve = matches!(kind, "cross-dissolve" | "additive-dissolve" | "fade");
+    let is_dissolve = matches!(kind, "ocx-cross-dissolve" | "ocx-additive-dissolve" | "fade");
     (is_edge || !is_dissolve) && progress > 0.0 && progress < 1.0
 }
 
@@ -143,7 +143,7 @@ fn test_transition_edge_placement_boundary_still_takes_the_node_path() {
     // Edge placements (IN / OUT) always stamp, so the `is_edge` half of
     // the predicate is independent of the dissolve exclusion — and the
     // boundary frames must still produce a single node output.
-    for kind in ["cross-dissolve", "fade", "wipe", "push"] {
+    for kind in ["ocx-cross-dissolve", "fade", "wipe", "ocx-push"] {
         for p in [0.0, 1.0] {
             assert!(
                 renderer_takes_transition_path(kind, p, false),
@@ -164,7 +164,7 @@ fn test_between_dissolve_is_still_excluded_from_the_node_path() {
     // The fix must NOT pull BETWEEN dissolves into the node path: they are
     // proven correct through the two-layer opacity route. Their exclusion
     // is independent of progress, so it must hold at boundaries too.
-    for kind in ["cross-dissolve", "additive-dissolve", "fade"] {
+    for kind in ["ocx-cross-dissolve", "ocx-additive-dissolve", "fade"] {
         for p in [0.0, 0.5, 1.0] {
             assert!(
                 !renderer_takes_transition_path(kind, p, true),

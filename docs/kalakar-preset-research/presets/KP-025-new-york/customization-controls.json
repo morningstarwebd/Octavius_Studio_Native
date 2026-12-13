@@ -1,0 +1,40 @@
+{
+  "preset_id": "KP-025",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Pixellari (Regular, 36px)"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#F9FBF6"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#F9FBF6",
+      "size": 1.0,
+      "background": "#02ABFA",
+      "font": "Pixellari"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#F9FBF6",
+      "size": 2.5,
+      "font": "Pixellari"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 65,
+      "x": 0,
+      "y": 0,
+      "blur": 0
+    }
+  ]
+}

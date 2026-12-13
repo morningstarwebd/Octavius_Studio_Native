@@ -67,8 +67,8 @@ export const PARTIAL_CLIP_TYPES = new Set(["adjustment"]);
 /** Animation kinds the editor can emit (Phase 7). Unknown kinds warn. */
 export const KNOWN_ANIMATION_KINDS = new Set([
   "none", "fadeIn", "slideUp", "slideUpImpact", "scalePop", "bounce",
-  "pulseGlow", "wordReveal", "karaoke", "typeIn", "typewriter",
-  "staggeredLineReveal",
+  "pulseGlow", "wordReveal", "karaoke", "typeIn", "ocx-typewriter",
+  "staggeredLineReveal", "softFocus",
 ]);
 
 /** Per-word override maps (parallel to details.words[]) keyed by word index. */

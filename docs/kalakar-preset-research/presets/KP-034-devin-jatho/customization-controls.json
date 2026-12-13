@@ -1,0 +1,25 @@
+{
+  "preset_id": "KP-034",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Montserrat (bold, 24px)"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#A34EFF"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 60,
+      "x": 4,
+      "y": 4,
+      "blur": 12
+    }
+  ]
+}

@@ -1,0 +1,149 @@
+{
+  "id": "KP-009",
+  "name": "IJ Template",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-ij-template",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "verified-creator",
+      "blur",
+      "editorial"
+    ],
+    "description": "Verified: Irfan Junejo. Warm cream-ivory (#FBEEC9) bold uppercase Helvetica Neue Bold rendered with a constant 4px Gaussian blur."
+  },
+  "typography": {
+    "font_family": "Helvetica Neue Bold",
+    "font_face": "Bold",
+    "font_weight": 700,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 144px computed on words)",
+    "letter_spacing": -0.36,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "blur_px": 4.0,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FBEEC9",
+    "secondary": null,
+    "active_word": "#FBEEC9",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "None"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Helvetica Neue Bold (Bold, 24px)"
+    },
+    {
+      "name": "Text Case",
+      "type": "toggle",
+      "value": "Uppercase"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FBEEC9"
+    },
+    {
+      "name": "Template Blur",
+      "type": "slider",
+      "value": 4.0,
+      "unit": "px"
+    },
+    {
+      "name": "Emphasize Size",
+      "type": "slider",
+      "value": 2.0
+    },
+    {
+      "name": "Spotlight Size",
+      "type": "slider",
+      "value": 3.5
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Wrapper <span style='display: inline-block; filter: blur(4px);'> around uppercase 144px text",
+    "observations": [
+      "All Transitions are None."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "All Transitions are None."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

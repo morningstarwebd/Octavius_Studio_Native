@@ -1,0 +1,31 @@
+{
+  "preset_id": "KP-018",
+  "controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "Inter (Medium, 11px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "InstrumentSerifItalic (Regular)"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#E4C813",
+      "size": 6.0,
+      "font": "Inter (Bold)",
+      "styles": "Uppercase"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#E4C813",
+      "size": 6.0,
+      "font": "Inter (Bold)",
+      "styles": "Uppercase"
+    }
+  ]
+}

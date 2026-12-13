@@ -1,0 +1,23 @@
+{
+  "preset_id": "KP-028",
+  "controls": [
+    {
+      "name": "Layout",
+      "type": "toggle",
+      "value": "Splash"
+    },
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Regular, 24px)"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#C8FF00",
+      "size": 8.8,
+      "font": "Inter (Black)",
+      "styles": "Uppercase"
+    }
+  ]
+}

@@ -90,7 +90,7 @@ fn legacy_input_lut_projects_roundtrip_and_route() {
             .clips
             .iter()
             .flat_map(|c| c.effects.iter())
-            .find(|fx| fx.kind == "lumetri-color")
+            .find(|fx| fx.kind == "ocx-color-grade")
             .map(|fx| fx.params.lumetri_input_lut);
         assert_eq!(seen.unwrap_or(0.0), idx as f32, "{}: bridge must reach EffectParams", case.file);
 

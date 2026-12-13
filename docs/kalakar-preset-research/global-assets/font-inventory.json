@@ -1,0 +1,35 @@
+{
+  "source": "https://app.kalakar.io/fonts/",
+  "observedFontFiles": [
+    { "family": "InstrumentSerifItalic", "url": "https://app.kalakar.io/fonts/InstrumentSerif-Italic.ttf" },
+    { "family": "InstrumentSans", "url": "https://app.kalakar.io/fonts/InstrumentSans-SemiBold.ttf" },
+    { "family": "Poppins", "url": "https://app.kalakar.io/fonts/Poppins-Medium.ttf" },
+    { "family": "SmartSansStdBold", "url": "https://app.kalakar.io/fonts/Smart-Sans-Std-Bold.otf" },
+    { "family": "TheBoldFont", "url": "https://app.kalakar.io/fonts/TheBoldFont.ttf" },
+    { "family": "BaroPlain", "url": "https://app.kalakar.io/fonts/Baro-Plain.otf" },
+    { "family": "Roboto", "url": "https://app.kalakar.io/fonts/Roboto-Light.woff2" },
+    { "family": "Roboto", "url": "https://app.kalakar.io/fonts/Roboto.ttf" },
+    { "family": "Michroma", "url": "https://app.kalakar.io/fonts/Michroma-Regular.ttf" },
+    { "family": "OutfitBold", "url": "https://app.kalakar.io/fonts/Outfit-Bold.ttf" },
+    { "family": "YellowtailScribble", "url": "https://app.kalakar.io/fonts/Yellowtail-Regular.ttf" },
+    { "family": "AcreRegular", "url": "https://app.kalakar.io/fonts/Acre-Regular.ttf" },
+    { "family": "SairaExtraBoldWide", "url": "https://app.kalakar.io/fonts/Saira-ExtraBold-Wide.ttf" },
+    { "family": "DMSerifDisplayItalic", "url": "https://app.kalakar.io/fonts/DMSerifDisplay-Italic.ttf" },
+    { "family": "Montserrat", "url": "https://app.kalakar.io/fonts/Montserrat-ExtraBold.ttf" },
+    { "family": "Montserrat", "url": "https://app.kalakar.io/fonts/Montserrat-Light.ttf" },
+    { "family": "Montserrat", "url": "https://app.kalakar.io/fonts/Montserrat-SemiBold.ttf" },
+    { "family": "Anton", "url": "https://app.kalakar.io/fonts/Anton-Regular.ttf" },
+    { "family": "Pixellari", "url": "https://app.kalakar.io/fonts/Pixellari.ttf" },
+    { "family": "VPPixel", "url": "https://app.kalakar.io/fonts/VPPixel-Simplified.otf" },
+    { "family": "MonaSans", "url": "https://app.kalakar.io/fonts/Mona-Sans-Bold.ttf" },
+    { "family": "MonaSans", "url": "https://app.kalakar.io/fonts/MonaSans.ttf" },
+    { "family": "Futura", "url": "https://app.kalakar.io/fonts/Futura-Heavy-font.ttf" },
+    { "family": "Futura", "url": "https://app.kalakar.io/fonts/Futura-Bold-font.ttf" },
+    { "family": "KomikaAxis", "url": "https://app.kalakar.io/fonts/KomikaAxis.ttf" },
+    { "family": "LuckiestGuy", "url": "https://app.kalakar.io/fonts/LuckiestGuy-Regular.ttf" },
+    { "family": "RubikBlack", "url": "https://app.kalakar.io/fonts/RubikBlack.ttf" }
+  ],
+  "externalFonts": [
+    { "family": "Noto Sans Devanagari", "origin": "https://fonts.gstatic.com" }
+  ]
+}

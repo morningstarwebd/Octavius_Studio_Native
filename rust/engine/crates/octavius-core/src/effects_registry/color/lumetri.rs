@@ -925,4 +925,4 @@ static CTL_LUMETRI_COLOR: &[EffectControl] = &[
         animatable: true,
     },
 ];
-pub(crate) static DEF_LUMETRI_COLOR: VideoEffectDef = VideoEffectDef { id: "cc-lumetri", kind: "lumetri-color", name: "Lumetri Color", category: "color-correction", description: "Professional color grading suite with Basic Correction, Creative looks, Curves, Color Wheels, HSL Secondary, and Vignette.", disabled_category: false, controls: CTL_LUMETRI_COLOR };
+pub(crate) static DEF_LUMETRI_COLOR: VideoEffectDef = VideoEffectDef { id: "cc-lumetri", kind: "ocx-color-grade", name: "Lumetri Color", category: "color-correction", description: "Professional color grading suite with Basic Correction, Creative looks, Curves, Color Wheels, HSL Secondary, and Vignette.", disabled_category: false, controls: CTL_LUMETRI_COLOR };

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use ner_protocol::snapshot::Effect;
 use ner_snapshot::KeyframeTrack;
 
-use super::bridges::prepare_effect_params;
+use super::bridges::{canonical_effect_kind, prepare_effect_params};
 use super::context::*;
 use crate::clip_eval::{parse_mask_bag_timed, MaskTimes};
 use crate::types::*;
@@ -49,7 +49,7 @@ pub fn evaluate_effect_timed(
         frame_idx,
         is_representative,
     );
-    let kind = effect.kind.clone();
+    let kind = canonical_effect_kind(&effect.kind).to_string();
 
     let mut canonical = EffectParams::from_browser(&kind, &params);
     if kind == "wave-warp" {

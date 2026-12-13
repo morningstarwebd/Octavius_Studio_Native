@@ -1,0 +1,38 @@
+{
+  "preset_id": "KP-012",
+  "controls": [
+    {
+      "name": "Layout",
+      "type": "toggle",
+      "value": "Splash / Center"
+    },
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Extra Bold, 32px)"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 50.0%"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#A0D83E",
+      "size": 6.6,
+      "font": "Inter (Black)",
+      "styles": "Uppercase"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 35,
+      "x": 5,
+      "y": 5,
+      "blur": 15
+    }
+  ]
+}

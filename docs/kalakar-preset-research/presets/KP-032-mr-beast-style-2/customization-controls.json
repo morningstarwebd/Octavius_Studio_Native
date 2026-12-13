@@ -1,0 +1,25 @@
+{
+  "preset_id": "KP-032",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Futura (Black, 24px)"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFD700"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 90,
+      "x": 1,
+      "y": 2,
+      "blur": 0
+    }
+  ]
+}

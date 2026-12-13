@@ -190,7 +190,7 @@ export const AdoptedTransitionBrowser: React.FC = () => {
         return;
       }
       if (isNativeShell()) {
-        pvLog(`adopted-apply donor=${entry.donorId} host=${entry.hostKind} status=${entry.status} target=${targetClip.id} type=${targetClip.type} track=${targetClip.trackId} (active=${activeClip?.id ?? "none"}:${activeClip?.type ?? "-"} playhead=${playheadClip?.id ?? "none"}:${playheadClip?.type ?? "-"})`);
+        pvLog(`adopted-apply donor=${entry.id} host=${entry.hostKind} status=${entry.status} target=${targetClip.id} type=${targetClip.type} track=${targetClip.trackId} (active=${activeClip?.id ?? "none"}:${activeClip?.type ?? "-"} playhead=${playheadClip?.id ?? "none"}:${playheadClip?.type ?? "-"})`);
       }
       const state = engineStore.getState();
       const clip = state.clips[targetClip.id] as Clip | undefined;
@@ -291,7 +291,7 @@ export const AdoptedTransitionBrowser: React.FC = () => {
       );
       if (stored) {
         if (isNativeShell()) {
-          pvLog(`adopted-stored donor=${entry.donorId} host=${entry.hostKind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} placement=${effectivePlacement} dur=${durationMs}ms`);
+          pvLog(`adopted-stored donor=${entry.id} host=${entry.hostKind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} placement=${effectivePlacement} dur=${durationMs}ms`);
         }
         toast.success(`Applied ${entry.name}`, {
           description: `${(durationMs / 1000).toFixed(1)}s ${effectivePlacement.toLowerCase()} transition`,
@@ -307,7 +307,7 @@ export const AdoptedTransitionBrowser: React.FC = () => {
         }
       } else {
         if (isNativeShell()) {
-          pvWarn(`adopted-rejected donor=${entry.donorId} host=${entry.hostKind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} reason=reducer-declined (handles/overlap/visual-target?)`);
+          pvWarn(`adopted-rejected donor=${entry.id} host=${entry.hostKind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} reason=reducer-declined (handles/overlap/visual-target?)`);
         }
         toast.error("Cannot apply transition", {
           description: "The reducer did not store this transition.",
@@ -321,7 +321,7 @@ export const AdoptedTransitionBrowser: React.FC = () => {
     const q = search.trim().toLowerCase();
     if (!q) return ADOPTED_TRANSITIONS;
     return ADOPTED_TRANSITIONS.filter(
-      (t) => t.name.toLowerCase().includes(q) || t.donorId.includes(q.replace(/\s+/g, "_")),
+      (t) => t.name.toLowerCase().includes(q) || t.id.includes(q.replace(/\s+/g, "_")),
     );
   }, [search]);
 
@@ -354,7 +354,7 @@ export const AdoptedTransitionBrowser: React.FC = () => {
               </div>
               {rows.map((entry) => (
                 <AdoptedRow
-                  key={entry.donorId}
+                  key={entry.id}
                   entry={entry}
                   onApply={handleApply}
                   canApply={targetClip != null}

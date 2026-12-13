@@ -1,0 +1,33 @@
+{
+  "preset_id": "KP-003",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Arial (renders Montserrat 800)"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 24,
+      "unit": "px"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 70.0,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    }
+  ]
+}

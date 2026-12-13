@@ -3,31 +3,31 @@
     "supported": 14,
     "unsupported": 24,
     "rendered_primitives": 18,
-    "fallback": "cross-dissolve",
+    "fallback": "ocx-cross-dissolve",
     "note": "THREE-TIER FIX APPLIED: (1) preflight reports unsupported transitions as non-blocking Warning (with cross-dissolve fallback note); (2) render-graph builder substitutes unknown kinds via normalize_transition_kind before building the graph; (3) GPU executor never bails - defensive fallback to cross-dissolve. Single source of truth: ner_evaluation::SUPPORTED_TRANSITION_KINDS, mirrored in preflight CapabilityRegistry (with_currently_supported/gpu_supported/cpu_supported).",
     "transitions": [
         {
-            "kind": "additive-dissolve",
+            "kind": "ocx-additive-dissolve",
             "status": "OK",
             "fallback": null,
             "behavior": "rendered"
         },
         {
-            "kind": "band-slide",
+            "kind": "ocx-band-slide",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "center-split",
+            "kind": "ocx-center-split",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "checkerboard",
+            "kind": "ocx-checkerboard",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
@@ -43,19 +43,19 @@
             "behavior": "rendered"
         },
         {
-            "kind": "cross-zoom",
+            "kind": "ocx-cross-zoom",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "dip-to-black",
+            "kind": "ocx-dip-to-black",
             "status": "OK",
             "fallback": null,
             "behavior": "rendered"
         },
         {
-            "kind": "dip-to-white",
+            "kind": "ocx-dip-to-white",
             "status": "OK",
             "fallback": null,
             "behavior": "rendered"
@@ -67,99 +67,99 @@
             "behavior": "rendered"
         },
         {
-            "kind": "film-dissolve",
+            "kind": "ocx-film-dissolve",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "fi-motion-camera",
+            "kind": "ocx-motion-camera",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "fi-motion-tween",
+            "kind": "ocx-motion-tween",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "fi-shape-flow",
+            "kind": "ocx-shape-flow",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "inset",
+            "kind": "ocx-inset",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "iris-box",
+            "kind": "ocx-iris-box",
             "status": "OK",
             "fallback": null,
             "behavior": "rendered"
         },
         {
-            "kind": "iris-cross",
+            "kind": "ocx-iris-cross",
             "status": "OK",
             "fallback": null,
             "behavior": "rendered"
         },
         {
-            "kind": "iris-diamond",
+            "kind": "ocx-iris-diamond",
             "status": "OK",
             "fallback": null,
             "behavior": "rendered"
         },
         {
-            "kind": "non-additive-dissolve",
+            "kind": "ocx-non-additive-dissolve",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "page-peel",
+            "kind": "ocx-page-peel",
             "status": "OK",
             "fallback": null,
             "behavior": "rendered"
         },
         {
-            "kind": "page-turn",
+            "kind": "ocx-page-turn",
             "status": "OK",
             "fallback": null,
             "behavior": "rendered"
         },
         {
-            "kind": "pinwheel",
+            "kind": "ocx-pinwheel",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "push",
+            "kind": "ocx-push",
             "status": "OK",
             "fallback": null,
             "behavior": "rendered"
         },
         {
-            "kind": "radial-wipe",
+            "kind": "ocx-radial-wipe",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "random-blocks",
+            "kind": "ocx-random-blocks",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "random-wipe",
+            "kind": "ocx-random-wipe",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
@@ -169,21 +169,21 @@
             "behavior": "rendered"
         },
         {
-            "kind": "spiral-boxes",
+            "kind": "ocx-spiral-boxes",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "wedge-wipe",
+            "kind": "ocx-wedge-wipe",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {
-            "kind": "whip",
+            "kind": "ocx-whip",
             "status": "UNSUPPORTED",
-            "fallback": "cross-dissolve",
+            "fallback": "ocx-cross-dissolve",
             "behavior": "degraded -> cross-dissolve (no crash)"
         },
         {

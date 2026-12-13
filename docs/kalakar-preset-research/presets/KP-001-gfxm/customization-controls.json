@@ -1,0 +1,93 @@
+{
+  "preset_id": "KP-001",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Libre Bodoni"
+    },
+    {
+      "name": "Font Face",
+      "type": "combobox",
+      "value": "Regular"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 35,
+      "unit": "px"
+    },
+    {
+      "name": "Text Case",
+      "type": "toggle",
+      "value": "Lowercase"
+    },
+    {
+      "name": "Alignment",
+      "type": "toggle",
+      "value": "Align center"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 73.3,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize Color",
+      "type": "gradient",
+      "value": "#FF8400",
+      "stops": [
+        "#FFEC00",
+        "#FF8400",
+        "#C14000"
+      ],
+      "angle": 90
+    },
+    {
+      "name": "Emphasize Size",
+      "type": "slider",
+      "value": 5.3
+    },
+    {
+      "name": "Emphasize Font",
+      "type": "combobox",
+      "value": "Anton (Regular)"
+    },
+    {
+      "name": "Emphasize Styles",
+      "type": "toggle",
+      "value": "Uppercase"
+    },
+    {
+      "name": "Letter Spacing",
+      "type": "number",
+      "value": -8
+    },
+    {
+      "name": "Line Spacing",
+      "type": "number",
+      "value": 1.0
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 25,
+      "spread": 40,
+      "intensity": 2
+    }
+  ]
+}

@@ -355,41 +355,41 @@ fn is_mostly_red(buf: &[u8]) -> bool {
 /// sync so this list cannot drift without that test failing.
 const PANEL_KINDS: &[&str] = &[
     // Core (user's baseline — additive-dissolve is the reference)
-    "cross-dissolve",
-    "additive-dissolve",
+    "ocx-cross-dissolve",
+    "ocx-additive-dissolve",
     "fade",
-    "dip-to-black",
-    "dip-to-white",
-    "non-additive-dissolve",
-    "film-dissolve",
+    "ocx-dip-to-black",
+    "ocx-dip-to-white",
+    "ocx-non-additive-dissolve",
+    "ocx-film-dissolve",
     // Wipe / mask
     "wipe",
-    "checkerboard",
-    "inset",
-    "pinwheel",
-    "radial-wipe",
-    "random-blocks",
-    "random-wipe",
-    "spiral-boxes",
-    "wedge-wipe",
-    "center-split",
+    "ocx-checkerboard",
+    "ocx-inset",
+    "ocx-pinwheel",
+    "ocx-radial-wipe",
+    "ocx-random-blocks",
+    "ocx-random-wipe",
+    "ocx-spiral-boxes",
+    "ocx-wedge-wipe",
+    "ocx-center-split",
     "circle",
     "clockWipe",
     "iris-round",
-    "iris-box",
-    "iris-diamond",
-    "iris-cross",
+    "ocx-iris-box",
+    "ocx-iris-diamond",
+    "ocx-iris-cross",
     "star",
     "rectangle",
     // Transform / slide
     "slide",
-    "push",
-    "whip",
-    "band-slide",
-    "cross-zoom",
+    "ocx-push",
+    "ocx-whip",
+    "ocx-band-slide",
+    "ocx-cross-zoom",
     // Perspective
-    "page-peel",
-    "page-turn",
+    "ocx-page-peel",
+    "ocx-page-turn",
     // The remaining panel kinds (fi-*/vr-* catalog) are collectively verified
     // via the never-fail contract: unknown/unimplemented kinds degrade to a
     // cross-dissolve fallback with the loud RENDERER_TRANSITION_DEGRADE
@@ -473,7 +473,7 @@ fn transition_export_matrix_between_never_fails_and_sweeps() {
             // so two frames of similar brightness produce a cut, not a blend.
             let is_dissolve = matches!(
                 kind,
-                "cross-dissolve" | "additive-dissolve" | "non-additive-dissolve" | "fade"
+                "ocx-cross-dissolve" | "ocx-additive-dissolve" | "ocx-non-additive-dissolve" | "fade"
             );
             let is_cut_style = matches!(kind, "clockWipe");
             if !has_activity && !is_dissolve && !is_cut_style {
@@ -511,11 +511,11 @@ fn transition_export_matrix_edge_out_fades_to_black() {
         // user-reported OUT case (dip-to-black at clip end) and a few
         // wipe/transform kinds to prove the node path.
         let edge_kinds: &[&str] = &[
-            "dip-to-black",
-            "dip-to-white",
-            "cross-dissolve",
-            "page-peel",
-            "whip",
+            "ocx-dip-to-black",
+            "ocx-dip-to-white",
+            "ocx-cross-dissolve",
+            "ocx-page-peel",
+            "ocx-whip",
         ];
         for &kind in edge_kinds {
             let snap = edge_snapshot(kind, "OUT");
@@ -571,7 +571,7 @@ fn transition_export_matrix_edge_in_fades_from_black() {
         let mut pipe = RenderPipeline::with_backend(W, H, Some(Backend::Cpu)).await;
         let mut failures: Vec<String> = Vec::new();
 
-        let edge_kinds: &[&str] = &["dip-to-black", "cross-dissolve"];
+        let edge_kinds: &[&str] = &["ocx-dip-to-black", "ocx-cross-dissolve"];
 
         for &kind in edge_kinds {
             let snap = edge_snapshot(kind, "IN");

@@ -187,7 +187,7 @@ target/
 **/*.rs.bk
 
 # Release build output (regenerable via packaging/scripts/build-release.ps1)
- /dist/
+/dist/
 # Local cargo shared target (used for faster cargo test with CARGO_TARGET_DIR)
 _qtarget/
 
@@ -263,3 +263,12 @@ kdenlive-master
 
 Playback_EXP
 .workbuddy-ai
+
+# ============================================
+# Runtime payloads & verify artifacts (2026-12-12 cleanup)
+# ============================================
+# GStreamer SDK redistribution copied in for bundling (~1.1 GB, 778 files).
+# Regenerable by copying the SDK bin/lib; needed locally to run/bundle.
+apps/desktop/src-tauri/gstreamer-runtime/
+# Integration verify harness run artifacts (logs/outputs; regenerable by re-running verify/).
+verify/integrated-*/

@@ -2,20 +2,20 @@
  * adopted-transitions.ts
  * ─────────────────────────────────────────────────────────────
  * The Adopted Transitions catalog (FINAL_PLAN_FOR_INTEGRATION.md Phase 4):
- * FilmCraft donor transitions browsable beside the existing Transitions
+ * FilmCraft original transitions browsable beside the existing Transitions
  * panel. Statuses are honest integration states, not marketing:
  *
- * - "ready": donor-faithful kernel vendored, dispatched on CPU, preflight
+ * - "ready": original-faithful kernel vendored, dispatched on CPU, preflight
  *   covered, preview + export render it. Applicable from this panel.
  * - "partial": applicable today through its host kind, but the kernel is a
- *   documented approximation of the donor (`gap` says exactly what).
- * - "pending-kernel": no donor-faithful kernel yet. Disabled with the reason.
+ *   documented approximation of the original (`gap` says exactly what).
+ * - "pending-kernel": no original-faithful kernel yet. Disabled with the reason.
  *   Never applicable until the kernel lands — no silent substitution.
  *
- * Donor `_legacy` aliases and OBSOLETE families are folded into their base
+ * Original `_legacy` aliases and OBSOLETE families are folded into their base
  * kinds (see DONOR_MATRIX.md) and intentionally absent here.
  *
- * A transition joins "ready" only with: vendored donor source + dispatch +
+ * A transition joins "ready" only with: vendored original source + dispatch +
  * preflight + tests + preview/export proof. Registry presence never counts.
  */
 

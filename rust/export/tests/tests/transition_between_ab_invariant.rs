@@ -41,7 +41,7 @@ use ner_snapshot::ProjectState;
 /// Dissolves intentionally use the TWO-layer opacity path, not Transition nodes.
 /// These are the canonical A/B reference implementations — they prove the
 /// evaluator's opacity topology works correctly via complementary alpha.
-const DISSOLVE_KINDS: &[&str] = &["cross-dissolve", "additive-dissolve", "fade"];
+const DISSOLVE_KINDS: &[&str] = &["ocx-cross-dissolve", "ocx-additive-dissolve", "fade"];
 
 fn is_dissolve(kind: &str) -> bool {
     DISSOLVE_KINDS.contains(&kind)
@@ -599,28 +599,28 @@ fn between_invariant_pixels_show_interior_blend() {
         // the blend is 50% between content and black/white.
         let family_representatives: &[(&str, f64)] = &[
             // blend family — use frame scaled to avoid dip's intentional black at 0.5
-            ("cross-dissolve", 6.0),
-            ("additive-dissolve", 6.0),
-            ("non-additive-dissolve", 6.0),
-            ("dip-to-black", 4.0),   // p≈0.17, A fading to black (not yet black)
-            ("dip-to-white", 4.0),   // p≈0.17, A fading to white
-            ("film-dissolve", 6.0),
+            ("ocx-cross-dissolve", 6.0),
+            ("ocx-additive-dissolve", 6.0),
+            ("ocx-non-additive-dissolve", 6.0),
+            ("ocx-dip-to-black", 4.0),   // p≈0.17, A fading to black (not yet black)
+            ("ocx-dip-to-white", 4.0),   // p≈0.17, A fading to white
+            ("ocx-film-dissolve", 6.0),
             // wipe family
             ("wipe", 6.0),
             ("clockWipe", 6.0),
-            ("center-split", 6.0),
+            ("ocx-center-split", 6.0),
             ("circle", 6.0),
             ("iris-round", 6.0),
-            ("pinwheel", 6.0),
+            ("ocx-pinwheel", 6.0),
             // transform
-            ("push", 6.0),
+            ("ocx-push", 6.0),
             ("slide", 6.0),
-            ("whip", 6.0),
-            ("cross-zoom", 6.0),
+            ("ocx-whip", 6.0),
+            ("ocx-cross-zoom", 6.0),
             // perspective
-            ("page-peel", 6.0),
+            ("ocx-page-peel", 6.0),
             // overlay — degrades to cross-dissolve, still must not be black
-            ("fi-rush-zoom", 6.0),
+            ("ocx-rush-zoom", 6.0),
         ];
 
         let mut failures: Vec<String> = Vec::new();

@@ -278,7 +278,7 @@ test("set_rgb_curve writes sorted points into lumetri curves", async () => {
     points: [{ x: 255, y: 255 }, { x: 0, y: 0 }, { x: 128, y: 150 }],
   }, {});
   assert.equal(r.ok, true, r.error ?? "");
-  const lum = engineStore.getState().clips.c1.appliedEffects.find((e: any) => e.kind === "lumetri-color");
+  const lum = engineStore.getState().clips.c1.appliedEffects.find((e: any) => e.kind === "ocx-color-grade");
   const pts = (lum!.params as any).curves.rgbCurves.master.points;
   assert.deepEqual(pts.map((p: any) => p.x), [0, 128, 255]);
 });
@@ -295,7 +295,7 @@ test("set_vignette + set_hsl_secondary + module reset", async () => {
   assert.equal(h.ok, true);
   const reset = await tools.reset_color_grading_module.execute({ clipId: "c1", module: "vignette" }, {});
   assert.equal(reset.ok, true);
-  const lum = engineStore.getState().clips.c1.appliedEffects.find((e: any) => e.kind === "lumetri-color");
+  const lum = engineStore.getState().clips.c1.appliedEffects.find((e: any) => e.kind === "ocx-color-grade");
   // vignette reset to neutral amount 0; hslSecondary untouched
   assert.equal((lum!.params as any).vignette.amount, 0);
   assert.equal((lum!.params as any).hslSecondary.selector.hueRange.min, 0.5);

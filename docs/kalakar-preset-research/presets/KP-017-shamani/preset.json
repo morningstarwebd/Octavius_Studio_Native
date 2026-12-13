@@ -1,0 +1,196 @@
+{
+  "id": "KP-017",
+  "name": "Shamani",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-shamani",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "3d-depth",
+      "canvas-extrusion",
+      "letter-wave",
+      "yellow-gradient"
+    ],
+    "description": "Heavy geometric uppercase yellow-to-pale-cream gradient TheBoldFont with per-character sine-wave undulation, white 3D canvas extrusion, and yellow glow."
+  },
+  "typography": {
+    "font_family": "TheBoldFont",
+    "font_face": "Black",
+    "font_weight": 900,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 35,
+      "x": 0,
+      "y": 3,
+      "blur": 8
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFF368",
+    "secondary": "#000000",
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {
+      "angle_deg": 0,
+      "stops": [
+        {
+          "color": "#FFF368",
+          "position": "0% / 40%"
+        },
+        {
+          "color": "#F9F7A8",
+          "position": "70%"
+        },
+        {
+          "color": "#FCFBC5",
+          "position": "100%"
+        }
+      ]
+    },
+    "glow": {
+      "enabled": true,
+      "color": "#FFF368",
+      "opacity_percent": 22,
+      "spread": 25,
+      "intensity": 2
+    },
+    "depth_3d": {
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 100,
+      "depth_percent": 80,
+      "angle_deg": 45
+    },
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "Template's own: Slow zoom · Letter wave",
+      "scope": "all_captions"
+    },
+    "word_transition": {
+      "type": "None"
+    },
+    "active_word": {},
+    "character_animation": {
+      "observed_dom": "per-character translateY wave offsets"
+    },
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "TheBoldFont (Black, 24px)"
+    },
+    {
+      "name": "Color",
+      "type": "gradient",
+      "value": "#FFF368",
+      "angle": 0
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 35,
+      "x": 0,
+      "y": 3,
+      "blur": 8
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFF368",
+      "opacity_percent": 22,
+      "spread": 25,
+      "intensity": 2
+    },
+    {
+      "name": "3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 100,
+      "depth_percent": 80,
+      "angle_deg": 45
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM + HTML5 2D Canvas (Remotion 1080x1920)",
+    "mechanism": "Background glow layer + per-character gradient spans with translateY wave + per-character <canvas aria-hidden='true'> 3D extrusion",
+    "observations": [
+      "No Emphasis accordion; Transitions applies to All captions only."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "No Emphasis accordion; Transitions applies to All captions only."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

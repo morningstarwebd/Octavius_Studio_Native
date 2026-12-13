@@ -13,7 +13,7 @@ import { DEFAULT_PRESETS } from "../src/features/editor/store/use-preset-store/p
 import { processLumetriColor } from "../src/features/editor/utils/video-effects-utils";
 
 test("FX-2: every built-in Lumetri preset carries the full nested param tree", () => {
-	const lumetri = DEFAULT_PRESETS.filter((p) => p.effectKind === "lumetri-color");
+	const lumetri = DEFAULT_PRESETS.filter((p) => p.effectKind === "ocx-color-grade");
 	assert.ok(lumetri.length >= 5, "expected the five built-in Lumetri presets");
 	for (const preset of lumetri) {
 		assert.ok(

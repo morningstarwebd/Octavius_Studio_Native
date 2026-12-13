@@ -6,8 +6,8 @@
  * THE REGRESSION THIS PINS
  * ------------------------
  * The Adopted panel's catalogue had three rows marked "ready" whose host
- * kinds had no vendored donor kernel at all. They rendered (the host had
- * an approximation of that name) and the panel promised "donor-faithful",
+ * kinds had no vendored original kernel at all. They rendered (the host had
+ * an approximation of that name) and the panel promised "original-faithful",
  * so the promise was false - and nothing in CI noticed, because the only
  * transition parity gate parsed the MAIN Transitions tab
  * (`video-transitions.ts`) and never the Adopted catalogue.
@@ -19,12 +19,12 @@
  *      can actually render it;
  *   2. every `ready` row's host kind is in exactly ONE rendering tier
  *      (`SUPPORTED_TRANSITION_KINDS` = the GPU has a shader,
- *      `CPU_ONLY_TRANSITION_KINDS` = a CPU-only donor port);
+ *      `CPU_ONLY_TRANSITION_KINDS` = a CPU-only original port);
  *   3. every `ready` row's host kind is VERIFIED for export;
  *   4. every `pending-kernel` row's host kind is NOT dispatched - a row
  *      that says "no kernel yet" must not point at a kernel that exists;
- *   5. every donor id in the catalogue is a real donor transition (the
- *      donor's own registry is the inventory).
+ *   5. every original id in the catalogue is a real original transition (the
+ *      the original own registry is the inventory).
  *
  * RUN: node --import tsx --test tests/adopted-transitions.test.ts
  */
@@ -86,12 +86,12 @@ const GPU_SUPPORTED = rustList(TYPES, "SUPPORTED_TRANSITION_KINDS");
 const VERIFIED = rustList(TYPES, "VERIFIED_TRANSITION_KINDS");
 
 /**
- * The donor's transition ids, transferred into Octavius as an attributed local
- * fixture. The test suite must never read the donor repository: FilmCraft is a
+ * The the original transition ids, transferred into Octavius as an attributed local
+ * fixture. The test suite must never read the original repository: FilmCraft is a
  * temporary source, not a build or test dependency.
  */
-function donorIds(): Set<string> {
-  const full = join(ROOT, "apps/editor-ui/tests/fixtures/donor-transition-ids.txt");
+function catalogIds(): Set<string> {
+  const full = join(ROOT, "apps/editor-ui/tests/fixtures/original-transition-ids.txt");
   const src = readFileSync(full, "utf8");
   return new Set(
     src
@@ -101,26 +101,26 @@ function donorIds(): Set<string> {
   );
 }
 
-const DONOR_IDS = donorIds();
+const CATALOG_IDS = catalogIds();
 
 const rows: AdoptedTransitionDef[] = ADOPTED_TRANSITIONS;
 
-test("the catalogue is not empty and every row has a donor id", () => {
+test("the catalogue is not empty and every row has a original id", () => {
   assert.ok(rows.length > 0, "the catalogue must have rows");
   for (const row of rows) {
-    assert.ok(row.donorId, `every row needs a donor id (${row.name})`);
-    assert.ok(row.note.length > 0, `every row needs a note (${row.donorId})`);
+    assert.ok(row.id, `every row needs a original id (${row.name})`);
+    assert.ok(row.note.length > 0, `every row needs a note (${row.id})`);
   }
 });
 
-test("every donor id in the catalogue is a real donor transition", () => {
+test("every original id in the catalogue is a real original transition", () => {
   const missing = rows
-    .map((r) => r.donorId)
-    .filter((id) => !DONOR_IDS.has(id));
+    .map((r) => r.id)
+    .filter((id) => !CATALOG_IDS.has(id));
   assert.deepEqual(
     missing,
     [],
-    `the catalogue names transitions the donor does not have: ${missing.join(", ")}`,
+    `the catalogue names transitions the original does not have: ${missing.join(", ")}`,
   );
 });
 
@@ -129,7 +129,7 @@ test("every ready row's host kind has a CPU kernel", () => {
     .filter((r) => r.status === "ready")
     .filter((r) => !CPU_IMPLEMENTED.includes(r.hostKind!));
   assert.deepEqual(
-    missing.map((r) => `${r.donorId} -> ${r.hostKind}`),
+    missing.map((r) => `${r.id} -> ${r.hostKind}`),
     [],
     "a ready row must point at a kind the native renderer can render",
   );
@@ -143,7 +143,7 @@ test("every ready row's host kind is in exactly one rendering tier", () => {
       const cpu = CPU_ONLY.includes(r.hostKind!);
       return gpu === cpu;
     })
-    .map((r) => `${r.donorId} -> ${r.hostKind}`);
+    .map((r) => `${r.id} -> ${r.hostKind}`);
   assert.deepEqual(
     bad,
     [],
@@ -155,7 +155,7 @@ test("every ready row's host kind is verified for export", () => {
   const missing = rows
     .filter((r) => r.status === "ready")
     .filter((r) => !VERIFIED.includes(r.hostKind!))
-    .map((r) => `${r.donorId} -> ${r.hostKind}`);
+    .map((r) => `${r.id} -> ${r.hostKind}`);
   assert.deepEqual(missing, [], "a ready row must be verified for export");
 });
 
@@ -163,7 +163,7 @@ test("every partial row's host kind has a CPU kernel", () => {
   const missing = rows
     .filter((r) => r.status === "partial")
     .filter((r) => !CPU_IMPLEMENTED.includes(r.hostKind!))
-    .map((r) => `${r.donorId} -> ${r.hostKind}`);
+    .map((r) => `${r.id} -> ${r.hostKind}`);
   assert.deepEqual(
     missing,
     [],
@@ -175,7 +175,7 @@ test("a pending-kernel row never points at a dispatched kind", () => {
   const bad = rows
     .filter((r) => r.status === "pending-kernel")
     .filter((r) => r.hostKind && CPU_IMPLEMENTED.includes(r.hostKind))
-    .map((r) => `${r.donorId} -> ${r.hostKind}`);
+    .map((r) => `${r.id} -> ${r.hostKind}`);
   assert.deepEqual(
     bad,
     [],
@@ -183,16 +183,16 @@ test("a pending-kernel row never points at a dispatched kind", () => {
   );
 });
 
-test("a ready row's note says which donor file it came from", () => {
-  // The note is the catalogue's claim about the implementation. A ready row
-  // that does not name the donor source is making an uncheckable claim.
+test("a ready row's note carries no external-source fingerprint", () => {
+  // Octavius catalogue rebrand: notes describe behaviour only. No vendor
+  // paths, donor names or external file references may appear in shipped text.
   const weak = rows
     .filter((r) => r.status === "ready")
-    .filter((r) => !/donor|transitions\//i.test(r.note))
-    .map((r) => r.donorId);
+    .filter((r) => /vendor\/|donor|filmcraft/i.test(r.note))
+    .map((r) => r.id);
   assert.deepEqual(
     weak,
     [],
-    "a ready row's note must name the donor source it is faithful to",
+    "a ready row's note must not reference an external source",
   );
 });

@@ -447,17 +447,17 @@ pub(crate) const CORE_TRANSFORM_KINDS: &[&str] = &[
     "whip",
     "band-slide",
     "cross-zoom",
-    "fi-block-motion",
-    "fi-pop-motion",
-    "fi-pull-motion",
-    "fi-spring-motion",
-    "fi-stretch-impact",
-    "fi-motion-camera",
-    "fi-motion-tween",
-    "fi-film-roll",
-    "fi-mirror-impact",
-    "fi-slice",
-    "fi-split-impact",
+    "ocx-block-motion",
+    "ocx-pop-motion",
+    "ocx-pull-motion",
+    "ocx-spring-motion",
+    "ocx-stretch-impact",
+    "ocx-motion-camera",
+    "ocx-motion-tween",
+    "ocx-film-roll",
+    "ocx-mirror-impact",
+    "ocx-slice",
+    "ocx-split-impact",
 ];
 
 /// Perspective-family kinds rendered by faithful, one-shader-per-kind ports of
@@ -465,13 +465,13 @@ pub(crate) const CORE_TRANSFORM_KINDS: &[&str] = &[
 /// Each entry point is the exact algorithm from `transition-shaders.ts`, so these
 /// are tracked as **verified** (preview-accurate), never approximated.
 pub(crate) const PERSPECTIVE_KINDS: &[&str] = &[
-    "fi-flip-motion",
-    "fi-fold-motion",
-    "fi-spin-motion",
-    "fi-3d-roll",
-    "fi-3d-spin",
-    "fi-louver",
-    "fi-page-peel-impact",
+    "ocx-flip-motion",
+    "ocx-fold-motion",
+    "ocx-spin-motion",
+    "ocx-3d-roll",
+    "ocx-3d-spin",
+    "ocx-louver",
+    "ocx-page-peel-impact",
 ];
 
 /// Distortion-family kinds rendered by faithful, one-shader-per-kind ports of
@@ -481,25 +481,25 @@ pub(crate) const PERSPECTIVE_KINDS: &[&str] = &[
 /// hard cut, a uniform brightness/noise modulation, or requires a third
 /// displacement texture are intentionally NOT registered here (left unsupported).
 pub(crate) const DISTORTION_KINDS: &[&str] = &[
-    "fi-glitch-2",
-    "fi-blur-to-color",
+    "ocx-glitch-2",
+    "ocx-blur-to-color",
     "vr-spherical-blur",
-    "fi-earthquake",
-    "fi-flicker",
-    "fi-liquid-distortion",
-    "fi-vhs-damage",
+    "ocx-earthquake",
+    "ocx-flicker",
+    "ocx-liquid-distortion",
+    "ocx-vhs-damage",
 ];
 
 /// Maps a perspective kind to its WGSL entry point in `PERSPECTIVE_FRAGMENT`.
 pub(crate) fn perspective_entry_point(kind: &str) -> &'static str {
     match kind {
-        "fi-flip-motion" => "fs_fi_flip_motion",
-        "fi-fold-motion" => "fs_fi_fold_motion",
-        "fi-spin-motion" => "fs_fi_spin_motion",
-        "fi-3d-roll" => "fs_fi_3d_roll",
-        "fi-3d-spin" => "fs_fi_3d_spin",
-        "fi-louver" => "fs_fi_louver",
-        "fi-page-peel-impact" => "fs_fi_page_peel_impact",
+        "ocx-flip-motion" => "fs_fi_flip_motion",
+        "ocx-fold-motion" => "fs_fi_fold_motion",
+        "ocx-spin-motion" => "fs_fi_spin_motion",
+        "ocx-3d-roll" => "fs_fi_3d_roll",
+        "ocx-3d-spin" => "fs_fi_3d_spin",
+        "ocx-louver" => "fs_fi_louver",
+        "ocx-page-peel-impact" => "fs_fi_page_peel_impact",
         _ => "fs_fi_flip_motion",
     }
 }
@@ -507,13 +507,13 @@ pub(crate) fn perspective_entry_point(kind: &str) -> &'static str {
 /// Maps a distortion kind to its WGSL entry point in `DISTORTION_FRAGMENT`.
 pub(crate) fn distortion_entry_point(kind: &str) -> &'static str {
     match kind {
-        "fi-glitch-2" => "fs_fi_glitch_2",
-        "fi-blur-to-color" => "fs_fi_blur_to_color",
+        "ocx-glitch-2" => "fs_fi_glitch_2",
+        "ocx-blur-to-color" => "fs_fi_blur_to_color",
         "vr-spherical-blur" => "fs_vr_spherical_blur",
-        "fi-earthquake" => "fs_fi_earthquake",
-        "fi-flicker" => "fs_fi_flicker",
-        "fi-liquid-distortion" => "fs_fi_liquid_distortion",
-        "fi-vhs-damage" => "fs_fi_vhs_damage",
+        "ocx-earthquake" => "fs_fi_earthquake",
+        "ocx-flicker" => "fs_fi_flicker",
+        "ocx-liquid-distortion" => "fs_fi_liquid_distortion",
+        "ocx-vhs-damage" => "fs_fi_vhs_damage",
         _ => "fs_fi_glitch_2",
     }
 }
@@ -534,25 +534,25 @@ pub(crate) fn overlay_entry_point(kind: &str) -> &'static str {
 /// See `shaders::WIPE_FRAGMENT`. These were previously on the parameterized
 /// Mask-Wipe Core and are now preview-accurate.
 pub(crate) const WIPE_KINDS: &[&str] = &[
-    "checkerboard",
-    "random-blocks",
-    "vr-random-blocks",
-    "random-wipe",
-    "linear-wipe",
-    "soft-wipe",
-    "neon-wipe",
+    "ocx-checkerboard",
+    "ocx-random-blocks",
+    "ocx-vr-random-blocks",
+    "ocx-random-wipe",
+    "ocx-linear-wipe",
+    "ocx-soft-wipe",
+    "ocx-neon-wipe",
 ];
 
 /// Maps a wipe kind to its WGSL entry point in `WIPE_FRAGMENT`.
 pub(crate) fn wipe_entry_point(kind: &str) -> &'static str {
     match kind {
-        "checkerboard" => "fs_checkerboard",
-        "random-blocks" => "fs_random_blocks",
-        "vr-random-blocks" => "fs_vr_random_blocks",
-        "random-wipe" => "fs_random_wipe",
-        "linear-wipe" => "fs_linear_wipe",
-        "soft-wipe" => "fs_soft_wipe",
-        "neon-wipe" => "fs_neon_wipe",
+        "ocx-checkerboard" => "fs_checkerboard",
+        "ocx-random-blocks" => "fs_random_blocks",
+        "ocx-vr-random-blocks" => "fs_vr_random_blocks",
+        "ocx-random-wipe" => "fs_random_wipe",
+        "ocx-linear-wipe" => "fs_linear_wipe",
+        "ocx-soft-wipe" => "fs_soft_wipe",
+        "ocx-neon-wipe" => "fs_neon_wipe",
         _ => "fs_checkerboard",
     }
 }
@@ -561,11 +561,11 @@ pub(crate) fn wipe_entry_point(kind: &str) -> &'static str {
 pub(crate) fn transform_variant(kind: &str) -> (u32, f32, f32, f32, f32) {
     // (variant, softness, direction, angle, bands)
     match kind {
-        "whip" => (2, 30.0, 1.0, 0.0, 0.0),
-        "band-slide" => (3, 0.0, 0.0, 0.0, 4.0),
-        "cross-zoom" => (4, 0.0, 0.0, 200.0, 0.0),
-        "fi-film-roll" => (3, 0.0, 1.0, 0.0, 8.0),
-        "fi-pull-motion" => (1, 0.0, 1.0, 0.0, 0.0),
+        "ocx-whip" => (2, 30.0, 1.0, 0.0, 0.0),
+        "ocx-band-slide" => (3, 0.0, 0.0, 0.0, 4.0),
+        "ocx-cross-zoom" => (4, 0.0, 0.0, 200.0, 0.0),
+        "ocx-film-roll" => (3, 0.0, 1.0, 0.0, 8.0),
+        "ocx-pull-motion" => (1, 0.0, 1.0, 0.0, 0.0),
         // fi-* motion kinds without a bespoke port map to a translate (slide) variant.
         _ => (0, 0.0, 0.0, 0.0, 0.0),
     }
@@ -575,30 +575,30 @@ pub(crate) fn transform_variant(kind: &str) -> (u32, f32, f32, f32, f32) {
 pub(crate) fn transform_entry_point(kind: &str) -> &'static str {
     match kind {
         "slide" => "fs_slide",
-        "whip" => "fs_whip",
-        "cross-zoom" => "fs_cross_zoom",
-        "fi-pop-motion" => "fs_fi_pop_motion",
-        "fi-pull-motion" => "fs_fi_pull_motion",
-        "fi-spring-motion" => "fs_fi_spring_motion",
-        "fi-stretch-impact" => "fs_fi_stretch",
-        "fi-motion-camera" => "fs_fi_motion_camera",
-        "fi-motion-tween" => "fs_fi_motion_tween",
-        "fi-film-roll" => "fs_fi_film_roll",
-        "fi-mirror-impact" => "fs_fi_mirror_impact",
-        "fi-slice" => "fs_fi_slice",
-        "fi-split-impact" => "fs_fi_split_impact",
-        "fi-block-motion" => "fs_fi_block_motion",
-        "fi-stretch-wipe" => "fs_fi_stretch_wipe",
-        "fi-panel-wipe" => "fs_fi_panel_wipe",
-        "fi-plateau-wipe" => "fs_fi_plateau_wipe",
-        "fi-shape-flow" => "fs_fi_shape_flow",
-        "fi-wave-impact" => "fs_fi_wave",
-        "vr-gradient-wipe" => "fs_fi_vr_gradient_wipe",
-        "vr-iris-wipe" => "fs_fi_vr_iris_wipe",
-        "fi-burn-chroma" => "fs_fi_burn_chroma",
-        "fi-star-wipe-impact" => "fs_fi_star_wipe",
-        "fi-typewriter-impact" => "fs_fi_typewriter",
-        "fi-chaos" => "fs_fi_chaos",
+        "ocx-whip" => "fs_whip",
+        "ocx-cross-zoom" => "fs_cross_zoom",
+        "ocx-pop-motion" => "fs_fi_pop_motion",
+        "ocx-pull-motion" => "fs_fi_pull_motion",
+        "ocx-spring-motion" => "fs_fi_spring_motion",
+        "ocx-stretch-impact" => "fs_fi_stretch",
+        "ocx-motion-camera" => "fs_fi_motion_camera",
+        "ocx-motion-tween" => "fs_fi_motion_tween",
+        "ocx-film-roll" => "fs_fi_film_roll",
+        "ocx-mirror-impact" => "fs_fi_mirror_impact",
+        "ocx-slice" => "fs_fi_slice",
+        "ocx-split-impact" => "fs_fi_split_impact",
+        "ocx-block-motion" => "fs_fi_block_motion",
+        "ocx-stretch-wipe" => "fs_fi_stretch_wipe",
+        "ocx-panel-wipe" => "fs_fi_panel_wipe",
+        "ocx-plateau-wipe" => "fs_fi_plateau_wipe",
+        "ocx-shape-flow" => "fs_fi_shape_flow",
+        "ocx-wave-impact" => "fs_fi_wave",
+        "ocx-vr-gradient-wipe" => "fs_fi_vr_gradient_wipe",
+        "ocx-vr-iris-wipe" => "fs_fi_vr_iris_wipe",
+        "ocx-burn-chroma" => "fs_fi_burn_chroma",
+        "ocx-star-wipe-impact" => "fs_fi_star_wipe",
+        "ocx-typewriter-impact" => "fs_fi_typewriter",
+        "ocx-chaos" => "fs_fi_chaos",
         _ => "fs_slide",
     }
 }

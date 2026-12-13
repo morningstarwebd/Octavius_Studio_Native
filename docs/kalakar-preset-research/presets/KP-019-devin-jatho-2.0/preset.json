@@ -1,0 +1,187 @@
+{
+  "id": "KP-019",
+  "name": "Devin Jatho 2.0",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-devin-jatho-2.0",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "wide-sans",
+      "3d-depth",
+      "canvas-extrusion",
+      "glow"
+    ],
+    "description": "Wide bold geometric uppercase stacked SairaExtraBoldWide: bright white glowing text above vivid crimson-red (#FA3C3A) emphasized words with pale-pink 3D depth."
+  },
+  "typography": {
+    "font_family": "SairaExtraBoldWide",
+    "font_face": "Extra Bold",
+    "font_weight": 800,
+    "font_size": 17,
+    "font_size_unit": "px (UI base; 57px computed in DOM)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 0.9,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 60,
+      "x": 0,
+      "y": 14,
+      "blur": 20
+    },
+    "emphasis_font_size_multiplier": 1.1,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": "#FA3C3A",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "glow": {
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 18,
+      "spread": 40,
+      "intensity": 2
+    },
+    "depth_3d": {
+      "enabled": true,
+      "color": "#FBEAEA",
+      "opacity_percent": 80,
+      "depth_percent": 50,
+      "angle_deg": 30
+    },
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Pop (emphasized) · Rise (spotlit)",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "SairaExtraBoldWide (Extra Bold, 17px)"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#FA3C3A",
+      "size": 1.1,
+      "glow": "#FFFFFF"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#FAFB52 (gradient)",
+      "size": 1.3,
+      "glow": "#FAF235"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 60,
+      "x": 0,
+      "y": 14,
+      "blur": 20
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 18,
+      "spread": 40,
+      "intensity": 2
+    },
+    {
+      "name": "3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FBEAEA",
+      "opacity_percent": 80,
+      "depth_percent": 50,
+      "angle_deg": 30
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM + HTML5 2D Canvas (Remotion 1080x1920)",
+    "mechanism": "CSS inline-grid overlay (shadow/glow span + foreground span) + per-word <canvas aria-hidden='true'> 3D extrusion",
+    "observations": [
+      "Canvas dimensions observed: 375x55, 208x55."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Canvas dimensions observed: 375x55, 208x55."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

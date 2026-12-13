@@ -1,0 +1,161 @@
+{
+  "id": "KP-029",
+  "name": "Hormozi Style",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-hormozi-style",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "hormozi",
+      "anton",
+      "green-gradient",
+      "scale-up"
+    ],
+    "description": "Condensed uppercase Anton with 6-stop bright lime-to-olive green vertical gradient, subtle dark stroke, heavy olive drop shadow, and Scale up pop-in."
+  },
+  "typography": {
+    "font_family": "Anton",
+    "font_face": "Bold",
+    "font_weight": 700,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 70,
+      "width": 0,
+      "css": "0.15px rgba(0, 0, 0, 0.7)"
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#474F2E",
+      "opacity_percent": 90,
+      "x": 10,
+      "y": 10,
+      "blur": 6
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#8ABE4C",
+    "secondary": null,
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {
+      "stops": [
+        "#77A748 0%",
+        "#8ABE4C 25%",
+        "#97DE25 38%",
+        "#99EA48 50%",
+        "#9FF747 60%",
+        "#A5FD4B 100%"
+      ]
+    },
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Scale up",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Anton (Bold, 24px)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#474F2E",
+      "opacity_percent": 90,
+      "x": 10,
+      "y": 10,
+      "blur": 6
+    },
+    {
+      "name": "Text Stroke",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 70,
+      "width": 0
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "6-stop green gradient text + 0.15px stroke + drop-shadow(rgba(71,79,46,0.9) 10px 10px 6px)",
+    "observations": [
+      "No Emphasis accordion in Text dialog."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "No Emphasis accordion in Text dialog."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

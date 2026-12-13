@@ -11,7 +11,7 @@ import {
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectSelection } from "../../engine/selectors";
 import { PresetPicker } from "./preset-picker";
-import { templates } from "../../data/caption-templates";
+import { resolveCaptionTemplateId, templates } from "../../data/caption-templates";
 
 interface PresetTextProps {
   trackItem: any;
@@ -107,7 +107,7 @@ const PresetCaptionContent = ({
     | string
     | undefined;
   const appliedTemplateName = appliedTemplateId
-    ? (templates.find((t) => t.id === appliedTemplateId)?.name ?? appliedTemplateId)
+    ? (templates.find((t) => t.id === resolveCaptionTemplateId(appliedTemplateId))?.name ?? appliedTemplateId)
     : "None";
 
   return (

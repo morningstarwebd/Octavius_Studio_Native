@@ -12,14 +12,14 @@
 export const TRANSITION_DEFAULT_UNIFORMS: Record<string, Record<string, number>> =
 {
   "fade": {},
-  "cross-dissolve": {},
-  "additive-dissolve": {},
-  "non-additive-dissolve": {},
-  "film-dissolve": {
+  "ocx-cross-dissolve": {},
+  "ocx-additive-dissolve": {},
+  "ocx-non-additive-dissolve": {},
+  "ocx-film-dissolve": {
     "u_exposure": 30
   },
-  "dip-to-black": {},
-  "dip-to-white": {
+  "ocx-dip-to-black": {},
+  "ocx-dip-to-white": {
     "u_dipColor_r": 1,
     "u_dipColor_g": 1,
     "u_dipColor_b": 1
@@ -28,7 +28,7 @@ export const TRANSITION_DEFAULT_UNIFORMS: Record<string, Record<string, number>>
     "u_softness": 0,
     "u_direction": 0
   },
-  "checkerboard": {
+  "ocx-checkerboard": {
     "u_width": 50,
     "u_height": 50
   },
@@ -36,40 +36,40 @@ export const TRANSITION_DEFAULT_UNIFORMS: Record<string, Record<string, number>>
     "u_startAngle": -90,
     "u_softness": 0
   },
-  "inset": {
+  "ocx-inset": {
     "u_softness": 0
   },
-  "pinwheel": {
+  "ocx-pinwheel": {
     "u_blades": 4,
     "u_softness": 0
   },
-  "radial-wipe": {
+  "ocx-radial-wipe": {
     "u_angle": 0,
     "u_softness": 0
   },
-  "random-blocks": {
+  "ocx-random-blocks": {
     "u_blockSize": 30
   },
-  "random-wipe": {},
-  "spiral-boxes": {},
-  "wedge-wipe": {
+  "ocx-random-wipe": {},
+  "ocx-spiral-boxes": {},
+  "ocx-wedge-wipe": {
     "u_softness": 0
   },
   "slide": {
     "u_direction": 1
   },
-  "push": {
+  "ocx-push": {
     "u_direction": 1
   },
-  "center-split": {
+  "ocx-center-split": {
     "u_splitDir": 0,
     "u_softness": 0
   },
-  "whip": {
+  "ocx-whip": {
     "u_direction": 1,
     "u_blur": 30
   },
-  "band-slide": {
+  "ocx-band-slide": {
     "u_bands": 4,
     "u_direction": 0
   },
@@ -79,138 +79,138 @@ export const TRANSITION_DEFAULT_UNIFORMS: Record<string, Record<string, number>>
   "iris-round": {
     "u_softness": 0
   },
-  "iris-box": {
+  "ocx-iris-box": {
     "u_softness": 0
   },
-  "iris-diamond": {
+  "ocx-iris-diamond": {
     "u_softness": 0
   },
-  "iris-cross": {
+  "ocx-iris-cross": {
     "u_softness": 0
   },
-  "cross-zoom": {
+  "ocx-cross-zoom": {
     "u_zoomAmount": 200
   },
-  "page-peel": {
+  "ocx-page-peel": {
     "u_shadow": 1
   },
-  "page-turn": {},
-  "fi-block-motion": {
+  "ocx-page-turn": {},
+  "ocx-block-motion": {
     "u_intensity": 50
   },
-  "fi-flip-motion": {
+  "ocx-flip-motion": {
     "u_intensity": 50
   },
-  "fi-fold-motion": {
+  "ocx-fold-motion": {
     "u_intensity": 50
   },
-  "fi-pop-motion": {
+  "ocx-pop-motion": {
     "u_intensity": 50
   },
-  "fi-pull-motion": {
+  "ocx-pull-motion": {
     "u_intensity": 50
   },
-  "fi-spin-motion": {
+  "ocx-spin-motion": {
     "u_intensity": 50
   },
-  "fi-spring-motion": {
+  "ocx-spring-motion": {
     "u_intensity": 50
   },
-  "fi-typewriter-impact": {
+  "ocx-typewriter-impact": {
     "u_intensity": 50
   },
-  "fi-earthquake": {
+  "ocx-earthquake": {
     "u_intensity": 50
   },
-  "fi-flicker": {
+  "ocx-flicker": {
     "u_intensity": 50,
     "u_flickerSpeed": 5
   },
-  "fi-glitch-2": {
+  "ocx-glitch-2": {
     "u_intensity": 50,
     "u_blockSize": 20
   },
-  "fi-liquid-distortion": {
+  "ocx-liquid-distortion": {
     "u_intensity": 50
   },
-  "fi-vhs-damage": {
+  "ocx-vhs-damage": {
     "u_intensity": 50
   },
-  "fi-blur-to-color": {
+  "ocx-blur-to-color": {
     "u_dipColor_r": 0,
     "u_dipColor_g": 0,
     "u_dipColor_b": 0
   },
-  "fi-burn-chroma": {},
-  "fi-chaos": {},
-  "fi-mosaic-impact": {
+  "ocx-burn-chroma": {},
+  "ocx-chaos": {},
+  "ocx-mosaic-impact": {
     "u_blockSize": 30
   },
-  "fi-star-wipe-impact": {
+  "ocx-star-wipe-impact": {
     "u_points": 5
   },
-  "fi-stretch-impact": {},
-  "fi-motion-camera": {
+  "ocx-stretch-impact": {},
+  "ocx-motion-camera": {
     "u_cameraMove": 0
   },
-  "fi-motion-tween": {},
-  "fi-shape-flow": {
+  "ocx-motion-tween": {},
+  "ocx-shape-flow": {
     "u_shape": 0
   },
-  "fi-3d-roll": {
+  "ocx-3d-roll": {
     "u_intensity": 50
   },
-  "fi-3d-spin": {
+  "ocx-3d-spin": {
     "u_intensity": 50
   },
-  "fi-film-roll": {
+  "ocx-film-roll": {
     "u_intensity": 50
   },
-  "fi-louver": {
+  "ocx-louver": {
     "u_intensity": 50,
     "u_panels": 8
   },
-  "fi-mirror-impact": {
+  "ocx-mirror-impact": {
     "u_intensity": 50
   },
-  "fi-page-peel-impact": {
+  "ocx-page-peel-impact": {
     "u_intensity": 50
   },
-  "fi-panel-wipe": {
+  "ocx-panel-wipe": {
     "u_intensity": 50,
     "u_panels": 4
   },
-  "fi-plateau-wipe": {
+  "ocx-plateau-wipe": {
     "u_intensity": 50
   },
-  "fi-slice": {
+  "ocx-slice": {
     "u_intensity": 50,
     "u_slices": 8
   },
-  "fi-split-impact": {
+  "ocx-split-impact": {
     "u_intensity": 50,
     "u_orientation": 0
   },
-  "fi-stretch-wipe": {
+  "ocx-stretch-wipe": {
     "u_intensity": 50
   },
-  "fi-wave-impact": {
+  "ocx-wave-impact": {
     "u_intensity": 50,
     "u_amplitude": 50
   },
-  "vr-chroma-leaks": {
+  "ocx-vr-chroma-leaks": {
     "u_intensity": 50
   },
-  "vr-gradient-wipe": {
+  "ocx-vr-gradient-wipe": {
     "u_intensity": 50
   },
-  "vr-iris-wipe": {
+  "ocx-vr-iris-wipe": {
     "u_intensity": 50
   },
-  "vr-random-blocks": {
+  "ocx-vr-random-blocks": {
     "u_intensity": 50
   },
-  "vr-spherical-blur": {
+  "ocx-vr-spherical-blur": {
     "u_intensity": 50
   }
 };

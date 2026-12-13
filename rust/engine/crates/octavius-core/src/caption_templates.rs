@@ -21,8 +21,49 @@ pub fn all_templates() -> Vec<Value> {
         .collect()
 }
 
+
+/// Catalogue-rebrand alias: pre-rebrand template ids resolve to the
+/// canonical ocx-cap-* id so old saved projects keep their preset.
+pub fn legacy_caption_template_alias(id: &str) -> Option<&'static str> {
+    match id {
+        "kalakar-gfxm" => Some("ocx-cap-bodoni-radiance"),
+        "kalakar-glow" => Some("ocx-cap-imperial-lime"),
+        "kalakar" => Some("ocx-cap-regal-lime"),
+        "deep-glow" => Some("ocx-cap-amethyst-pulse"),
+        "kalakar-word" => Some("ocx-cap-sovereign-focus"),
+        "kalakar-shadow" => Some("ocx-cap-golden-scepter"),
+        "hormozi-style" => Some("ocx-cap-chartreuse-monarch"),
+        "double-trouble" => Some("ocx-cap-twin-crown"),
+        "devin-jatho" => Some("ocx-cap-violet-emperor"),
+        "black-punch" => Some("ocx-cap-obsidian-punch"),
+        "tabahi" => Some("ocx-cap-royal-impact"),
+        "seedha-saadha" => Some("ocx-cap-majestic-pop"),
+        "ziada" => Some("ocx-cap-tiered-crown"),
+        "mota" => Some("ocx-cap-emerald-regal"),
+        "ali-abdaal" => Some("ocx-cap-ivory-scholar"),
+        "clean-motion" => Some("ocx-cap-alabaster-fade"),
+        "clean-glow-style" => Some("ocx-cap-pearl-glow"),
+        "kalakar-clean" => Some("ocx-cap-ivory-serene"),
+        "search-bar" => Some("ocx-cap-regent-rise"),
+        "dull" => Some("ocx-cap-velvet-script"),
+        "bubble-style" => Some("ocx-cap-jade-bubble"),
+        "editing-skool" => Some("ocx-cap-crown-punch"),
+        "mr-beast-style-1" => Some("ocx-cap-grand-impact"),
+        "mr-beast-style-2" => Some("ocx-cap-golden-thunder"),
+        "highlighted-word" => Some("ocx-cap-amber-regal"),
+        "top-up" => Some("ocx-cap-topaz-highlight"),
+        "zero-gravity" => Some("ocx-cap-ethereal-levitation"),
+        "delhi" => Some("ocx-cap-silver-cinema"),
+        "iman-gadzhi" => Some("ocx-cap-sovereign-statement"),
+        "pixelated-word" => Some("ocx-cap-digital-duchess"),
+        "liquid-glass" => Some("ocx-cap-venetian-glass"),
+        _ => None,
+    }
+}
+
 pub fn template_by_id(id: &str) -> Option<Value> {
-    all_templates().into_iter().find(|t| t["id"] == id)
+    let resolved = legacy_caption_template_alias(id).unwrap_or(id);
+    all_templates().into_iter().find(|t| t["id"] == resolved)
 }
 
 pub fn get_template(id: &str) -> Value {
@@ -197,22 +238,22 @@ mod tests {
 
     #[test]
     fn default_template_matches_source() {
-        assert_eq!(DEFAULT_CAPTION_TEMPLATE_ID, "clean-motion");
+        assert_eq!(DEFAULT_CAPTION_TEMPLATE_ID, "ocx-cap-alabaster-fade");
         let patch = template_details_patch("missing", "hello");
-        assert_eq!(patch["appliedTemplateId"], "clean-motion");
+        assert_eq!(patch["appliedTemplateId"], "ocx-cap-alabaster-fade");
         assert_eq!(patch["fontFamily"], "Inter");
     }
 
     #[test]
     fn taxonomy_counts_are_source_derived() {
-        assert_eq!(CAPTION_ANIMATION_ENTRIES.len(), 11);
+        assert_eq!(CAPTION_ANIMATION_ENTRIES.len(), 12);
         assert_eq!(CAPTION_WORD_BEHAVIOR_MODES.len(), 12);
         assert_eq!(CAPTION_TEMPLATE_CATEGORY_ORDER.len(), 8);
     }
 
     #[test]
     fn apply_patch_preserves_source_template_effects_and_word_behavior() {
-        let patch = template_details_patch("kalakar-glow", "hello");
+        let patch = template_details_patch("ocx-cap-imperial-lime", "hello");
         assert_eq!(patch["effects"]["glow"]["radius"], 22);
         assert_eq!(patch["wordBehavior"]["mode"], "keywordHighlight");
         assert_eq!(patch["animation"]["entry"], "slideUpImpact");

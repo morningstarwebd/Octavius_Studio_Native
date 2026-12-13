@@ -1,0 +1,34 @@
+{
+  "preset_id": "KP-001",
+  "name": "GFXM",
+  "timeline": [
+    {
+      "event": "caption_enter",
+      "target": "caption_container",
+      "trigger": "sentence_start",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Template's own: Soft focus",
+        "scope": "all_captions",
+        "observed_dom": "opacity: 0.367941; filter: blur(5.78px); scale(0.915801)"
+      }
+    },
+    {
+      "event": "active_word_transition",
+      "target": "word",
+      "trigger": "word_activation",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Same as other words"
+      }
+    }
+  ]
+}

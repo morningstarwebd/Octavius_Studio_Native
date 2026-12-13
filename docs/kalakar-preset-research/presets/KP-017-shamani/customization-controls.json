@@ -1,0 +1,44 @@
+{
+  "preset_id": "KP-017",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "TheBoldFont (Black, 24px)"
+    },
+    {
+      "name": "Color",
+      "type": "gradient",
+      "value": "#FFF368",
+      "angle": 0
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 35,
+      "x": 0,
+      "y": 3,
+      "blur": 8
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFF368",
+      "opacity_percent": 22,
+      "spread": 25,
+      "intensity": 2
+    },
+    {
+      "name": "3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 100,
+      "depth_percent": 80,
+      "angle_deg": 45
+    }
+  ]
+}

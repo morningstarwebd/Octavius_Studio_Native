@@ -1,0 +1,163 @@
+{
+  "id": "KP-027",
+  "name": "Kalakar Shadow",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-kalakar-shadow",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "splash",
+      "gradient",
+      "drop-shadow"
+    ],
+    "description": "Multi-anchor Splash layout with white-to-slate vertical gradient Inter Extra Bold above oversized amber-orange-to-slate (#FE9C03 -> #555555) Inter Black."
+  },
+  "typography": {
+    "font_family": "Inter",
+    "font_face": "Extra Bold",
+    "font_weight": 800,
+    "font_size": 48,
+    "font_size_unit": "px (UI base; 144px line 0, 201.6px line 1)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 0.8,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 20,
+      "x": 5,
+      "y": 5,
+      "blur": 10
+    },
+    "emphasis_font_size_multiplier": 4.2,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {
+      "angle_deg": 90,
+      "stops": [
+        {
+          "color": "#FE9C03",
+          "position": "45%"
+        },
+        {
+          "color": "#555555",
+          "position": "100%"
+        }
+      ]
+    },
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 50.0
+    },
+    "anchor": "center (line 0 left, line 1 center)",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "mixed",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Splash / Center layout"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Layout",
+      "type": "toggle",
+      "value": "Splash"
+    },
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Extra Bold, 48px)"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "gradient": "#FE9C03 -> #555555",
+      "size": 4.2,
+      "font": "Inter (Black)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 20,
+      "x": 5,
+      "y": 5,
+      "blur": 10
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "background-clip: text linear-gradient(rgb(255,255,255) 45%, rgb(85,85,85) 100%) / linear-gradient(rgb(254,156,3) 45%, rgb(85,85,85) 100%)",
+    "observations": [
+      "scale(0.493485) on drag container."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "scale(0.493485) on drag container."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

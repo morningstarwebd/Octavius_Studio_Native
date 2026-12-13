@@ -35,7 +35,7 @@ export function LayerGradeStack() {
     clip ?? (selection.length > 0 ? allClips[selection[0]] ?? null : null);
 
   const lumetriEffect = activeClip?.appliedEffects.find(
-    (e) => e.kind === "lumetri-color" || e.kind === "cc-lumetri"
+    (e) => e.kind === "ocx-color-grade" || e.kind === "cc-lumetri"
   );
   const ascCdlEffect = activeClip?.appliedEffects.find(
     (e) => e.kind === "asc-cdl" || e.kind === "cc-asc-cdl"
@@ -124,16 +124,16 @@ export function LayerGradeStack() {
 
   const handleAddAdjustment = () => {
     if (!activeClip) return;
-    const exists = activeClip.appliedEffects.some((e) => e.kind === "lumetri-color" || e.kind === "cc-lumetri");
+    const exists = activeClip.appliedEffects.some((e) => e.kind === "ocx-color-grade" || e.kind === "cc-lumetri");
     if (!exists) {
       const defaultsParams = createLumetriColorParams() as unknown as Record<string, unknown>;
-      void dispatchEditorCommand(applyEffect(activeClip.id, "lumetri-color", defaultsParams));
+      void dispatchEditorCommand(applyEffect(activeClip.id, "ocx-color-grade", defaultsParams));
     }
   };
 
   const handleResetAll = () => {
     if (!activeClip) return;
-    const lumEff = activeClip.appliedEffects.find((e) => e.kind === "lumetri-color" || e.kind === "cc-lumetri");
+    const lumEff = activeClip.appliedEffects.find((e) => e.kind === "ocx-color-grade" || e.kind === "cc-lumetri");
     if (lumEff) {
       const def = createLumetriColorParams() as unknown as Record<string, unknown>;
       void dispatchEditorCommand(updateEffectParams(activeClip.id, lumEff.id, def));

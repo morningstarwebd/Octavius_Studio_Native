@@ -1,0 +1,162 @@
+{
+  "id": "KP-025",
+  "name": "New York",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-new-york",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "pixel-font",
+      "jiggle",
+      "canvas-overlay",
+      "cyan-box"
+    ],
+    "description": "Retro pixel-art off-white Pixellari captions (#F9FBF6) with crisp pixel drop shadow, jiggle canvas overlay, and bright cyan-blue (#02ABFA) box on emphasized words."
+  },
+  "typography": {
+    "font_family": "Pixellari",
+    "font_face": "Regular",
+    "font_weight": 400,
+    "font_size": 36,
+    "font_size_unit": "px (UI base; 3x = 108px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 65,
+      "x": 0,
+      "y": 0,
+      "blur": 0
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#F9FBF6",
+    "secondary": null,
+    "active_word": "#F9FBF6",
+    "inactive_word": null,
+    "highlight": "#02ABFA",
+    "background": "#02ABFA",
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "Template's own: Jiggle",
+      "scope": "all_captions"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {
+      "background": "#02ABFA"
+    },
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Pixellari (Regular, 36px)"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#F9FBF6"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#F9FBF6",
+      "size": 1.0,
+      "background": "#02ABFA",
+      "font": "Pixellari"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#F9FBF6",
+      "size": 2.5,
+      "font": "Pixellari"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 65,
+      "x": 0,
+      "y": 0,
+      "blur": 0
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM + HTML5 2D Canvas (Remotion 1080x1920)",
+    "mechanism": "#word-wrapper sets color: transparent while per-word <canvas aria-hidden='true' data-jiggle-overlay=''> renders the jiggling pixel glyph & cyan background",
+    "observations": [
+      "Observed canvas size: 419x183."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Observed canvas size: 419x183."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

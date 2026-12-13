@@ -1,0 +1,1598 @@
+{
+ "global": {
+  "film-impact-essential": "regal-essentials",
+  "film-impact-lights": "luminous",
+  "film-impact-motion": "kinetic",
+  "film-impact-tools": "atelier-tools",
+  "film-impact-animation": "animation-looks",
+  "film-impact-distortions": "distortion-looks",
+  "film-impact-essentials": "essential-looks",
+  "film-impact-smart-tools": "smart-looks",
+  "film-impact-transformers": "transformer-looks",
+  "lumetri-color": "ocx-color-grade",
+  "fi-alpha-fx": "ocx-fx-alpha-regal",
+  "fi-blur-fx": "ocx-fx-velvet-blur",
+  "fi-vignette-fx": "ocx-fx-noir-vignette",
+  "fi-mosaic-fx": "ocx-fx-marble-mosaic",
+  "fi-rounded-crop-fx": "ocx-fx-arched-crop",
+  "fi-stroke-fx": "ocx-fx-gilded-stroke",
+  "fi-long-shadow-fx": "ocx-fx-regal-shadow",
+  "fi-rgb-split-fx": "ocx-fx-prism-split",
+  "fi-edge-glow-fx": "ocx-fx-halo-edge",
+  "fi-echo-glow-fx": "ocx-fx-echo-halo",
+  "fi-bokeh-blur-fx": "ocx-fx-bokeh-velvet",
+  "fi-focus-blur-fx": "ocx-fx-velvet-focus",
+  "fi-glint-fx": "ocx-fx-diamond-glint",
+  "fi-light-leaks-fx": "ocx-fx-aurora-leaks",
+  "fi-volumetric-rays-fx": "ocx-fx-celestial-rays",
+  "fi-wonder-glow-fx": "ocx-fx-stardust-glow",
+  "fi-camera-shake-fx": "ocx-fx-tempest-shake",
+  "FI: Alpha FX": "Alpha Regal",
+  "FI: Blur FX": "Velvet Blur",
+  "FI: Vignette FX": "Noir Vignette",
+  "FI: Mosaic FX": "Marble Mosaic",
+  "FI: Rounded Crop FX": "Arched Crop",
+  "FI: Stroke FX": "Gilded Stroke",
+  "FI: Long Shadow FX": "Regal Shadow",
+  "FI: RGB Split FX": "Prism Split",
+  "FI: Edge Glow FX": "Halo Edge",
+  "FI: Echo Glow FX": "Echo Halo",
+  "FI: Bokeh Blur FX": "Bokeh Velvet",
+  "FI: Focus Blur FX": "Velvet Focus",
+  "FI: Glint FX": "Diamond Glint",
+  "FI: Light Leaks FX": "Aurora Leaks",
+  "FI: Volumetric Rays FX": "Celestial Rays",
+  "FI: Wonder Glow FX": "Stardust Glow",
+  "FI: Camera Shake FX": "Tempest Shake"
+ },
+ "captions": {
+  "kalakar-gfxm": "ocx-cap-bodoni-radiance",
+  "kalakar-glow": "ocx-cap-imperial-lime",
+  "kalakar": "ocx-cap-regal-lime",
+  "deep-glow": "ocx-cap-amethyst-pulse",
+  "kalakar-word": "ocx-cap-sovereign-focus",
+  "kalakar-shadow": "ocx-cap-golden-scepter",
+  "hormozi-style": "ocx-cap-chartreuse-monarch",
+  "double-trouble": "ocx-cap-twin-crown",
+  "devin-jatho": "ocx-cap-violet-emperor",
+  "black-punch": "ocx-cap-obsidian-punch",
+  "tabahi": "ocx-cap-royal-impact",
+  "seedha-saadha": "ocx-cap-majestic-pop",
+  "ziada": "ocx-cap-tiered-crown",
+  "mota": "ocx-cap-emerald-regal",
+  "ali-abdaal": "ocx-cap-ivory-scholar",
+  "clean-motion": "ocx-cap-alabaster-fade",
+  "clean-glow-style": "ocx-cap-pearl-glow",
+  "kalakar-clean": "ocx-cap-ivory-serene",
+  "search-bar": "ocx-cap-regent-rise",
+  "dull": "ocx-cap-velvet-script",
+  "bubble-style": "ocx-cap-jade-bubble",
+  "editing-skool": "ocx-cap-crown-punch",
+  "mr-beast-style-1": "ocx-cap-grand-impact",
+  "mr-beast-style-2": "ocx-cap-golden-thunder",
+  "highlighted-word": "ocx-cap-amber-regal",
+  "top-up": "ocx-cap-topaz-highlight",
+  "zero-gravity": "ocx-cap-ethereal-levitation",
+  "delhi": "ocx-cap-silver-cinema",
+  "iman-gadzhi": "ocx-cap-sovereign-statement",
+  "pixelated-word": "ocx-cap-digital-duchess",
+  "liquid-glass": "ocx-cap-venetian-glass",
+  "Kalakar GFXM": "Bodoni Radiance",
+  "Kalakar Glow": "Imperial Lime",
+  "Kalakar": "Regal Lime",
+  "Deep Glow": "Amethyst Pulse",
+  "Kalakar Word": "Sovereign Focus",
+  "Kalakar Shadow": "Golden Scepter",
+  "Hormozi Style": "Chartreuse Monarch",
+  "Double Trouble": "Twin Crown",
+  "Devin Jatho": "Violet Emperor",
+  "Black Punch": "Obsidian Punch",
+  "Tabahi": "Royal Impact",
+  "Seedha Saadha": "Majestic Pop",
+  "Ziada": "Tiered Crown",
+  "Mota": "Emerald Regal",
+  "Ali Abdaal": "Ivory Scholar",
+  "Clean Motion": "Alabaster Fade",
+  "Clean Glow Style": "Pearl Glow",
+  "Kalakar Clean": "Ivory Serene",
+  "Search Bar": "Regent Rise",
+  "Lobster Soft": "Velvet Script",
+  "Bubble Style": "Jade Bubble",
+  "Editing Skool": "Crown Punch",
+  "Mr Beast Style 1": "Grand Impact",
+  "Mr Beast Style 2": "Golden Thunder",
+  "Highlighted Word": "Amber Regal",
+  "Top Up": "Topaz Highlight",
+  "Zero Gravity": "Ethereal Levitation",
+  "Delhi": "Silver Cinéma",
+  "Iman Gadzhi": "Sovereign Statement",
+  "Pixelated Word": "Digital Duchess",
+  "Liquid Glass": "Venetian Glass"
+ },
+ "transition_host_kinds": {
+  "cross-dissolve": "ocx-cross-dissolve",
+  "dip-to-black": "ocx-dip-to-black",
+  "non-additive-dissolve": "ocx-non-additive-dissolve",
+  "burn-alpha": "ocx-burn-alpha",
+  "dip-to-color": "ocx-dip-to-color",
+  "luma-fade": "ocx-luma-fade",
+  "linear-wipe": "ocx-linear-wipe",
+  "push": "ocx-push",
+  "film-dissolve": "ocx-film-dissolve",
+  "whip": "ocx-whip",
+  "cross-zoom": "ocx-cross-zoom",
+  "star-wipe": "ocx-star-wipe",
+  "page-peel": "ocx-page-peel",
+  "radial-wipe": "ocx-radial-wipe",
+  "iris-box": "ocx-iris-box",
+  "iris-diamond": "ocx-iris-diamond",
+  "iris-cross": "ocx-iris-cross",
+  "inset": "ocx-inset",
+  "vr-iris-wipe": "ocx-vr-iris-wipe",
+  "vr-chroma-leaks": "ocx-vr-chroma-leaks",
+  "vr-gradient-wipe": "ocx-vr-gradient-wipe",
+  "vr-random-blocks": "ocx-vr-random-blocks",
+  "vr-spherical-blur": "ocx-vr-spherical-blur",
+  "dip-to-white": "ocx-dip-to-white",
+  "additive-dissolve-legacy": "ocx-additive-dissolve-legacy",
+  "cube-spin": "ocx-cube-spin",
+  "flip-over": "ocx-flip-over",
+  "gradient-wipe": "ocx-gradient-wipe",
+  "page-turn": "ocx-page-turn",
+  "venetian-blinds": "ocx-venetian-blinds",
+  "neon-wipe": "ocx-neon-wipe",
+  "panel-wipe": "ocx-panel-wipe",
+  "plateau-wipe": "ocx-plateau-wipe",
+  "soft-wipe": "ocx-soft-wipe",
+  "stretch-wipe": "ocx-stretch-wipe",
+  "burn-chroma": "ocx-burn-chroma",
+  "chroma-leak": "ocx-chroma-leak",
+  "directional-blur-transition": "ocx-directional-blur-transition",
+  "flare": "ocx-flare",
+  "flash": "ocx-flash",
+  "glow": "ocx-glow",
+  "lens-blur": "ocx-lens-blur",
+  "light-leak": "ocx-light-leak",
+  "light-sweep": "ocx-light-sweep",
+  "phosphor": "ocx-phosphor",
+  "radial-blur": "ocx-radial-blur",
+  "ray": "ocx-ray",
+  "solarize": "ocx-solarize",
+  "stripe": "ocx-stripe",
+  "zoom-blur": "ocx-zoom-blur",
+  "text-animator": "ocx-text-animator",
+  "typewriter": "ocx-typewriter",
+  "chaos": "ocx-chaos",
+  "earthquake": "ocx-earthquake",
+  "flicker": "ocx-flicker",
+  "glass": "ocx-glass",
+  "glitch": "ocx-glitch",
+  "grunge": "ocx-grunge",
+  "kaleidoscope": "ocx-kaleidoscope",
+  "liquid-distortion": "ocx-liquid-distortion",
+  "tv-power": "ocx-tv-power",
+  "vhs-damage": "ocx-vhs-damage",
+  "shape-dissolve": "ocx-shape-dissolve",
+  "shape-flow": "ocx-shape-flow",
+  "vr-light-leaks": "ocx-vr-light-leaks",
+  "vr-light-rays": "ocx-vr-light-rays",
+  "vr-mobius-zoom": "ocx-vr-mobius-zoom",
+  "barn-doors": "ocx-barn-doors",
+  "additive-dissolve": "ocx-additive-dissolve",
+  "blur-dissolve": "ocx-blur-dissolve",
+  "mosaic-transition": "ocx-mosaic-transition",
+  "film-roll": "ocx-film-roll",
+  "roll": "ocx-roll",
+  "roll-3d": "ocx-roll-3d",
+  "split": "ocx-split",
+  "stretch": "ocx-stretch",
+  "block-motion": "ocx-block-motion",
+  "flip-motion": "ocx-flip-motion",
+  "fold-motion": "ocx-fold-motion",
+  "pop-motion": "ocx-pop-motion",
+  "pull-motion": "ocx-pull-motion",
+  "spin-motion": "ocx-spin-motion",
+  "spring-motion": "ocx-spring-motion",
+  "travel-motion": "ocx-travel-motion",
+  "frame": "ocx-frame",
+  "louver": "ocx-louver",
+  "mirror-transition": "ocx-mirror-transition",
+  "slice": "ocx-slice",
+  "spin-3d": "ocx-spin-3d",
+  "spinback-3d": "ocx-spinback-3d",
+  "wave": "ocx-wave",
+  "motion-camera": "ocx-motion-camera",
+  "motion-tween": "ocx-motion-tween",
+  "clock-wipe-legacy": "ocx-clock-wipe-legacy",
+  "cross-dissolve-legacy": "ocx-cross-dissolve-legacy",
+  "cross-zoom-legacy": "ocx-cross-zoom-legacy",
+  "dip-to-black-legacy": "ocx-dip-to-black-legacy",
+  "dip-to-white-legacy": "ocx-dip-to-white-legacy",
+  "film-dissolve-legacy": "ocx-film-dissolve-legacy",
+  "push-legacy": "ocx-push-legacy",
+  "radial-wipe-legacy": "ocx-radial-wipe-legacy",
+  "slide-legacy": "ocx-slide-legacy",
+  "whip-legacy": "ocx-whip-legacy",
+  "center-split": "ocx-center-split",
+  "split-legacy": "ocx-split-legacy",
+  "band-slide": "ocx-band-slide",
+  "checker-wipe": "ocx-checker-wipe",
+  "checkerboard": "ocx-checkerboard",
+  "pinwheel": "ocx-pinwheel",
+  "random-blocks": "ocx-random-blocks",
+  "random-wipe": "ocx-random-wipe",
+  "spiral-boxes": "ocx-spiral-boxes",
+  "wedge-wipe": "ocx-wedge-wipe",
+  "fi-motion-camera": "ocx-motion-camera",
+  "fi-motion-tween": "ocx-motion-tween",
+  "fi-shape-flow": "ocx-shape-flow"
+ },
+ "transition_donor_ids": {
+  "cross_dissolve": "ocx-tr-cross-dissolve",
+  "dip_to_black": "ocx-tr-dip-to-black",
+  "non_additive_dissolve": "ocx-tr-non-additive-dissolve",
+  "burn_alpha": "ocx-tr-burn-alpha",
+  "dip_to_color": "ocx-tr-dip-to-color",
+  "luma_fade": "ocx-tr-luma-fade",
+  "linear_wipe": "ocx-tr-linear-wipe",
+  "clock_wipe": "ocx-tr-clock-wipe",
+  "iris_round": "ocx-tr-iris-round",
+  "push": "ocx-tr-push",
+  "slide": "ocx-tr-slide",
+  "film_dissolve": "ocx-tr-film-dissolve",
+  "whip": "ocx-tr-whip",
+  "cross_zoom": "ocx-tr-cross-zoom",
+  "star_wipe": "ocx-tr-star-wipe",
+  "page_peel": "ocx-tr-page-peel",
+  "radial_wipe": "ocx-tr-radial-wipe",
+  "iris_box": "ocx-tr-iris-box",
+  "iris_diamond": "ocx-tr-iris-diamond",
+  "iris_cross": "ocx-tr-iris-cross",
+  "inset": "ocx-tr-inset",
+  "vr_iris_wipe": "ocx-tr-vr-iris-wipe",
+  "vr_chroma_leaks": "ocx-tr-vr-chroma-leaks",
+  "vr_gradient_wipe": "ocx-tr-vr-gradient-wipe",
+  "vr_random_blocks": "ocx-tr-vr-random-blocks",
+  "vr_spherical_blur": "ocx-tr-vr-spherical-blur",
+  "dip_to_white": "ocx-tr-dip-to-white",
+  "additive_dissolve_legacy": "ocx-tr-additive-dissolve-legacy",
+  "cube_spin": "ocx-tr-cube-spin",
+  "flip_over": "ocx-tr-flip-over",
+  "gradient_wipe": "ocx-tr-gradient-wipe",
+  "page_turn": "ocx-tr-page-turn",
+  "venetian_blinds": "ocx-tr-venetian-blinds",
+  "neon_wipe": "ocx-tr-neon-wipe",
+  "panel_wipe": "ocx-tr-panel-wipe",
+  "plateau_wipe": "ocx-tr-plateau-wipe",
+  "soft_wipe": "ocx-tr-soft-wipe",
+  "stretch_wipe": "ocx-tr-stretch-wipe",
+  "burn_chroma": "ocx-tr-burn-chroma",
+  "chroma_leak": "ocx-tr-chroma-leak",
+  "directional_blur_transition": "ocx-tr-directional-blur-transition",
+  "flare": "ocx-tr-flare",
+  "flash": "ocx-tr-flash",
+  "glow": "ocx-tr-glow",
+  "lens_blur": "ocx-tr-lens-blur",
+  "light_leak": "ocx-tr-light-leak",
+  "light_sweep": "ocx-tr-light-sweep",
+  "phosphor": "ocx-tr-phosphor",
+  "radial_blur": "ocx-tr-radial-blur",
+  "ray": "ocx-tr-ray",
+  "solarize": "ocx-tr-solarize",
+  "stripe": "ocx-tr-stripe",
+  "zoom_blur": "ocx-tr-zoom-blur",
+  "text_animator": "ocx-tr-text-animator",
+  "typewriter": "ocx-tr-typewriter",
+  "chaos": "ocx-tr-chaos",
+  "earthquake": "ocx-tr-earthquake",
+  "flicker": "ocx-tr-flicker",
+  "glass": "ocx-tr-glass",
+  "glitch": "ocx-tr-glitch",
+  "grunge": "ocx-tr-grunge",
+  "kaleidoscope": "ocx-tr-kaleidoscope",
+  "liquid_distortion": "ocx-tr-liquid-distortion",
+  "tv_power": "ocx-tr-tv-power",
+  "vhs_damage": "ocx-tr-vhs-damage",
+  "shape_dissolve": "ocx-tr-shape-dissolve",
+  "shape_flow": "ocx-tr-shape-flow",
+  "vr_light_leaks": "ocx-tr-vr-light-leaks",
+  "vr_light_rays": "ocx-tr-vr-light-rays",
+  "vr_mobius_zoom": "ocx-tr-vr-mobius-zoom",
+  "barn_doors": "ocx-tr-barn-doors",
+  "additive_dissolve": "ocx-tr-additive-dissolve",
+  "blur_dissolve": "ocx-tr-blur-dissolve",
+  "mosaic_transition": "ocx-tr-mosaic-transition",
+  "film_roll": "ocx-tr-film-roll",
+  "roll": "ocx-tr-roll",
+  "roll_3d": "ocx-tr-roll-3d",
+  "split": "ocx-tr-split",
+  "stretch": "ocx-tr-stretch",
+  "block_motion": "ocx-tr-block-motion",
+  "flip_motion": "ocx-tr-flip-motion",
+  "fold_motion": "ocx-tr-fold-motion",
+  "pop_motion": "ocx-tr-pop-motion",
+  "pull_motion": "ocx-tr-pull-motion",
+  "spin_motion": "ocx-tr-spin-motion",
+  "spring_motion": "ocx-tr-spring-motion",
+  "travel_motion": "ocx-tr-travel-motion",
+  "frame": "ocx-tr-frame",
+  "louver": "ocx-tr-louver",
+  "mirror_transition": "ocx-tr-mirror-transition",
+  "slice": "ocx-tr-slice",
+  "spin_3d": "ocx-tr-spin-3d",
+  "spinback_3d": "ocx-tr-spinback-3d",
+  "wave": "ocx-tr-wave",
+  "motion_camera": "ocx-tr-motion-camera",
+  "motion_tween": "ocx-tr-motion-tween",
+  "morph_cut": "ocx-tr-morph-cut",
+  "clock_wipe_legacy": "ocx-tr-clock-wipe-legacy",
+  "cross_dissolve_legacy": "ocx-tr-cross-dissolve-legacy",
+  "cross_zoom_legacy": "ocx-tr-cross-zoom-legacy",
+  "dip_to_black_legacy": "ocx-tr-dip-to-black-legacy",
+  "dip_to_white_legacy": "ocx-tr-dip-to-white-legacy",
+  "film_dissolve_legacy": "ocx-tr-film-dissolve-legacy",
+  "push_legacy": "ocx-tr-push-legacy",
+  "radial_wipe_legacy": "ocx-tr-radial-wipe-legacy",
+  "slide_legacy": "ocx-tr-slide-legacy",
+  "whip_legacy": "ocx-tr-whip-legacy",
+  "center_split": "ocx-tr-center-split",
+  "split_legacy": "ocx-tr-split-legacy",
+  "wipe": "ocx-tr-wipe",
+  "band_slide": "ocx-tr-band-slide",
+  "checker_wipe": "ocx-tr-checker-wipe"
+ },
+ "meta": {
+  "captions": [
+   {
+    "old_id": "kalakar-gfxm",
+    "new_id": "ocx-cap-bodoni-radiance",
+    "new_name": "Bodoni Radiance"
+   },
+   {
+    "old_id": "kalakar-glow",
+    "new_id": "ocx-cap-imperial-lime",
+    "new_name": "Imperial Lime"
+   },
+   {
+    "old_id": "kalakar",
+    "new_id": "ocx-cap-regal-lime",
+    "new_name": "Regal Lime"
+   },
+   {
+    "old_id": "deep-glow",
+    "new_id": "ocx-cap-amethyst-pulse",
+    "new_name": "Amethyst Pulse"
+   },
+   {
+    "old_id": "kalakar-word",
+    "new_id": "ocx-cap-sovereign-focus",
+    "new_name": "Sovereign Focus"
+   },
+   {
+    "old_id": "kalakar-shadow",
+    "new_id": "ocx-cap-golden-scepter",
+    "new_name": "Golden Scepter"
+   },
+   {
+    "old_id": "hormozi-style",
+    "new_id": "ocx-cap-chartreuse-monarch",
+    "new_name": "Chartreuse Monarch"
+   },
+   {
+    "old_id": "double-trouble",
+    "new_id": "ocx-cap-twin-crown",
+    "new_name": "Twin Crown"
+   },
+   {
+    "old_id": "devin-jatho",
+    "new_id": "ocx-cap-violet-emperor",
+    "new_name": "Violet Emperor"
+   },
+   {
+    "old_id": "black-punch",
+    "new_id": "ocx-cap-obsidian-punch",
+    "new_name": "Obsidian Punch"
+   },
+   {
+    "old_id": "tabahi",
+    "new_id": "ocx-cap-royal-impact",
+    "new_name": "Royal Impact"
+   },
+   {
+    "old_id": "seedha-saadha",
+    "new_id": "ocx-cap-majestic-pop",
+    "new_name": "Majestic Pop"
+   },
+   {
+    "old_id": "ziada",
+    "new_id": "ocx-cap-tiered-crown",
+    "new_name": "Tiered Crown"
+   },
+   {
+    "old_id": "mota",
+    "new_id": "ocx-cap-emerald-regal",
+    "new_name": "Emerald Regal"
+   },
+   {
+    "old_id": "ali-abdaal",
+    "new_id": "ocx-cap-ivory-scholar",
+    "new_name": "Ivory Scholar"
+   },
+   {
+    "old_id": "clean-motion",
+    "new_id": "ocx-cap-alabaster-fade",
+    "new_name": "Alabaster Fade"
+   },
+   {
+    "old_id": "clean-glow-style",
+    "new_id": "ocx-cap-pearl-glow",
+    "new_name": "Pearl Glow"
+   },
+   {
+    "old_id": "kalakar-clean",
+    "new_id": "ocx-cap-ivory-serene",
+    "new_name": "Ivory Serene"
+   },
+   {
+    "old_id": "search-bar",
+    "new_id": "ocx-cap-regent-rise",
+    "new_name": "Regent Rise"
+   },
+   {
+    "old_id": "dull",
+    "new_id": "ocx-cap-velvet-script",
+    "new_name": "Velvet Script"
+   },
+   {
+    "old_id": "bubble-style",
+    "new_id": "ocx-cap-jade-bubble",
+    "new_name": "Jade Bubble"
+   },
+   {
+    "old_id": "editing-skool",
+    "new_id": "ocx-cap-crown-punch",
+    "new_name": "Crown Punch"
+   },
+   {
+    "old_id": "mr-beast-style-1",
+    "new_id": "ocx-cap-grand-impact",
+    "new_name": "Grand Impact"
+   },
+   {
+    "old_id": "mr-beast-style-2",
+    "new_id": "ocx-cap-golden-thunder",
+    "new_name": "Golden Thunder"
+   },
+   {
+    "old_id": "highlighted-word",
+    "new_id": "ocx-cap-amber-regal",
+    "new_name": "Amber Regal"
+   },
+   {
+    "old_id": "top-up",
+    "new_id": "ocx-cap-topaz-highlight",
+    "new_name": "Topaz Highlight"
+   },
+   {
+    "old_id": "zero-gravity",
+    "new_id": "ocx-cap-ethereal-levitation",
+    "new_name": "Ethereal Levitation"
+   },
+   {
+    "old_id": "delhi",
+    "new_id": "ocx-cap-silver-cinema",
+    "new_name": "Silver Cinéma"
+   },
+   {
+    "old_id": "iman-gadzhi",
+    "new_id": "ocx-cap-sovereign-statement",
+    "new_name": "Sovereign Statement"
+   },
+   {
+    "old_id": "pixelated-word",
+    "new_id": "ocx-cap-digital-duchess",
+    "new_name": "Digital Duchess"
+   },
+   {
+    "old_id": "liquid-glass",
+    "new_id": "ocx-cap-venetian-glass",
+    "new_name": "Venetian Glass"
+   }
+  ],
+  "effects": [
+   {
+    "old_id": "fi-alpha-fx",
+    "new_id": "ocx-fx-alpha-regal",
+    "new_name": "Alpha Regal"
+   },
+   {
+    "old_id": "fi-blur-fx",
+    "new_id": "ocx-fx-velvet-blur",
+    "new_name": "Velvet Blur"
+   },
+   {
+    "old_id": "fi-vignette-fx",
+    "new_id": "ocx-fx-noir-vignette",
+    "new_name": "Noir Vignette"
+   },
+   {
+    "old_id": "fi-mosaic-fx",
+    "new_id": "ocx-fx-marble-mosaic",
+    "new_name": "Marble Mosaic"
+   },
+   {
+    "old_id": "fi-rounded-crop-fx",
+    "new_id": "ocx-fx-arched-crop",
+    "new_name": "Arched Crop"
+   },
+   {
+    "old_id": "fi-stroke-fx",
+    "new_id": "ocx-fx-gilded-stroke",
+    "new_name": "Gilded Stroke"
+   },
+   {
+    "old_id": "fi-long-shadow-fx",
+    "new_id": "ocx-fx-regal-shadow",
+    "new_name": "Regal Shadow"
+   },
+   {
+    "old_id": "fi-rgb-split-fx",
+    "new_id": "ocx-fx-prism-split",
+    "new_name": "Prism Split"
+   },
+   {
+    "old_id": "fi-edge-glow-fx",
+    "new_id": "ocx-fx-halo-edge",
+    "new_name": "Halo Edge"
+   },
+   {
+    "old_id": "fi-echo-glow-fx",
+    "new_id": "ocx-fx-echo-halo",
+    "new_name": "Echo Halo"
+   },
+   {
+    "old_id": "fi-bokeh-blur-fx",
+    "new_id": "ocx-fx-bokeh-velvet",
+    "new_name": "Bokeh Velvet"
+   },
+   {
+    "old_id": "fi-focus-blur-fx",
+    "new_id": "ocx-fx-velvet-focus",
+    "new_name": "Velvet Focus"
+   },
+   {
+    "old_id": "fi-glint-fx",
+    "new_id": "ocx-fx-diamond-glint",
+    "new_name": "Diamond Glint"
+   },
+   {
+    "old_id": "fi-light-leaks-fx",
+    "new_id": "ocx-fx-aurora-leaks",
+    "new_name": "Aurora Leaks"
+   },
+   {
+    "old_id": "fi-volumetric-rays-fx",
+    "new_id": "ocx-fx-celestial-rays",
+    "new_name": "Celestial Rays"
+   },
+   {
+    "old_id": "fi-wonder-glow-fx",
+    "new_id": "ocx-fx-stardust-glow",
+    "new_name": "Stardust Glow"
+   },
+   {
+    "old_id": "fi-camera-shake-fx",
+    "new_id": "ocx-fx-tempest-shake",
+    "new_name": "Tempest Shake"
+   },
+   {
+    "old_id": "lumetri-color",
+    "new_id": "ocx-color-grade",
+    "new_name": "Color Grading (unchanged)"
+   }
+  ],
+  "adopted_transitions": [
+   {
+    "old_donor_id": "cross_dissolve",
+    "new_id": "ocx-tr-cross-dissolve",
+    "display": "Cross Dissolve",
+    "old_host_kind": "cross-dissolve",
+    "new_host_kind": "ocx-cross-dissolve"
+   },
+   {
+    "old_donor_id": "dip_to_black",
+    "new_id": "ocx-tr-dip-to-black",
+    "display": "Dip to Black",
+    "old_host_kind": "dip-to-black",
+    "new_host_kind": "ocx-dip-to-black"
+   },
+   {
+    "old_donor_id": "non_additive_dissolve",
+    "new_id": "ocx-tr-non-additive-dissolve",
+    "display": "Non-Additive Dissolve",
+    "old_host_kind": "non-additive-dissolve",
+    "new_host_kind": "ocx-non-additive-dissolve"
+   },
+   {
+    "old_donor_id": "burn_alpha",
+    "new_id": "ocx-tr-burn-alpha",
+    "display": "Burn Alpha",
+    "old_host_kind": "burn-alpha",
+    "new_host_kind": "ocx-burn-alpha"
+   },
+   {
+    "old_donor_id": "dip_to_color",
+    "new_id": "ocx-tr-dip-to-color",
+    "display": "Dip to Color",
+    "old_host_kind": "dip-to-color",
+    "new_host_kind": "ocx-dip-to-color"
+   },
+   {
+    "old_donor_id": "luma_fade",
+    "new_id": "ocx-tr-luma-fade",
+    "display": "Luma Fade",
+    "old_host_kind": "luma-fade",
+    "new_host_kind": "ocx-luma-fade"
+   },
+   {
+    "old_donor_id": "linear_wipe",
+    "new_id": "ocx-tr-linear-wipe",
+    "display": "Linear Wipe",
+    "old_host_kind": "linear-wipe",
+    "new_host_kind": "ocx-linear-wipe"
+   },
+   {
+    "old_donor_id": "clock_wipe",
+    "new_id": "ocx-tr-clock-wipe",
+    "display": "Clock Wipe",
+    "old_host_kind": "clockWipe",
+    "new_host_kind": "clockWipe"
+   },
+   {
+    "old_donor_id": "iris_round",
+    "new_id": "ocx-tr-iris-round",
+    "display": "Iris Round",
+    "old_host_kind": "circle",
+    "new_host_kind": "circle"
+   },
+   {
+    "old_donor_id": "push",
+    "new_id": "ocx-tr-push",
+    "display": "Push",
+    "old_host_kind": "push",
+    "new_host_kind": "ocx-push"
+   },
+   {
+    "old_donor_id": "slide",
+    "new_id": "ocx-tr-slide",
+    "display": "Slide",
+    "old_host_kind": "slide",
+    "new_host_kind": "slide"
+   },
+   {
+    "old_donor_id": "film_dissolve",
+    "new_id": "ocx-tr-film-dissolve",
+    "display": "Film Dissolve",
+    "old_host_kind": "film-dissolve",
+    "new_host_kind": "ocx-film-dissolve"
+   },
+   {
+    "old_donor_id": "whip",
+    "new_id": "ocx-tr-whip",
+    "display": "Whip",
+    "old_host_kind": "whip",
+    "new_host_kind": "ocx-whip"
+   },
+   {
+    "old_donor_id": "cross_zoom",
+    "new_id": "ocx-tr-cross-zoom",
+    "display": "Cross Zoom",
+    "old_host_kind": "cross-zoom",
+    "new_host_kind": "ocx-cross-zoom"
+   },
+   {
+    "old_donor_id": "star_wipe",
+    "new_id": "ocx-tr-star-wipe",
+    "display": "Star Wipe",
+    "old_host_kind": "star-wipe",
+    "new_host_kind": "ocx-star-wipe"
+   },
+   {
+    "old_donor_id": "page_peel",
+    "new_id": "ocx-tr-page-peel",
+    "display": "Page Peel",
+    "old_host_kind": "page-peel",
+    "new_host_kind": "ocx-page-peel"
+   },
+   {
+    "old_donor_id": "radial_wipe",
+    "new_id": "ocx-tr-radial-wipe",
+    "display": "Radial Wipe",
+    "old_host_kind": "radial-wipe",
+    "new_host_kind": "ocx-radial-wipe"
+   },
+   {
+    "old_donor_id": "iris_box",
+    "new_id": "ocx-tr-iris-box",
+    "display": "Iris Box",
+    "old_host_kind": "iris-box",
+    "new_host_kind": "ocx-iris-box"
+   },
+   {
+    "old_donor_id": "iris_diamond",
+    "new_id": "ocx-tr-iris-diamond",
+    "display": "Iris Diamond",
+    "old_host_kind": "iris-diamond",
+    "new_host_kind": "ocx-iris-diamond"
+   },
+   {
+    "old_donor_id": "iris_cross",
+    "new_id": "ocx-tr-iris-cross",
+    "display": "Iris Cross",
+    "old_host_kind": "iris-cross",
+    "new_host_kind": "ocx-iris-cross"
+   },
+   {
+    "old_donor_id": "inset",
+    "new_id": "ocx-tr-inset",
+    "display": "Inset",
+    "old_host_kind": "inset",
+    "new_host_kind": "ocx-inset"
+   },
+   {
+    "old_donor_id": "vr_iris_wipe",
+    "new_id": "ocx-tr-vr-iris-wipe",
+    "display": "VR Iris Wipe",
+    "old_host_kind": "vr-iris-wipe",
+    "new_host_kind": "ocx-vr-iris-wipe"
+   },
+   {
+    "old_donor_id": "vr_chroma_leaks",
+    "new_id": "ocx-tr-vr-chroma-leaks",
+    "display": "VR Chroma Leaks",
+    "old_host_kind": "vr-chroma-leaks",
+    "new_host_kind": "ocx-vr-chroma-leaks"
+   },
+   {
+    "old_donor_id": "vr_gradient_wipe",
+    "new_id": "ocx-tr-vr-gradient-wipe",
+    "display": "VR Gradient Wipe",
+    "old_host_kind": "vr-gradient-wipe",
+    "new_host_kind": "ocx-vr-gradient-wipe"
+   },
+   {
+    "old_donor_id": "vr_random_blocks",
+    "new_id": "ocx-tr-vr-random-blocks",
+    "display": "VR Random Blocks",
+    "old_host_kind": "vr-random-blocks",
+    "new_host_kind": "ocx-vr-random-blocks"
+   },
+   {
+    "old_donor_id": "vr_spherical_blur",
+    "new_id": "ocx-tr-vr-spherical-blur",
+    "display": "VR Spherical Blur",
+    "old_host_kind": "vr-spherical-blur",
+    "new_host_kind": "ocx-vr-spherical-blur"
+   },
+   {
+    "old_donor_id": "dip_to_white",
+    "new_id": "ocx-tr-dip-to-white",
+    "display": "Dip to White",
+    "old_host_kind": "dip-to-white",
+    "new_host_kind": "ocx-dip-to-white"
+   },
+   {
+    "old_donor_id": "additive_dissolve_legacy",
+    "new_id": "ocx-tr-additive-dissolve-legacy",
+    "display": "Additive Dissolve (Legacy)",
+    "old_host_kind": "additive-dissolve-legacy",
+    "new_host_kind": "ocx-additive-dissolve-legacy"
+   },
+   {
+    "old_donor_id": "cube_spin",
+    "new_id": "ocx-tr-cube-spin",
+    "display": "Cube Spin",
+    "old_host_kind": "cube-spin",
+    "new_host_kind": "ocx-cube-spin"
+   },
+   {
+    "old_donor_id": "flip_over",
+    "new_id": "ocx-tr-flip-over",
+    "display": "Flip Over",
+    "old_host_kind": "flip-over",
+    "new_host_kind": "ocx-flip-over"
+   },
+   {
+    "old_donor_id": "gradient_wipe",
+    "new_id": "ocx-tr-gradient-wipe",
+    "display": "Gradient Wipe",
+    "old_host_kind": "gradient-wipe",
+    "new_host_kind": "ocx-gradient-wipe"
+   },
+   {
+    "old_donor_id": "page_turn",
+    "new_id": "ocx-tr-page-turn",
+    "display": "Page Turn",
+    "old_host_kind": "page-turn",
+    "new_host_kind": "ocx-page-turn"
+   },
+   {
+    "old_donor_id": "venetian_blinds",
+    "new_id": "ocx-tr-venetian-blinds",
+    "display": "Venetian Blinds",
+    "old_host_kind": "venetian-blinds",
+    "new_host_kind": "ocx-venetian-blinds"
+   },
+   {
+    "old_donor_id": "neon_wipe",
+    "new_id": "ocx-tr-neon-wipe",
+    "display": "Neon Wipe",
+    "old_host_kind": "neon-wipe",
+    "new_host_kind": "ocx-neon-wipe"
+   },
+   {
+    "old_donor_id": "panel_wipe",
+    "new_id": "ocx-tr-panel-wipe",
+    "display": "Panel Wipe",
+    "old_host_kind": "panel-wipe",
+    "new_host_kind": "ocx-panel-wipe"
+   },
+   {
+    "old_donor_id": "plateau_wipe",
+    "new_id": "ocx-tr-plateau-wipe",
+    "display": "Plateau Wipe",
+    "old_host_kind": "plateau-wipe",
+    "new_host_kind": "ocx-plateau-wipe"
+   },
+   {
+    "old_donor_id": "soft_wipe",
+    "new_id": "ocx-tr-soft-wipe",
+    "display": "Soft Wipe",
+    "old_host_kind": "soft-wipe",
+    "new_host_kind": "ocx-soft-wipe"
+   },
+   {
+    "old_donor_id": "stretch_wipe",
+    "new_id": "ocx-tr-stretch-wipe",
+    "display": "Stretch Wipe",
+    "old_host_kind": "stretch-wipe",
+    "new_host_kind": "ocx-stretch-wipe"
+   },
+   {
+    "old_donor_id": "burn_chroma",
+    "new_id": "ocx-tr-burn-chroma",
+    "display": "Burn Chroma",
+    "old_host_kind": "burn-chroma",
+    "new_host_kind": "ocx-burn-chroma"
+   },
+   {
+    "old_donor_id": "chroma_leak",
+    "new_id": "ocx-tr-chroma-leak",
+    "display": "Chroma Leak",
+    "old_host_kind": "chroma-leak",
+    "new_host_kind": "ocx-chroma-leak"
+   },
+   {
+    "old_donor_id": "directional_blur_transition",
+    "new_id": "ocx-tr-directional-blur-transition",
+    "display": "Directional Blur",
+    "old_host_kind": "directional-blur-transition",
+    "new_host_kind": "ocx-directional-blur-transition"
+   },
+   {
+    "old_donor_id": "flare",
+    "new_id": "ocx-tr-flare",
+    "display": "Flare",
+    "old_host_kind": "flare",
+    "new_host_kind": "ocx-flare"
+   },
+   {
+    "old_donor_id": "flash",
+    "new_id": "ocx-tr-flash",
+    "display": "Flash",
+    "old_host_kind": "flash",
+    "new_host_kind": "ocx-flash"
+   },
+   {
+    "old_donor_id": "glow",
+    "new_id": "ocx-tr-glow",
+    "display": "Glow",
+    "old_host_kind": "glow",
+    "new_host_kind": "ocx-glow"
+   },
+   {
+    "old_donor_id": "lens_blur",
+    "new_id": "ocx-tr-lens-blur",
+    "display": "Lens Blur",
+    "old_host_kind": "lens-blur",
+    "new_host_kind": "ocx-lens-blur"
+   },
+   {
+    "old_donor_id": "light_leak",
+    "new_id": "ocx-tr-light-leak",
+    "display": "Light Leak",
+    "old_host_kind": "light-leak",
+    "new_host_kind": "ocx-light-leak"
+   },
+   {
+    "old_donor_id": "light_sweep",
+    "new_id": "ocx-tr-light-sweep",
+    "display": "Light Sweep",
+    "old_host_kind": "light-sweep",
+    "new_host_kind": "ocx-light-sweep"
+   },
+   {
+    "old_donor_id": "phosphor",
+    "new_id": "ocx-tr-phosphor",
+    "display": "Phosphor",
+    "old_host_kind": "phosphor",
+    "new_host_kind": "ocx-phosphor"
+   },
+   {
+    "old_donor_id": "radial_blur",
+    "new_id": "ocx-tr-radial-blur",
+    "display": "Radial Blur",
+    "old_host_kind": "radial-blur",
+    "new_host_kind": "ocx-radial-blur"
+   },
+   {
+    "old_donor_id": "ray",
+    "new_id": "ocx-tr-ray",
+    "display": "Ray",
+    "old_host_kind": "ray",
+    "new_host_kind": "ocx-ray"
+   },
+   {
+    "old_donor_id": "solarize",
+    "new_id": "ocx-tr-solarize",
+    "display": "Solarize",
+    "old_host_kind": "solarize",
+    "new_host_kind": "ocx-solarize"
+   },
+   {
+    "old_donor_id": "stripe",
+    "new_id": "ocx-tr-stripe",
+    "display": "Stripe",
+    "old_host_kind": "stripe",
+    "new_host_kind": "ocx-stripe"
+   },
+   {
+    "old_donor_id": "zoom_blur",
+    "new_id": "ocx-tr-zoom-blur",
+    "display": "Zoom Blur",
+    "old_host_kind": "zoom-blur",
+    "new_host_kind": "ocx-zoom-blur"
+   },
+   {
+    "old_donor_id": "text_animator",
+    "new_id": "ocx-tr-text-animator",
+    "display": "Text Animator",
+    "old_host_kind": "text-animator",
+    "new_host_kind": "ocx-text-animator"
+   },
+   {
+    "old_donor_id": "typewriter",
+    "new_id": "ocx-tr-typewriter",
+    "display": "Typewriter",
+    "old_host_kind": "typewriter",
+    "new_host_kind": "ocx-typewriter"
+   },
+   {
+    "old_donor_id": "chaos",
+    "new_id": "ocx-tr-chaos",
+    "display": "Chaos",
+    "old_host_kind": "chaos",
+    "new_host_kind": "ocx-chaos"
+   },
+   {
+    "old_donor_id": "earthquake",
+    "new_id": "ocx-tr-earthquake",
+    "display": "Earthquake",
+    "old_host_kind": "earthquake",
+    "new_host_kind": "ocx-earthquake"
+   },
+   {
+    "old_donor_id": "flicker",
+    "new_id": "ocx-tr-flicker",
+    "display": "Flicker",
+    "old_host_kind": "flicker",
+    "new_host_kind": "ocx-flicker"
+   },
+   {
+    "old_donor_id": "glass",
+    "new_id": "ocx-tr-glass",
+    "display": "Glass",
+    "old_host_kind": "glass",
+    "new_host_kind": "ocx-glass"
+   },
+   {
+    "old_donor_id": "glitch",
+    "new_id": "ocx-tr-glitch",
+    "display": "Glitch",
+    "old_host_kind": "glitch",
+    "new_host_kind": "ocx-glitch"
+   },
+   {
+    "old_donor_id": "grunge",
+    "new_id": "ocx-tr-grunge",
+    "display": "Grunge",
+    "old_host_kind": "grunge",
+    "new_host_kind": "ocx-grunge"
+   },
+   {
+    "old_donor_id": "kaleidoscope",
+    "new_id": "ocx-tr-kaleidoscope",
+    "display": "Kaleidoscope",
+    "old_host_kind": "kaleidoscope",
+    "new_host_kind": "ocx-kaleidoscope"
+   },
+   {
+    "old_donor_id": "liquid_distortion",
+    "new_id": "ocx-tr-liquid-distortion",
+    "display": "Liquid Distortion",
+    "old_host_kind": "liquid-distortion",
+    "new_host_kind": "ocx-liquid-distortion"
+   },
+   {
+    "old_donor_id": "tv_power",
+    "new_id": "ocx-tr-tv-power",
+    "display": "TV Power",
+    "old_host_kind": "tv-power",
+    "new_host_kind": "ocx-tv-power"
+   },
+   {
+    "old_donor_id": "vhs_damage",
+    "new_id": "ocx-tr-vhs-damage",
+    "display": "VHS Damage",
+    "old_host_kind": "vhs-damage",
+    "new_host_kind": "ocx-vhs-damage"
+   },
+   {
+    "old_donor_id": "shape_dissolve",
+    "new_id": "ocx-tr-shape-dissolve",
+    "display": "Shape Dissolve",
+    "old_host_kind": "shape-dissolve",
+    "new_host_kind": "ocx-shape-dissolve"
+   },
+   {
+    "old_donor_id": "shape_flow",
+    "new_id": "ocx-tr-shape-flow",
+    "display": "Shape Flow",
+    "old_host_kind": "shape-flow",
+    "new_host_kind": "ocx-shape-flow"
+   },
+   {
+    "old_donor_id": "vr_light_leaks",
+    "new_id": "ocx-tr-vr-light-leaks",
+    "display": "VR Light Leaks",
+    "old_host_kind": "vr-light-leaks",
+    "new_host_kind": "ocx-vr-light-leaks"
+   },
+   {
+    "old_donor_id": "vr_light_rays",
+    "new_id": "ocx-tr-vr-light-rays",
+    "display": "VR Light Rays",
+    "old_host_kind": "vr-light-rays",
+    "new_host_kind": "ocx-vr-light-rays"
+   },
+   {
+    "old_donor_id": "vr_mobius_zoom",
+    "new_id": "ocx-tr-vr-mobius-zoom",
+    "display": "VR Mobius Zoom",
+    "old_host_kind": "vr-mobius-zoom",
+    "new_host_kind": "ocx-vr-mobius-zoom"
+   },
+   {
+    "old_donor_id": "barn_doors",
+    "new_id": "ocx-tr-barn-doors",
+    "display": "Barn Doors",
+    "old_host_kind": "barn-doors",
+    "new_host_kind": "ocx-barn-doors"
+   },
+   {
+    "old_donor_id": "additive_dissolve",
+    "new_id": "ocx-tr-additive-dissolve",
+    "display": "Additive Dissolve",
+    "old_host_kind": "additive-dissolve",
+    "new_host_kind": "ocx-additive-dissolve"
+   },
+   {
+    "old_donor_id": "blur_dissolve",
+    "new_id": "ocx-tr-blur-dissolve",
+    "display": "Blur Dissolve",
+    "old_host_kind": "blur-dissolve",
+    "new_host_kind": "ocx-blur-dissolve"
+   },
+   {
+    "old_donor_id": "mosaic_transition",
+    "new_id": "ocx-tr-mosaic-transition",
+    "display": "Mosaic",
+    "old_host_kind": "mosaic-transition",
+    "new_host_kind": "ocx-mosaic-transition"
+   },
+   {
+    "old_donor_id": "film_roll",
+    "new_id": "ocx-tr-film-roll",
+    "display": "Film Roll",
+    "old_host_kind": "film-roll",
+    "new_host_kind": "ocx-film-roll"
+   },
+   {
+    "old_donor_id": "roll",
+    "new_id": "ocx-tr-roll",
+    "display": "Roll",
+    "old_host_kind": "roll",
+    "new_host_kind": "ocx-roll"
+   },
+   {
+    "old_donor_id": "roll_3d",
+    "new_id": "ocx-tr-roll-3d",
+    "display": "3D Roll",
+    "old_host_kind": "roll-3d",
+    "new_host_kind": "ocx-roll-3d"
+   },
+   {
+    "old_donor_id": "split",
+    "new_id": "ocx-tr-split",
+    "display": "Split",
+    "old_host_kind": "split",
+    "new_host_kind": "ocx-split"
+   },
+   {
+    "old_donor_id": "stretch",
+    "new_id": "ocx-tr-stretch",
+    "display": "Stretch",
+    "old_host_kind": "stretch",
+    "new_host_kind": "ocx-stretch"
+   },
+   {
+    "old_donor_id": "block_motion",
+    "new_id": "ocx-tr-block-motion",
+    "display": "Block Motion",
+    "old_host_kind": "block-motion",
+    "new_host_kind": "ocx-block-motion"
+   },
+   {
+    "old_donor_id": "flip_motion",
+    "new_id": "ocx-tr-flip-motion",
+    "display": "Flip Motion",
+    "old_host_kind": "flip-motion",
+    "new_host_kind": "ocx-flip-motion"
+   },
+   {
+    "old_donor_id": "fold_motion",
+    "new_id": "ocx-tr-fold-motion",
+    "display": "Fold Motion",
+    "old_host_kind": "fold-motion",
+    "new_host_kind": "ocx-fold-motion"
+   },
+   {
+    "old_donor_id": "pop_motion",
+    "new_id": "ocx-tr-pop-motion",
+    "display": "Pop Motion",
+    "old_host_kind": "pop-motion",
+    "new_host_kind": "ocx-pop-motion"
+   },
+   {
+    "old_donor_id": "pull_motion",
+    "new_id": "ocx-tr-pull-motion",
+    "display": "Pull Motion",
+    "old_host_kind": "pull-motion",
+    "new_host_kind": "ocx-pull-motion"
+   },
+   {
+    "old_donor_id": "spin_motion",
+    "new_id": "ocx-tr-spin-motion",
+    "display": "Spin Motion",
+    "old_host_kind": "spin-motion",
+    "new_host_kind": "ocx-spin-motion"
+   },
+   {
+    "old_donor_id": "spring_motion",
+    "new_id": "ocx-tr-spring-motion",
+    "display": "Spring Motion",
+    "old_host_kind": "spring-motion",
+    "new_host_kind": "ocx-spring-motion"
+   },
+   {
+    "old_donor_id": "travel_motion",
+    "new_id": "ocx-tr-travel-motion",
+    "display": "Travel Motion",
+    "old_host_kind": "travel-motion",
+    "new_host_kind": "ocx-travel-motion"
+   },
+   {
+    "old_donor_id": "frame",
+    "new_id": "ocx-tr-frame",
+    "display": "Frame",
+    "old_host_kind": "frame",
+    "new_host_kind": "ocx-frame"
+   },
+   {
+    "old_donor_id": "louver",
+    "new_id": "ocx-tr-louver",
+    "display": "Louver",
+    "old_host_kind": "louver",
+    "new_host_kind": "ocx-louver"
+   },
+   {
+    "old_donor_id": "mirror_transition",
+    "new_id": "ocx-tr-mirror-transition",
+    "display": "Mirror",
+    "old_host_kind": "mirror-transition",
+    "new_host_kind": "ocx-mirror-transition"
+   },
+   {
+    "old_donor_id": "slice",
+    "new_id": "ocx-tr-slice",
+    "display": "Slice",
+    "old_host_kind": "slice",
+    "new_host_kind": "ocx-slice"
+   },
+   {
+    "old_donor_id": "spin_3d",
+    "new_id": "ocx-tr-spin-3d",
+    "display": "3D Spin",
+    "old_host_kind": "spin-3d",
+    "new_host_kind": "ocx-spin-3d"
+   },
+   {
+    "old_donor_id": "spinback_3d",
+    "new_id": "ocx-tr-spinback-3d",
+    "display": "3D Spinback",
+    "old_host_kind": "spinback-3d",
+    "new_host_kind": "ocx-spinback-3d"
+   },
+   {
+    "old_donor_id": "wave",
+    "new_id": "ocx-tr-wave",
+    "display": "Wave",
+    "old_host_kind": "wave",
+    "new_host_kind": "ocx-wave"
+   },
+   {
+    "old_donor_id": "motion_camera",
+    "new_id": "ocx-tr-motion-camera",
+    "display": "Motion Camera",
+    "old_host_kind": "motion-camera",
+    "new_host_kind": "ocx-motion-camera"
+   },
+   {
+    "old_donor_id": "motion_tween",
+    "new_id": "ocx-tr-motion-tween",
+    "display": "Motion Tween",
+    "old_host_kind": "motion-tween",
+    "new_host_kind": "ocx-motion-tween"
+   },
+   {
+    "old_donor_id": "morph_cut",
+    "new_id": "ocx-tr-morph-cut",
+    "display": "Morph Cut",
+    "old_host_kind": null,
+    "new_host_kind": null
+   },
+   {
+    "old_donor_id": "clock_wipe_legacy",
+    "new_id": "ocx-tr-clock-wipe-legacy",
+    "display": "Clock Wipe (Legacy)",
+    "old_host_kind": "clock-wipe-legacy",
+    "new_host_kind": "ocx-clock-wipe-legacy"
+   },
+   {
+    "old_donor_id": "cross_dissolve_legacy",
+    "new_id": "ocx-tr-cross-dissolve-legacy",
+    "display": "Cross Dissolve (Legacy)",
+    "old_host_kind": "cross-dissolve-legacy",
+    "new_host_kind": "ocx-cross-dissolve-legacy"
+   },
+   {
+    "old_donor_id": "cross_zoom_legacy",
+    "new_id": "ocx-tr-cross-zoom-legacy",
+    "display": "Cross Zoom (Legacy)",
+    "old_host_kind": "cross-zoom-legacy",
+    "new_host_kind": "ocx-cross-zoom-legacy"
+   },
+   {
+    "old_donor_id": "dip_to_black_legacy",
+    "new_id": "ocx-tr-dip-to-black-legacy",
+    "display": "Dip to Black (Legacy)",
+    "old_host_kind": "dip-to-black-legacy",
+    "new_host_kind": "ocx-dip-to-black-legacy"
+   },
+   {
+    "old_donor_id": "dip_to_white_legacy",
+    "new_id": "ocx-tr-dip-to-white-legacy",
+    "display": "Dip to White (Legacy)",
+    "old_host_kind": "dip-to-white-legacy",
+    "new_host_kind": "ocx-dip-to-white-legacy"
+   },
+   {
+    "old_donor_id": "film_dissolve_legacy",
+    "new_id": "ocx-tr-film-dissolve-legacy",
+    "display": "Film Dissolve (Legacy)",
+    "old_host_kind": "film-dissolve-legacy",
+    "new_host_kind": "ocx-film-dissolve-legacy"
+   },
+   {
+    "old_donor_id": "push_legacy",
+    "new_id": "ocx-tr-push-legacy",
+    "display": "Push (Legacy)",
+    "old_host_kind": "push-legacy",
+    "new_host_kind": "ocx-push-legacy"
+   },
+   {
+    "old_donor_id": "radial_wipe_legacy",
+    "new_id": "ocx-tr-radial-wipe-legacy",
+    "display": "Radial Wipe (Legacy)",
+    "old_host_kind": "radial-wipe-legacy",
+    "new_host_kind": "ocx-radial-wipe-legacy"
+   },
+   {
+    "old_donor_id": "slide_legacy",
+    "new_id": "ocx-tr-slide-legacy",
+    "display": "Slide (Legacy)",
+    "old_host_kind": "slide-legacy",
+    "new_host_kind": "ocx-slide-legacy"
+   },
+   {
+    "old_donor_id": "whip_legacy",
+    "new_id": "ocx-tr-whip-legacy",
+    "display": "Whip (Legacy)",
+    "old_host_kind": "whip-legacy",
+    "new_host_kind": "ocx-whip-legacy"
+   },
+   {
+    "old_donor_id": "center_split",
+    "new_id": "ocx-tr-center-split",
+    "display": "Center Split",
+    "old_host_kind": "center-split",
+    "new_host_kind": "ocx-center-split"
+   },
+   {
+    "old_donor_id": "split_legacy",
+    "new_id": "ocx-tr-split-legacy",
+    "display": "Split (Legacy)",
+    "old_host_kind": "split-legacy",
+    "new_host_kind": "ocx-split-legacy"
+   },
+   {
+    "old_donor_id": "wipe",
+    "new_id": "ocx-tr-wipe",
+    "display": "Wipe",
+    "old_host_kind": "wipe",
+    "new_host_kind": "wipe"
+   },
+   {
+    "old_donor_id": "band_slide",
+    "new_id": "ocx-tr-band-slide",
+    "display": "Band Slide",
+    "old_host_kind": "band-slide",
+    "new_host_kind": "ocx-band-slide"
+   },
+   {
+    "old_donor_id": "checker_wipe",
+    "new_id": "ocx-tr-checker-wipe",
+    "display": "Checker Wipe",
+    "old_host_kind": "checker-wipe",
+    "new_host_kind": "ocx-checker-wipe"
+   }
+  ],
+  "legacy_transitions": [
+   {
+    "old_id": "t-additive-dissolve",
+    "new_id": "ocx-tr-additive-dissolve",
+    "old_kind": "additive-dissolve",
+    "new_kind": "ocx-additive-dissolve"
+   },
+   {
+    "old_id": "t-cross-dissolve",
+    "new_id": "ocx-tr-cross-dissolve",
+    "old_kind": "fade",
+    "new_kind": "fade"
+   },
+   {
+    "old_id": "t-dip-black",
+    "new_id": "ocx-tr-dip-black",
+    "old_kind": "dip-to-black",
+    "new_kind": "ocx-dip-to-black"
+   },
+   {
+    "old_id": "t-dip-white",
+    "new_id": "ocx-tr-dip-white",
+    "old_kind": "dip-to-white",
+    "new_kind": "ocx-dip-to-white"
+   },
+   {
+    "old_id": "t-film-dissolve",
+    "new_id": "ocx-tr-film-dissolve",
+    "old_kind": "film-dissolve",
+    "new_kind": "ocx-film-dissolve"
+   },
+   {
+    "old_id": "t-non-additive-dissolve",
+    "new_id": "ocx-tr-non-additive-dissolve",
+    "old_kind": "non-additive-dissolve",
+    "new_kind": "ocx-non-additive-dissolve"
+   },
+   {
+    "old_id": "t-iris-box",
+    "new_id": "ocx-tr-iris-box",
+    "old_kind": "iris-box",
+    "new_kind": "ocx-iris-box"
+   },
+   {
+    "old_id": "t-iris-cross",
+    "new_id": "ocx-tr-iris-cross",
+    "old_kind": "iris-cross",
+    "new_kind": "ocx-iris-cross"
+   },
+   {
+    "old_id": "t-iris-diamond",
+    "new_id": "ocx-tr-iris-diamond",
+    "old_kind": "iris-diamond",
+    "new_kind": "ocx-iris-diamond"
+   },
+   {
+    "old_id": "t-iris-round",
+    "new_id": "ocx-tr-iris-round",
+    "old_kind": "circle",
+    "new_kind": "circle"
+   },
+   {
+    "old_id": "t-page-peel",
+    "new_id": "ocx-tr-page-peel",
+    "old_kind": "page-peel",
+    "new_kind": "ocx-page-peel"
+   },
+   {
+    "old_id": "t-page-turn",
+    "new_id": "ocx-tr-page-turn",
+    "old_kind": "page-turn",
+    "new_kind": "ocx-page-turn"
+   },
+   {
+    "old_id": "t-band-slide",
+    "new_id": "ocx-tr-band-slide",
+    "old_kind": "band-slide",
+    "new_kind": "ocx-band-slide"
+   },
+   {
+    "old_id": "t-center-split",
+    "new_id": "ocx-tr-center-split",
+    "old_kind": "center-split",
+    "new_kind": "ocx-center-split"
+   },
+   {
+    "old_id": "t-push",
+    "new_id": "ocx-tr-push",
+    "old_kind": "push",
+    "new_kind": "ocx-push"
+   },
+   {
+    "old_id": "t-slide",
+    "new_id": "ocx-tr-slide",
+    "old_kind": "slide",
+    "new_kind": "slide"
+   },
+   {
+    "old_id": "t-whip",
+    "new_id": "ocx-tr-whip",
+    "old_kind": "whip",
+    "new_kind": "ocx-whip"
+   },
+   {
+    "old_id": "t-checkerboard",
+    "new_id": "ocx-tr-checkerboard",
+    "old_kind": "checkerboard",
+    "new_kind": "ocx-checkerboard"
+   },
+   {
+    "old_id": "t-clock-wipe",
+    "new_id": "ocx-tr-clock-wipe",
+    "old_kind": "clockWipe",
+    "new_kind": "clockWipe"
+   },
+   {
+    "old_id": "t-inset",
+    "new_id": "ocx-tr-inset",
+    "old_kind": "inset",
+    "new_kind": "ocx-inset"
+   },
+   {
+    "old_id": "t-pinwheel",
+    "new_id": "ocx-tr-pinwheel",
+    "old_kind": "pinwheel",
+    "new_kind": "ocx-pinwheel"
+   },
+   {
+    "old_id": "t-radial-wipe",
+    "new_id": "ocx-tr-radial-wipe",
+    "old_kind": "radial-wipe",
+    "new_kind": "ocx-radial-wipe"
+   },
+   {
+    "old_id": "t-random-blocks",
+    "new_id": "ocx-tr-random-blocks",
+    "old_kind": "random-blocks",
+    "new_kind": "ocx-random-blocks"
+   },
+   {
+    "old_id": "t-random-wipe",
+    "new_id": "ocx-tr-random-wipe",
+    "old_kind": "random-wipe",
+    "new_kind": "ocx-random-wipe"
+   },
+   {
+    "old_id": "t-spiral-boxes",
+    "new_id": "ocx-tr-spiral-boxes",
+    "old_kind": "spiral-boxes",
+    "new_kind": "ocx-spiral-boxes"
+   },
+   {
+    "old_id": "t-wedge-wipe",
+    "new_id": "ocx-tr-wedge-wipe",
+    "old_kind": "wedge-wipe",
+    "new_kind": "ocx-wedge-wipe"
+   },
+   {
+    "old_id": "t-wipe",
+    "new_id": "ocx-tr-wipe",
+    "old_kind": "wipe",
+    "new_kind": "wipe"
+   },
+   {
+    "old_id": "t-cross-zoom",
+    "new_id": "ocx-tr-cross-zoom",
+    "old_kind": "cross-zoom",
+    "new_kind": "ocx-cross-zoom"
+   },
+   {
+    "old_id": "t-fi-motion-camera",
+    "new_id": "ocx-tr-motion-camera",
+    "old_kind": "fi-motion-camera",
+    "new_kind": "ocx-fi-motion-camera"
+   },
+   {
+    "old_id": "t-fi-motion-tween",
+    "new_id": "ocx-tr-motion-tween",
+    "old_kind": "fi-motion-tween",
+    "new_kind": "ocx-fi-motion-tween"
+   },
+   {
+    "old_id": "t-fi-shape-flow",
+    "new_id": "ocx-tr-shape-flow",
+    "old_kind": "fi-shape-flow",
+    "new_kind": "ocx-fi-shape-flow"
+   },
+   {
+    "old_id": "t-linear-wipe",
+    "new_id": "ocx-tr-linear-wipe",
+    "old_kind": "linear-wipe",
+    "new_kind": "ocx-linear-wipe"
+   },
+   {
+    "old_id": "t-soft-wipe",
+    "new_id": "ocx-tr-soft-wipe",
+    "old_kind": "soft-wipe",
+    "new_kind": "ocx-soft-wipe"
+   },
+   {
+    "old_id": "t-neon-wipe",
+    "new_id": "ocx-tr-neon-wipe",
+    "old_kind": "neon-wipe",
+    "new_kind": "ocx-neon-wipe"
+   }
+  ],
+  "categories": {
+   "film-impact-essential": "regal-essentials",
+   "film-impact-lights": "luminous",
+   "film-impact-motion": "kinetic",
+   "film-impact-tools": "atelier-tools",
+   "film-impact-animation": "animation-looks",
+   "film-impact-distortions": "distortion-looks",
+   "film-impact-essentials": "essential-looks",
+   "film-impact-smart-tools": "smart-looks",
+   "film-impact-transformers": "transformer-looks"
+  }
+ }
+}

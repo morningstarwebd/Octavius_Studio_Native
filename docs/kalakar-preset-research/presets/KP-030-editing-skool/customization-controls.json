@@ -1,0 +1,20 @@
+{
+  "preset_id": "KP-030",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Bold, 32px)"
+    },
+    {
+      "name": "Background",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#F48601",
+      "opacity_percent": 100,
+      "border_radius": 2,
+      "width": 16,
+      "height": 18
+    }
+  ]
+}

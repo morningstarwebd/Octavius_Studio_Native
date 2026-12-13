@@ -1,0 +1,50 @@
+{
+  "preset_id": "KP-006",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "InstrumentSerifItalic"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 19,
+      "unit": "px"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFF0"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#A6190D",
+      "size": 3.2,
+      "font": "Anton",
+      "styles": "Uppercase"
+    },
+    {
+      "name": "3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 50,
+      "depth_percent": 25,
+      "angle_deg": 210
+    }
+  ]
+}

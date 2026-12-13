@@ -1,0 +1,199 @@
+{
+  "id": "KP-015",
+  "name": "Mumbai",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-mumbai",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "metallic-gradient",
+      "3d-depth",
+      "canvas-extrusion",
+      "glow"
+    ],
+    "description": "Bold uppercase gold/yellow-to-cream metallic gradient SmartSansStdBold with heavy 3D canvas depth extrusion and warm yellow glow."
+  },
+  "typography": {
+    "font_family": "SmartSansStdBold",
+    "font_face": "Black",
+    "font_weight": 900,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": 2,
+    "word_spacing": null,
+    "line_height": 0.6,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#7A7949",
+      "opacity_percent": 100,
+      "x": 5,
+      "y": 5,
+      "blur": 40
+    },
+    "secondary_font_family": "Kaushan Script",
+    "secondary_font_size": 34,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFF7D6",
+    "secondary": "#FFFFFF",
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {
+      "angle_deg": 180,
+      "stops": [
+        {
+          "color": "#FAF830",
+          "position": "0% / 30.7% / 70.6% / 100%"
+        },
+        {
+          "color": "#FFF7D6",
+          "position": "55%"
+        }
+      ]
+    },
+    "glow": {
+      "enabled": true,
+      "color": "#FAF830",
+      "opacity_percent": 40,
+      "spread": 25,
+      "intensity": 2
+    },
+    "depth_3d": {
+      "enabled": true,
+      "color": "#7A7949",
+      "opacity_percent": 40,
+      "depth_percent": 55,
+      "angle_deg": 45
+    },
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Blur in · Brighten and settle",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "Template's own: Fade out",
+      "scope": "all_captions"
+    },
+    "hold": {
+      "type": "Template's own: Slow zoom · Tracking drift",
+      "scope": "all_captions"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "SmartSansStdBold (Black, 24px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "Kaushan Script (Regular, 34px)"
+    },
+    {
+      "name": "Color",
+      "type": "gradient",
+      "value": "#FFF7D6",
+      "angle": 180
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#7A7949",
+      "opacity_percent": 100,
+      "x": 5,
+      "y": 5,
+      "blur": 40
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FAF830",
+      "opacity_percent": 40,
+      "spread": 25,
+      "intensity": 2
+    },
+    {
+      "name": "3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#7A7949",
+      "opacity_percent": 40,
+      "depth_percent": 55,
+      "angle_deg": 45
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM + HTML5 2D Canvas (Remotion 1080x1920)",
+    "mechanism": "CSS background-clip: text 5-stop metallic gradient + drop-shadow glow + per-word <canvas aria-hidden='true'> 3D extrusion",
+    "observations": [
+      "Emphasis accordion not present in Text dialog."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Emphasis accordion not present in Text dialog."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

@@ -392,15 +392,15 @@ pub fn apply_spatial_reverse(kind: &str, params: &mut std::collections::HashMap<
     // Invert angle-based sweeps by 180 degrees
     let is_angle_wipe = matches!(
         kind,
-        "linear-wipe"
-            | "soft-wipe"
-            | "neon-wipe"
+        "ocx-linear-wipe"
+            | "ocx-soft-wipe"
+            | "ocx-neon-wipe"
             | "clock-wipe"
-            | "radial-wipe"
-            | "pinwheel"
-            | "wedge-wipe"
-            | "fi-star-wipe-impact"
-            | "directional_blur_transition"
+            | "ocx-radial-wipe"
+            | "ocx-pinwheel"
+            | "ocx-wedge-wipe"
+            | "ocx-star-wipe-impact"
+            | "ocx-tr-directional-blur-transition"
     );
     if is_angle_wipe
         || params.contains_key("angle")
@@ -418,45 +418,45 @@ pub fn apply_spatial_reverse(kind: &str, params: &mut std::collections::HashMap<
     }
 
     // Invert direction-based sweeps
-    let is_core_dir = matches!(kind, "wipe" | "slide" | "whip" | "push" | "band-slide");
+    let is_core_dir = matches!(kind, "wipe" | "slide" | "ocx-whip" | "ocx-push" | "ocx-band-slide");
     let is_vendor_dir = matches!(
         kind,
-        "panel_wipe"
-            | "stretch_wipe"
-            | "shape_flow"
-            | "push"
+        "ocx-tr-panel-wipe"
+            | "ocx-tr-stretch-wipe"
+            | "ocx-tr-shape-flow"
+            | "ocx-push"
             | "slide"
-            | "whip"
-            | "roll"
-            | "roll_3d"
-            | "film_roll"
-            | "stretch"
-            | "block_motion"
-            | "flip_motion"
-            | "spin_3d"
-            | "spinback_3d"
-            | "fold_motion"
-            | "pull_motion"
-            | "spring_motion"
-            | "travel_motion"
-            | "mirror_transition"
-            | "wave"
-            | "whip_legacy"
-            | "push_legacy"
-            | "slide_legacy"
-            | "fi-block-motion"
-            | "fi-pop-motion"
-            | "fi-pull-motion"
-            | "fi-spring-motion"
-            | "fi-stretch-impact"
-            | "fi-motion-camera"
-            | "fi-motion-tween"
-            | "fi-film-roll"
-            | "fi-mirror-impact"
-            | "fi-panel-wipe"
-            | "fi-plateau-wipe"
-            | "fi-stretch-wipe"
-            | "fi-wave-impact"
+            | "ocx-whip"
+            | "ocx-roll"
+            | "ocx-tr-roll-3d"
+            | "ocx-tr-film-roll"
+            | "ocx-stretch"
+            | "ocx-tr-block-motion"
+            | "ocx-tr-flip-motion"
+            | "ocx-tr-spin-3d"
+            | "ocx-tr-spinback-3d"
+            | "ocx-tr-fold-motion"
+            | "ocx-tr-pull-motion"
+            | "ocx-tr-spring-motion"
+            | "ocx-tr-travel-motion"
+            | "ocx-tr-mirror-transition"
+            | "ocx-wave"
+            | "ocx-tr-whip-legacy"
+            | "ocx-tr-push-legacy"
+            | "ocx-tr-slide-legacy"
+            | "ocx-block-motion"
+            | "ocx-pop-motion"
+            | "ocx-pull-motion"
+            | "ocx-spring-motion"
+            | "ocx-stretch-impact"
+            | "ocx-motion-camera"
+            | "ocx-motion-tween"
+            | "ocx-film-roll"
+            | "ocx-mirror-impact"
+            | "ocx-panel-wipe"
+            | "ocx-plateau-wipe"
+            | "ocx-stretch-wipe"
+            | "ocx-wave-impact"
     );
 
     if is_vendor_dir {
@@ -473,7 +473,7 @@ pub fn apply_spatial_reverse(kind: &str, params: &mut std::collections::HashMap<
     } else if is_core_dir || params.contains_key("direction") {
         // Core Octavius wipe/slide convention: 0=Left, 1=Right, 2=Top, 3=Bottom
         // Inverting sweep: 0 <-> 1, 2 <-> 3
-        let default_dir = if matches!(kind, "slide" | "whip") {
+        let default_dir = if matches!(kind, "slide" | "ocx-whip") {
             1.0
         } else {
             0.0
@@ -686,7 +686,7 @@ pub fn evaluate_transitions(
             // value (clamped 0..1), matching preview's computeTransitionProgress.
             let is_dissolve = matches!(
                 transition.kind.as_str(),
-                "cross-dissolve" | "additive-dissolve" | "fade"
+                "ocx-cross-dissolve" | "ocx-additive-dissolve" | "fade"
             );
             if !is_dissolve {
                 let in_window = ctx.time_ms + 0.5 >= pw.start && ctx.time_ms - 0.5 <= pw.end;
@@ -726,7 +726,7 @@ pub fn evaluate_transitions(
                     let old_opacity = clip.transition_opacity;
                     // For additive-dissolve, outgoing opacity stays at 1.0 (additive blend)
                     // For all other dissolve transitions, outgoing fades out via opacity
-                    clip.transition_opacity = if transition.kind == "additive-dissolve" {
+                    clip.transition_opacity = if transition.kind == "ocx-additive-dissolve" {
                         1.0
                     } else {
                         1.0 - progress
@@ -745,7 +745,7 @@ pub fn evaluate_transitions(
                 if Some(&clip.clip_id) == transition.incoming_clip_id.as_ref() {
                     let old_opacity = clip.transition_opacity;
                     clip.transition_opacity = progress;
-                    clip.additive_blend = transition.kind == "additive-dissolve";
+                    clip.additive_blend = transition.kind == "ocx-additive-dissolve";
                     if log_this {
                         info!(
                             "[TRANSITION] frame={} incoming_clip={} opacity: {:.3} -> {:.3} kind={} additive_blend={}",
@@ -1027,7 +1027,7 @@ mod tests {
     fn make_transition(duration_ms: f64) -> Transition {
         Transition {
             id: "t-1".to_string(),
-            kind: "push".to_string(),
+            kind: "ocx-push".to_string(),
             outgoing_clip_id: "clip-a".to_string(),
             incoming_clip_id: Some("clip-b".to_string()),
             duration_ms,
@@ -1288,19 +1288,19 @@ mod tests {
 
         // Vendor motion: panel_wipe direction 3 (West) inverts to 1 (East)
         let mut vendor_params = std::collections::HashMap::from([("direction".to_string(), 3.0)]);
-        apply_spatial_reverse("panel_wipe", &mut vendor_params);
+        apply_spatial_reverse("ocx-tr-panel-wipe", &mut vendor_params);
         assert_eq!(vendor_params.get("direction").copied(), Some(1.0));
         assert_eq!(vendor_params.get("reverse").copied(), Some(1.0));
 
         // Linear wipe angle 0.0 inverts to 180.0
         let mut angle_params = std::collections::HashMap::from([("angle".to_string(), 0.0)]);
-        apply_spatial_reverse("linear-wipe", &mut angle_params);
+        apply_spatial_reverse("ocx-linear-wipe", &mut angle_params);
         assert_eq!(angle_params.get("angle").copied(), Some(180.0));
         assert_eq!(angle_params.get("reverse").copied(), Some(1.0));
 
         // Non-directional transition (cross-dissolve): ONLY inserts reverse, never adds direction or angle
         let mut dissolve_params = std::collections::HashMap::from([("softness".to_string(), 0.5)]);
-        apply_spatial_reverse("cross-dissolve", &mut dissolve_params);
+        apply_spatial_reverse("ocx-cross-dissolve", &mut dissolve_params);
         assert_eq!(dissolve_params.get("reverse").copied(), Some(1.0));
         assert_eq!(dissolve_params.get("softness").copied(), Some(0.5));
         assert!(

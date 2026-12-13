@@ -76,7 +76,7 @@ function seedTwoClips(): { trackId: string; outgoingId: string; incomingId: stri
 
 test("the APPLY_TRANSITION command carries a transition id on the wire", () => {
 	const { outgoingId, incomingId } = seedTwoClips();
-	const command = applyTransition(outgoingId, incomingId, "cross-dissolve", 500);
+	const command = applyTransition(outgoingId, incomingId, "ocx-cross-dissolve", 500);
 	assert.equal(command.type, "APPLY_TRANSITION");
 	const id = (command.payload as any).transitionId;
 	assert.equal(
@@ -89,7 +89,7 @@ test("the APPLY_TRANSITION command carries a transition id on the wire", () => {
 
 test("the reducer adopts the id from the command, not a fresh one", () => {
 	const { outgoingId, incomingId } = seedTwoClips();
-	const command = applyTransition(outgoingId, incomingId, "cross-dissolve", 500);
+	const command = applyTransition(outgoingId, incomingId, "ocx-cross-dissolve", 500);
 	const wireId = (command.type === "APPLY_TRANSITION" ? command.payload.transitionId : "") || "";
 
 	engineStore.dispatch(command);
@@ -111,8 +111,8 @@ test("the reducer adopts the id from the command, not a fresh one", () => {
 
 test("two transitions never share an id", () => {
 	const { outgoingId, incomingId } = seedTwoClips();
-	const first = applyTransition(outgoingId, incomingId, "cross-dissolve", 500);
-	const second = applyTransition(outgoingId, incomingId, "cross-dissolve", 500);
+	const first = applyTransition(outgoingId, incomingId, "ocx-cross-dissolve", 500);
+	const second = applyTransition(outgoingId, incomingId, "ocx-cross-dissolve", 500);
 	assert.notEqual(
 		first.type === "APPLY_TRANSITION" ? first.payload.transitionId : "1",
 		second.type === "APPLY_TRANSITION" ? second.payload.transitionId : "2",
@@ -124,7 +124,7 @@ test("an explicit id is honoured", () => {
 	const { outgoingId, incomingId } = seedTwoClips();
 	const explicit = "explicit-transition-id";
 	engineStore.dispatch(
-		applyTransition(outgoingId, incomingId, "cross-dissolve", 500, {}, {
+		applyTransition(outgoingId, incomingId, "ocx-cross-dissolve", 500, {}, {
 			transitionId: explicit,
 		}),
 	);
@@ -137,7 +137,7 @@ test("an explicit id is honoured", () => {
 
 test("a transition can be removed by the id that was applied", () => {
 	const { outgoingId, incomingId } = seedTwoClips();
-	const command = applyTransition(outgoingId, incomingId, "cross-dissolve", 500);
+	const command = applyTransition(outgoingId, incomingId, "ocx-cross-dissolve", 500);
 	const wireId = (command.type === "APPLY_TRANSITION" ? command.payload.transitionId : "") || "";
 	engineStore.dispatch(command);
 	assert.ok(engineStore.getState().transitions[wireId], "applied first");

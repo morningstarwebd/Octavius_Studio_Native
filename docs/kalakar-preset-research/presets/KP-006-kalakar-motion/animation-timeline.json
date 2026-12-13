@@ -1,0 +1,34 @@
+{
+  "preset_id": "KP-006",
+  "name": "Kalakar Motion",
+  "timeline": [
+    {
+      "event": "caption_enter",
+      "target": "caption_container",
+      "trigger": "sentence_start",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Template's own: Slide up",
+        "scope": "all_captions",
+        "observed_dom": "translateY(3.52911px) -> translateY(0px)"
+      }
+    },
+    {
+      "event": "active_word_transition",
+      "target": "word",
+      "trigger": "word_activation",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Same as other words"
+      }
+    }
+  ]
+}

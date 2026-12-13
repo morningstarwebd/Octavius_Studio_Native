@@ -246,8 +246,8 @@ async fn verify_representative_transitions_visual_behavior() {
         ("page-peel", "Page Peel (Original)"),
         ("page-turn", "Page Turn (Original)"),
         // Film Impact (Original GPU)
-        ("fi-block-motion", "FI Block Motion (Original)"),
-        ("fi-burn-chroma", "FI Burn Chroma (Original)"),
+        ("ocx-block-motion", "FI Block Motion (Original)"),
+        ("ocx-burn-chroma", "FI Burn Chroma (Original)"),
         // Adopted CPU-only tier
         ("star-wipe", "Star Wipe (Adopted CPU)"),
         ("panel-wipe", "Panel Wipe (Adopted CPU)"),
@@ -304,7 +304,7 @@ async fn verify_representative_transitions_visual_behavior() {
     println!("\n=== PARAMETER VARIATION & DIRECTION AUDIT ===");
     // Test linear-wipe with angle=90 vs angle=0
     let snap_angle0 =
-        transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), false);
+        transition_snapshot("ocx-linear-wipe", HashMap::from([("angle".into(), 0.0)]), false);
     let snap_angle90 = transition_snapshot(
         "linear-wipe",
         HashMap::from([("angle".into(), 90.0)]),
@@ -405,9 +405,9 @@ async fn verify_representative_transitions_visual_behavior() {
 
     // 2. Angular wipe family: linear-wipe (angle 0 -> 180)
     let snap_lw_fwd =
-        transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), false);
+        transition_snapshot("ocx-linear-wipe", HashMap::from([("angle".into(), 0.0)]), false);
     let snap_lw_rev =
-        transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), true);
+        transition_snapshot("ocx-linear-wipe", HashMap::from([("angle".into(), 0.0)]), true);
     let f0_lw_fwd = render_frame(&mut pipe_cpu, &snap_lw_fwd, 0).await;
     let f0_lw_rev = render_frame(&mut pipe_cpu, &snap_lw_rev, 0).await;
     let f11_lw_fwd = render_frame(&mut pipe_cpu, &snap_lw_fwd, 11).await;
@@ -496,8 +496,8 @@ async fn verify_representative_transitions_visual_behavior() {
     println!("  [reverse: vendor motion] panel_wipe endpoint continuity and motion vector inversion confirmed");
 
     // 4. Non-directional dissolve: cross-dissolve (endpoints strictly preserved, no black frames)
-    let snap_cd_fwd = transition_snapshot("cross-dissolve", HashMap::new(), false);
-    let snap_cd_rev = transition_snapshot("cross-dissolve", HashMap::new(), true);
+    let snap_cd_fwd = transition_snapshot("ocx-cross-dissolve", HashMap::new(), false);
+    let snap_cd_rev = transition_snapshot("ocx-cross-dissolve", HashMap::new(), true);
     let f0_cd_rev = render_frame(&mut pipe_cpu, &snap_cd_rev, 0).await;
     let f11_cd_rev = render_frame(&mut pipe_cpu, &snap_cd_rev, 11).await;
     let c0_cd = avg_color(&f0_cd_rev);

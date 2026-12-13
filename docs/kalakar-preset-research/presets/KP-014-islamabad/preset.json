@@ -1,0 +1,166 @@
+{
+  "id": "KP-014",
+  "name": "Islamabad",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-islamabad",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "multi-tier",
+      "anton",
+      "caveat",
+      "blur-in"
+    ],
+    "description": "Bold condensed italic uppercase white Anton headline with per-letter horizontal blur-in reveal, paired with Caveat and Satisfy script tiers."
+  },
+  "typography": {
+    "font_family": "Poppins (UI) / Anton (DOM lines 0-2)",
+    "font_face": "Medium (UI) / Italic 400 (DOM)",
+    "font_weight": 400,
+    "font_size": 13,
+    "font_size_unit": "px (UI base; 72px computed on Anton lines)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 50,
+      "x": 0,
+      "y": 2,
+      "blur": 5
+    },
+    "secondary_font_family": "Caveat",
+    "secondary_font_size": 34,
+    "tertiary_font_family": "Satisfy",
+    "tertiary_font_size": 34,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#F2FF00",
+    "secondary": "#FF3B30",
+    "tertiary": "#F2FF00",
+    "active_word": "#FFFFFF",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Group slide · Letter slide · Circle draw-on · Letter pop-in · Blur in · Pop",
+      "scope": "all_captions"
+    },
+    "exit": {
+      "type": "Template's own: Blur out",
+      "scope": "all_captions"
+    },
+    "hold": {
+      "type": "Template's own: Slow grow",
+      "scope": "all_captions"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {
+      "observed_dom": "per-letter translateX + scale + blur() + opacity"
+    },
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "Poppins (Medium, 13px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "Caveat (Regular, 34px)"
+    },
+    {
+      "name": "Tertiary Font",
+      "type": "combobox",
+      "value": "Satisfy (Regular, 34px)"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 3.0,
+      "font": "Satisfy (Semi Bold)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 50,
+      "x": 0,
+      "y": 2,
+      "blur": 5
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Multi-tier typography (Anton uppercase italic + Caveat/Satisfy) with per-letter blur/translateX/scale entrance",
+    "observations": [
+      "Emphasize tab states: 'This template doesn't style words marked this way.'"
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Emphasize tab states: 'This template doesn't style words marked this way.'"
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

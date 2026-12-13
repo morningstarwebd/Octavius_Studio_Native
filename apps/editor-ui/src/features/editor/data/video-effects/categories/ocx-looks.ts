@@ -1,11 +1,11 @@
 import type { VideoEffectDef } from "../types";
 import { EXECUTION_PROFILES, getExecutionProfile, p, cssNum } from "../profiles";
 
-export const FI_ALPHA_FX: VideoEffectDef = {
-  id: "fi-alpha-fx",
-  kind: "fi-alpha-fx",
-  name: "FI: Alpha FX",
-  category: "film-impact-essential",
+export const OCX_ALPHA_FX: VideoEffectDef = {
+  id: "ocx-fx-alpha-regal",
+  kind: "ocx-fx-alpha-regal",
+  name: "Alpha Regal",
+  category: "regal-essentials",
   description: "Film Impact alpha transparency effect with custom falloff curves.",
   controls: [
     { key: "alpha", label: "Alpha", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
@@ -17,11 +17,11 @@ export const FI_ALPHA_FX: VideoEffectDef = {
   },
 };
 
-export const FI_BLUR_FX: VideoEffectDef = {
-  id: "fi-blur-fx",
-  kind: "fi-blur-fx",
-  name: "FI: Blur FX",
-  category: "film-impact-essential",
+export const OCX_BLUR_FX: VideoEffectDef = {
+  id: "ocx-fx-velvet-blur",
+  kind: "ocx-fx-velvet-blur",
+  name: "Velvet Blur",
+  category: "regal-essentials",
   description: "Film Impact smooth blur with GPU-accelerated quality.",
   controls: [
     { key: "amount", label: "Blur Amount", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
@@ -33,11 +33,11 @@ export const FI_BLUR_FX: VideoEffectDef = {
   },
 };
 
-export const FI_VIGNETTE_FX: VideoEffectDef = {
-  id: "fi-vignette-fx",
-  kind: "fi-vignette-fx",
-  name: "FI: Vignette FX",
-  category: "film-impact-essential",
+export const OCX_VIGNETTE_FX: VideoEffectDef = {
+  id: "ocx-fx-noir-vignette",
+  kind: "ocx-fx-noir-vignette",
+  name: "Noir Vignette",
+  category: "regal-essentials",
   description: "Adds a cinematic vignette (dark or light) around the clip edges.",
   controls: [
     { key: "amount", label: "Amount", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
@@ -57,11 +57,11 @@ export const FI_VIGNETTE_FX: VideoEffectDef = {
   },
 };
 
-export const FI_MOSAIC_FX: VideoEffectDef = {
-  id: "fi-mosaic-fx",
-  kind: "fi-mosaic-fx",
-  name: "FI: Mosaic FX",
-  category: "film-impact-essential",
+export const OCX_MOSAIC_FX: VideoEffectDef = {
+  id: "ocx-fx-marble-mosaic",
+  kind: "ocx-fx-marble-mosaic",
+  name: "Marble Mosaic",
+  category: "regal-essentials",
   description: "Pixelation / mosaic censoring or stylistic effect.",
   controls: [
     { key: "blockWidth", label: "Block Width", type: "range", default: 20, min: 1, max: 200, step: 1, unit: "px", animatable: true },
@@ -80,11 +80,11 @@ export const FI_MOSAIC_FX: VideoEffectDef = {
   },
 };
 
-export const FI_ROUNDED_CROP_FX: VideoEffectDef = {
-  id: "fi-rounded-crop-fx",
-  kind: "fi-rounded-crop-fx",
-  name: "FI: Rounded Crop FX",
-  category: "film-impact-essential",
+export const OCX_ROUNDED_CROP_FX: VideoEffectDef = {
+  id: "ocx-fx-arched-crop",
+  kind: "ocx-fx-arched-crop",
+  name: "Arched Crop",
+  category: "regal-essentials",
   description: "Crops the clip with rounded corners, useful for social media framing.",
   controls: [
     { key: "radius", label: "Corner Radius", type: "range", default: 0, min: 0, max: 50, step: 0.5, unit: "%", animatable: true },
@@ -96,11 +96,11 @@ export const FI_ROUNDED_CROP_FX: VideoEffectDef = {
   },
 };
 
-export const FI_STROKE_FX: VideoEffectDef = {
-  id: "fi-stroke-fx",
-  kind: "fi-stroke-fx",
-  name: "FI: Stroke FX",
-  category: "film-impact-essential",
+export const OCX_STROKE_FX: VideoEffectDef = {
+  id: "ocx-fx-gilded-stroke",
+  kind: "ocx-fx-gilded-stroke",
+  name: "Gilded Stroke",
+  category: "regal-essentials",
   description: "Adds a coloured stroke/outline around the clip boundary.",
   controls: [
     { key: "size", label: "Stroke Size", type: "range", default: 4, min: 0, max: 50, step: 1, unit: "px", animatable: true },
@@ -115,11 +115,11 @@ export const FI_STROKE_FX: VideoEffectDef = {
   },
 };
 
-export const FI_LONG_SHADOW_FX: VideoEffectDef = {
-  id: "fi-long-shadow-fx",
-  kind: "fi-long-shadow-fx",
-  name: "FI: Long Shadow FX",
-  category: "film-impact-essential",
+export const OCX_LONG_SHADOW_FX: VideoEffectDef = {
+  id: "ocx-fx-regal-shadow",
+  kind: "ocx-fx-regal-shadow",
+  name: "Regal Shadow",
+  category: "regal-essentials",
   description: "Generates a stylised long flat shadow.",
   controls: [
     { key: "angle", label: "Angle", type: "range", default: 315, min: 0, max: 360, step: 1, unit: "°", animatable: true },
@@ -142,11 +142,11 @@ export const FI_LONG_SHADOW_FX: VideoEffectDef = {
   },
 };
 
-export const FI_RGB_SPLIT_FX: VideoEffectDef = {
-  id: "fi-rgb-split-fx",
-  kind: "fi-rgb-split-fx",
-  name: "FI: RGB Split FX",
-  category: "film-impact-lights",
+export const OCX_RGB_SPLIT_FX: VideoEffectDef = {
+  id: "ocx-fx-prism-split",
+  kind: "ocx-fx-prism-split",
+  name: "Prism Split",
+  category: "luminous",
   description: "Chromatic aberration / RGB channel split effect.",
   controls: [
     { key: "amount", label: "Amount", type: "range", default: 0, min: 0, max: 50, step: 0.5, unit: "px", animatable: true },
@@ -158,11 +158,11 @@ export const FI_RGB_SPLIT_FX: VideoEffectDef = {
   },
 };
 
-export const FI_EDGE_GLOW_FX: VideoEffectDef = {
-  id: "fi-edge-glow-fx",
-  kind: "fi-edge-glow-fx",
-  name: "FI: Edge Glow FX",
-  category: "film-impact-lights",
+export const OCX_EDGE_GLOW_FX: VideoEffectDef = {
+  id: "ocx-fx-halo-edge",
+  kind: "ocx-fx-halo-edge",
+  name: "Halo Edge",
+  category: "luminous",
   description: "Neon glow added to high-contrast edges.",
   controls: [
     { key: "glowRadius", label: "Glow Radius", type: "range", default: 10, min: 0, max: 100, step: 1, unit: "px", animatable: true },
@@ -177,11 +177,11 @@ export const FI_EDGE_GLOW_FX: VideoEffectDef = {
   },
 };
 
-export const FI_ECHO_GLOW_FX: VideoEffectDef = {
-  id: "fi-echo-glow-fx",
-  kind: "fi-echo-glow-fx",
-  name: "FI: Echo Glow FX",
-  category: "film-impact-lights",
+export const OCX_ECHO_GLOW_FX: VideoEffectDef = {
+  id: "ocx-fx-echo-halo",
+  kind: "ocx-fx-echo-halo",
+  name: "Echo Halo",
+  category: "luminous",
   description: "Multi-layered glow with echoing falloff.",
   controls: [
     { key: "layers", label: "Layers", type: "range", default: 3, min: 1, max: 8, step: 1, animatable: false },
@@ -200,11 +200,11 @@ export const FI_ECHO_GLOW_FX: VideoEffectDef = {
   },
 };
 
-export const FI_BOKEH_BLUR_FX: VideoEffectDef = {
-  id: "fi-bokeh-blur-fx",
-  kind: "fi-bokeh-blur-fx",
-  name: "FI: Bokeh Blur FX",
-  category: "film-impact-lights",
+export const OCX_BOKEH_BLUR_FX: VideoEffectDef = {
+  id: "ocx-fx-bokeh-velvet",
+  kind: "ocx-fx-bokeh-velvet",
+  name: "Bokeh Velvet",
+  category: "luminous",
   description: "Photographic bokeh blur simulating shallow depth of field.",
   controls: [
     { key: "amount", label: "Amount", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
@@ -218,11 +218,11 @@ export const FI_BOKEH_BLUR_FX: VideoEffectDef = {
   },
 };
 
-export const FI_FOCUS_BLUR_FX: VideoEffectDef = {
-  id: "fi-focus-blur-fx",
-  kind: "fi-focus-blur-fx",
-  name: "FI: Focus Blur FX",
-  category: "film-impact-lights",
+export const OCX_FOCUS_BLUR_FX: VideoEffectDef = {
+  id: "ocx-fx-velvet-focus",
+  kind: "ocx-fx-velvet-focus",
+  name: "Velvet Focus",
+  category: "luminous",
   description: "Radial blur that keeps center sharp and blurs edges.",
   controls: [
     { key: "amount", label: "Amount", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
@@ -236,11 +236,11 @@ export const FI_FOCUS_BLUR_FX: VideoEffectDef = {
   },
 };
 
-export const FI_GLINT_FX: VideoEffectDef = {
-  id: "fi-glint-fx",
-  kind: "fi-glint-fx",
-  name: "FI: Glint FX",
-  category: "film-impact-lights",
+export const OCX_GLINT_FX: VideoEffectDef = {
+  id: "ocx-fx-diamond-glint",
+  kind: "ocx-fx-diamond-glint",
+  name: "Diamond Glint",
+  category: "luminous",
   description: "Star-shaped light glint on bright areas.",
   controls: [
     { key: "threshold", label: "Threshold", type: "range", default: 200, min: 0, max: 255, step: 1, animatable: true },
@@ -255,11 +255,11 @@ export const FI_GLINT_FX: VideoEffectDef = {
   },
 };
 
-export const FI_LIGHT_LEAKS_FX: VideoEffectDef = {
-  id: "fi-light-leaks-fx",
-  kind: "fi-light-leaks-fx",
-  name: "FI: Light Leaks FX",
-  category: "film-impact-lights",
+export const OCX_LIGHT_LEAKS_FX: VideoEffectDef = {
+  id: "ocx-fx-aurora-leaks",
+  kind: "ocx-fx-aurora-leaks",
+  name: "Aurora Leaks",
+  category: "luminous",
   description: "Organic light leak overlays in warm or cool tones.",
   controls: [
     { key: "intensity", label: "Intensity", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
@@ -274,11 +274,11 @@ export const FI_LIGHT_LEAKS_FX: VideoEffectDef = {
   },
 };
 
-export const FI_VOLUMETRIC_RAYS_FX: VideoEffectDef = {
-  id: "fi-volumetric-rays-fx",
-  kind: "fi-volumetric-rays-fx",
-  name: "FI: Volumetric Rays FX",
-  category: "film-impact-lights",
+export const OCX_VOLUMETRIC_RAYS_FX: VideoEffectDef = {
+  id: "ocx-fx-celestial-rays",
+  kind: "ocx-fx-celestial-rays",
+  name: "Celestial Rays",
+  category: "luminous",
   description: "God rays / volumetric light shafts emanating from a point.",
   controls: [
     { key: "intensity", label: "Intensity", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
@@ -293,11 +293,11 @@ export const FI_VOLUMETRIC_RAYS_FX: VideoEffectDef = {
   },
 };
 
-export const FI_WONDER_GLOW_FX: VideoEffectDef = {
-  id: "fi-wonder-glow-fx",
-  kind: "fi-wonder-glow-fx",
-  name: "FI: Wonder Glow FX",
-  category: "film-impact-lights",
+export const OCX_WONDER_GLOW_FX: VideoEffectDef = {
+  id: "ocx-fx-stardust-glow",
+  kind: "ocx-fx-stardust-glow",
+  name: "Stardust Glow",
+  category: "luminous",
   description: "Dreamy soft glow perfect for music and beauty work.",
   controls: [
     { key: "glowAmount", label: "Glow Amount", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
@@ -313,11 +313,11 @@ export const FI_WONDER_GLOW_FX: VideoEffectDef = {
   },
 };
 
-export const FI_CAMERA_SHAKE_FX: VideoEffectDef = {
-  id: "fi-camera-shake-fx",
-  kind: "fi-camera-shake-fx",
-  name: "FI: Camera Shake FX",
-  category: "film-impact-motion",
+export const OCX_CAMERA_SHAKE_FX: VideoEffectDef = {
+  id: "ocx-fx-tempest-shake",
+  kind: "ocx-fx-tempest-shake",
+  name: "Tempest Shake",
+  category: "kinetic",
   description: "Simulates handheld or impact camera shake.",
   controls: [
     { key: "intensity", label: "Intensity", type: "range", default: 10, min: 0, max: 100, step: 1, animatable: true },

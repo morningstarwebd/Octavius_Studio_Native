@@ -1,0 +1,136 @@
+{
+  "id": "KP-030",
+  "name": "Editing Skool",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-editing-skool",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Free",
+    "tags": [
+      "free",
+      "orange-bar",
+      "uppercase"
+    ],
+    "description": "White bold uppercase Inter inside a sharp-cornered (2px radius) solid orange (#F48601) full-line background bar."
+  },
+  "typography": {
+    "font_family": "Inter",
+    "font_face": "Bold",
+    "font_weight": 700,
+    "font_size": 32,
+    "font_size_unit": "px (UI base; 3x = 96px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "uppercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": "#FFFFFF",
+    "inactive_word": null,
+    "highlight": null,
+    "background": "#F48601",
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {
+      "vertical_px": 18,
+      "horizontal_px": 16
+    },
+    "border_radius_px": 2,
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "None"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Inter (Bold, 32px)"
+    },
+    {
+      "name": "Background",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#F48601",
+      "opacity_percent": 100,
+      "border_radius": 2,
+      "width": 16,
+      "height": 18
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "#word-wrapper background-color: rgb(244, 134, 1); border-radius: 2px; padding: 18px 16px 16px;",
+    "observations": [
+      "No Emphasis accordion in Text dialog."
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "No Emphasis accordion in Text dialog."
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

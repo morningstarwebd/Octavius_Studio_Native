@@ -211,7 +211,11 @@ pub(crate) fn composite_colorized_mask_at(
             let dither = BAYER[(((cy & 3) << 2) | (cx & 3)) as usize];
             let d = 1.0 - src_a;
             let write = |c: f64, old: u8| -> u8 {
-                let v = (c * src_a + old as f64 * dst_a * d) / out_a * 255.0 + dither;
+                // `c` and `old` are byte-scale (0..255), so the premultiplied
+                // composite is already in byte space — no final *255 (that
+                // saturated every glow/shadow pixel over opaque destinations
+                // to the full layer color regardless of alpha).
+                let v = (c * src_a + old as f64 * dst_a * d) / out_a + dither;
                 v.round().clamp(0.0, 255.0) as u8
             };
             canvas[idx] = write(color[0] as f64, canvas[idx]);

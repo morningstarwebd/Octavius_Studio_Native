@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 include!("lumetri_registry.rs");
 
-pub const LUMETRI_KIND: &str = "lumetri-color";
+pub const LUMETRI_KIND: &str = "ocx-color-grade";
 pub const LEGACY_LUMETRI_KIND: &str = "cc-lumetri";
 
 pub fn defaults() -> Value {

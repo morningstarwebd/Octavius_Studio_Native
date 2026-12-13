@@ -461,7 +461,7 @@ pub struct EffectParams {
     pub aa_vertical: f64,
     pub aa_margin_x: f32,
     pub aa_margin_y: f32,
-    // ── CSS-FX family (distort + FilmImpact looks) ──
+    // ── CSS-FX family (distort + Octavius looks) ──
     // The browser preview renders these via simple CSS approximations
     // (buildFilter in video-effects.ts); these canonical fields reproduce
     // exactly that math so native export matches the preview.

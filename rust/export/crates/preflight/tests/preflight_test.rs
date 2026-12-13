@@ -277,7 +277,7 @@ fn test_default_registry_has_expected_effects() {
     assert!(reg.is_effect_supported("tint"));
     assert!(reg.is_effect_supported("color-balance"));
     assert!(reg.is_effect_supported("extract"));
-    assert!(reg.is_effect_supported("lumetri-color"));
+    assert!(reg.is_effect_supported("ocx-color-grade"));
     assert!(reg.is_effect_supported("asc-cdl"));
 }
 
@@ -332,11 +332,11 @@ fn test_registry_blend_modes() {
 #[test]
 fn test_registry_transitions() {
     let reg = CapabilityRegistry::with_currently_supported();
-    assert!(reg.is_transition_supported("cross-dissolve"));
-    assert!(reg.is_transition_supported("additive-dissolve"));
+    assert!(reg.is_transition_supported("ocx-cross-dissolve"));
+    assert!(reg.is_transition_supported("ocx-additive-dissolve"));
     assert!(reg.is_transition_supported("fade"));
-    assert!(reg.is_transition_supported("push"));
-    assert!(reg.is_transition_supported("dip-to-black"));
+    assert!(reg.is_transition_supported("ocx-push"));
+    assert!(reg.is_transition_supported("ocx-dip-to-black"));
     assert!(reg.is_transition_supported("wipe"));
     assert!(reg.is_transition_supported("slide"));
 }
@@ -399,7 +399,7 @@ fn test_supported_lists() {
     let effects = reg.supported_effect_kinds();
     assert!(effects.contains(&"brightness"));
     assert!(effects.contains(&"extract"));
-    assert!(effects.contains(&"lumetri-color"));
+    assert!(effects.contains(&"ocx-color-grade"));
     assert!(effects.contains(&"asc-cdl"));
     // CPU-Implemented donor ports are part of the live list.
     assert!(effects.contains(&"drop-shadow"));
@@ -417,10 +417,10 @@ fn test_supported_lists() {
     assert!(blends.contains(&"overlay"));
 
     let transitions = reg.supported_transitions();
-    assert!(transitions.contains(&"cross-dissolve"));
-    assert!(transitions.contains(&"additive-dissolve"));
+    assert!(transitions.contains(&"ocx-cross-dissolve"));
+    assert!(transitions.contains(&"ocx-additive-dissolve"));
     assert!(transitions.contains(&"fade"));
-    assert!(transitions.contains(&"push"));
+    assert!(transitions.contains(&"ocx-push"));
 }
 
 // --- MaskType tests ---
@@ -627,7 +627,7 @@ fn test_check_snapshot_unsupported_transition_blocks_export() {
     );
     // And it must NOT promise a silent cross-dissolve substitution.
     assert!(
-        !blocking.iter().any(|m| m.contains("cross-dissolve")),
+        !blocking.iter().any(|m| m.contains("ocx-cross-dissolve")),
         "the gate must not advertise a silent cross-dissolve substitution: {:?}",
         blocking
     );
@@ -638,7 +638,7 @@ fn test_check_snapshot_supported_transition_allowed() {
     let mut snapshot = make_sample_snapshot();
     snapshot.transitions.push(ExportTransition {
         id: "trans-1".into(),
-        kind: "cross-dissolve".into(),
+        kind: "ocx-cross-dissolve".into(),
         outgoing_clip_id: "clip-1".into(),
         incoming_clip_id: None,
         duration_ms: 500.0,
@@ -666,21 +666,21 @@ fn test_check_snapshot_supported_transition_allowed() {
 #[test]
 fn test_disabled_but_rendered_transition_kinds_still_export() {
     for kind in [
-        "fi-motion-camera",
-        "fi-motion-tween",
-        "fi-shape-flow",
-        "fi-3d-roll",
-        "fi-3d-spin",
-        "fi-film-roll",
-        "fi-louver",
-        "fi-mirror-impact",
-        "fi-page-peel-impact",
-        "fi-panel-wipe",
-        "fi-plateau-wipe",
-        "fi-slice",
-        "fi-split-impact",
-        "fi-stretch-wipe",
-        "fi-wave-impact",
+        "ocx-motion-camera",
+        "ocx-motion-tween",
+        "ocx-shape-flow",
+        "ocx-3d-roll",
+        "ocx-3d-spin",
+        "ocx-film-roll",
+        "ocx-louver",
+        "ocx-mirror-impact",
+        "ocx-page-peel-impact",
+        "ocx-panel-wipe",
+        "ocx-plateau-wipe",
+        "ocx-slice",
+        "ocx-split-impact",
+        "ocx-stretch-wipe",
+        "ocx-wave-impact",
     ] {
         let mut snapshot = make_sample_snapshot();
         snapshot.transitions.push(ExportTransition {
@@ -890,7 +890,7 @@ fn test_check_snapshot_pass_with_supported_effects() {
         "tint",
         "color-balance",
         "extract",
-        "lumetri-color",
+        "ocx-color-grade",
         "asc-cdl",
     ] {
         snapshot.clips[0].applied_effects.push(Effect {
@@ -952,7 +952,7 @@ fn test_empty_registry_rejects_everything() {
     let reg = CapabilityRegistry::new();
     assert!(!reg.is_effect_supported("brightness"));
     assert!(!reg.is_blend_mode_supported("normal"));
-    assert!(!reg.is_transition_supported("cross-dissolve"));
+    assert!(!reg.is_transition_supported("ocx-cross-dissolve"));
     assert!(!reg.is_supported(&Capability::Effect(EffectKind::Brightness)));
 }
 
@@ -994,7 +994,7 @@ fn test_capability_name() {
     );
     assert_eq!(
         Capability::Transition(TransitionKind::CrossDissolve).name(),
-        "cross-dissolve"
+        "ocx-cross-dissolve"
     );
 }
 
@@ -1018,7 +1018,7 @@ fn test_effect_kind_round_trip() {
         "extract",
         "drop-shadow",
         "flip",
-        "lumetri-color",
+        "ocx-color-grade",
         "asc-cdl",
         "camera-blur",
         "directional-blur",
@@ -1062,18 +1062,18 @@ fn test_blend_mode_round_trip() {
 #[test]
 fn test_transition_round_trip() {
     for kind in &[
-        "cross-dissolve",
-        "additive-dissolve",
+        "ocx-cross-dissolve",
+        "ocx-additive-dissolve",
         "fade",
-        "dip-to-black",
-        "dip-to-white",
-        "film-dissolve",
-        "non-additive-dissolve",
+        "ocx-dip-to-black",
+        "ocx-dip-to-white",
+        "ocx-film-dissolve",
+        "ocx-non-additive-dissolve",
         "wipe",
-        "random-wipe",
+        "ocx-random-wipe",
         "slide",
-        "band-slide",
-        "push",
+        "ocx-band-slide",
+        "ocx-push",
         "clock-wipe",
         "flip",
         "star",

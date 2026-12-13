@@ -90,7 +90,7 @@ const snapshot: ExportSnapshot = {
       display: { from: 0, to: 2000 }, trim: { from: 0, to: 2000 }, transform,
       details: { src: "asset://fixture/clip.mp4", mediaId: "sha256:fixture-a", fileName: "clip.mp4" },
       appliedEffects: [
-        { id: "fx_lumetri", kind: "lumetri-color", params: { basicCorrection: { light: { exposure: 1 } } }, enabled: true },
+        { id: "fx_lumetri", kind: "ocx-color-grade", params: { basicCorrection: { light: { exposure: 1 } } }, enabled: true },
       ],
       keyframeIds: [],
     },

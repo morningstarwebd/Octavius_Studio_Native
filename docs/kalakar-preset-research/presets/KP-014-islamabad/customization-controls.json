@@ -1,0 +1,37 @@
+{
+  "preset_id": "KP-014",
+  "controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "Poppins (Medium, 13px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "Caveat (Regular, 34px)"
+    },
+    {
+      "name": "Tertiary Font",
+      "type": "combobox",
+      "value": "Satisfy (Regular, 34px)"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 3.0,
+      "font": "Satisfy (Semi Bold)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 50,
+      "x": 0,
+      "y": 2,
+      "blur": 5
+    }
+  ]
+}

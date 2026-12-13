@@ -1,0 +1,185 @@
+{
+  "id": "KP-007",
+  "name": "Kathmandu",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-kathmandu",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "stacked",
+      "neon-yellow",
+      "glow",
+      "drop-shadow"
+    ],
+    "description": "Large stacked lowercase bold neon-yellow (#F9FD45) Montserrat lines with tight negative tracking, olive-yellow glow, and crisp offset drop shadow."
+  },
+  "typography": {
+    "font_family": "Montserrat",
+    "font_face": "Extra Bold",
+    "font_weight": 800,
+    "font_size": 50,
+    "font_size_unit": "px (UI base; DOM 201px on stacked lines)",
+    "letter_spacing": -8,
+    "word_spacing": null,
+    "line_height": 1.1,
+    "text_alignment": "center",
+    "text_transform": "lowercase",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": true,
+      "type": "drop-shadow",
+      "color": "#000000",
+      "opacity_percent": 45,
+      "x": 8,
+      "y": 8,
+      "blur": 4
+    },
+    "secondary_font_family": "Poppins",
+    "secondary_font_size": 26,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": null,
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "emphasis_color": "#F9FD45",
+    "glow": {
+      "enabled": true,
+      "color": "#898B26",
+      "opacity_percent": 26,
+      "spread": 60,
+      "intensity": 2
+    },
+    "gradient": {},
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 78.0
+    },
+    "anchor": "center",
+    "width": 972,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "flex-direction: column; width: 972px"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Rise and fade",
+      "scope": "all_captions",
+      "observed_dom": "opacity: 0.515671; transform: translateY(75.2816px)"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Primary Font",
+      "type": "combobox",
+      "value": "Montserrat (Extra Bold, 50px)"
+    },
+    {
+      "name": "Secondary Font",
+      "type": "combobox",
+      "value": "Poppins (Regular, 26px)"
+    },
+    {
+      "name": "Text Case",
+      "type": "toggle",
+      "value": "Lowercase"
+    },
+    {
+      "name": "Position X/Y",
+      "type": "number",
+      "value": "50.0% / 78.0%"
+    },
+    {
+      "name": "Emphasize Color",
+      "type": "solid",
+      "value": "#F9FD45"
+    },
+    {
+      "name": "Letter / Line Spacing",
+      "type": "number",
+      "value": "-8 / 1.1"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 45,
+      "x": 8,
+      "y": 8,
+      "blur": 4
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#898B26",
+      "opacity_percent": 26,
+      "spread": 60,
+      "intensity": 2
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Vertical flex-direction: column lines with filter: drop-shadow(...) and multi-layer text-shadow glow",
+    "observations": [
+      "Computed font-size: 201px; letter-spacing: -0.05291em;"
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "Computed font-size: 201px; letter-spacing: -0.05291em;"
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}

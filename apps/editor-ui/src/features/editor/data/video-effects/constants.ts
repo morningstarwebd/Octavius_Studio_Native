@@ -2,7 +2,7 @@ import type { EffectCategory } from "./types";
 
 export const EFFECT_CATEGORY_ORDER: EffectCategory[] = [
   "adjust", "blur-sharpen", "color-correction", "channel", "distort",
-  "film-impact-essential", "film-impact-lights", "film-impact-motion", "film-impact-tools",
+  "regal-essentials", "luminous", "kinetic", "atelier-tools",
   "stylize", "transform", "perspective", "time", "generate", "keying",
   "lights",
   "noise-grain", "image-control", "immersive-video", "transition-effect", "utility"
@@ -14,10 +14,10 @@ export const EFFECT_CATEGORY_LABELS: Record<EffectCategory, string> = {
   "color-correction": "Color Correction",
   "channel": "Channel",
   "distort": "Distort",
-  "film-impact-essential": "Essentials",
-  "film-impact-lights": "Light & Focus",
-  "film-impact-motion": "Motion",
-  "film-impact-tools": "Utilities",
+  "regal-essentials": "Essentials",
+  "luminous": "Light & Focus",
+  "kinetic": "Motion",
+  "atelier-tools": "Utilities",
   "generate": "Generate",
   "image-control": "Image Control",
   "immersive-video": "Immersive Video",
@@ -34,7 +34,7 @@ export const EFFECT_CATEGORY_LABELS: Record<EffectCategory, string> = {
 
 // GPU-capable effect kinds (supported by GpuVideoWrapper WebGL shader)
 export const GPU_CAPABLE_EFFECTS = [
-  "lumetri-color",
+  "ocx-color-grade",
   "asc-cdl",
   "brightness-contrast",
   "brightness",
@@ -66,10 +66,10 @@ export function supportsEffectMask(kind: string): boolean {
 export const isGpuCapable = supportsEffectMask;
 
 export const DISABLED_EFFECT_CATEGORIES = new Set<EffectCategory>([
-  "film-impact-essential",
-  "film-impact-lights",
-  "film-impact-motion",
-  "film-impact-tools",
+  "regal-essentials",
+  "luminous",
+  "kinetic",
+  "atelier-tools",
 ]);
 
 export const RUST_ADOPTED_EFFECT_KINDS: ReadonlySet<string> = new Set([
@@ -81,7 +81,7 @@ export const RUST_ADOPTED_EFFECT_KINDS: ReadonlySet<string> = new Set([
   "horizontal-flip", "vertical-flip",
   "invert",
   "asc-cdl", "brightness", "contrast", "saturation", "brightness-contrast",
-  "color-balance", "lumetri-color", "tint",
+  "color-balance", "ocx-color-grade", "tint",
   "lens-distortion", "magnify", "mirror", "offset", "spherize",
   "turbulent-displace", "twirl", "wave-warp", "corner-pin",
   "posterize", "sepia",

@@ -26,14 +26,14 @@
 
 export type TransitionCategory =
   | "dissolve"
-  | "film-impact-animation"
-  | "film-impact-distortions"
-  | "film-impact-essentials"
-  | "film-impact-smart-tools"
-  | "film-impact-transformers"
+  | "animation-looks"
+  | "distortion-looks"
+  | "essential-looks"
+  | "smart-looks"
+  | "transformer-looks"
   | "immersive-video"
   | "iris"
-  | "page-peel"
+  | "ocx-page-peel"
   | "slide"
   | "wipe"
   | "zoom";
@@ -118,8 +118,8 @@ export const softnessFactor: TransitionControl = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const ADDITIVE_DISSOLVE: VideoTransitionDef = {
-  id: "t-additive-dissolve",
-  kind: "additive-dissolve",
+  id: "ocx-tr-additive-dissolve",
+  kind: "ocx-additive-dissolve",
   name: "Additive Dissolve",
   category: "dissolve",
   description: "Additive dissolve: incoming clip pixels accumulate on top of outgoing (A + B*progress). Highlights bloom and clip during overlap.",
@@ -128,7 +128,7 @@ export const ADDITIVE_DISSOLVE: VideoTransitionDef = {
 };
 
 export const CROSS_DISSOLVE: VideoTransitionDef = {
-  id: "t-cross-dissolve",
+  id: "ocx-tr-cross-dissolve",
   kind: "fade",
   name: "Cross Dissolve",
   category: "dissolve",
@@ -139,8 +139,8 @@ export const CROSS_DISSOLVE: VideoTransitionDef = {
 };
 
 export const DIP_TO_BLACK: VideoTransitionDef = {
-  id: "t-dip-black",
-  kind: "dip-to-black",
+  id: "ocx-tr-dip-black",
+  kind: "ocx-dip-to-black",
   name: "Dip to Black",
   category: "dissolve",
   description: "Both clips fade through black.",
@@ -149,8 +149,8 @@ export const DIP_TO_BLACK: VideoTransitionDef = {
 };
 
 export const DIP_TO_WHITE: VideoTransitionDef = {
-  id: "t-dip-white",
-  kind: "dip-to-white",
+  id: "ocx-tr-dip-white",
+  kind: "ocx-dip-to-white",
   name: "Dip to White",
   category: "dissolve",
   description: "Both clips fade through white.",
@@ -159,8 +159,8 @@ export const DIP_TO_WHITE: VideoTransitionDef = {
 };
 
 export const FILM_DISSOLVE: VideoTransitionDef = {
-  id: "t-film-dissolve",
-  kind: "film-dissolve",
+  id: "ocx-tr-film-dissolve",
+  kind: "ocx-film-dissolve",
   name: "Film Dissolve",
   category: "dissolve",
   description: "Optical printer simulation with lifted blacks, compressed highlights, desaturation, and warm shift.",
@@ -169,8 +169,8 @@ export const FILM_DISSOLVE: VideoTransitionDef = {
 };
 
 export const NON_ADDITIVE_DISSOLVE: VideoTransitionDef = {
-  id: "t-non-additive-dissolve",
-  kind: "non-additive-dissolve",
+  id: "ocx-tr-non-additive-dissolve",
+  kind: "ocx-non-additive-dissolve",
   name: "Non-Additive Dissolve",
   category: "dissolve",
   description: "Maximum channel dissolve — keeps highest luminance pixel.",
@@ -183,8 +183,8 @@ export const NON_ADDITIVE_DISSOLVE: VideoTransitionDef = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const IRIS_BOX: VideoTransitionDef = {
-  id: "t-iris-box",
-  kind: "iris-box",
+  id: "ocx-tr-iris-box",
+  kind: "ocx-iris-box",
   name: "Iris Box",
   category: "iris",
   description: "Rectangular iris reveal from center.",
@@ -193,8 +193,8 @@ export const IRIS_BOX: VideoTransitionDef = {
 };
 
 export const IRIS_CROSS: VideoTransitionDef = {
-  id: "t-iris-cross",
-  kind: "iris-cross",
+  id: "ocx-tr-iris-cross",
+  kind: "ocx-iris-cross",
   name: "Iris Cross",
   category: "iris",
   description: "Cross-shaped iris reveal.",
@@ -203,8 +203,8 @@ export const IRIS_CROSS: VideoTransitionDef = {
 };
 
 export const IRIS_DIAMOND: VideoTransitionDef = {
-  id: "t-iris-diamond",
-  kind: "iris-diamond",
+  id: "ocx-tr-iris-diamond",
+  kind: "ocx-iris-diamond",
   name: "Iris Diamond",
   category: "iris",
   description: "Diamond-shaped iris reveal.",
@@ -213,7 +213,7 @@ export const IRIS_DIAMOND: VideoTransitionDef = {
 };
 
 export const IRIS_ROUND: VideoTransitionDef = {
-  id: "t-iris-round",
+  id: "ocx-tr-iris-round",
   kind: "circle",
   name: "Iris Round",
   category: "iris",
@@ -228,10 +228,10 @@ export const IRIS_ROUND: VideoTransitionDef = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const PAGE_PEEL: VideoTransitionDef = {
-  id: "t-page-peel",
-  kind: "page-peel",
+  id: "ocx-tr-page-peel",
+  kind: "ocx-page-peel",
   name: "Page Peel",
-  category: "page-peel",
+  category: "ocx-page-peel",
   description: "Peels the clip back like a page to reveal the next.",
   defaultDuration: 0.75,
   controls: [
@@ -242,10 +242,10 @@ export const PAGE_PEEL: VideoTransitionDef = {
 };
 
 export const PAGE_TURN: VideoTransitionDef = {
-  id: "t-page-turn",
-  kind: "page-turn",
+  id: "ocx-tr-page-turn",
+  kind: "ocx-page-turn",
   name: "Page Turn",
-  category: "page-peel",
+  category: "ocx-page-peel",
   description: "Full page turn showing the underside.",
   defaultDuration: 0.75,
   controls: [
@@ -260,8 +260,8 @@ export const PAGE_TURN: VideoTransitionDef = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const BAND_SLIDE: VideoTransitionDef = {
-  id: "t-band-slide",
-  kind: "band-slide",
+  id: "ocx-tr-band-slide",
+  kind: "ocx-band-slide",
   name: "Band Slide",
   category: "slide",
   description: "Multiple strips slide in opposite directions.",
@@ -270,8 +270,8 @@ export const BAND_SLIDE: VideoTransitionDef = {
 };
 
 export const CENTER_SPLIT: VideoTransitionDef = {
-  id: "t-center-split",
-  kind: "center-split",
+  id: "ocx-tr-center-split",
+  kind: "ocx-center-split",
   name: "Center Split",
   category: "slide",
   description: "Clip splits from the center and slides out both ways.",
@@ -280,8 +280,8 @@ export const CENTER_SPLIT: VideoTransitionDef = {
 };
 
 export const PUSH: VideoTransitionDef = {
-  id: "t-push",
-  kind: "push",
+  id: "ocx-tr-push",
+  kind: "ocx-push",
   name: "Push",
   category: "slide",
   description: "New clip pushes old clip off the edge.",
@@ -290,7 +290,7 @@ export const PUSH: VideoTransitionDef = {
 };
 
 export const SLIDE: VideoTransitionDef = {
-  id: "t-slide",
+  id: "ocx-tr-slide",
   kind: "slide",
   name: "Slide",
   category: "slide",
@@ -302,8 +302,8 @@ export const SLIDE: VideoTransitionDef = {
 };
 
 export const WHIP: VideoTransitionDef = {
-  id: "t-whip",
-  kind: "whip",
+  id: "ocx-tr-whip",
+  kind: "ocx-whip",
   name: "Whip",
   category: "slide",
   description: "High-speed whip pan between clips.",
@@ -320,8 +320,8 @@ export const WHIP: VideoTransitionDef = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CHECKERBOARD: VideoTransitionDef = {
-  id: "t-checkerboard",
-  kind: "checkerboard",
+  id: "ocx-tr-checkerboard",
+  kind: "ocx-checkerboard",
   name: "CheckerBoard",
   category: "wipe",
   description: "Checkerboard pattern transition.",
@@ -330,7 +330,7 @@ export const CHECKERBOARD: VideoTransitionDef = {
 };
 
 export const CLOCK_WIPE: VideoTransitionDef = {
-  id: "t-clock-wipe",
+  id: "ocx-tr-clock-wipe",
   kind: "clockWipe",
   name: "Clock Wipe",
   category: "wipe",
@@ -341,8 +341,8 @@ export const CLOCK_WIPE: VideoTransitionDef = {
 };
 
 export const INSET: VideoTransitionDef = {
-  id: "t-inset",
-  kind: "inset",
+  id: "ocx-tr-inset",
+  kind: "ocx-inset",
   name: "Inset",
   category: "wipe",
   description: "New clip appears in a small box that expands to fill frame.",
@@ -351,8 +351,8 @@ export const INSET: VideoTransitionDef = {
 };
 
 export const PINWHEEL: VideoTransitionDef = {
-  id: "t-pinwheel",
-  kind: "pinwheel",
+  id: "ocx-tr-pinwheel",
+  kind: "ocx-pinwheel",
   name: "Pinwheel",
   category: "wipe",
   description: "Spinning pinwheel sectors reveal the next clip.",
@@ -361,8 +361,8 @@ export const PINWHEEL: VideoTransitionDef = {
 };
 
 export const RADIAL_WIPE: VideoTransitionDef = {
-  id: "t-radial-wipe",
-  kind: "radial-wipe",
+  id: "ocx-tr-radial-wipe",
+  kind: "ocx-radial-wipe",
   name: "Radial Wipe",
   category: "wipe",
   description: "Radial sweep wipe from any start angle.",
@@ -371,8 +371,8 @@ export const RADIAL_WIPE: VideoTransitionDef = {
 };
 
 export const RANDOM_BLOCKS: VideoTransitionDef = {
-  id: "t-random-blocks",
-  kind: "random-blocks",
+  id: "ocx-tr-random-blocks",
+  kind: "ocx-random-blocks",
   name: "Random Blocks",
   category: "wipe",
   description: "Blocks randomly dissolve to reveal the next clip.",
@@ -381,8 +381,8 @@ export const RANDOM_BLOCKS: VideoTransitionDef = {
 };
 
 export const RANDOM_WIPE: VideoTransitionDef = {
-  id: "t-random-wipe",
-  kind: "random-wipe",
+  id: "ocx-tr-random-wipe",
+  kind: "ocx-random-wipe",
   name: "Random Wipe",
   category: "wipe",
   description: "Random pixel or line wipe.",
@@ -391,8 +391,8 @@ export const RANDOM_WIPE: VideoTransitionDef = {
 };
 
 export const SPIRAL_BOXES: VideoTransitionDef = {
-  id: "t-spiral-boxes",
-  kind: "spiral-boxes",
+  id: "ocx-tr-spiral-boxes",
+  kind: "ocx-spiral-boxes",
   name: "Spiral Boxes",
   category: "wipe",
   description: "Boxes spiral inward to reveal the next clip.",
@@ -401,8 +401,8 @@ export const SPIRAL_BOXES: VideoTransitionDef = {
 };
 
 export const WEDGE_WIPE: VideoTransitionDef = {
-  id: "t-wedge-wipe",
-  kind: "wedge-wipe",
+  id: "ocx-tr-wedge-wipe",
+  kind: "ocx-wedge-wipe",
   name: "Wedge Wipe",
   category: "wipe",
   description: "Wedge-shaped radial wipe with optional feathered edge.",
@@ -411,7 +411,7 @@ export const WEDGE_WIPE: VideoTransitionDef = {
 };
 
 export const WIPE: VideoTransitionDef = {
-  id: "t-wipe",
+  id: "ocx-tr-wipe",
   kind: "wipe",
   name: "Wipe",
   category: "wipe",
@@ -427,8 +427,8 @@ export const WIPE: VideoTransitionDef = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CROSS_ZOOM: VideoTransitionDef = {
-  id: "t-cross-zoom",
-  kind: "cross-zoom",
+  id: "ocx-tr-cross-zoom",
+  kind: "ocx-cross-zoom",
   name: "Cross Zoom",
   category: "zoom",
   description: "Energetic zoom through the transition point.",
@@ -448,7 +448,7 @@ export const makeFilmImpactAnimation = (id: string, kind: string, name: string, 
   id,
   kind,
   name,
-  category: "film-impact-animation",
+  category: "animation-looks",
   description,
   defaultDuration: 0.5,
   controls: [
@@ -458,14 +458,14 @@ export const makeFilmImpactAnimation = (id: string, kind: string, name: string, 
   ],
 });
 
-export const FI_BLOCK_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-block-motion", "fi-block-motion", "FI: Block Motion Impacts", "Blocks animate across the cut point.");
-export const FI_FLIP_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-flip-motion", "fi-flip-motion", "FI: Flip Motion Impacts", "Clip flips over like a card.");
-export const FI_FOLD_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-fold-motion", "fi-fold-motion", "FI: Fold Motion Impacts", "Accordion fold between clips.");
-export const FI_POP_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-pop-motion", "fi-pop-motion", "FI: Pop Motion Impacts", "Scale pop impact transition.");
-export const FI_PULL_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-pull-motion", "fi-pull-motion", "FI: Pull Motion Impacts", "Pulls the clip away from canvas.");
-export const FI_SPIN_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-spin-motion", "fi-spin-motion", "FI: Spin Motion Impacts", "Spinning enter/exit.");
-export const FI_SPRING_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-spring-motion", "fi-spring-motion", "FI: Spring Motion Impacts", "Springy overshoot motion.");
-export const FI_TYPEWRITER: VideoTransitionDef = makeFilmImpactAnimation("t-fi-typewriter", "fi-typewriter-impact", "FI: Typewriter Impacts", "Text typewriter reveal transition.");
+export const OCX_BLOCK_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-block-motion", "ocx-block-motion", "FI: Block Motion Impacts", "Blocks animate across the cut point.");
+export const OCX_FLIP_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-flip-motion", "ocx-flip-motion", "FI: Flip Motion Impacts", "Clip flips over like a card.");
+export const OCX_FOLD_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-fold-motion", "ocx-fold-motion", "FI: Fold Motion Impacts", "Accordion fold between clips.");
+export const OCX_POP_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-pop-motion", "ocx-pop-motion", "FI: Pop Motion Impacts", "Scale pop impact transition.");
+export const OCX_PULL_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-pull-motion", "ocx-pull-motion", "FI: Pull Motion Impacts", "Pulls the clip away from canvas.");
+export const OCX_SPIN_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-spin-motion", "ocx-spin-motion", "FI: Spin Motion Impacts", "Spinning enter/exit.");
+export const OCX_SPRING_MOTION: VideoTransitionDef = makeFilmImpactAnimation("t-fi-spring-motion", "ocx-spring-motion", "FI: Spring Motion Impacts", "Springy overshoot motion.");
+export const OCX_TYPEWRITER: VideoTransitionDef = makeFilmImpactAnimation("t-fi-typewriter", "ocx-typewriter-impact", "FI: Typewriter Impacts", "Text typewriter reveal transition.");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FILM IMPACT — DISTORTIONS
@@ -475,7 +475,7 @@ export const makeFilmImpactDistortion = (id: string, kind: string, name: string,
   id,
   kind,
   name,
-  category: "film-impact-distortions",
+  category: "distortion-looks",
   description,
   defaultDuration: 0.5,
   controls: [
@@ -485,8 +485,8 @@ export const makeFilmImpactDistortion = (id: string, kind: string, name: string,
   ],
 });
 
-export const FI_EARTHQUAKE: VideoTransitionDef = makeFilmImpactDistortion("t-fi-earthquake", "fi-earthquake", "FI: Earthquake Impacts", "Screen shake earthquake at cut.");
-export const FI_FLICKER: VideoTransitionDef = makeFilmImpactDistortion("t-fi-flicker", "fi-flicker", "FI: Flicker Impacts", "Random exposure flicker through the cut.", [{ key: "flickerSpeed", label: "Speed", type: "range", default: 5, min: 1, max: 30, step: 1 }]);
-export const FI_GLITCH_2: VideoTransitionDef = makeFilmImpactDistortion("t-fi-glitch-2", "fi-glitch-2", "FI: Glitch 2.0 Impacts", "Advanced digital glitch corruption.", [{ key: "blockSize", label: "Block Size", type: "range", default: 20, min: 1, max: 200, step: 1, unit: "px" }]);
-export const FI_LIQUID_DISTORTION: VideoTransitionDef = makeFilmImpactDistortion("t-fi-liquid", "fi-liquid-distortion", "FI: Liquid Distortion Impacts", "Fluid liquid wave between clips.");
-export const FI_VHS_DAMAGE: VideoTransitionDef = makeFilmImpactDistortion("t-fi-vhs-damage", "fi-vhs-damage", "FI: VHS Damage Impacts", "VHS tape damage and dropout effect.");
+export const OCX_EARTHQUAKE: VideoTransitionDef = makeFilmImpactDistortion("t-fi-earthquake", "ocx-earthquake", "FI: Earthquake Impacts", "Screen shake earthquake at cut.");
+export const OCX_FLICKER: VideoTransitionDef = makeFilmImpactDistortion("t-fi-flicker", "ocx-flicker", "FI: Flicker Impacts", "Random exposure flicker through the cut.", [{ key: "flickerSpeed", label: "Speed", type: "range", default: 5, min: 1, max: 30, step: 1 }]);
+export const OCX_GLITCH_2: VideoTransitionDef = makeFilmImpactDistortion("t-fi-glitch-2", "ocx-glitch-2", "FI: Glitch 2.0 Impacts", "Advanced digital glitch corruption.", [{ key: "blockSize", label: "Block Size", type: "range", default: 20, min: 1, max: 200, step: 1, unit: "px" }]);
+export const OCX_LIQUID_DISTORTION: VideoTransitionDef = makeFilmImpactDistortion("t-fi-liquid", "ocx-liquid-distortion", "FI: Liquid Distortion Impacts", "Fluid liquid wave between clips.");
+export const OCX_VHS_DAMAGE: VideoTransitionDef = makeFilmImpactDistortion("t-fi-vhs-damage", "ocx-vhs-damage", "FI: VHS Damage Impacts", "VHS tape damage and dropout effect.");

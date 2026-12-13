@@ -15,7 +15,7 @@ pub struct TransitionCache {
 pub struct CachedTransitionParams {
     /// The cached progress value.
     pub progress: f64,
-    /// The cached kind (e.g., "cross-dissolve", "push-left").
+    /// The cached kind (e.g., "ocx-cross-dissolve", "push-left").
     pub kind: String,
     /// The cached parameters map.
     pub params: HashMap<String, f64>,
@@ -130,13 +130,13 @@ mod tests {
         let mut params = HashMap::new();
         params.insert("direction".to_string(), 1.0);
 
-        cache.cache("trans-1", 0.5, "cross-dissolve", &params, 100);
+        cache.cache("trans-1", 0.5, "ocx-cross-dissolve", &params, 100);
 
         let cached = cache.get("trans-1", 100);
         assert!(cached.is_some());
         let cached = cached.unwrap();
         assert_eq!(cached.progress, 0.5);
-        assert_eq!(cached.kind, "cross-dissolve");
+        assert_eq!(cached.kind, "ocx-cross-dissolve");
         assert_eq!(cached.params.get("direction"), Some(&1.0));
     }
 
@@ -144,7 +144,7 @@ mod tests {
     fn test_cache_miss_on_different_frame() {
         let mut cache = TransitionCache::new();
         let params = HashMap::new();
-        cache.cache("trans-1", 0.5, "cross-dissolve", &params, 100);
+        cache.cache("trans-1", 0.5, "ocx-cross-dissolve", &params, 100);
 
         // Frame 102 is more than 1 frame away from 100
         let cached = cache.get("trans-1", 102);
@@ -156,7 +156,7 @@ mod tests {
         let mut cache = TransitionCache::new();
         let params = HashMap::new();
 
-        cache.cache("trans-1", 0.5, "cross-dissolve", &params, 100);
+        cache.cache("trans-1", 0.5, "ocx-cross-dissolve", &params, 100);
         cache.cache("trans-2", 0.3, "push-left", &params, 200);
 
         cache.evict_old(50, 200);
