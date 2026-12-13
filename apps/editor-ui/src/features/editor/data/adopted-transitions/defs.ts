@@ -4,7 +4,7 @@
 import type { AdoptedTransitionDef } from "./types";
 
 export function ready(
-	donorId: string,
+	id: string,
 	name: string,
 	group: AdoptedTransitionDef["group"],
 	hostKind: string,
@@ -12,7 +12,7 @@ export function ready(
 	defaultDurationMs = 500,
 ): AdoptedTransitionDef {
 	return {
-		donorId,
+		id,
 		name,
 		group,
 		status: "ready",
@@ -23,7 +23,7 @@ export function ready(
 }
 
 export function partial(
-	donorId: string,
+	id: string,
 	name: string,
 	group: AdoptedTransitionDef["group"],
 	hostKind: string,
@@ -31,7 +31,7 @@ export function partial(
 	defaultDurationMs = 500,
 ): AdoptedTransitionDef {
 	return {
-		donorId,
+		id,
 		name,
 		group,
 		status: "partial",
@@ -42,10 +42,10 @@ export function partial(
 }
 
 export function pending(
-	donorId: string,
+	id: string,
 	name: string,
 	group: AdoptedTransitionDef["group"],
 	note: string,
 ): AdoptedTransitionDef {
-	return { donorId, name, group, status: "pending-kernel", note };
+	return { id, name, group, status: "pending-kernel", note };
 }
