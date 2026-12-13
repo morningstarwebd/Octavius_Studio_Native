@@ -124,7 +124,7 @@ fn report_for(kind: &str, effects: Vec<Effect>) -> ner_preflight::CapabilityRepo
 /// An adopted transition alone is a PER-FRAME gap: the export keeps the GPU.
 #[test]
 fn adopted_transition_alone_leaves_the_gpu_session_available() {
-    for kind in ["kaleidoscope", "glass", "zoom-blur", "tv-power", "cube-spin"] {
+    for kind in ["ocx-kaleidoscope", "ocx-glass", "ocx-zoom-blur", "ocx-tv-power", "ocx-cube-spin"] {
         let report = report_for(kind, vec![]);
         assert!(
             !report.gpu_supported,
@@ -172,7 +172,7 @@ fn non_transition_gpu_gap_still_forces_whole_session_cpu() {
         params: HashMap::new(),
         enabled: true,
     };
-    let report = report_for("kaleidoscope", vec![effect]);
+    let report = report_for("ocx-kaleidoscope", vec![effect]);
     assert!(
         !report.gpu_gaps_are_per_frame_cpu_transitions(),
         "a non-transition GPU gap must keep the whole-session CPU decision: {:?}",
