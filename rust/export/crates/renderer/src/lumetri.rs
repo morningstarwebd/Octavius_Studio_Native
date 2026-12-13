@@ -1,7 +1,7 @@
-//! Lumetri Color — full per-clip CPU pipeline.
+//! Color Grade — full per-clip CPU pipeline.
 //!
 //! Port of the preview's per-clip grading shader (gpu-video-wrapper.tsx) and
-//! the GPU WGSL arm (executor.rs `lumetri-color`), in the preview's exact
+//! the GPU WGSL arm (executor.rs `ocx-color-grade`), in the preview's exact
 //! section order: temp → tint → exposure → contrast → saturation → RGB curves
 //! → hue/sat curves → creative sharpen → color wheels → tonal → creative →
 //! HSL secondary → vignette. `lum0` is the luma captured BEFORE grading; the
