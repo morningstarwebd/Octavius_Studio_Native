@@ -22,7 +22,7 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
 | D5-CORE | C | Duration semantics (Option A grow-only/effective) | SOURCE-LEVEL COMPLETE, desktop pending (partial) |
 | D5-EXP | C | Export window clamps to natural end, not effective duration | SOURCE-LEVEL COMPLETE (`c5c67236a`), desktop pending |
 | D3-ROUTE | A | Sequence/Project Settings menu routing split-brain | SOURCE-LEVEL COMPLETE (`bb2a2aed7`), desktop pending |
-| NAV-01 | B | Save a Copy repoints the current project path | ROOT CAUSE CONFIRMED |
+| NAV-01 | B | Save a Copy repoints the current project path | SOURCE-LEVEL COMPLETE (`2b7451757`), desktop pending |
 | NAV-02 | A | Previous/Next Marker shortcut labels do not match bindings | ROOT CAUSE CONFIRMED |
 | NAV-03 | A | File Properties entry (adopted notice) | INVESTIGATED — works as designed |
 | NAV-04 | A | Edit>Preferences two different dialogs (base submenu vs adopted item) | SOURCE-LEVEL COMPLETE (`bb2a2aed7`, with D3-ROUTE), desktop pending |
@@ -215,6 +215,29 @@ DESKTOP QUALIFICATION PENDING · DESKTOP QUALIFIED · BLOCKED.
   `project_io_capability_tests.rs` harness applies.
 - Risk: medium-low (persistence path; covered by capability tests +
   native-save-ordering TS contract). Category B by coordination, small diff.
+- Implemented in `2b7451757` (8 files, +209/−13) per reviewer safeguard B
+  (complete path verified): new `ProjectIoOperation::SaveCopy` ("saveCopy")
+  capability + `octavius_project_save_copy` command; shared writer gained
+  `retain_as_current` — copy saves write the file but do not touch
+  `current_project_path`, the recovery-dirty marker, or the cached VCS
+  engine. Destination validation is the existing save-target validation
+  (canonical parent, safe name); overwrite replaces the destination file
+  via the existing atomic writer, with the native dialog's own overwrite
+  confirmation. Copy identity: project `id` is intentionally preserved
+  (assets resolve by id — minting a new id without copying assets would
+  trip the cross-project drift guard on reopen); independence is the
+  working path/save-target, proven by the critical-scenario Rust test
+  (Save As A → edit → Save a Copy B → edit → ordinary Save: A updated,
+  B untouched snapshot, current path still A, recovery marker preserved).
+  Wrong-operation (both directions) and bogus tokens fail closed with no
+  write. TS: `saveCopy` picker kind + `saveCopyProject` client method;
+  Save/Save As paths unchanged. Tests: Rust capability module 11/11
+  (3 new NAV-01), TS persistence/menu suites 39/39 (2 new), typecheck
+  clean. One compile OOM + one link crash under memory pressure retried
+  successfully with `CARGO_BUILD_JOBS=1` (environment, not product).
+  Status: SOURCE-LEVEL COMPLETE / DESKTOP QUALIFICATION PENDING
+  (critical scenario must be re-run on desktop: open A, copy to B, edit,
+  Save, reopen both).
 
 ### NAV-02 — Previous/Next Marker shortcut labels mismatch bindings
 
