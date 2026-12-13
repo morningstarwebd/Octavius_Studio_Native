@@ -100,7 +100,7 @@ const VIDEO_PIXEL_KINDS: &[&str] = &[
     "tint",
     "color-balance",
     "extract",
-    "lumetri-color",
+    "ocx-color-grade",
     "asc-cdl",
     "brightness-contrast",
     "levels",
@@ -197,28 +197,29 @@ const VIDEO_PIXEL_KINDS: &[&str] = &[
     "turbulent-displace",
     "wave-warp",
     "corner-pin",
-    "fi-camera-shake-fx",
-    "fi-alpha-fx",
-    "fi-blur-fx",
-    "fi-vignette-fx",
-    "fi-mosaic-fx",
-    "fi-rounded-crop-fx",
-    "fi-stroke-fx",
-    "fi-long-shadow-fx",
-    "fi-echo-glow-fx",
-    "fi-edge-glow-fx",
-    "fi-rgb-split-fx",
-    "fi-bokeh-blur-fx",
-    "fi-focus-blur-fx",
-    "fi-glint-fx",
-    "fi-light-leaks-fx",
-    "fi-volumetric-rays-fx",
-    "fi-wonder-glow-fx",
+    "ocx-fx-tempest-shake",
+    "ocx-fx-alpha-regal",
+    "ocx-fx-velvet-blur",
+    "ocx-fx-noir-vignette",
+    "ocx-fx-marble-mosaic",
+    "ocx-fx-arched-crop",
+    "ocx-fx-gilded-stroke",
+    "ocx-fx-regal-shadow",
+    "ocx-fx-echo-halo",
+    "ocx-fx-halo-edge",
+    "ocx-fx-prism-split",
+    "ocx-fx-bokeh-velvet",
+    "ocx-fx-velvet-focus",
+    "ocx-fx-diamond-glint",
+    "ocx-fx-aurora-leaks",
+    "ocx-fx-celestial-rays",
+    "ocx-fx-stardust-glow",
 ];
 
 /// Classify an effect kind. Unknown kinds return [`EffectDomain::Unknown`];
 /// callers must surface them at validation time.
 pub fn effect_domain(kind: &str) -> EffectDomain {
+    let kind = crate::effect_eval::bridges::canonical_effect_kind(kind);
     if AUDIO_DSP_KINDS.contains(&kind) {
         EffectDomain::AudioDsp
     } else if CLIP_TIME_KINDS.contains(&kind) {
