@@ -1,0 +1,169 @@
+{
+  "id": "KP-005",
+  "name": "Delhi",
+  "source": {
+    "website": "Kalakar",
+    "category": "Built-in",
+    "preset_identifier": "builtin-delhi",
+    "observed_at": "https://app.kalakar.io/editor/?id=81e5e4ef-cd66-4043-9013-745dd67b991a"
+  },
+  "metadata": {
+    "availability": "Premium",
+    "tags": [
+      "editorial",
+      "mixed-font",
+      "serif-italic",
+      "glow"
+    ],
+    "description": "Clean InstrumentSans paired with 1.5x InstrumentSerifItalic glowing emphasized words fading in softly."
+  },
+  "typography": {
+    "font_family": "InstrumentSans",
+    "font_face": "Regular",
+    "font_weight": 400,
+    "font_size": 24,
+    "font_size_unit": "px (UI base; 3x = 72px in 1080x1920)",
+    "letter_spacing": 0,
+    "word_spacing": null,
+    "line_height": 1.0,
+    "text_alignment": "center",
+    "text_transform": "none",
+    "stroke": {
+      "enabled": false
+    },
+    "shadow": {
+      "enabled": false
+    },
+    "emphasis_font_family": "InstrumentSerifItalic",
+    "emphasis_font_face": "Regular",
+    "emphasis_font_size_multiplier": 1.5,
+    "emphasis_computed_font_size_px": 108,
+    "fallback_fonts": []
+  },
+  "colors": {
+    "primary": "#FFFFFF",
+    "secondary": null,
+    "active_word": "#FFFFFF",
+    "inactive_word": null,
+    "highlight": null,
+    "background": null,
+    "gradient": {},
+    "emphasis_glow": "#FFFFFF",
+    "opacity": 1.0
+  },
+  "layout": {
+    "position": {
+      "x_percent": 50.0,
+      "y_percent": 70.0
+    },
+    "anchor": "center",
+    "width": null,
+    "height": null,
+    "padding": {},
+    "alignment": "center",
+    "aspect_ratio_behaviour": {
+      "tested_9_16": "Remotion 1080x1920 player"
+    },
+    "safe_area": {}
+  },
+  "layers": [],
+  "animations": {
+    "entrance": {
+      "type": "Template's own: Fade in",
+      "scope": "all_captions",
+      "observed_dom": "opacity: 0.733333 on emphasized word; scale(0.71684) on page"
+    },
+    "exit": {
+      "type": "None"
+    },
+    "hold": {
+      "type": "None"
+    },
+    "word_transition": {
+      "type": "Same as other words"
+    },
+    "active_word": {},
+    "character_animation": {},
+    "sentence_animation": [],
+    "keyframes": []
+  },
+  "customization_controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Instrument Sans"
+    },
+    {
+      "name": "Font Size",
+      "type": "slider+number",
+      "value": 24,
+      "unit": "px"
+    },
+    {
+      "name": "Position X",
+      "type": "number",
+      "value": 50.0,
+      "unit": "%"
+    },
+    {
+      "name": "Position Y",
+      "type": "number",
+      "value": 70.0,
+      "unit": "%"
+    },
+    {
+      "name": "Color",
+      "type": "solid",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 1.5,
+      "glow": "#FFFFFF",
+      "font": "InstrumentSerifItalic"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#FFFFFF",
+      "size": 1.8,
+      "glow": "#FFFFFF",
+      "font": "InstrumentSerifItalic"
+    }
+  ],
+  "rendering": {
+    "renderer": "HTML/CSS DOM (Remotion 1080x1920)",
+    "mechanism": "Multi-layer white text-shadow glow on emphasized InstrumentSerifItalic span",
+    "observations": [
+      "text-shadow: rgba(255,255,255,0.8) 0px 0px 10px, rgba(255,255,255,0.6) 0px 0px 20px, rgba(255,255,255,0.4) 0px 0px 30px;"
+    ]
+  },
+  "assets": [],
+  "evidence": {
+    "screenshots": [
+      "screenshots/full-editor.png"
+    ],
+    "recordings": [],
+    "devtools_observations": [
+      "text-shadow: rgba(255,255,255,0.8) 0px 0px 10px, rgba(255,255,255,0.6) 0px 0px 20px, rgba(255,255,255,0.4) 0px 0px 30px;"
+    ]
+  },
+  "confidence": {
+    "observed_properties": [
+      "typography",
+      "colors",
+      "layout",
+      "animations",
+      "customization_controls",
+      "rendering",
+      "screenshots"
+    ],
+    "inferred_properties": [],
+    "unknown_properties": [
+      "exact_internal_remotion_easing_curves",
+      "animation_duration_ms"
+    ]
+  }
+}
