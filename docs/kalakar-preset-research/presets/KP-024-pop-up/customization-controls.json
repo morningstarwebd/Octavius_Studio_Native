@@ -1,0 +1,28 @@
+{
+  "preset_id": "KP-024",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "Montserrat (Black, 24px)"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 90,
+      "x": 0,
+      "y": 0,
+      "blur": 8
+    },
+    {
+      "name": "Text Stroke",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#000000",
+      "opacity_percent": 100,
+      "width": 4
+    }
+  ]
+}
