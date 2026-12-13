@@ -1,0 +1,34 @@
+{
+  "preset_id": "KP-002",
+  "name": "Ali Abdaal",
+  "timeline": [
+    {
+      "event": "caption_enter",
+      "target": "caption_container",
+      "trigger": "sentence_start",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Template's own: Fade up · Colour fade-up",
+        "scope": "all_captions"
+      }
+    },
+    {
+      "event": "active_word_transition",
+      "target": "word",
+      "trigger": "word_activation",
+      "duration_ms": null,
+      "delay_ms": null,
+      "easing": "NOT EXPOSED (Remotion internal)",
+      "from": {},
+      "to": {},
+      "observed_behavior": {
+        "type": "Colour fade-up",
+        "observed_dom": "rgba(31,32,34,0.25) -> rgba(6,6,6,0.498) -> rgb(0,0,0)"
+      }
+    }
+  ]
+}
