@@ -1,0 +1,52 @@
+{
+  "preset_id": "KP-021",
+  "controls": [
+    {
+      "name": "Font Family",
+      "type": "combobox",
+      "value": "BaroPlain (Bold, 24px)"
+    },
+    {
+      "name": "Emphasize",
+      "type": "group",
+      "color": "#F8F636",
+      "size": 1.0,
+      "glow": "#F8F636"
+    },
+    {
+      "name": "Spotlight",
+      "type": "group",
+      "color": "#39F916",
+      "size": 1.0,
+      "glow": "#39F916"
+    },
+    {
+      "name": "Drop Shadow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#7F7B7B",
+      "opacity_percent": 100,
+      "x": 0,
+      "y": 0,
+      "blur": 25
+    },
+    {
+      "name": "Glow",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 30,
+      "spread": 60,
+      "intensity": 2
+    },
+    {
+      "name": "3D Depth",
+      "type": "switch+subcontrols",
+      "enabled": true,
+      "color": "#FFFFFF",
+      "opacity_percent": 100,
+      "depth_percent": 75,
+      "angle_deg": 45
+    }
+  ]
+}
