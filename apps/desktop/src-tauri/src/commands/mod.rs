@@ -2,6 +2,7 @@
 
 pub mod ai_cmd;
 pub mod audio;
+pub mod audio_lab;
 pub mod browser_cmd;
 pub mod cache;
 pub mod captions;
@@ -24,13 +25,17 @@ pub mod project;
 pub(crate) mod recovery_paths;
 pub mod scopes;
 pub mod snap;
+pub mod source_audio;
+pub mod source_monitor;
+pub(crate) mod source_monitor_dto;
+pub mod source_stream;
 pub mod system;
 pub mod track_forward;
-pub mod transit;
 pub mod vcs;
 
 pub(crate) use ai_cmd::*;
 pub(crate) use audio::*;
+pub(crate) use audio_lab::*;
 pub(crate) use browser_cmd::*;
 pub(crate) use cache::*;
 pub(crate) use captions::*;
@@ -47,7 +52,8 @@ pub(crate) use preview_stream::*;
 pub(crate) use project::*;
 pub(crate) use scopes::*;
 pub(crate) use snap::*;
+pub(crate) use source_monitor::*;
+pub(crate) use source_stream::*;
 pub(crate) use system::*;
 pub(crate) use track_forward::*;
-pub(crate) use transit::*;
 pub(crate) use vcs::*;

@@ -78,6 +78,12 @@ pub struct AppState {
     /// above: the legacy render-once sink stays untouched until adoption is
     /// separately approved.
     pub audio_session: Mutex<Option<octavius_playback::audio_session::AudioSession>>,
+    /// Source Monitor audition session (Phase 1b): independent
+    /// `AudioSession` over a synthetic one-clip snapshot of the opened
+    /// asset. Never armed simultaneously with `audio_session` above —
+    /// source play pauses the program session and vice versa (single
+    /// audible owner by policy; see commands/source_audio.rs).
+    pub source_audio_session: Mutex<Option<octavius_playback::audio_session::AudioSession>>,
     pub(crate) audio_session_epoch: AtomicU64,
     /// Monotonic token for every transport transition that can affect audio.
     /// Async audio commands stamp it at entry and refuse to apply a stale
@@ -309,6 +315,10 @@ pub struct AppState {
     /// attaches it; the ORPV/WebView path stays authoritative otherwise.
     pub(crate) preview_surface: Mutex<crate::preview_surface::PreviewSurfaceState>,
     pub(crate) frame_stream: crate::frame_stream::FrameStream,
+    /// Source Monitor stream + session: fully independent of the Program
+    /// frame stream above (own FrameStream, own attach surface, own clock).
+    pub(crate) source_frame_stream: std::sync::Arc<crate::frame_stream::FrameStream>,
+    pub(crate) source_monitor: Mutex<crate::source_monitor::SourceMonitorState>,
     /// XP-2/B6 hardware-decoder safety: the startup policy summary
     /// (`ner_decoder::resolve_decoder_safety`), for diagnostics.
     pub(crate) decoder_policy: Mutex<String>,
@@ -453,6 +463,7 @@ impl AppState {
             audio: Mutex::new(PreviewAudioSink::new()),
             transport_gate: Mutex::new(()),
             audio_session: Mutex::new(None),
+            source_audio_session: Mutex::new(None),
             audio_session_epoch: AtomicU64::new(0),
             audio_transition_seq: AtomicU64::new(0),
             audio_sources: Mutex::new(Vec::new()),
@@ -538,6 +549,8 @@ impl AppState {
             recovery_session: Mutex::new(None),
             preview_surface: Mutex::new(crate::preview_surface::PreviewSurfaceState::default()),
             frame_stream: crate::frame_stream::FrameStream::new(),
+            source_frame_stream: std::sync::Arc::new(crate::frame_stream::FrameStream::new()),
+            source_monitor: Mutex::new(crate::source_monitor::SourceMonitorState::new()),
             decoder_policy: Mutex::new("unresolved".to_string()),
             hw_decode_armed: Mutex::new(false),
             decoder_marker_path: Mutex::new(None),
