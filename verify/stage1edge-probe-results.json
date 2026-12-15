@@ -1,0 +1,142 @@
+{
+  "started": "2026-12-15T18:43:41.967Z",
+  "clipCandidates": [
+    {
+      "depth": 0,
+      "tag": "DIV",
+      "cls": "px-1.5 py-0.5 text-[9px] truncate font-medium leading-tight overflow-h",
+      "x": -3442,
+      "y": 634,
+      "w": 30753,
+      "h": 15,
+      "cursor": "grab",
+      "attrs": [
+        "title=clip663seg",
+        "class=px-1.5 py-0.5 text-[9px] truncate font-m"
+      ]
+    },
+    {
+      "depth": 1,
+      "tag": "DIV",
+      "cls": "clip absolute text-white select-none bg-[#8B6FE8]/25 border-[#8B78D6]/",
+      "x": -3443,
+      "y": 633,
+      "w": 30755,
+      "h": 35,
+      "cursor": "grab",
+      "attrs": [
+        "class=clip absolute text-white select-none bg-",
+        "style=left: 0px; width: 30754.7px; height: 35p"
+      ]
+    },
+    {
+      "depth": 2,
+      "tag": "DIV",
+      "cls": "relative",
+      "x": -3443,
+      "y": 633,
+      "w": 30755,
+      "h": 200,
+      "cursor": "default",
+      "attrs": [
+        "data-timeline-content=true",
+        "class=relative",
+        "style=width: 30754.7px; min-width: 100%; min-h"
+      ]
+    },
+    {
+      "depth": 3,
+      "tag": "DIV",
+      "cls": "flex-1 relative bg-[#0B0B0E] min-h-full h-full ",
+      "x": -3443,
+      "y": 633,
+      "w": 714,
+      "h": 182,
+      "cursor": "default",
+      "attrs": [
+        "class=flex-1 relative bg-[#0B0B0E] min-h-full ",
+        "data-timeline-seek-surface=true"
+      ]
+    },
+    {
+      "depth": 4,
+      "tag": "DIV",
+      "cls": "flex-1 min-w-0 overflow-auto relative",
+      "x": 501,
+      "y": 652,
+      "w": 725,
+      "h": 192,
+      "cursor": "default",
+      "attrs": [
+        "class=flex-1 min-w-0 overflow-auto relative",
+        "data-timeline=true"
+      ]
+    },
+    {
+      "depth": 5,
+      "tag": "DIV",
+      "cls": "flex-1 min-w-0 flex flex-col relative",
+      "x": 501,
+      "y": 621,
+      "w": 725,
+      "h": 223,
+      "cursor": "default",
+      "attrs": [
+        "class=flex-1 min-w-0 flex flex-col relative"
+      ]
+    },
+    {
+      "depth": 6,
+      "tag": "DIV",
+      "cls": "flex flex-1 min-h-0 overflow-hidden",
+      "x": 361,
+      "y": 621,
+      "w": 865,
+      "h": 223,
+      "cursor": "default",
+      "attrs": [
+        "class=flex flex-1 min-h-0 overflow-hidden"
+      ]
+    },
+    {
+      "depth": 7,
+      "tag": "DIV",
+      "cls": "flex flex-col h-full w-full bg-[#101114]",
+      "x": 361,
+      "y": 576,
+      "w": 865,
+      "h": 268,
+      "cursor": "default",
+      "attrs": [
+        "class=flex flex-col h-full w-full bg-[#101114]",
+        "style=min-width: 0px; max-width: 100%; cursor:"
+      ]
+    },
+    {
+      "depth": 8,
+      "tag": "DIV",
+      "cls": "flex-1 min-h-0 relative overflow-hidden",
+      "x": 361,
+      "y": 576,
+      "w": 865,
+      "h": 268,
+      "cursor": "default",
+      "attrs": [
+        "class=flex-1 min-h-0 relative overflow-hidden"
+      ]
+    },
+    {
+      "depth": 9,
+      "tag": "DIV",
+      "cls": "flex-1 min-h-0 flex overflow-hidden",
+      "x": 361,
+      "y": 576,
+      "w": 865,
+      "h": 268,
+      "cursor": "default",
+      "attrs": [
+        "class=flex-1 min-h-0 flex overflow-hidden"
+      ]
+    }
+  ]
+}
