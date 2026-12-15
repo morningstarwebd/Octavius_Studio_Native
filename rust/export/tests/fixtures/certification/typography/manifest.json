@@ -1,20 +1,20 @@
 {
   "artifacts": {
     "canonical-eval.json": {
-      "bytes": 4236,
-      "sha256": "c9f54c25ad160c7dae24e50d671bdcfca6dfae8b8f63485e55bea57d1ef6c228"
+      "bytes": 2660,
+      "sha256": "d541d6a7f3b4f3aa197e8ef68bd5c667da9f9d905bbc319b3c49d7e4bd4d9171"
     },
     "capability-report.json": {
       "bytes": 5655,
       "sha256": "fb53d4542b7633208bc8225e3760eb405b62ba5f3f09563bc48c16a7629f8081"
     },
     "final.mp4": {
-      "bytes": 27247,
-      "sha256": "edd78a97fbe0f2c15adf6ce856584eb5415100d3c53ea1710d500aa549c3d35e"
+      "bytes": 24570,
+      "sha256": "fb9fa8445c0b6a5b5b9fecb49595bf546bff6be1b02b852ab6856236c8ce9f4a"
     },
     "forensic-trace.json": {
       "bytes": 2047,
-      "sha256": "0f83a7c61f296aa94fe92fcf28b98a6d1ef4bc90fafa222cf0cbabe7a0393f2a"
+      "sha256": "9742bb45e008d7a4719ed7ba0e41c7c793fe3636dfae81476acd6a717dc42437"
     },
     "gallery-golden.json": {
       "bytes": 2579516,
@@ -25,16 +25,16 @@
       "sha256": "00344d4e6ee0c130083492b5e32a492774d264c6863a74e63ee131a8e5663e9c"
     },
     "native/frame-008.png": {
-      "bytes": 12764,
-      "sha256": "7111393bb2aaa3014f8852b4b39d2dffa54fa92bcfa2dcefb01e086381bff56f"
+      "bytes": 13863,
+      "sha256": "e61521abe51b5e59657df66a9fde27803a75d1126061eef9aadea7f4921eab16"
     },
     "native/frame-019.png": {
-      "bytes": 15721,
-      "sha256": "9a1425cd8dea40615b5239460a16709d4512cc45aed40c47719dfb6d481a942a"
+      "bytes": 16977,
+      "sha256": "90bed69537acf31dd6ce4ea53fb462f8125f4816767e816d87b2bbb05e24b532"
     },
     "project.snapshot.json": {
-      "bytes": 5818,
-      "sha256": "1e607781bbe802d6f566bf97216d55f2f5d0ee395562d1c9c9adcbc33b3d77dd"
+      "bytes": 5905,
+      "sha256": "0f01c8ee627049d5e3cd4767c97714eb9c7175db05032d7693d31040a01b6e95"
     }
   },
   "note": "sha256 of every certification artifact; regenerate with CERTIFICATION_WRITE=1",

@@ -218,6 +218,7 @@
   "height": 360,
   "id": "typography-certification",
   "keyframes_by_clip": {},
+  "master_volume": 1.0,
   "name": "Typography Certification",
   "scene_revision": 1,
   "start_frame": 0,
@@ -234,6 +235,7 @@
       "muted": false,
       "name": "Title",
       "order": 0,
+      "solo": false,
       "type": "video"
     },
     {
@@ -247,6 +249,7 @@
       "muted": false,
       "name": "Caption",
       "order": 1,
+      "solo": false,
       "type": "video"
     },
     {
@@ -260,6 +263,7 @@
       "muted": false,
       "name": "Typewriter",
       "order": 2,
+      "solo": false,
       "type": "video"
     }
   ],
