@@ -149,6 +149,9 @@ fn shared_source_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph 
                 progress,
                 kind: "ocx-additive-dissolve".into(),
                 params: HashMap::new(),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -331,6 +334,9 @@ fn media_dissolve_graph(src_a: &str, src_b: &str, progress: f64, w: u32, h: u32)
                 progress,
                 kind: "ocx-additive-dissolve".into(),
                 params: HashMap::new(),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),

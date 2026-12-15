@@ -8,7 +8,6 @@ description = "MP4 container muxer"
 [dependencies]
 ner-protocol.workspace = true
 ner-encoder.workspace = true
-ner-h264-backend = { path = "../h264-backend" }
 ner-decoder = { path = "../decoder" }
 anyhow.workspace = true
 serde.workspace = true
