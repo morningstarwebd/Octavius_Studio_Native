@@ -1,0 +1,331 @@
+{
+ "variants": {
+  "asc": {
+   "info": {
+    "word": {
+     "tag": "SPAN",
+     "text": "III",
+     "stroke": "0px rgba(0, 0, 0, 0)",
+     "color": "rgb(255, 0, 0)",
+     "pe": "auto",
+     "ariaHidden": null,
+     "gridArea": "auto",
+     "x": 1426,
+     "y": 232,
+     "w": 30,
+     "h": 101,
+     "borderTopColor": "rgba(0, 0, 0, 0)"
+    },
+    "children": [
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "6px rgb(255, 255, 0)",
+      "color": "rgba(0, 0, 0, 0)",
+      "pe": "none",
+      "ariaHidden": "true",
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     },
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "3px rgb(0, 0, 255)",
+      "color": "rgba(0, 0, 0, 0)",
+      "pe": "none",
+      "ariaHidden": "true",
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     },
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "0px rgba(0, 0, 0, 0)",
+      "color": "rgb(255, 0, 0)",
+      "pe": "auto",
+      "ariaHidden": null,
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     }
+    ],
+    "nodeCount": 1054
+   },
+   "selectionBorder": "rgb(78, 161, 255)",
+   "elapsedMs": 15584
+  },
+  "desc": {
+   "info": {
+    "word": {
+     "tag": "SPAN",
+     "text": "III",
+     "stroke": "0px rgba(0, 0, 0, 0)",
+     "color": "rgb(255, 0, 0)",
+     "pe": "auto",
+     "ariaHidden": null,
+     "gridArea": "auto",
+     "x": 1426,
+     "y": 232,
+     "w": 30,
+     "h": 101,
+     "borderTopColor": "rgba(0, 0, 0, 0)"
+    },
+    "children": [
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "6px rgb(255, 255, 0)",
+      "color": "rgba(0, 0, 0, 0)",
+      "pe": "none",
+      "ariaHidden": "true",
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     },
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "3px rgb(0, 0, 255)",
+      "color": "rgba(0, 0, 0, 0)",
+      "pe": "none",
+      "ariaHidden": "true",
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     },
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "0px rgba(0, 0, 0, 0)",
+      "color": "rgb(255, 0, 0)",
+      "pe": "auto",
+      "ariaHidden": null,
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     }
+    ],
+    "nodeCount": 1054
+   },
+   "selectionBorder": "rgb(78, 161, 255)",
+   "elapsedMs": 15542
+  },
+  "equal": {
+   "info": {
+    "word": {
+     "tag": "SPAN",
+     "text": "III",
+     "stroke": "0px rgba(0, 0, 0, 0)",
+     "color": "rgb(255, 0, 0)",
+     "pe": "auto",
+     "ariaHidden": null,
+     "gridArea": "auto",
+     "x": 1426,
+     "y": 232,
+     "w": 30,
+     "h": 101,
+     "borderTopColor": "rgba(0, 0, 0, 0)"
+    },
+    "children": [
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "4px rgb(0, 0, 255)",
+      "color": "rgba(0, 0, 0, 0)",
+      "pe": "none",
+      "ariaHidden": "true",
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     },
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "4px rgb(255, 255, 0)",
+      "color": "rgba(0, 0, 0, 0)",
+      "pe": "none",
+      "ariaHidden": "true",
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     },
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "0px rgba(0, 0, 0, 0)",
+      "color": "rgb(255, 0, 0)",
+      "pe": "auto",
+      "ariaHidden": null,
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     }
+    ],
+    "nodeCount": 1054
+   },
+   "selectionBorder": "rgb(78, 161, 255)",
+   "elapsedMs": 15565
+  },
+  "single": {
+   "info": {
+    "word": {
+     "tag": "SPAN",
+     "text": "I",
+     "stroke": "6px rgb(0, 0, 255)",
+     "color": "rgb(255, 0, 0)",
+     "pe": "auto",
+     "ariaHidden": null,
+     "gridArea": "auto",
+     "x": 1426,
+     "y": 232,
+     "w": 30,
+     "h": 101,
+     "borderTopColor": "rgba(0, 0, 0, 0)"
+    },
+    "children": [],
+    "nodeCount": 1050
+   },
+   "selectionBorder": "rgb(78, 161, 255)",
+   "elapsedMs": 15570
+  },
+  "disabled1st": {
+   "info": {
+    "word": {
+     "tag": "SPAN",
+     "text": "I",
+     "stroke": "6px rgb(255, 255, 0)",
+     "color": "rgb(255, 0, 0)",
+     "pe": "auto",
+     "ariaHidden": null,
+     "gridArea": "auto",
+     "x": 1426,
+     "y": 232,
+     "w": 30,
+     "h": 101,
+     "borderTopColor": "rgba(0, 0, 0, 0)"
+    },
+    "children": [],
+    "nodeCount": 1051
+   },
+   "selectionBorder": "rgb(78, 161, 255)",
+   "elapsedMs": 15541
+  },
+  "border-only": {
+   "info": {
+    "word": {
+     "tag": "SPAN",
+     "text": "I",
+     "stroke": "5px rgb(0, 255, 0)",
+     "color": "rgb(255, 0, 0)",
+     "pe": "auto",
+     "ariaHidden": null,
+     "gridArea": "auto",
+     "x": 1426,
+     "y": 232,
+     "w": 30,
+     "h": 101,
+     "borderTopColor": "rgba(0, 0, 0, 0)"
+    },
+    "children": [],
+    "nodeCount": 1050
+   },
+   "selectionBorder": "rgb(78, 161, 255)",
+   "elapsedMs": 15613
+  },
+  "both-present": {
+   "info": {
+    "word": {
+     "tag": "SPAN",
+     "text": "III",
+     "stroke": "0px rgba(0, 0, 0, 0)",
+     "color": "rgb(255, 0, 0)",
+     "pe": "auto",
+     "ariaHidden": null,
+     "gridArea": "auto",
+     "x": 1426,
+     "y": 232,
+     "w": 30,
+     "h": 101,
+     "borderTopColor": "rgba(0, 0, 0, 0)"
+    },
+    "children": [
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "5px rgb(255, 0, 255)",
+      "color": "rgba(0, 0, 0, 0)",
+      "pe": "none",
+      "ariaHidden": "true",
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     },
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "3px rgb(0, 0, 255)",
+      "color": "rgba(0, 0, 0, 0)",
+      "pe": "none",
+      "ariaHidden": "true",
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     },
+     {
+      "tag": "SPAN",
+      "text": "I",
+      "stroke": "0px rgba(0, 0, 0, 0)",
+      "color": "rgb(255, 0, 0)",
+      "pe": "auto",
+      "ariaHidden": null,
+      "gridArea": "1 / 1",
+      "x": 1427,
+      "y": 233,
+      "w": 28,
+      "h": 99,
+      "borderTopColor": "rgb(52, 52, 62)"
+     }
+    ],
+    "nodeCount": 1053
+   },
+   "selectionBorder": "rgb(78, 161, 255)",
+   "elapsedMs": 15529
+  }
+ },
+ "finishedAt": "2026-12-14T13:29:32.515Z"
+}
