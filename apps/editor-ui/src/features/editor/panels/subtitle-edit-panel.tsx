@@ -507,6 +507,11 @@ export default function SubtitleEditPanel({
 								<span className="truncate">
 									Caption Preview
 								</span>
+								{selection.wordIndices.length > 1 && (
+									<span className="text-[8px] text-amber-200/80 truncate">
+										Showing word {selection.wordIndices[0] + 1} of {selection.wordIndices.length} selected — edits apply to all selected words.
+									</span>
+								)}
 							</div>
 							<CaptionPreview
 								clipId={firstClipId}
@@ -549,6 +554,7 @@ export default function SubtitleEditPanel({
 				<BackgroundSection
 					details={resolvedDetails}
 					onPropertyChange={updateProp}
+					wordMode={hasWordSelection}
 				/>
 
 				{/*  SPACING  */}

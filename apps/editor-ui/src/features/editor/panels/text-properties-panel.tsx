@@ -149,6 +149,11 @@ const TextPropertiesPanel: React.FC = () => {
 					{activeClip.type?.toUpperCase()}
 				</span>
 			</div>
+			{selectedClipIds.length > 1 && (
+				<div className="px-1.5 py-1 border-b border-border/35 text-[8px] text-amber-200/80 shrink-0">
+					Showing first of {selectedClipIds.length} selected — edits apply to all {selectedClipIds.length}. Displayed values are from the first selected clip.
+				</div>
+			)}
 
 			{/* Scrollable Content */}
 			<div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">
@@ -159,8 +164,7 @@ const TextPropertiesPanel: React.FC = () => {
 				/>
 
 				<PresetsSection
-					clipId={clipId}
-					clip={activeClip}
+					clipIds={selectedClipIds}
 					details={details}
 					onPropertyChange={dispatchEdit}
 				/>
@@ -192,7 +196,7 @@ const TextPropertiesPanel: React.FC = () => {
 					onPropertyChange={dispatchEdit}
 				/>
 
-				<AnimationsSection clipId={clipId} clip={activeClip} />
+				<AnimationsSection clipId={clipId} clipIds={selectedClipIds} clip={activeClip} />
 			</div>
 		</div>
 	);
