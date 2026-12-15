@@ -3,25 +3,7 @@
     "clips": [
       {
         "clipId": "clip-title",
-        "dynamic": {
-          "container_opacity": 0.0,
-          "container_reveal_x": null,
-          "container_rotation_deg": 0.0,
-          "container_scale": 1.0,
-          "container_translate_x": 0.0,
-          "container_translate_y": 0.0,
-          "words": [
-            {
-              "opacity": 1.0,
-              "reveal_x": null,
-              "rotation_deg": 0.0,
-              "scale": 1.0,
-              "translate_x": 0.0,
-              "translate_y": 0.0,
-              "visible": true
-            }
-          ]
-        },
+        "dynamic": null,
         "wordCount": 1
       },
       {
@@ -60,25 +42,7 @@
     "clips": [
       {
         "clipId": "clip-title",
-        "dynamic": {
-          "container_opacity": 1.0,
-          "container_reveal_x": null,
-          "container_rotation_deg": 0.0,
-          "container_scale": 1.0,
-          "container_translate_x": 0.0,
-          "container_translate_y": 0.0,
-          "words": [
-            {
-              "opacity": 1.0,
-              "reveal_x": null,
-              "rotation_deg": 0.0,
-              "scale": 1.0,
-              "translate_x": 0.0,
-              "translate_y": 0.0,
-              "visible": true
-            }
-          ]
-        },
+        "dynamic": null,
         "wordCount": 1
       },
       {
@@ -117,25 +81,7 @@
     "clips": [
       {
         "clipId": "clip-title",
-        "dynamic": {
-          "container_opacity": 0.48762199940581874,
-          "container_reveal_x": null,
-          "container_rotation_deg": 0.0,
-          "container_scale": 1.0,
-          "container_translate_x": 0.0,
-          "container_translate_y": 0.0,
-          "words": [
-            {
-              "opacity": 1.0,
-              "reveal_x": null,
-              "rotation_deg": 0.0,
-              "scale": 1.0,
-              "translate_x": 0.0,
-              "translate_y": 0.0,
-              "visible": true
-            }
-          ]
-        },
+        "dynamic": null,
         "wordCount": 1
       },
       {
