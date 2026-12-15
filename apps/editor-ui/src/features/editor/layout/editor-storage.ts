@@ -4,6 +4,7 @@ import { isLumetriColorParams, createLumetriColorParams } from "../engine/lumetr
 import { nativeFileUrl } from "../bridge/native-asset-url";
 import { normalizeAdjustmentEffects } from "../engine/adjustment-effects";
 import { normalizePersistedFonts } from "../utils/fonts";
+import { migrateLegacyClipDetails } from "./legacy-effects-migration";
 
 // AUTHORITY (B7.1, decided): this autosave is the session's ONLY cross-launch
 // persistence - the native store does not survive a restart. It is the boot /
@@ -248,6 +249,25 @@ export function loadProjectFromStorage(): Project {
 
 			for (const [clipId, clip] of Object.entries(validClips)) {
 				if (clip) validClips[clipId] = normalizeAdjustmentEffects(clip as Clip);
+			}
+
+			// TXT-028: load-time merge migration for legacy saved effects
+			// (shorthand/legacy carriers -> canonical layered form, D1-D4
+			// rulings). Pure per-clip transform; unchanged clips returned
+			// by reference; migrated clips carry __effectsMigratedV1.
+			for (const clip of Object.values(validClips) as Clip[]) {
+				if (!clip) continue;
+				const c = clip as unknown as {
+					type?: string;
+					metadata?: { generatedCaptionFor?: unknown };
+					details?: Record<string, unknown>;
+				};
+				if (c.details && typeof c.details === "object") {
+					c.details = migrateLegacyClipDetails(c.details, {
+						clipType: typeof c.type === "string" ? c.type : undefined,
+						generatedCaption: !!c.metadata?.generatedCaptionFor,
+					});
+				}
 			}
 
 			for (const [clipId, clip] of Object.entries(validClips)) {

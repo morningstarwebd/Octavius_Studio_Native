@@ -10,22 +10,33 @@ import MediaToolbar from "../media-toolbar";
 import EditingToolbar from "../editing-toolbar";
 import Timeline from "../timeline";
 import { KeyframeEditorStrip } from "../panels/keyframe-editor-strip";
-import { SidePanel, VerticalTimelineMeter } from "./sidebar-panels";
+import ProjectPanel from "../panels/project-panel";
+import { SourceMonitor } from "../panels/source-monitor/SourceMonitor";
+import { SidePanel } from "./sidebar-panels";
+import { useMinSizePx } from "./genie-panel";
 
-export const CenterArea = ({
+/**
+ * Main workspace area (everything left of the right inspector):
+ *   top row    — Source Monitor | Preview (Program Monitor) | Audio Meters | Transition/Keyframes/Curve
+ *   bottom row — Project Media | Timeline
+ * The Source Monitor sits top-left above Project Media (dual-monitor
+ * layout); Transition keeps its slot at the preview's right.
+ *
+ * Default dimensions (user reference screenshot, all panels visible):
+ *   outer (editor.tsx): main 80% | Effect Controls 20%
+ *   vertical:           top row 60% | bottom row 40%
+ *   top row:            Source 31% | Program 47% | Transitions 22%  (= 100%)
+ *   bottom row:         Project Media 29% | Timeline 71%           (= 100%)
+ * Panels stay resizable/draggable; these are the load-time defaults.
+ */
+export const MainWorkspace = ({
 	sceneRef,
 }: {
 	sceneRef: RefObject<SceneRef | null>;
 }) => {
 	const { panelVisibility } = usePanelVisibility();
-	const [waveformMeterVisible, setWaveformMeterVisible] = useState(false);
 	const [keyframeEditorOpen, setKeyframeEditorOpen] = useState(false);
-
-	useEffect(() => {
-		const h = (e: CustomEvent) => setWaveformMeterVisible(!!e.detail);
-		window.addEventListener("timeline-waveform-toggle", h as EventListener);
-		return () => window.removeEventListener("timeline-waveform-toggle", h as EventListener);
-	}, []);
+	const projectMinSize = useMinSizePx(300);
 
 	useEffect(() => {
 		const h = (e: CustomEvent) => setKeyframeEditorOpen(!!e.detail);
@@ -33,7 +44,15 @@ export const CenterArea = ({
 		return () => window.removeEventListener("timeline-keyframe-editor-toggle", h as EventListener);
 	}, []);
 
-	const showTopRow = panelVisibility.preview || panelVisibility.keyframePanel;
+	const showTopRow = panelVisibility.preview || panelVisibility.sourceMonitor || panelVisibility.keyframePanel;
+	// Reference top row (all visible): Source 31 + Program 47 + Transitions 22.
+	const SOURCE_MONITOR_SIZE = 31;
+	const TRANSITION_PANEL_SIZE = 22;
+	const previewBaseSize = panelVisibility.keyframePanel ? 100 - TRANSITION_PANEL_SIZE : 100;
+	const previewDefaultSize = panelVisibility.sourceMonitor
+		? Math.max(24, previewBaseSize - SOURCE_MONITOR_SIZE)
+		: previewBaseSize;
+	const showBottomRow = panelVisibility.projectPanel || panelVisibility.timeline;
 
 	return (
 		<div className="flex flex-col bg-background h-full min-w-0 overflow-hidden">
@@ -43,17 +62,35 @@ export const CenterArea = ({
 				onLayout={() => window.dispatchEvent(new Event("editor-panel-layout"))}
 			>
 				{showTopRow && (
-					<ResizablePanel id="center-top" order={1} defaultSize={60} minSize={10} className="min-h-0 min-w-0">
+					<ResizablePanel id="main-top" order={1} defaultSize={showBottomRow ? 60 : 100} minSize={10} className="min-h-0 min-w-0">
 						<ResizablePanelGroup
 							direction="horizontal"
 							className="h-full min-h-0 min-w-0"
 							onLayout={() => window.dispatchEvent(new Event("editor-panel-layout"))}
 						>
+							{panelVisibility.sourceMonitor && (
+								<ResizablePanel
+									id="sourceMonitor"
+									order={1}
+									defaultSize={SOURCE_MONITOR_SIZE}
+									minSize={18}
+									className="min-h-0 min-w-0"
+								>
+									<GeniePanel panel="sourceMonitor" className="h-full min-h-0">
+										<ResizablePanelWrapper id="source" rounded>
+											<div className="flex-1 relative overflow-hidden w-full h-full min-h-0 studio-panel">
+												<SourceMonitor />
+											</div>
+										</ResizablePanelWrapper>
+									</GeniePanel>
+								</ResizablePanel>
+							)}
+							{panelVisibility.sourceMonitor && panelVisibility.preview && <ResizableHandle className="w-2" />}
 							{panelVisibility.preview && (
 								<ResizablePanel
 									id="preview"
-									order={1}
-									defaultSize={panelVisibility.keyframePanel ? 70 : 100}
+									order={2}
+									defaultSize={previewDefaultSize}
 									minSize={20}
 									className="min-h-0 min-w-0"
 								>
@@ -70,12 +107,16 @@ export const CenterArea = ({
 									</GeniePanel>
 								</ResizablePanel>
 							)}
-							{panelVisibility.preview && panelVisibility.keyframePanel && <ResizableHandle className="w-2" />}
+							{panelVisibility.preview && panelVisibility.keyframePanel && (
+								<ResizableHandle className="w-2" />
+							)}
 							{panelVisibility.keyframePanel && (
 								<ResizablePanel
 									id="keyframePanel"
-									order={2}
-									defaultSize={panelVisibility.preview ? 30 : 100}
+									order={4}
+									defaultSize={
+										panelVisibility.preview ? TRANSITION_PANEL_SIZE : 100
+									}
 									minSize={10}
 									className="min-h-0 min-w-0"
 								>
@@ -89,34 +130,69 @@ export const CenterArea = ({
 						</ResizablePanelGroup>
 					</ResizablePanel>
 				)}
-				{showTopRow && panelVisibility.timeline && <ResizableHandle className="h-2" />}
-				{panelVisibility.timeline && (
+				{showTopRow && showBottomRow && <ResizableHandle className="h-2" />}
+				{showBottomRow && (
 					<ResizablePanel
-						id="timeline"
+						id="main-bottom"
 						order={2}
 						defaultSize={showTopRow ? 40 : 100}
 						minSize={10}
 						className="min-h-0 min-w-0"
 					>
-						<GeniePanel panel="timeline" className="h-full min-h-0">
-							<ResizablePanelWrapper id="timeline" rounded>
-								<div className="w-full h-full flex flex-col overflow-hidden min-h-0 studio-panel-muted">
-									<MediaToolbar />
-									<div className="flex-1 min-h-0 flex overflow-hidden">
-										<EditingToolbar className="flex-none" />
-										{waveformMeterVisible && <VerticalTimelineMeter />}
-										<div className="flex-1 min-h-0 border-r border-border/40 relative overflow-hidden">
-											<Timeline />
-										</div>
-									</div>
-									{keyframeEditorOpen && (
-										<KeyframeEditorStrip
-											onClose={() => window.dispatchEvent(new CustomEvent("timeline-keyframe-editor-toggle", { detail: false }))}
-										/>
-									)}
-								</div>
-							</ResizablePanelWrapper>
-						</GeniePanel>
+						<ResizablePanelGroup
+							direction="horizontal"
+							className="h-full min-h-0 min-w-0"
+							onLayout={() => window.dispatchEvent(new Event("editor-panel-layout"))}
+						>
+							{panelVisibility.projectPanel && (
+								<ResizablePanel
+									id="projectPanel"
+									order={1}
+									defaultSize={panelVisibility.timeline ? 29 : 100}
+									minSize={panelVisibility.timeline ? projectMinSize : 0}
+									className="min-h-0 min-w-0"
+								>
+									<GeniePanel panel="projectPanel" className="h-full min-h-0">
+										<ResizablePanelWrapper id="project" rounded>
+											<ProjectPanel />
+										</ResizablePanelWrapper>
+									</GeniePanel>
+								</ResizablePanel>
+							)}
+							{panelVisibility.projectPanel && panelVisibility.timeline && <ResizableHandle className="w-2" />}
+							{panelVisibility.timeline && (
+								<ResizablePanel
+									id="timeline"
+									order={2}
+									defaultSize={panelVisibility.projectPanel ? 71 : 100}
+									minSize={20}
+									className="min-h-0 min-w-0"
+								>
+									<GeniePanel panel="timeline" className="h-full min-h-0">
+										<ResizablePanelWrapper id="timeline" rounded>
+											<div className="w-full h-full flex flex-col overflow-hidden min-h-0 studio-panel-muted">
+												<div className="flex items-stretch border-b border-[rgba(255,255,255,0.05)] bg-[#101114]">
+													<EditingToolbar orientation="horizontal" className="border-r border-[rgba(255,255,255,0.05)]" />
+													<div className="flex-1 min-w-0 min-h-0">
+														<MediaToolbar embedded />
+													</div>
+												</div>
+												<div className="flex-1 min-h-0 flex overflow-hidden">
+													<div className="flex-1 min-h-0 relative overflow-hidden">
+														<Timeline />
+													</div>
+												</div>
+												{keyframeEditorOpen && (
+													<KeyframeEditorStrip
+														onClose={() => window.dispatchEvent(new CustomEvent("timeline-keyframe-editor-toggle", { detail: false }))}
+													/>
+												)}
+											</div>
+										</ResizablePanelWrapper>
+									</GeniePanel>
+								</ResizablePanel>
+							)}
+						</ResizablePanelGroup>
 					</ResizablePanel>
 				)}
 			</ResizablePanelGroup>
