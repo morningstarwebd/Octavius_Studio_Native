@@ -84,6 +84,10 @@ fn merge_asset_fields(
         "media_asset.provenance", id,
         b_opt.and_then(|x| x.provenance.clone()), &o.provenance, &t.provenance, &mut sub_conflicts,
     );
+    m.source_review = merge_opt_source_review(
+        "media_asset.source_review", id,
+        b_opt.and_then(|x| x.source_review.clone()), &o.source_review, &t.source_review, &mut sub_conflicts,
+    );
     (m, sub_conflicts)
 }
 
@@ -106,6 +110,33 @@ fn merge_opt_provenance(
                     path, "media_asset", id, super::conflict::ConflictKind::ScalarDivergence,
                     super::conflict::ConflictSide::Both, 1,
                     format!("merged provenance failed to deserialize ({}); ours kept", e),
+                ));
+                ours.clone()
+            }
+        },
+        None => None,
+    }
+}
+
+fn merge_opt_source_review(
+    path: &str,
+    id: &str,
+    base: Option<octavius_core::model::SourceReview>,
+    ours: &Option<octavius_core::model::SourceReview>,
+    theirs: &Option<octavius_core::model::SourceReview>,
+    conflicts: &mut Vec<MergeConflict>,
+) -> Option<octavius_core::model::SourceReview> {
+    let b_v = base.and_then(|p| serde_json::to_value(p).ok());
+    let o_v = ours.as_ref().and_then(|p| serde_json::to_value(p).ok());
+    let t_v = theirs.as_ref().and_then(|p| serde_json::to_value(p).ok());
+    match merge_optional_json_bag(path, "media_asset", id, b_v, o_v, t_v, conflicts) {
+        Some(v) => match serde_json::from_value::<octavius_core::model::SourceReview>(v) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                conflicts.push(super::conflict::MergeConflict::new(
+                    path, "media_asset", id, super::conflict::ConflictKind::ScalarDivergence,
+                    super::conflict::ConflictSide::Both, 1,
+                    format!("merged source review failed to deserialize ({}); ours kept", e),
                 ));
                 ours.clone()
             }
