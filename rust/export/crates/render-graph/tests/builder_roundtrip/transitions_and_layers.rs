@@ -122,6 +122,74 @@ fn additive_dissolve_seed_is_outgoing_even_when_incoming_is_listed_first() {
 }
 
 #[test]
+fn transition_node_carries_both_sides_dest_rects() {
+    // G1 (PREV-001): a BETWEEN pair with different placements must carry
+    // BOTH dest rects on the Transition node (outgoing left half, incoming
+    // right half), and the composite layer must cover the whole canvas
+    // (the executor blends in canvas space) instead of forcing the blend
+    // into the outgoing rect.
+    let mut outgoing = dissolve_clip("out", "runtime://sha256:a", 1000, 0, 1.0, false);
+    outgoing.transform.x = 0.0;
+    outgoing.transform.y = 0.0;
+    outgoing.transform.width = 960.0;
+    outgoing.transform.height = 1080.0;
+    outgoing.media.as_mut().unwrap().width = 960.0;
+    outgoing.media.as_mut().unwrap().height = 1080.0;
+    outgoing.transition_kind = Some("wipe".to_string());
+    outgoing.transition_pair_clip_id = Some("in".to_string());
+    outgoing.transition_progress = 0.5;
+
+    let mut incoming = dissolve_clip("in", "runtime://sha256:b", 1000, 0, 0.5, false);
+    incoming.transform.x = 960.0;
+    incoming.transform.y = 0.0;
+    incoming.transform.width = 960.0;
+    incoming.transform.height = 1080.0;
+    incoming.media.as_mut().unwrap().width = 960.0;
+    incoming.media.as_mut().unwrap().height = 1080.0;
+    incoming.transition_kind = Some("wipe".to_string());
+    incoming.transition_pair_clip_id = Some("out".to_string());
+    incoming.transition_progress = 0.5;
+    incoming.transition_is_incoming = true;
+
+    let frame = dissolve_frame(vec![outgoing, incoming]);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
+    validate::validate(&graph).expect("graph must remain valid");
+
+    let node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Transition { .. }))
+        .expect("expected a Transition node");
+    let RenderNode::Transition {
+        dest_rect_a,
+        dest_rect_b,
+        ..
+    } = node
+    else {
+        unreachable!()
+    };
+    let a = dest_rect_a.expect("outgoing rect carried");
+    assert_eq!((a.x, a.y, a.width, a.height), (0.0, 0.0, 960.0, 1080.0));
+    let b = dest_rect_b.expect("incoming rect carried");
+    assert_eq!((b.x, b.y, b.width, b.height), (960.0, 0.0, 960.0, 1080.0));
+
+    let layers = composite_layers(&graph);
+    let layer = layers
+        .iter()
+        .find(|l| l.input.node_id == match node {
+            RenderNode::Transition { node_id, .. } => node_id.clone(),
+            _ => unreachable!(),
+        })
+        .expect("transition composite layer");
+    assert_eq!(
+        layer.dest_rect, None,
+        "differing side rects blend in canvas space: layer must cover the canvas"
+    );
+}
+
+#[test]
 fn unrelated_same_band_layers_keep_insertion_order() {
     // Two plain (rank 0) clips on one track collide on z_index. The ordering
     // tiebreaker must NOT disturb their prior stable ordering.

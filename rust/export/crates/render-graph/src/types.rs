@@ -168,6 +168,17 @@ pub enum RenderNode {
         progress: f64,
         kind: String,
         params: HashMap<String, f64>,
+        /// Destination rect of the OUTGOING side (input_a) on the canvas.
+        /// `None` = full canvas. G1 (PREV-001): carried so the executor can
+        /// place each side at its own geometry instead of conforming both
+        /// to the outgoing rect.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dest_rect_a: Option<LayerRect>,
+        /// Destination rect of the INCOMING side (input_b). `None` = full
+        /// canvas. Edge (IN/OUT) placements carry the clip rect on both
+        /// sides to preserve the legacy max-target blend path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dest_rect_b: Option<LayerRect>,
     },
 
     /// Layer compositing (ordered list with blend modes)
