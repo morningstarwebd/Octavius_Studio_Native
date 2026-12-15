@@ -47,7 +47,9 @@ import {
 import { resizeNativePreview } from "../player/native-preview-driver";
 import {
 	applyPreviewQualityCap,
+	getPlaybackResolution,
 	getPreviewQuality,
+	subscribePlaybackResolution,
 	subscribePreviewQuality,
 } from "../player/preview-quality";
 import type { DisplayMode } from "../player/preview-geometry";
@@ -257,6 +259,11 @@ const NativePreviewSurface: React.FC<NativePreviewSurfaceProps> = ({
 		getPreviewQuality,
 		getPreviewQuality,
 	);
+	const playbackResolution = useSyncExternalStore(
+		subscribePlaybackResolution,
+		getPlaybackResolution,
+		getPlaybackResolution,
+	);
 	const state = useSyncExternalStore(
 		subscribeNativePreviewChange,
 		getPreviewSurfaceState,
@@ -305,14 +312,14 @@ const NativePreviewSurface: React.FC<NativePreviewSurfaceProps> = ({
 		// IPC and texture-upload costs all scaled with the viewport and playback
 		// lagged catastrophically. The cap preserves aspect and never touches
 		// the sequence or export.
-		const capped = applyPreviewQualityCap(w, h, previewQuality);
+		const capped = applyPreviewQualityCap(w, h, previewQuality, Math.max(canvasWidth, canvasHeight));
 		const width = capped.width;
 		const height = capped.height;
 		const timer = window.setTimeout(() => {
 			resizeNativePreview(width, height);
 		}, RESIZE_DEBOUNCE_MS);
 		return () => window.clearTimeout(timer);
-	}, [canvasWidth, canvasHeight, zoom, previewQuality]);
+	}, [canvasWidth, canvasHeight, zoom, previewQuality, playbackResolution]);
 
 	const skippedKey = useSyncExternalStore(
 		subscribeSkippedSources,
