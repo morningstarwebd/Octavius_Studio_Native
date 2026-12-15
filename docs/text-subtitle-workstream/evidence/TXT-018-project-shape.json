@@ -1,0 +1,197 @@
+{
+ "topKeys": [
+  "id",
+  "name",
+  "version",
+  "rootSequenceId",
+  "sequences",
+  "tracks",
+  "clips",
+  "assets",
+  "effects",
+  "transitions",
+  "captions",
+  "keyframes",
+  "markers",
+  "ui",
+  "uploads",
+  "folders",
+  "mediaAssets",
+  "showUploadModal",
+  "fonts",
+  "keyframesByClip",
+  "sceneMoveableRef",
+  "background",
+  "viewTimeline",
+  "timelineMarkers",
+  "globalGrading",
+  "masterVolume"
+ ],
+ "skeleton": {
+  "id": "2bba2158499e48b0bd3f9",
+  "name": "Untitled Project",
+  "version": 2,
+  "rootSequenceId": "7284aa2d5cfe464b874e5",
+  "sequences": {
+   "7284aa2d5cfe464b874e5": {
+    "id": "7284aa2d5cfe464b874e5",
+    "name": "Main",
+    "duration": 10000,
+    "fps": 30,
+    "canvas": {
+     "width": 1080,
+     "height": 1920
+    },
+    "trackIds": {
+     "__arr": 3,
+     "sample": "2b52235ec09245d38c241"
+    },
+    "background": {
+     "type": "color",
+     "value": "#000000"
+    },
+    "timebase": {
+     "num": 30,
+     "den": 1
+    },
+    "pixelAspect": {
+     "num": 1,
+     "den": 1
+    }
+   }
+  },
+  "tracks": {
+   "2b52235ec09245d38c241": {
+    "id": "2b52235ec09245d38c241",
+    "type": "video",
+    "group": "video",
+    "name": "V1",
+    "order": 0,
+    "locked": false,
+    "muted": false,
+    "hidden": false,
+    "clipIds": {
+     "__arr": 0,
+     "sample": null
+    },
+    "solo": false,
+    "appliedEffects": {
+     "__arr": 0,
+     "sample": null
+    },
+    "pairedTrackId": "206b7f4fff0742dbaf074"
+   },
+   "206b7f4fff0742dbaf074": {
+    "id": "206b7f4fff0742dbaf074",
+    "type": "audio",
+    "group": "audio",
+    "name": "A1",
+    "order": 1,
+    "locked": false,
+    "muted": false,
+    "hidden": false,
+    "clipIds": {
+     "__arr": 0,
+     "sample": null
+    },
+    "solo": false,
+    "appliedEffects": {
+     "__arr": 0,
+     "sample": null
+    },
+    "pairedTrackId": "2b52235ec09245d38c241"
+   },
+   "437f3e8be3224a9ab0310": {
+    "id": "437f3e8be3224a9ab0310",
+    "type": "text",
+    "group": "text",
+    "name": "T1",
+    "order": 2,
+    "locked": false,
+    "muted": false,
+    "hidden": false,
+    "clipIds": {
+     "__arr": 1,
+     "sample": "19ccf028c46b47dba0b9e"
+    },
+    "solo": false,
+    "appliedEffects": {
+     "__arr": 0,
+     "sample": null
+    }
+   }
+  },
+  "clips": {
+   "19ccf028c46b47dba0b9e": {
+    "id": "19ccf028c46b47dba0b9e",
+    "trackId": "437f3e8be3224a9ab0310",
+    "type": "text",
+    "name": "Text",
+    "display": {
+     "from": 0,
+     "to": 5000
+    },
+    "trim": {
+     "from": 0,
+     "to": 5000
+    },
+    "transform": {
+     "x": 0,
+     "y": 0,
+     "scaleX": 1,
+     "scaleY": 1,
+     "rotate": 0,
+     "opacity": 1,
+     "flipX": false,
+     "flipY": false,
+     "anchorX": 0.5,
+     "anchorY": 0.5
+    },
+    "details": {
+     "text": "New Text",
+     "fontSize": 80,
+     "color": "#ffffff",
+     "fontFamily": "Inter",
+     "textAlign": "center"
+    },
+    "appliedEffects": {
+     "__arr": 0,
+     "sample": null
+    },
+    "effectIds": {
+     "__arr": 0,
+     "sample": null
+    },
+    "keyframeIds": {
+     "__arr": 0,
+     "sample": null
+    }
+   }
+  },
+  "assets": {},
+  "effects": {},
+  "transitions": {},
+  "captions": {},
+  "keyframes": {},
+  "markers": {},
+  "ui": {
+   "selection": {
+    "__arr": 1,
+    "sample": "19ccf028c46b47dba0b9e"
+   },
+   "playheadTime": 0,
+   "isPlaying": false,
+   "playbackRate": 1,
+   "markIn": null,
+   "markOut": null,
+   "zoom": 0.1,
+   "scrollX": 0,
+   "scrollY": 0,
+   "timelineVisible": true,
+   "activeMenuItem": null,
+   "showMenuItem": false,
+   "showControlItem": false,
+   "showToolboxItem": false
+  }
+ }
+}
