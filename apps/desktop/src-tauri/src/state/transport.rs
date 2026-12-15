@@ -128,7 +128,12 @@ impl AppState {
         // forced-start fallback fires. With preview disabled the old
         // synchronous behavior is kept verbatim — the transport contract the
         // IPC tests pin only changes where preroll is meaningfully engaged.
-        if !self.preview.lock().enabled {
+        // Stage 1B remediation: a FRESH snapshot (current revision, complete
+        // media set) means the render worker can serve the start frame
+        // immediately, so preroll frame-readiness adds only latency. Take
+        // the synchronous prepared path in that case; preroll arms only
+        // when the snapshot is missing, stale, or incomplete.
+        if !self.preview.lock().enabled || self.preview_snapshot.is_fresh() {
             return Ok(self.transport_play_prepared(upper));
         }
         // The engine sits where the user parked; `play()` would restart from
