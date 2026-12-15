@@ -1,0 +1,174 @@
+{
+ "target": {
+  "seedFontSize": 80,
+  "typedFontSize": 96,
+  "seedColor": "#FF0000",
+  "targetHex6": "00FF00",
+  "url": "http://localhost:3100/"
+ },
+ "steps": {
+  "seed": {
+   "attempts": [
+    {
+     "attempt": 1,
+     "seedResult": {
+      "ok": true,
+      "clipId": "0eed56a116b64ba09b577"
+     },
+     "stuck": false
+    },
+    {
+     "attempt": 2,
+     "seedResult": {
+      "ok": true,
+      "clipId": "0eed56a116b64ba09b577"
+     },
+     "stuck": true
+    }
+   ],
+   "stored": {
+    "type": "caption",
+    "fontSize": 80,
+    "color": "#FF0000",
+    "marker": true,
+    "text": "B1"
+   }
+  },
+  "selection_verified": {
+   "verified": true,
+   "dockWord": {
+    "text": "B1",
+    "fontSize": 28,
+    "color": "rgb(255, 0, 0)",
+    "x": 1420,
+    "y": 261,
+    "w": 43,
+    "h": 38
+   },
+   "sizeInputValue": "80",
+   "fillRowValue": "#FF0000",
+   "storage": {
+    "type": "caption",
+    "fontSize": 80,
+    "color": "#FF0000",
+    "marker": true,
+    "text": "B1"
+   }
+  },
+  "size_plus_button": {
+   "before": 80,
+   "after": 81,
+   "click": {
+    "x": 1455.203125,
+    "y": 579,
+    "w": 28,
+    "h": 28,
+    "text": ""
+   },
+   "btnCount": 2,
+   "inputValueBefore": "80"
+  },
+  "size_minus_button": {
+   "before": 81,
+   "after": 80,
+   "click": {
+    "x": 1355.203125,
+    "y": 579,
+    "w": 28,
+    "h": 28,
+    "text": ""
+   },
+   "btnCount": 2,
+   "inputValueBefore": "81"
+  },
+  "size_numericfield_type": {
+   "before": 80,
+   "after": 96,
+   "typedValue": 96,
+   "inputClick": {
+    "x": 1393.203125,
+    "y": 579,
+    "w": 40,
+    "h": 28,
+    "value": "80"
+   },
+   "dockWordAfter": {
+    "text": "B1",
+    "fontSize": 34,
+    "color": "rgb(255, 0, 0)",
+    "x": 1416,
+    "y": 258,
+    "w": 50,
+    "h": 45
+   },
+   "dockRatioVsSeed": 1.2142857142857142
+  },
+  "fill_popover_hex_ok": {
+   "before": "#FF0000",
+   "after": "#00ff00",
+   "afterHex6": "00ff00",
+   "row": {
+    "x": 1467.6015625,
+    "y": 792,
+    "w": 252.796875,
+    "h": 24,
+    "value": "#FF0000",
+    "pe": "none"
+   },
+   "hexBefore": "#ff0000",
+   "hexClick": {
+    "x": 1416,
+    "y": 697,
+    "w": 170,
+    "h": 36,
+    "value": "#ff0000"
+   },
+   "okClick": {
+    "x": 1557.8125,
+    "y": 747.5,
+    "w": 38.375,
+    "h": 23
+   },
+   "dockWordAfter": {
+    "text": "B1",
+    "fontSize": 34,
+    "color": "rgb(0, 255, 0)",
+    "x": 1416,
+    "y": 179,
+    "w": 50,
+    "h": 45
+   }
+  },
+  "reload_readback": {
+   "preReload": {
+    "type": "caption",
+    "fontSize": 96,
+    "color": "#00ff00",
+    "marker": true,
+    "text": "B1"
+   },
+   "storedAfterReload": {
+    "type": "caption",
+    "fontSize": 96,
+    "color": "#00ff00",
+    "marker": true,
+    "text": "B1"
+   },
+   "reselected": {
+    "dockWord": {
+     "text": "B1",
+     "fontSize": 34,
+     "color": "rgb(0, 255, 0)",
+     "x": 1416,
+     "y": 258,
+     "w": 50,
+     "h": 45
+    },
+    "sizeInputValue": "96",
+    "fillRowValue": "#00ff00"
+   },
+   "dockFontRatioVsSeed": 1.2142857142857142
+  }
+ },
+ "finishedAt": "2026-12-14T14:15:36.688Z"
+}
