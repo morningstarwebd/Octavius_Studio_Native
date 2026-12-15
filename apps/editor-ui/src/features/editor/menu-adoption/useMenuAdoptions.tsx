@@ -9,7 +9,8 @@ import { useCallback, useEffect, useState } from "react";
 import { nanoid } from "nanoid";
 import { engineStore } from "../engine/engine-core";
 import { useEngineDispatch } from "../engine/engine-provider";
-import { setGuides, setPlaybackRate, setPlayhead, setWorkspace } from "../engine/commands";
+import { setGuides, setPlaybackRate, setWorkspace } from "../engine/commands";
+import { useSeekToTime } from "../player/native-seek";
 import { getTimelineSnap, setTimelineSnap, subscribeTimelineSnap } from "./timeline-snap";
 import { clearStorageError, deleteWorkspace, getWorkspace, hadStorageError, listWorkspaces, saveWorkspace } from "./workspace-storage";
 import { buildEdl, buildFcpXml, downloadInterchange } from "./interchange";
@@ -17,7 +18,7 @@ import { promptEditorText, showEditorNotice } from "../editor-notice";
 import { getClipboard, subscribeClipboard } from "../timeline/clip-clipboard";
 import { nativePersistenceClient } from "../bridge/native-persistence-client";
 import { dispatchEditorCommands } from "../bridge/dispatch-facade";
-import { setPreviewQuality } from "../player/preview-quality";
+import { setPlaybackResolution } from "../player/preview-quality";
 import {
   addTextClipCommands,
   clearInCommand,
@@ -98,6 +99,8 @@ export interface UseMenuAdoptionsOptions {
   onSave?: () => void;
   onFind?: () => void;
   onCreateTrack?: () => void;
+  /** Opens the full categorized Preferences dialog (settings/preferences-dialog). */
+  onPreferences?: (category?: string) => void;
   projectName?: string;
   onProjectNameChange?: (name: string) => void;
   panelVisibility?: Record<string, boolean>;
@@ -106,6 +109,7 @@ export interface UseMenuAdoptionsOptions {
 
 export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
   const dispatch = useEngineDispatch();
+  const seekToTime = useSeekToTime();
   const [ctx, setCtx] = useState<AdoptionContext>(() => readContext());
   const [dialog, setDialog] = useState<DialogState>(null);
 
@@ -123,11 +127,7 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
     const commands = (list: Parameters<typeof dispatch>[0][]) => list.forEach((cmd) => dispatch(cmd));
     switch (id) {
       case "file.newProject":
-      case "file.newSequence":
-        setDialog({ kind: "new", variant: id === "file.newProject" ? "project" : "sequence" });
-        return;
-      case "file.newTrack":
-        options.onCreateTrack?.();
+        setDialog({ kind: "new" });
         return;
       case "file.saveCopy": {
         try {
@@ -140,15 +140,9 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
         }
         return;
       }
-      case "file.saveAll":
-        options.onSave?.();
-        return;
       case "file.properties":
         if (!clip) return;
-        showEditorNotice(`${clip.name} · ${clip.type} · ${clip.trackId} · ${Math.round(clip.to - clip.from)} ms`);
-        return;
-      case "file.projectSettings":
-        setDialog({ kind: "settings" });
+        setDialog({ kind: "properties", clipId: clip.id });
         return;
       case "export.edl":
         downloadInterchange(buildEdl(engineStore.getState()), `${(engineStore.getState() as any).name || "project"}.edl`, "text/plain");
@@ -159,7 +153,7 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
         showEditorNotice("Final Cut Pro XML downloaded.");
         return;
       case "edit.preferences":
-        setDialog({ kind: "preferences" });
+        options.onPreferences?.("General");
         return;
       case "edit.pasteInsert": {
         const buffer = getClipboard();
@@ -191,9 +185,6 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
         dispatch(setSelection(ids));
         return;
       }
-      case "edit.findNext":
-        options.onFind?.();
-        return;
       case "clip.rename": {
         if (!clip) return;
         const name = await promptEditorText("Rename clip", clip.name);
@@ -210,10 +201,7 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
       }
       case "clip.speedDuration": {
         if (!clip) return;
-        const raw = await promptEditorText("Speed (0.1 – 4)", String((clip.details?.playbackRate as number) ?? 1));
-        if (raw === null) return;
-        const rate = Math.max(0.1, Math.min(4, Number(raw) || 1));
-        dispatch(setPlaybackRate(clip.id, rate));
+        setDialog({ kind: "speed", clipId: clip.id });
         return;
       }
       case "clip.interp.frameSampling":
@@ -267,7 +255,10 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
       case "sequence.nextGap":
       case "sequence.prevGap": {
         const cmd = goToGapCommand(ctx, id === "sequence.nextGap" ? "next" : "previous");
-        if (cmd) dispatch(cmd); else showEditorNotice("There are no gaps in that direction.");
+        // PLAY-001A: gap navigation is a seek — route SET_PLAYHEAD through
+        // the authoritative pathway so the paused monitor follows.
+        if (cmd && cmd.type === "SET_PLAYHEAD") seekToTime(cmd.payload.timeMs);
+        else if (cmd) dispatch(cmd); else showEditorNotice("There are no gaps in that direction.");
         return;
       }
       case "markers.markClip":
@@ -283,12 +274,19 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
       case "markers.gotoIn":
       case "markers.gotoOut": {
         const t = id === "markers.gotoIn" ? ctx.markIn : ctx.markOut;
-        if (t != null) dispatch(setPlayhead(t));
+        if (t != null) seekToTime(t);
         return;
       }
-      case "markers.addRange":
+      case "markers.addRange": {
+        const draft = markerDraft(ctx, "range", nanoid(), "Range");
+        if (draft) dispatch({ type: "ADD_MARKER", payload: { marker: draft } });
+        return;
+      }
       case "markers.addChapter": {
-        const draft = markerDraft(ctx, id === "markers.addRange" ? "range" : "chapter", nanoid(), id === "markers.addRange" ? "Range" : "Chapter");
+        const existing = ((ctx.project as any)?.timelineMarkers ?? []).filter((m: any) => m.type === "chapter").length;
+        const name = await promptEditorText("Chapter name", `Chapter ${existing + 1}`);
+        if (!name || !name.trim()) return;
+        const draft = markerDraft(ctx, "chapter", nanoid(), name.trim());
         if (draft) dispatch({ type: "ADD_MARKER", payload: { marker: draft } });
         return;
       }
@@ -313,7 +311,7 @@ export function useMenuAdoptions(options: UseMenuAdoptionsOptions) {
       case "view.res.full":
       case "view.res.half":
       case "view.res.quarter":
-        setPreviewQuality(id === "view.res.full" ? "full" : id === "view.res.half" ? "quality" : "balanced");
+        setPlaybackResolution(id === "view.res.full" ? "full" : id === "view.res.half" ? "half" : "quarter");
         showEditorNotice(`Playback resolution: ${id === "view.res.full" ? "Full" : id === "view.res.half" ? "1/2" : "1/4"}`);
         return;
       case "help.guide":

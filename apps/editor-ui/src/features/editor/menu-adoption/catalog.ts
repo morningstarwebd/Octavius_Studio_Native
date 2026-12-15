@@ -54,9 +54,6 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
           label: "New",
           submenu: [
             { id: "file.newProject", label: "Project…", shortcut: "Ctrl+Alt+N" },
-            { id: "file.newSequence", label: "Sequence…", shortcut: "Ctrl+N" },
-            { id: "file.newSeparator", label: "", separator: true },
-            { id: "file.newTrack", label: "Add Track…" },
           ],
         },
       ],
@@ -66,7 +63,6 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
       after: "Save As…",
       items: [
         { id: "file.saveCopy", label: "Save a Copy…", shortcut: "Ctrl+Alt+S" },
-        { id: "file.saveAll", label: "Save All" },
       ],
     },
     {
@@ -95,7 +91,6 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
           disabled: !clip,
           tooltip: clip ? undefined : noSelection,
         },
-        { id: "file.projectSettings", label: "Project Settings" },
       ],
     },
     {
@@ -113,7 +108,6 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
       items: [
         { id: "edit.rippleDelete", label: "Ripple Delete", shortcut: "Shift+Delete", disabled: ctx.selectedIds.length === 0, tooltip: ctx.selectedIds.length ? undefined : noSelection },
         { id: "edit.selectAllMatching", label: "Select All Matching", disabled: !clip, tooltip: clip ? undefined : noSelection },
-        { id: "edit.findNext", label: "Find Next" },
       ],
     },
     {
@@ -144,9 +138,9 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
           disabled: !clip,
           tooltip: clip ? undefined : clipMissing,
           submenu: [
-            { id: "clip.interp.frameSampling", label: "Frame Sampling" },
-            { id: "clip.interp.frameBlending", label: "Frame Blending" },
-            { id: "clip.interp.opticalFlow", label: "Optical Flow" },
+            { id: "clip.interp.frameSampling", label: "Frame Sampling", tooltip: "Nearest-frame playback in preview and export." },
+            { id: "clip.interp.frameBlending", label: "Frame Blending", tooltip: "Blends frames on the native export renderer; preview keeps the nearest frame." },
+            { id: "clip.interp.opticalFlow", label: "Optical Flow", tooltip: "Motion-compensated interpolation on the native export renderer; preview keeps the nearest frame." },
           ],
         },
       ],
@@ -161,7 +155,7 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
     },
     {
       menu: "Clip",
-      after: "Add Track…",
+      after: "Rotoscope Subject…",
       items: [
         { id: "clip.scaleToFrame", label: "Scale to Frame Size", disabled: !clip, tooltip: clip ? undefined : clipMissing },
         { id: "clip.fitToFrame", label: "Fit to Frame", disabled: !clip, tooltip: clip ? undefined : clipMissing },
@@ -182,7 +176,6 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
           disabled: !Object.values(ctx.clips).some((c) => c.from < ctx.playheadMs && c.to > ctx.playheadMs),
           tooltip: "Position the playhead inside a clip first",
         },
-        { id: "sequence.lift", label: "Lift", shortcut: ";", disabled: true, tooltip: "Lift (delete without ripple) needs a range-edit command with keyframe partitioning; use Ripple Delete or Extract" },
         { id: "sequence.extract", label: "Extract", shortcut: "'", disabled: !hasRange(ctx) && ctx.selectedIds.length === 0, tooltip: hasRange(ctx) || ctx.selectedIds.length ? undefined : noRange },
         { id: "sequence.closeGap", label: "Close Gap", disabled: gaps === 0, tooltip: gaps ? undefined : "There are no gaps on the timeline" },
         {
@@ -224,29 +217,6 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
       ],
     },
     {
-      menu: "Window",
-      after: "Reset to Saved Layout",
-      replace: true,
-      items: [
-        { id: "workspace.save", label: "Save Workspace…" },
-        { id: "workspace.reset", label: "Reset to Saved Layout" },
-        {
-          id: "workspace.load",
-          label: "Load Workspace",
-          disabled: ctx.savedWorkspaces.length === 0,
-          tooltip: ctx.savedWorkspaces.length ? undefined : "No saved workspaces yet",
-          submenu: ctx.savedWorkspaces.map((name) => ({ id: `workspace.load:${name}`, label: name })),
-        },
-        {
-          id: "workspace.delete",
-          label: "Delete Workspace",
-          disabled: ctx.savedWorkspaces.length === 0,
-          tooltip: ctx.savedWorkspaces.length ? undefined : "No saved workspaces yet",
-          submenu: ctx.savedWorkspaces.map((name) => ({ id: `workspace.delete:${name}`, label: name })),
-        },
-      ],
-    },
-    {
       menu: "Graphics & Titles",
       after: "New Layer",
       replace: true,
@@ -256,24 +226,6 @@ export function buildAdoptionSections(ctx: AdoptionContext): AdoptionSection[] {
           label: "New Layer",
           submenu: [
             { id: "gfx.text", label: "Text", shortcut: "Ctrl+T" },
-            {
-              id: "gfx.rectangle",
-              label: "Rectangle",
-              disabled: true,
-              tooltip: "Shape layers need a vector render layer; this build renders text, video and colour mattes only",
-            },
-            {
-              id: "gfx.ellipse",
-              label: "Ellipse",
-              disabled: true,
-              tooltip: "Shape layers need a vector render layer; this build renders text, video and colour mattes only",
-            },
-            {
-              id: "gfx.legacyTitler",
-              label: "Legacy Titler",
-              disabled: true,
-              tooltip: "Legacy Titler is a FilmCraft-era title tool; this editor uses the Text panel",
-            },
           ],
         },
       ],

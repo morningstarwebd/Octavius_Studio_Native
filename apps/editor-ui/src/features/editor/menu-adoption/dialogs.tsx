@@ -48,12 +48,11 @@ export interface NewProjectDraft {
   fps: number;
 }
 
-export function NewProjectDialog({ onClose, onConfirm, kind }: {
+export function NewProjectDialog({ onClose, onConfirm }: {
   onClose: () => void;
   onConfirm: (draft: NewProjectDraft) => void;
-  kind: "project" | "sequence";
 }) {
-  const [draft, setDraft] = useState<NewProjectDraft>({ name: kind === "project" ? "Untitled Project" : "Sequence 1", width: 1920, height: 1080, fps: 30 });
+  const [draft, setDraft] = useState<NewProjectDraft>({ name: "Untitled Project", width: 1920, height: 1080, fps: 30 });
   const presets = [
     { label: "1920 × 1080 · 30 fps", width: 1920, height: 1080, fps: 30 },
     { label: "3840 × 2160 · 30 fps", width: 3840, height: 2160, fps: 30 },
@@ -62,7 +61,7 @@ export function NewProjectDialog({ onClose, onConfirm, kind }: {
   ];
   return (
     <DialogShell
-      title={kind === "project" ? "New Project" : "New Sequence"}
+      title="New Project"
       subtitle="Clears the current timeline after confirmation. Save first if you need it."
       onClose={onClose}
       footer={<><button className={ghostCls} onClick={onClose}>Cancel</button><button className={btnCls} disabled={!draft.name.trim()} onClick={() => onConfirm({ ...draft, name: draft.name.trim() })}>Create</button></>}
@@ -189,30 +188,73 @@ export function TransitionPickerDialog({ onClose, onSelect }: {
   );
 }
 
-export function PreferencesDialog({ onClose, onProjectSettings, onToggleGuides, onPreviewQuality, autoKeyframe, perfMode, onAutoKeyframe, onPerfMode }: {
+export function SpeedDialog({ initialRate, durationMs, interpolation, onClose, onConfirm }: {
+  initialRate: number;
+  durationMs: number;
+  interpolation: string;
   onClose: () => void;
-  onProjectSettings: () => void;
-  onToggleGuides: () => void;
-  onPreviewQuality: (mode: "performance" | "balanced" | "quality" | "full") => void;
-  autoKeyframe: boolean;
-  perfMode: boolean;
-  onAutoKeyframe: (v: boolean) => void;
-  onPerfMode: (v: boolean) => void;
+  onConfirm: (draft: { rate: number; interpolation: string }) => void;
 }) {
+  const [pct, setPct] = useState(String(Math.round(initialRate * 100)));
+  const [interp, setInterp] = useState(interpolation);
+  const rate = Number(pct) / 100;
+  const valid = Number.isFinite(rate) && rate >= 0.1 && rate <= 4;
+  const fmt = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
   return (
     <DialogShell
-      title="Preferences"
-      subtitle="Settings that this build actually persists. Project-level settings live in Project Settings."
+      title="Speed/Duration"
+      subtitle="Pitch follows speed; pitch-preserved rendering is not available in this build. Time interpolation is applied by the native export renderer."
       onClose={onClose}
+      footer={<><button className={ghostCls} onClick={onClose}>Cancel</button><button className={btnCls} disabled={!valid} onClick={() => onConfirm({ rate, interpolation: interp })}>OK</button></>}
     >
-      <button className={`${ghostCls} text-left`} onClick={onProjectSettings}>Project Settings (canvas, frame rate, project name)</button>
-      <button className={`${ghostCls} text-left`} onClick={onToggleGuides}>Toggle program-monitor guides</button>
-      <button className={`${ghostCls} text-left`} onClick={() => onAutoKeyframe(!autoKeyframe)}>Auto keyframe: {autoKeyframe ? "On" : "Off"}</button>
-      <button className={`${ghostCls} text-left`} onClick={() => onPerfMode(!perfMode)}>Quiet perf mode: {perfMode ? "On" : "Off"} (takes effect on next load)</button>
-      <div className="flex items-center gap-1 flex-wrap">
-        <span className="text-[11px] text-muted-foreground w-full">Playback resolution</span>
-        {(["performance", "balanced", "quality", "full"] as const).map((mode) => (
-          <button key={mode} className={ghostCls} onClick={() => onPreviewQuality(mode)}>{mode}</button>
+      <label className="text-[11px] text-muted-foreground">Speed (%)
+        <input className={inputCls} type="number" min={10} max={400} value={pct} onChange={(e) => setPct(e.target.value)} />
+      </label>
+      <div className="text-xs text-muted-foreground">
+        Duration: {fmt(durationMs)} → {valid ? fmt(durationMs / rate) : "—"}
+      </div>
+      <label className="text-[11px] text-muted-foreground">Time interpolation
+        <select className={inputCls} value={interp} onChange={(e) => setInterp(e.target.value)}>
+          <option value="frameSampling">Frame Sampling</option>
+          <option value="frameBlending">Frame Blending</option>
+          <option value="opticalFlow">Optical Flow</option>
+        </select>
+      </label>
+    </DialogShell>
+  );
+}
+
+export function PropertiesDialog({ clip, trackName, asset, onClose }: {
+  clip: import("./plan").ClipRef;
+  trackName?: string;
+  asset: any;
+  onClose: () => void;
+}) {
+  const fmtMs = (ms?: number) => (ms === undefined || !Number.isFinite(ms) ? "—" : `${(ms / 1000).toFixed(2)} s`);
+  const probe = asset?.probe ?? {};
+  const rows: [string, string][] = [
+    ["Clip name", clip.name || "—"],
+    ["Type", clip.type],
+    ["Track", trackName ?? clip.trackId],
+    ["Timeline duration", fmtMs(clip.to - clip.from)],
+    ["Source in", fmtMs(clip.trim?.from)],
+    ["Source out", fmtMs(clip.trim?.to)],
+    ["Asset name", asset?.name ?? "—"],
+    ["Asset duration", fmtMs(asset?.duration)],
+    ["Frame size", asset?.width && asset?.height ? `${asset.width} × ${asset.height}` : "—"],
+    ["Frame rate", asset?.fps ? `${asset.fps} fps` : "—"],
+    ["Codec", String(probe.codec ?? probe.videoCodec ?? "—")],
+    ["Storage", String(asset?.storageMode ?? "—")],
+    ["Size", asset?.sizeBytes ? `${(asset.sizeBytes / 1048576).toFixed(2)} MB` : "—"],
+  ];
+  return (
+    <DialogShell title="Media File Properties" onClose={onClose} width={440}>
+      <div className="flex flex-col gap-1 text-xs">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-4">
+            <span className="text-muted-foreground">{label}</span>
+            <span className="text-right">{value}</span>
+          </div>
         ))}
       </div>
     </DialogShell>
@@ -221,10 +263,20 @@ export function PreferencesDialog({ onClose, onProjectSettings, onToggleGuides, 
 
 export function SimpleInfoDialog({ title, kind, onClose, native }: { title: string; kind: "about" | "requirements" | "guide"; onClose: () => void; native: boolean }) {
   const [tab, setTab] = useState<"about" | "contributors" | "models">(title.startsWith("About") ? "about" : "about");
+  const webgl = (() => {
+    try { return typeof document !== "undefined" && !!document.createElement("canvas").getContext("webgl2"); } catch { return false; }
+  })();
+  const storageOk = (() => {
+    try {
+      window.localStorage.setItem("octavius.probe", "1");
+      window.localStorage.removeItem("octavius.probe");
+      return true;
+    } catch { return false; }
+  })();
   const rows = kind === "guide"
-    ? ["Ctrl+Z Undo · Ctrl+Shift+Z Redo", "Ctrl+X / C / V Cut, Copy, Paste", "Ctrl+I Import · Ctrl+M Export", "M Add marker · I / O Mark In/Out", "Space Play/pause · C Razor", "Ctrl+F Find clips · Ctrl+Alt+K Shortcuts"]
+    ? ["Ctrl+Z Undo · Ctrl+Shift+Z Redo", "Ctrl+X / C / V Cut, Copy, Paste", "Ctrl+I Import · Ctrl+M Export", "M Add marker · I / O Mark In/Out", "Space Play/pause · C Razor", "Ctrl+F Find clips · Ctrl+Alt+K Shortcuts", "Workflow: import media, edit on the timeline, then export MP4 or an interchange format (File > Export).", "Save with File > Save; Ctrl+S also records a version (Save Version in the top bar)."]
     : kind === "requirements"
-      ? [`Runtime: ${native ? "native desktop shell" : "browser"}`, `User agent: ${typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 120) : "unavailable"}`, "WebGPU/WASM preview depends on the host browser.", "Native export requires the desktop shell."]
+      ? [`Runtime: ${native ? "native desktop shell" : "browser"}`, `WebGPU: ${typeof navigator !== "undefined" && "gpu" in navigator ? "available" : "unavailable - preview falls back to canvas"}`, `Hardware acceleration (WebGL2): ${webgl ? "available" : "unavailable"}`, `Local storage: ${storageOk ? "writable" : "unavailable"}`, `IndexedDB: ${typeof window !== "undefined" && "indexedDB" in window ? "available" : "unavailable"}`, `User agent: ${typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 120) : "unavailable"}`, "Native export requires the desktop shell."]
       : ["Octavius Studio — a local-first editor with native Rust media, edit and export engines.", "All editing state stays in the project you save; no account is required."];
   return (
     <DialogShell title={title} onClose={onClose} width={440}>
@@ -237,7 +289,7 @@ export function SimpleInfoDialog({ title, kind, onClose, native }: { title: stri
       )}
       <div className="text-xs text-muted-foreground leading-relaxed flex flex-col gap-1">
         {title.startsWith("About") && tab !== "about"
-          ? [tab === "contributors" ? "Built by the Octavius Studio contributors." : "Model providers are configured per workspace in the Agent settings."]
+          ? [tab === "contributors" ? "Built and maintained by the Octavius Studio contributors. Native Rust engine (media, edit, export) with a TypeScript editor UI." : "Agent X model providers are configured per workspace in Agent settings. Core editing needs no account and no network model."]
           : rows.map((r) => <div key={r}>{r}</div>)}
       </div>
     </DialogShell>
