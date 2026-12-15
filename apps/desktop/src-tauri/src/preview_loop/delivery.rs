@@ -2,6 +2,13 @@ use crate::*;
 use std::sync::atomic::Ordering;
 use super::perf::*;
 
+/// Delivery-side congestion gate (Stage 1V/1W evidence): shed frame
+/// sends well before the 64 MiB stream soft cap so the shared UI
+/// pump is never buried under dozens of queued frame fetches ahead
+/// of command invokes. At 1.08 MiB/frame this admits roughly seven
+/// frames in flight; newest-wins ring coalescing covers the drops.
+const DELIVERY_INFLIGHT_GATE_BYTES: usize = 8 * 1024 * 1024;
+
 /// Phase 5: build the composition identity for a live frame from the current
 /// snapshot's required sources (every visible media dependency).
 fn live_composition(state: &AppState, identity: &crate::preview_identity::FramePublishIdentity) -> crate::monitor_presentation::CompositionIdentity {
@@ -297,11 +304,14 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             state.preview_delivery.release(descriptor.slot());
             continue;
         }
-        // In-flight bound (retention fix): when sent-but-unacked ORPV bytes
-        // are at budget, the consumer is behind — release the slot without
-        // paying tap/send copies and let newest-wins coalescing move on.
-        // Control traffic stays responsive because JS fetch backlog is capped.
-        if state.frame_stream.inflight_full(frame.rgba.len()) {
+        // In-flight bound: when sent-but-unacked ORPV bytes pass the
+        // delivery gate, the consumer is behind — release the slot
+        // without paying tap/send copies and let newest-wins
+        // coalescing move on. The gate sits far below the stream
+        // soft cap so frame work queued on the shared UI pump stays
+        // shallow and Play/Pause/Seek invokes are never queued
+        // behind dozens of frame fetches.
+        if state.frame_stream.inflight_bytes() + frame.rgba.len() > DELIVERY_INFLIGHT_GATE_BYTES {
             state.perf.increment("render-loop.stream-backpressured");
             preview_diag::diag().sink_outcome("stream-backpressured", _deliv_corr, 0, None);
             state.preview_delivery.release(descriptor.slot());
