@@ -750,13 +750,23 @@ pub(crate) fn word_box_state_from_details(
         .or_else(|| det_num("borderRadius"))
         .unwrap_or(0.0);
 
-    let padding = num_of(wo, "padding")
-        .or_else(|| det_num("boxPaddingX"))
-        .or_else(|| det_num("boxPaddingY"))
-        .or_else(|| det_num("padding"))
-        .or_else(|| det_num("containerPaddingX"))
-        .or_else(|| det_num("containerPaddingY"))
-        .unwrap_or(0.0);
+    // TXT-016 (D4): canonical word scalar. With a per-word entry it is
+    // quantity C resolved from that entry only (padding ?? boxPaddingX
+    // ?? 8) — clip container padding never leaks into a word pill.
+    // Without an entry it is the derived clip scalar (resolved A padX:
+    // box ?? container ?? padding ?? 16), matching IR/canonical typography.
+    let padding = if wo.is_some() {
+        num_of(wo, "padding")
+            .or_else(|| num_of(wo, "boxPaddingX"))
+            .or_else(|| num_of(wo, "box_padding_x"))
+            .unwrap_or(8.0)
+    } else {
+        det_num("boxPaddingX")
+            .or_else(|| det_num("box_padding_x"))
+            .or_else(|| det_num("containerPaddingX"))
+            .or_else(|| det_num("padding"))
+            .unwrap_or(16.0)
+    };
 
     let border_width = num_of(wo, "borderWidth")
         .or_else(|| det_num("boxBorderWidth"))
@@ -1121,6 +1131,39 @@ mod tests {
             "boxColor": "transparent",
         }));
         assert!(caption_group_box_for(&transparent).is_none());
+    }
+
+    #[test]
+    fn txt016_canonical_word_padding_isolates_per_word_entry() {
+        // Quantity C: a per-word entry without padding resolves scalar 8
+        // (C X-default) — clip boxPaddingX must not leak into the word.
+        let clip = clip_with_details(serde_json::json!({
+            "boxBackgroundEnabled": true,
+            "boxColor": "#112233",
+            "boxPaddingX": 16.0,
+            "wordBackgrounds": {"0": {"boxBackgroundEnabled": true}}
+        }));
+        let state = word_box_state_from_details(&clip.details, 0);
+        assert_eq!(state.padding, 8.0);
+
+        // Explicit per-word X wins.
+        let clip = clip_with_details(serde_json::json!({
+            "boxBackgroundEnabled": true,
+            "boxColor": "#112233",
+            "boxPaddingX": 16.0,
+            "wordBackgrounds": {"0": {"boxBackgroundEnabled": true, "boxPaddingX": 3.0}}
+        }));
+        let state = word_box_state_from_details(&clip.details, 0);
+        assert_eq!(state.padding, 3.0);
+
+        // No per-word entry: derived clip scalar (resolved A padX).
+        let clip = clip_with_details(serde_json::json!({
+            "boxBackgroundEnabled": true,
+            "boxColor": "#112233",
+            "boxPaddingX": 16.0
+        }));
+        let state = word_box_state_from_details(&clip.details, 0);
+        assert_eq!(state.padding, 16.0);
     }
 
     #[test]
