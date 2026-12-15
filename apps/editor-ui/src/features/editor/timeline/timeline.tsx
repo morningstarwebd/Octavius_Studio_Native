@@ -495,7 +495,7 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
     if (!dragData) return;
     const handled = handleSpecialDrop(e, dragData, pixelsPerMs, hoveredTrackId, dispatch, setDropError);
     if (handled) return;
-    const { mockUpload, effectiveTargetTrackId, sourceRange, dropTimeMs, createdPreviewTrackId } =
+    const { mockUpload, effectiveTargetTrackId, sourceRange, dropTimeMs, createdPreviewTrackId, streamKind } =
       prepareMediaDrop({ e, dragData, tracks, displayTracks, segmentHeights, pixelsPerMs, previewState, timelineContentRef, dispatch, setDropError, snapEnabled });
     if (!mockUpload) {
       if (createdPreviewTrackId) dispatch(removeTrack(createdPreviewTrackId));
@@ -506,6 +506,7 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
       targetTrackId: effectiveTargetTrackId || undefined,
       dropTimeMs,
       range: sourceRange,
+      streamKind,
     });
     if (previewState.active || previewState.collapsing) trackPreviewManager.commit();
     if (!result.success) {
@@ -680,7 +681,7 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
   }), [dispatchPointerMediaEvent, previewState.active]);
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0b0c0c]" style={{ minWidth: 0, maxWidth: "100%", cursor: getToolCursor(activeTool) }} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp}>
+    <div className="flex flex-col h-full w-full bg-[#101114]" style={{ minWidth: 0, maxWidth: "100%", cursor: getToolCursor(activeTool) }} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp}>
       {!audioOnly && (
         <TimelineHeaderToolbar snapEnabled={snapEnabled} setSnapEnabled={setSnapEnabled} onAddMarker={() => dispatch({ type: "ADD_MARKER", payload: { marker: { id: nanoid(), timeMs: engineStore.getState().ui?.playheadTime ?? 0, label: `Marker ${Date.now()}`, color: "color4", type: "sequence" } } })} />
       )}

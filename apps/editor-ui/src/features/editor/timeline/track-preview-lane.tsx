@@ -197,7 +197,7 @@ export function InLaneDropGhost({
       className={`absolute z-[1] pointer-events-none rounded-[4px] border flex items-center px-2 overflow-hidden min-w-0 ${
         isAudioLane
           ? "border-[#6FD3A4]/60 bg-green-500/20"
-          : "border-[#A78BFA]/60 bg-[#8B6FE8]/25"
+          : "border-[#8B78D6]/60 bg-[#8B6FE8]/25"
       }`}
       style={{
         left: Math.max(0, payload.x),
@@ -206,7 +206,7 @@ export function InLaneDropGhost({
         height: Math.max(8, laneInfo.height - 3),
       }}
     >
-      <GhostIcon className={`h-3 w-3 shrink-0 mr-1.5 ${isAudioLane ? "text-[#6FD3A4]" : "text-[#C4B2FF]"}`} />
+      <GhostIcon className={`h-3 w-3 shrink-0 mr-1.5 ${isAudioLane ? "text-[#6FD3A4]" : "text-[#B7A9E8]"}`} />
       <span className="text-[10px] font-medium truncate text-white/85">
         {payload.name}
       </span>
