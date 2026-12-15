@@ -1,0 +1,72 @@
+{
+ "target": {
+  "mode": "restart",
+  "seedFontSize": 80,
+  "typedFontSize": 96,
+  "seedColor": "#FF0000",
+  "targetHex6": "00FF00"
+ },
+ "steps": {
+  "discover": {
+   "ready": {
+    "iw": 1540,
+    "ih": 844,
+    "buttons": 96,
+    "clipDom": 1,
+    "keys": [
+     "acs_project_v1"
+    ],
+    "ready": "complete"
+   },
+   "iw": 1540,
+   "ih": 844,
+   "readyState": "complete",
+   "storageKeys": [
+    "acs_project_v1"
+   ],
+   "projectClips": [
+    {
+     "type": "caption",
+     "text": "B1"
+    }
+   ],
+   "tool": {
+    "x": 383,
+    "y": 824
+   }
+  },
+  "restart_readback": {
+   "storedAfterRestart": {
+    "type": "caption",
+    "fontSize": 96,
+    "color": "#00ff00",
+    "marker": true,
+    "text": "B1"
+   },
+   "selection": {
+    "verified": true,
+    "dockWord": {
+     "text": "B1",
+     "fontSize": 32,
+     "color": "rgb(0, 255, 0)",
+     "x": 1363,
+     "y": 258,
+     "w": 47,
+     "h": 43
+    },
+    "sizeInputValue": "96",
+    "fillRowValue": "#00ff00"
+   },
+   "dockWord": {
+    "text": "B1",
+    "fontSize": 32,
+    "color": "rgb(0, 255, 0)",
+    "x": 1363,
+    "y": 258,
+    "w": 47,
+    "h": 43
+   }
+  }
+ },
+ "finishedAt": "2026-12-14T15:53:09.613Z"
+}
