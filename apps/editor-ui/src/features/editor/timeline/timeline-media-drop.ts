@@ -65,8 +65,18 @@ export function prepareMediaDrop({
   sourceRange: { sourceInMs: number; sourceOutMs: number };
   dropTimeMs?: number;
   createdPreviewTrackId: string | null;
+  streamKind?: "video" | "audio";
 } {
-  const fileType = dragData.type || dragData.fileType || "video";
+  // Source Monitor stream-restricted drags (Phase 3): an audio-only drag
+  // resolves as audio everywhere downstream (lane group, validation,
+  // placement route); video-only keeps the video lane but skips the
+  // audio-companion extraction at placement time.
+  const streamKind: "video" | "audio" | undefined =
+    dragData.streamKind === "video" || dragData.streamKind === "audio"
+      ? dragData.streamKind
+      : undefined;
+  const fileType =
+    streamKind === "audio" ? "audio" : dragData.type || dragData.fileType || "video";
   const durationSec = (Number(dragData.duration) || 5);
   const sourceRange = {
     sourceInMs: Number(dragData.sourceInMs) || 0,
@@ -168,6 +178,7 @@ export function prepareMediaDrop({
       effectiveTargetTrackId: null,
       sourceRange,
       createdPreviewTrackId,
+      streamKind,
     };
   }
 
@@ -210,5 +221,6 @@ export function prepareMediaDrop({
     sourceRange,
     dropTimeMs,
     createdPreviewTrackId,
+    streamKind,
   };
 }
