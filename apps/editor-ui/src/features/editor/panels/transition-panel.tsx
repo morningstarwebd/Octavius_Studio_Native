@@ -103,7 +103,7 @@ const TransitionContextDisplay: React.FC<{ transition: Transition }> = ({
             {transition.placement === "IN" ? "Starts with this clip" : "Ends this clip"}
           </div>
         </div>
-        <span className="flex-none rounded border border-[#A78BFA]/25 bg-[#A78BFA]/10 px-1.5 py-0.5 text-[8px] font-medium uppercase tracking-[0.08em] text-[#A78BFA]">
+        <span className="flex-none rounded border border-[#8B78D6]/25 bg-[#8B78D6]/10 px-1.5 py-0.5 text-[8px] font-medium uppercase tracking-[0.08em] text-[#8B78D6]">
           {placementLabel}
         </span>
       </div>
@@ -120,7 +120,7 @@ const TransitionContextDisplay: React.FC<{ transition: Transition }> = ({
         >
           {outgoingClip?.name ?? "Unknown"}
         </span>
-        <ArrowRight className="h-2.5 w-2.5 flex-none text-[#A78BFA]" />
+        <ArrowRight className="h-2.5 w-2.5 flex-none text-[#8B78D6]" />
         <span
           className="min-w-0 truncate text-[9px] text-foreground/85"
           title={incomingClip?.name ?? undefined}
@@ -128,7 +128,7 @@ const TransitionContextDisplay: React.FC<{ transition: Transition }> = ({
           {incomingClip?.name ?? "Unknown"}
         </span>
       </div>
-      <span className="flex-none rounded border border-[#A78BFA]/25 bg-[#A78BFA]/10 px-1.5 py-0.5 text-[8px] font-medium uppercase tracking-[0.08em] text-[#A78BFA]">
+      <span className="flex-none rounded border border-[#8B78D6]/25 bg-[#8B78D6]/10 px-1.5 py-0.5 text-[8px] font-medium uppercase tracking-[0.08em] text-[#8B78D6]">
         {placementLabel}
       </span>
     </div>
@@ -228,7 +228,7 @@ const AdvancedControls: React.FC<{
                 <StudioDropdown.Trigger asChild>
                   <button
                     type="button"
-                    className="mt-1.5 flex h-7 w-full min-w-0 items-center gap-1 rounded border border-border/40 bg-transparent px-1.5 text-[10px] text-foreground/85 outline-none transition-colors hover:border-border/70 focus:border-[#A78BFA]/50"
+                    className="mt-1.5 flex h-7 w-full min-w-0 items-center gap-1 rounded border border-border/40 bg-transparent px-1.5 text-[10px] text-foreground/85 outline-none transition-colors hover:border-border/70 focus:border-[#8B78D6]/50"
                   >
                     <span className="min-w-0 flex-1 truncate text-left">{current?.label ?? "Select…"}</span>
                     <ChevronDown className="h-3 w-3 flex-none text-muted-foreground/60" />
@@ -239,7 +239,7 @@ const AdvancedControls: React.FC<{
                     <StudioDropdownItem
                       key={idx}
                       label={opt.label}
-                      icon={idx === currentIdx ? <Check className="h-3 w-3 text-[#A78BFA]" /> : <span className="h-3 w-3" />}
+                      icon={idx === currentIdx ? <Check className="h-3 w-3 text-[#8B78D6]" /> : <span className="h-3 w-3" />}
                       onSelect={() => updateParam(ctrl.key, opt.value)}
                     />
                   ))}
@@ -372,9 +372,9 @@ const TransitionEditView: React.FC<{ transition: Transition }> = ({
         </StudioIconButton>
         <span
           aria-hidden="true"
-          className="flex h-8 w-8 flex-none items-center justify-center rounded-md border border-[#A78BFA]/25 bg-[#A78BFA]/10"
+          className="flex h-8 w-8 flex-none items-center justify-center rounded-md border border-[#8B78D6]/25 bg-[#8B78D6]/10"
         >
-          <OctaviusCompose size={OCTAVIUS_ICON_SIZE.panel} className="text-[#A78BFA]" />
+          <OctaviusCompose size={OCTAVIUS_ICON_SIZE.panel} className="text-[#8B78D6]" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[11px] font-medium leading-tight text-foreground" title={displayName}>
@@ -452,7 +452,7 @@ const TransitionEditView: React.FC<{ transition: Transition }> = ({
           {/* Placement indicator: 50% window relative to the cut marker */}
           <div className="relative mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted/30" aria-hidden="true">
             <div
-              className="absolute top-0 h-full rounded-full bg-[#A78BFA]/60 transition-[left] duration-150"
+              className="absolute top-0 h-full rounded-full bg-[#8B78D6]/60 transition-[left] duration-150"
               style={{
                 left:
                   transition.alignment === "start"
@@ -508,7 +508,7 @@ const TransitionEditView: React.FC<{ transition: Transition }> = ({
               <StudioDropdown.Trigger asChild>
                 <button
                   type="button"
-                  className="mt-1 flex h-7 w-full min-w-0 items-center gap-1 rounded border border-border/40 bg-transparent px-1.5 text-[10px] text-foreground/85 outline-none transition-colors hover:border-border/70 focus:border-[#A78BFA]/50"
+                  className="mt-1 flex h-7 w-full min-w-0 items-center gap-1 rounded border border-border/40 bg-transparent px-1.5 text-[10px] text-foreground/85 outline-none transition-colors hover:border-border/70 focus:border-[#8B78D6]/50"
                   aria-label="Easing"
                 >
                   <span className="min-w-0 flex-1 truncate text-left">{easingLabel}</span>
@@ -522,7 +522,7 @@ const TransitionEditView: React.FC<{ transition: Transition }> = ({
                     label={opt.label}
                     icon={
                       transition.easing === opt.id ? (
-                        <Check className="h-3.5 w-3.5 text-[#A78BFA]" />
+                        <Check className="h-3.5 w-3.5 text-[#8B78D6]" />
                       ) : (
                         <span className="h-3.5 w-3.5" />
                       )

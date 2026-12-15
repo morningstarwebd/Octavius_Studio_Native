@@ -8,7 +8,6 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { usePanelSelection } from "../layout/editor-context";
 import { canHandleSurfaceShortcut } from "../hooks/surface-shortcut-guard";
 import { cn } from "@/lib/utils";
 import { X, Trash2, Check, ChevronDown } from "lucide-react";
@@ -289,7 +288,7 @@ const MarkerEditorDialog: React.FC<{
       onClick={onClose}
     >
       <div
-        className="bg-[#1A1A22] border border-white/10 rounded-xl w-[340px] shadow-2xl overflow-hidden"
+        className="bg-[#17191E] border border-white/10 rounded-xl w-[340px] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         style={{
           boxShadow: `0 0 0 1px rgba(255,255,255,0.05), 0 8px 40px rgba(0,0,0,0.6)`,
@@ -500,13 +499,10 @@ export function useMarkerShortcuts(
 ): void {
   const { addMarker } = useMarkerStore();
   const playheadTime = useEnginePlayhead();
-  const { selectedPanel } = usePanelSelection();
 
   React.useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      // A source marker belongs to the Source Monitor's own scrub bar. The
-      // sequence marker shortcut must stay silent while Source owns the keys.
-      if (!canHandleSurfaceShortcut(e, "program", selectedPanel)) return;
+      if (!canHandleSurfaceShortcut(e)) return;
       if (e.key === "m" || e.key === "M") {
         e.preventDefault();
         const marker = addMarker({
@@ -523,7 +519,7 @@ export function useMarkerShortcuts(
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [addMarker, playheadTime, onOpenEditor, selectedPanel]);
+  }, [addMarker, playheadTime, onOpenEditor]);
 }
 
 // â”€â”€â”€ Navigation Helpers (used by menu bar) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
