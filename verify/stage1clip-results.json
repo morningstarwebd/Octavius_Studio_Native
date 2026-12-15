@@ -1,0 +1,202 @@
+{
+  "started": "2026-12-15T19:15:37.391Z",
+  "navigateIssued": false,
+  "checks": {
+    "freeDragC": {
+      "drag": {
+        "startX": 1165.6000061035156,
+        "startY": 669.2999877929688,
+        "dx": 300,
+        "dy": 0
+      },
+      "delta": 0
+    },
+    "freeDragB": {
+      "drag": {
+        "startX": 1021.1000366210938,
+        "startY": 669.2999877929688,
+        "dx": 300,
+        "dy": 0
+      },
+      "delta": 3139
+    },
+    "linkedDrag": {
+      "drag": {
+        "startX": 541.1000061035156,
+        "startY": 669.2999877929688,
+        "dx": 150,
+        "dy": 0
+      },
+      "clipADelta": 0,
+      "clipAADelta": 0,
+      "linkedTogether": true,
+      "after": [
+        {
+          "name": "ClipA",
+          "x": -2938.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000152587890625,
+          "contentRight": 999.9998474121094
+        },
+        {
+          "name": "ClipB",
+          "x": 1201.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 4139.199920654297,
+          "contentRight": 5139.199920654297
+        },
+        {
+          "name": "ClipC",
+          "x": -938.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1999.9999084472656,
+          "contentRight": 2999.9999084472656
+        },
+        {
+          "name": "ClipAA",
+          "x": -2938.10009765625,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000152587890625,
+          "contentRight": 999.9998474121094
+        }
+      ]
+    },
+    "undo": {
+      "clipAX": 0,
+      "baselineX": 0,
+      "returned": true
+    },
+    "redo": {
+      "clipAX": 0,
+      "movedAgain": false
+    },
+    "snapToEdge": {
+      "dxApplied": 3135,
+      "clipCLeft": 2000,
+      "clipBRight": 5139,
+      "gapPx": -3139,
+      "snapped": false
+    },
+    "escapeCancel": {
+      "beforeX": 2000,
+      "afterX": 2000,
+      "restored": true
+    },
+    "crossTrack": {
+      "beforeY": 652,
+      "afterY": 652,
+      "audioLaneY": 692,
+      "movedDown": 0
+    },
+    "snapToggleButton": {
+      "x": 606.5,
+      "y": 584,
+      "w": 28,
+      "h": 28,
+      "title": "Snap Enabled",
+      "aria": "Snap Enabled"
+    },
+    "overwrite": {
+      "clipBBeforeX": 4139,
+      "clipCBeforeX": 2000,
+      "clipBAfterX": 4559,
+      "clipBAfterRight": 5559,
+      "clipCAfterX": 2000,
+      "clipCAfterRight": 3000,
+      "finalRects": [
+        {
+          "name": "ClipA",
+          "x": -3538.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000152587890625,
+          "contentRight": 999.9998474121094
+        },
+        {
+          "name": "ClipB",
+          "x": 1021.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 4559.199981689453,
+          "contentRight": 5559.199981689453
+        },
+        {
+          "name": "ClipC",
+          "x": -1538.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1999.9999694824219,
+          "contentRight": 2999.999969482422
+        },
+        {
+          "name": "ClipAA",
+          "x": -3538.10009765625,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000152587890625,
+          "contentRight": 999.9998474121094
+        }
+      ]
+    }
+  },
+  "scrollerBoot": {
+    "x": 501.1000061035156,
+    "y": 651.7999877929688,
+    "w": 724.5,
+    "h": 192.1999969482422,
+    "scrollLeft": 900,
+    "scrollWidth": 3000,
+    "clientWidth": 714
+  },
+  "baselineRects": [
+    {
+      "name": "ClipA",
+      "x": -398.8999938964844,
+      "y": 651.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0,
+      "contentRight": 1000
+    },
+    {
+      "name": "ClipB",
+      "x": 601.1000366210938,
+      "y": 651.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1000.0000305175781,
+      "contentRight": 2000.0000305175781
+    },
+    {
+      "name": "ClipC",
+      "x": 1601.0999755859375,
+      "y": 651.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1999.9999694824219,
+      "contentRight": 2999.999969482422
+    },
+    {
+      "name": "ClipAA",
+      "x": -398.8999938964844,
+      "y": 691.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0,
+      "contentRight": 1000
+    }
+  ],
+  "doneAt": "2026-12-15T19:16:19.617Z"
+}

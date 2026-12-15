@@ -1,0 +1,12 @@
+{
+  "started": "2026-12-15T19:06:44.624Z",
+  "steps": [
+    {
+      "name": "seed-armed",
+      "ok": true
+    }
+  ],
+  "assetUrl": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5C6cd86c351150ad2a.mp4",
+  "seedBytes": 3766,
+  "seeded": false
+}
