@@ -5,6 +5,8 @@ pub mod decorations;
 pub mod font_store;
 pub mod layout;
 pub mod pipeline;
+#[cfg(feature = "skia-paint")]
+pub mod skia_paint;
 pub mod word_run;
 
 #[cfg(test)]
