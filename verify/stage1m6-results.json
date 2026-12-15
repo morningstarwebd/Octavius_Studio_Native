@@ -1,0 +1,230 @@
+{
+  "started": "2026-12-15T11:58:49.606Z",
+  "buttons": [
+    {
+      "title": "Fit — the preview always letterboxes to the monitor",
+      "aria": null,
+      "text": "Fit",
+      "x": 149,
+      "y": 394,
+      "w": 22,
+      "h": 22
+    },
+    {
+      "title": "Playback resolution — Phase 5",
+      "aria": null,
+      "text": "1/2",
+      "x": 175,
+      "y": 394,
+      "w": 25,
+      "h": 22
+    },
+    {
+      "title": "Add source marker (M); Shift+M next, Shift+Alt+M previous",
+      "aria": "Add source marker (M); Shift+M next, Shift+Alt+M previous",
+      "text": "",
+      "x": 91,
+      "y": 452,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "title": "Previous frame (←)",
+      "aria": "Previous frame (←)",
+      "text": "",
+      "x": 175,
+      "y": 452,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "title": "Play (L)",
+      "aria": "Play (L)",
+      "text": "",
+      "x": 203,
+      "y": 452,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "title": "Next frame (→)",
+      "aria": "Next frame (→)",
+      "text": "",
+      "x": 231,
+      "y": 452,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "title": "Insert source selection at playhead (,)",
+      "aria": null,
+      "text": "Insert ,",
+      "x": 89,
+      "y": 490,
+      "w": 48,
+      "h": 22
+    },
+    {
+      "title": "Overwrite at playhead (.)",
+      "aria": null,
+      "text": "Overwrite .",
+      "x": 145,
+      "y": 490,
+      "w": 68,
+      "h": 22
+    },
+    {
+      "title": "Step back 1 frame",
+      "aria": null,
+      "text": "",
+      "x": 395,
+      "y": 480,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "title": "Play",
+      "aria": null,
+      "text": "",
+      "x": 427,
+      "y": 478,
+      "w": 32,
+      "h": 32
+    },
+    {
+      "title": "Step forward 1 frame",
+      "aria": null,
+      "text": "",
+      "x": 463,
+      "y": 480,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "title": null,
+      "aria": null,
+      "text": "Keyframes",
+      "x": 1051,
+      "y": 59,
+      "w": 83,
+      "h": 29
+    },
+    {
+      "title": "Split at Playhead (S)",
+      "aria": null,
+      "text": "",
+      "x": 442,
+      "y": 584,
+      "w": 34,
+      "h": 28
+    },
+    {
+      "title": "Previous Frame (Left Arrow)",
+      "aria": null,
+      "text": "",
+      "x": 662,
+      "y": 584,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "title": "Play (Space)",
+      "aria": null,
+      "text": "",
+      "x": 694,
+      "y": 584,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "title": "Next Frame (Right Arrow)",
+      "aria": null,
+      "text": "",
+      "x": 726,
+      "y": 584,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "title": "Mark In (I) - set the work-area start to the current playhead",
+      "aria": null,
+      "text": "[",
+      "x": 765,
+      "y": 584,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "title": "Mark Out (O) - set the work-area end to the current playhead",
+      "aria": null,
+      "text": "]",
+      "x": 795,
+      "y": 584,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "title": "Enable keyframing — click to add first keyframe",
+      "aria": null,
+      "text": "",
+      "x": 1250,
+      "y": 171,
+      "w": 18,
+      "h": 18
+    },
+    {
+      "title": "Enable keyframing — click to add first keyframe",
+      "aria": null,
+      "text": "",
+      "x": 1250,
+      "y": 207,
+      "w": 18,
+      "h": 18
+    },
+    {
+      "title": "Enable keyframing — click to add first keyframe",
+      "aria": null,
+      "text": "",
+      "x": 1250,
+      "y": 243,
+      "w": 18,
+      "h": 18
+    },
+    {
+      "title": "Enable keyframing — click to add first keyframe",
+      "aria": null,
+      "text": "",
+      "x": 1250,
+      "y": 279,
+      "w": 18,
+      "h": 18
+    },
+    {
+      "title": "Enable keyframing — click to add first keyframe",
+      "aria": null,
+      "text": "",
+      "x": 1250,
+      "y": 315,
+      "w": 18,
+      "h": 18
+    },
+    {
+      "title": "Enable keyframing — click to add first keyframe",
+      "aria": null,
+      "text": "",
+      "x": 1250,
+      "y": 351,
+      "w": 18,
+      "h": 18
+    },
+    {
+      "title": "Enable keyframing — click to add first keyframe",
+      "aria": null,
+      "text": "",
+      "x": 1250,
+      "y": 424,
+      "w": 18,
+      "h": 18
+    }
+  ]
+}

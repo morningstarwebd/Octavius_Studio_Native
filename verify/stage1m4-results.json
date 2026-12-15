@@ -1,0 +1,193 @@
+{
+  "started": "2026-12-15T11:57:44.657Z",
+  "steps": [
+    {
+      "name": "boot",
+      "ok": true,
+      "ms": 1,
+      "value": {
+        "hasFocus": true,
+        "preview": {
+          "x": 382.7375183105469,
+          "y": 90.66875457763672,
+          "width": 569,
+          "height": 320.0625
+        },
+        "ruler": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      }
+    },
+    {
+      "name": "transport0",
+      "ok": true,
+      "ms": 4,
+      "value": {
+        "sequence": 128,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "focus-after-click",
+      "ok": true,
+      "ms": 1,
+      "value": true
+    },
+    {
+      "name": "drag-step-0",
+      "ok": true,
+      "value": {
+        "sequence": 132,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "drag-step-1",
+      "ok": true,
+      "value": {
+        "sequence": 134,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "drag-step-2",
+      "ok": true,
+      "value": {
+        "sequence": 136,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "drag-step-3",
+      "ok": true,
+      "value": {
+        "sequence": 138,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "drag-step-4",
+      "ok": true,
+      "value": {
+        "sequence": 140,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "drag-step-5",
+      "ok": true,
+      "value": {
+        "sequence": 142,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "drag-step-6",
+      "ok": true,
+      "value": {
+        "sequence": 144,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "drag-step-7",
+      "ok": true,
+      "value": {
+        "sequence": 146,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "drag-step-8",
+      "ok": true,
+      "value": {
+        "sequence": 148,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "name": "transport-after-drag",
+      "ok": true,
+      "ms": 3,
+      "value": {
+        "sequence": 150,
+        "playing": false,
+        "playhead_ms": 100,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    }
+  ],
+  "transportAfterDrag": {
+    "sequence": 150,
+    "playing": false,
+    "playhead_ms": 100,
+    "playback_rate": 1,
+    "loop_enabled": false,
+    "loop_in_ms": 0,
+    "loop_out_ms": 0
+  },
+  "capture": {
+    "ok": true,
+    "ms": 66,
+    "bytes": 1843,
+    "hash": "d8a53b64af0cbb86",
+    "pngW": 711,
+    "pngH": 400
+  }
+}

@@ -1,0 +1,363 @@
+{
+  "started": "2026-12-15T11:59:15.542Z",
+  "trials": [
+    {
+      "rep": 0,
+      "dir": 1,
+      "freeMBStart": 2008,
+      "playheadBefore": 0,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 725.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Next Frame (Right Arrow)"
+      },
+      "landedMs": 27,
+      "playheadAfter": 33.333333333333336,
+      "playingAfter": false,
+      "capture": {
+        "label": "step0",
+        "startedAt": "2026-12-15T11:59:18.026Z",
+        "startedEpochMs": 1797335958026,
+        "freeMBBefore": 1981,
+        "ok": true,
+        "bytes": 7107,
+        "hash": "00214772c39e7e1a",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335958081,
+        "durMs": 55,
+        "freeMBAfter": 1980
+      },
+      "freeMBEnd": 1980
+    },
+    {
+      "rep": 1,
+      "dir": 1,
+      "freeMBStart": 1982,
+      "playheadBefore": 33.333333333333336,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 725.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Next Frame (Right Arrow)"
+      },
+      "landedMs": 21,
+      "playheadAfter": 66.66666666666667,
+      "playingAfter": false,
+      "capture": {
+        "label": "step1",
+        "startedAt": "2026-12-15T11:59:18.842Z",
+        "startedEpochMs": 1797335958842,
+        "freeMBBefore": 1976,
+        "ok": true,
+        "bytes": 7107,
+        "hash": "00214772c39e7e1a",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335958893,
+        "durMs": 51,
+        "freeMBAfter": 1983
+      },
+      "freeMBEnd": 1983
+    },
+    {
+      "rep": 2,
+      "dir": 1,
+      "freeMBStart": 1975,
+      "playheadBefore": 66.66666666666667,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 725.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Next Frame (Right Arrow)"
+      },
+      "landedMs": 21,
+      "playheadAfter": 100,
+      "playingAfter": false,
+      "capture": {
+        "label": "step2",
+        "startedAt": "2026-12-15T11:59:19.645Z",
+        "startedEpochMs": 1797335959645,
+        "freeMBBefore": 1977,
+        "ok": true,
+        "bytes": 1843,
+        "hash": "d8a53b64af0cbb86",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335959692,
+        "durMs": 47,
+        "freeMBAfter": 1978
+      },
+      "freeMBEnd": 1978
+    },
+    {
+      "rep": 3,
+      "dir": -1,
+      "freeMBStart": 1978,
+      "playheadBefore": 100,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 661.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Previous Frame (Left Arrow)"
+      },
+      "landedMs": 33,
+      "playheadAfter": 66.66666666666666,
+      "playingAfter": false,
+      "capture": {
+        "label": "step3",
+        "startedAt": "2026-12-15T11:59:20.457Z",
+        "startedEpochMs": 1797335960457,
+        "freeMBBefore": 1974,
+        "ok": true,
+        "bytes": 7107,
+        "hash": "00214772c39e7e1a",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335960513,
+        "durMs": 56,
+        "freeMBAfter": 1974
+      },
+      "freeMBEnd": 1974
+    },
+    {
+      "rep": 4,
+      "dir": -1,
+      "freeMBStart": 1977,
+      "playheadBefore": 66.66666666666666,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 661.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Previous Frame (Left Arrow)"
+      },
+      "landedMs": 19,
+      "playheadAfter": 33.33333333333332,
+      "playingAfter": false,
+      "capture": {
+        "label": "step4",
+        "startedAt": "2026-12-15T11:59:21.269Z",
+        "startedEpochMs": 1797335961269,
+        "freeMBBefore": 1977,
+        "ok": true,
+        "bytes": 7107,
+        "hash": "00214772c39e7e1a",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335961321,
+        "durMs": 52,
+        "freeMBAfter": 1977
+      },
+      "freeMBEnd": 1977
+    },
+    {
+      "rep": 5,
+      "dir": -1,
+      "freeMBStart": 1977,
+      "playheadBefore": 33.33333333333332,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 661.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Previous Frame (Left Arrow)"
+      },
+      "landedMs": 14,
+      "playheadAfter": 0,
+      "playingAfter": false,
+      "capture": {
+        "label": "step5",
+        "startedAt": "2026-12-15T11:59:22.067Z",
+        "startedEpochMs": 1797335962067,
+        "freeMBBefore": 1971,
+        "ok": true,
+        "bytes": 7314,
+        "hash": "618a78c63c27dbd2",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335962121,
+        "durMs": 54,
+        "freeMBAfter": 1973
+      },
+      "freeMBEnd": 1973
+    },
+    {
+      "rep": 6,
+      "dir": 1,
+      "freeMBStart": 1976,
+      "playheadBefore": 0,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 725.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Next Frame (Right Arrow)"
+      },
+      "landedMs": 23,
+      "playheadAfter": 33.333333333333336,
+      "playingAfter": false,
+      "capture": {
+        "label": "step6",
+        "startedAt": "2026-12-15T11:59:22.891Z",
+        "startedEpochMs": 1797335962891,
+        "freeMBBefore": 1976,
+        "ok": true,
+        "bytes": 7107,
+        "hash": "00214772c39e7e1a",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335962940,
+        "durMs": 49,
+        "freeMBAfter": 1977
+      },
+      "freeMBEnd": 1977
+    },
+    {
+      "rep": 7,
+      "dir": 1,
+      "freeMBStart": 1975,
+      "playheadBefore": 33.333333333333336,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 725.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Next Frame (Right Arrow)"
+      },
+      "landedMs": 19,
+      "playheadAfter": 66.66666666666667,
+      "playingAfter": false,
+      "capture": {
+        "label": "step7",
+        "startedAt": "2026-12-15T11:59:23.690Z",
+        "startedEpochMs": 1797335963690,
+        "freeMBBefore": 1986,
+        "ok": true,
+        "bytes": 7107,
+        "hash": "00214772c39e7e1a",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335963747,
+        "durMs": 57,
+        "freeMBAfter": 1986
+      },
+      "freeMBEnd": 1986
+    },
+    {
+      "rep": 8,
+      "dir": -1,
+      "freeMBStart": 1988,
+      "playheadBefore": 66.66666666666667,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 661.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Previous Frame (Left Arrow)"
+      },
+      "landedMs": 25,
+      "playheadAfter": 33.333333333333336,
+      "playingAfter": false,
+      "capture": {
+        "label": "step8",
+        "startedAt": "2026-12-15T11:59:24.500Z",
+        "startedEpochMs": 1797335964500,
+        "freeMBBefore": 1983,
+        "ok": true,
+        "bytes": 7107,
+        "hash": "00214772c39e7e1a",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335964560,
+        "durMs": 60,
+        "freeMBAfter": 1985
+      },
+      "freeMBEnd": 1985
+    },
+    {
+      "rep": 9,
+      "dir": 1,
+      "freeMBStart": 1978,
+      "playheadBefore": 33.333333333333336,
+      "playingBefore": false,
+      "buttonRect": {
+        "x": 725.9874877929688,
+        "y": 584,
+        "w": 28,
+        "h": 28,
+        "title": "Next Frame (Right Arrow)"
+      },
+      "landedMs": 19,
+      "playheadAfter": 66.66666666666667,
+      "playingAfter": false,
+      "capture": {
+        "label": "step9",
+        "startedAt": "2026-12-15T11:59:25.311Z",
+        "startedEpochMs": 1797335965311,
+        "freeMBBefore": 1973,
+        "ok": true,
+        "bytes": 7107,
+        "hash": "00214772c39e7e1a",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797335965357,
+        "durMs": 46,
+        "freeMBAfter": 1968
+      },
+      "freeMBEnd": 1968
+    }
+  ],
+  "steps": [],
+  "boot": {
+    "hasFocus": true,
+    "preview": {
+      "x": 382.7375183105469,
+      "y": 90.66875457763672,
+      "width": 569,
+      "height": 320.0625
+    },
+    "backing": [
+      2400,
+      1350
+    ]
+  },
+  "homeTransport": {
+    "sequence": 156,
+    "playing": false,
+    "playhead_ms": 0,
+    "playback_rate": 1,
+    "loop_enabled": false,
+    "loop_in_ms": 0,
+    "loop_out_ms": 0
+  },
+  "baselineAtHome": {
+    "label": "step-baseline",
+    "startedAt": "2026-12-15T11:59:17.393Z",
+    "startedEpochMs": 1797335957393,
+    "freeMBBefore": 2009,
+    "ok": true,
+    "bytes": 7314,
+    "hash": "618a78c63c27dbd2",
+    "pngW": 711,
+    "pngH": 400,
+    "endedEpochMs": 1797335957448,
+    "durMs": 55,
+    "freeMBAfter": 2008
+  },
+  "doneAt": "2026-12-15T11:59:25.565Z"
+}
