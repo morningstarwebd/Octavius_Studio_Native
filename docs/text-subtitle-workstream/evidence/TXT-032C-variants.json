@@ -1,0 +1,75 @@
+{
+ "variants": {
+  "asc": {
+   "words": [
+    {
+     "x": 1426.359375,
+     "fs": 80,
+     "stroke": "3px rgb(0, 0, 255)",
+     "color": "rgb(255, 0, 0)"
+    }
+   ]
+  },
+  "desc": {
+   "words": [
+    {
+     "x": 1426.359375,
+     "fs": 80,
+     "stroke": "6px rgb(255, 255, 0)",
+     "color": "rgb(255, 0, 0)"
+    }
+   ]
+  },
+  "equal": {
+   "words": [
+    {
+     "x": 1426.359375,
+     "fs": 80,
+     "stroke": "4px rgb(0, 0, 255)",
+     "color": "rgb(255, 0, 0)"
+    }
+   ]
+  },
+  "single": {
+   "words": [
+    {
+     "x": 1426.359375,
+     "fs": 80,
+     "stroke": "6px rgb(0, 0, 255)",
+     "color": "rgb(255, 0, 0)"
+    }
+   ]
+  },
+  "disabled1st": {
+   "words": [
+    {
+     "x": 1426.359375,
+     "fs": 80,
+     "stroke": "6px rgb(255, 255, 0)",
+     "color": "rgb(255, 0, 0)"
+    }
+   ]
+  },
+  "border-only": {
+   "words": [
+    {
+     "x": 1426.359375,
+     "fs": 80,
+     "stroke": "5px rgb(255, 0, 0)",
+     "color": "rgb(255, 0, 0)"
+    }
+   ]
+  },
+  "both-present": {
+   "words": [
+    {
+     "x": 1426.359375,
+     "fs": 80,
+     "stroke": "3px rgb(0, 0, 255)",
+     "color": "rgb(255, 0, 0)"
+    }
+   ]
+  }
+ },
+ "finishedAt": "2026-12-14T13:03:49.504Z"
+}
