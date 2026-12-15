@@ -176,7 +176,7 @@ export function VideoPanel({ controller }: { controller: WorkspaceController }) 
               aria-pressed={lockAspect}
               title={lockAspect ? "Aspect ratio locked" : "Lock aspect ratio while editing dimensions"}
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border border-[#303039] ${
-                lockAspect ? "bg-[#2F2F3B] text-[#A78BFA]" : "bg-[#22222A] text-[#A5A3AE]"
+                lockAspect ? "bg-[#2F2F3B] text-[#8B78D6]" : "bg-[#22222A] text-[#A1A6B0]"
               }`}
               onClick={() => setLockAspect(!lockAspect)}
             >
@@ -260,7 +260,7 @@ export function VideoPanel({ controller }: { controller: WorkspaceController }) 
             <div className="flex items-center gap-2.5">
               <input
                 aria-label={`Quality (${scaleLabel})`}
-                className="h-1 flex-1 cursor-pointer accent-[#A78BFA]"
+                className="h-1 flex-1 cursor-pointer accent-[#8B78D6]"
                 type="range"
                 min={scale.min}
                 max={scale.max}

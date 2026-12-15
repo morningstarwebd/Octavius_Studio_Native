@@ -16,7 +16,7 @@ interface CreateBranchDialogProps {
 
 const PRESET_COLORS = [
   { name: "Cyan", value: "#08B8E9" },
-  { name: "Purple", value: "#A78BFA" },
+  { name: "Purple", value: "#8B78D6" },
   { name: "Emerald", value: "#10B981" },
   { name: "Amber", value: "#F59E0B" },
   { name: "Rose", value: "#F43F5E" },
@@ -90,11 +90,11 @@ export default function CreateBranchDialog({
 
   return (
     <div className="fixed inset-0 z-[600] flex items-center justify-center bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="relative w-full max-w-md rounded-2xl border border-[#2D283E] bg-[#14121B] p-6 text-white shadow-2xl">
+      <div className="relative w-full max-w-md rounded-[7px] border border-[#30343B] bg-[#131519] p-6 text-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-[#252232]">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#A78BFA]/20 text-[#A78BFA]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#8B78D6]/20 text-[#8B78D6]">
               <GitBranch className="h-5 w-5" />
             </div>
             <div>
@@ -122,7 +122,7 @@ export default function CreateBranchDialog({
               onChange={(e) => setBranchName(e.target.value)}
               placeholder="e.g. director-cut, color-experiments"
               autoFocus
-              className="w-full rounded-xl border border-[#2D283E] bg-[#1C1A26] px-3.5 py-2.5 text-sm text-white placeholder-gray-500 focus:border-[#A78BFA] focus:outline-none focus:ring-1 focus:ring-[#A78BFA]"
+              className="w-full rounded-xl border border-[#30343B] bg-[#1C1F24] px-3.5 py-2.5 text-sm text-white placeholder-gray-500 focus:border-[#8B78D6] focus:outline-none focus:ring-1 focus:ring-[#8B78D6]"
             />
           </div>
 
@@ -133,7 +133,7 @@ export default function CreateBranchDialog({
             <select
               value={selectedCommitId}
               onChange={(e) => setSelectedCommitId(e.target.value)}
-              className="w-full rounded-xl border border-[#2D283E] bg-[#1C1A26] px-3 py-2.5 text-sm text-white focus:border-[#A78BFA] focus:outline-none focus:ring-1 focus:ring-[#A78BFA]"
+              className="w-full rounded-xl border border-[#30343B] bg-[#1C1F24] px-3 py-2.5 text-sm text-white focus:border-[#8B78D6] focus:outline-none focus:ring-1 focus:ring-[#8B78D6]"
             >
               <option value="">Current HEAD (latest edit)</option>
               {versions.map((v) => (
@@ -156,7 +156,7 @@ export default function CreateBranchDialog({
                   onClick={() => setSelectedColor(col.value)}
                   className={`h-7 w-7 rounded-full flex items-center justify-center transition-colors ${
                     selectedColor === col.value
-                      ? "ring-2 ring-white ring-offset-2 ring-offset-[#14121B] scale-110"
+                      ? "ring-2 ring-white ring-offset-2 ring-offset-[#131519] scale-110"
                       : "opacity-80 hover:opacity-100"
                   }`}
                   style={{ backgroundColor: col.value }}
@@ -172,7 +172,7 @@ export default function CreateBranchDialog({
             variant="outline"
             size="sm"
             onClick={onClose}
-            className="border-[#2D283E] bg-[#1C1A26] text-gray-300 hover:bg-[#252234] hover:text-white"
+            className="border-[#30343B] bg-[#1C1F24] text-gray-300 hover:bg-[#252234] hover:text-white"
           >
             Cancel
           </Button>
@@ -180,7 +180,7 @@ export default function CreateBranchDialog({
             size="sm"
             onClick={handleCreate}
             disabled={creating || !branchName.trim()}
-            className="bg-[#A78BFA] text-[#1B1430] hover:bg-[#B4A0FB] shadow-none font-semibold"
+            className="bg-[#8B78D6] text-[#171321] hover:bg-[#9B89E5] shadow-none font-semibold"
           >
             {creating ? "Creating..." : "Create Branch"}
           </Button>
