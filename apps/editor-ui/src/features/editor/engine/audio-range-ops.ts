@@ -37,6 +37,7 @@ import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import { nativePersistenceClient } from "../bridge/native-persistence-client";
 import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { audioEditorStore } from "../panels/audio-workspace/audio-editor-store";
+import { seekToTimeMs } from "../player/native-seek";
 import { addRangeEffect } from "./range-effects";
 import { copyRangeToClipboard } from "./audio-range-clipboard";
 import {
@@ -366,5 +367,8 @@ export function clearRangeSelection(): void {
 export function seekToRangeStart(): void {
   const ctx = getRangeContext();
   if (!ctx) return;
-  engineStore.dispatch(setPlayhead(ctx.startAbs));
+  // PLAY-001A: authoritative pathway (store write via the direct-store
+  // adapter this engine helper already uses, plus native transport/audio
+  // seeks so the paused monitor follows).
+  seekToTimeMs((cmd) => { engineStore.dispatch(cmd); }, ctx.startAbs);
 }

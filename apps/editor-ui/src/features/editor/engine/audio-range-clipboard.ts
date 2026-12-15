@@ -22,6 +22,7 @@ import { showEditorNotice } from "../editor-notice";
 import { audioEditorStore } from "../panels/audio-workspace/audio-editor-store";
 import { applyAtomicCommands } from "./atomic-commands";
 import { getRangeContext } from "./audio-range-ops";
+import { seekToTimeMs } from "../player/native-seek";
 
 export interface AudioRangeClipboard {
   assetId?: string;
@@ -113,6 +114,9 @@ export function loopRange(): void {
   audioEditorStore.setLoopSelection(true);
   engineStore.dispatch(setMarkIn(ctx.startAbs));
   engineStore.dispatch(setMarkOut(ctx.endAbs));
-  engineStore.dispatch(setPlayhead(ctx.startAbs));
+  // PLAY-001A: seek via the authoritative pathway; the direct-store
+  // setPlaying(true) below is pre-existing audio-workspace behaviour
+  // (playback-start semantics are outside this paused-seek fix).
+  seekToTimeMs((cmd) => { engineStore.dispatch(cmd); }, ctx.startAbs);
   engineStore.dispatch(setPlaying(true));
 }

@@ -98,7 +98,7 @@ export * from "./commands";
 
 // ── Legacy state adapter ───────────────────────────────────────────────────────
 // Export removed - engine is now the single source of truth
-// import { LegacyStateAdapter, legacyStateAdapter } from "./legacy-state-adapter";
+// (legacy-state-adapter.ts itself removed in dead-code Phase 2)
 
 // ── NOT exported from this barrel: ───────────────────────────────────────────
 //   ./legacy-bridge  — import directly in editor.tsx only, never through here
