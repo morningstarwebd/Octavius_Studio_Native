@@ -882,3 +882,137 @@ fn caption_group_box_shadow_uses_group_geometry_per_corner() {
         "far below the blurred shadow tail nothing may be painted"
     );
 }
+
+// ── TXT-032B (Option A): stroke layers paint widest-first ──────────
+// Approved semantics: all eligible layers preserved; composited in
+// descending width order (widest first, narrowest last) so distinct-width
+// layers stay visible as nested rings. Equal widths: stable order keeps
+// authored relative order, so the last authored equal layer paints last
+// (deterministic; identical geometry collapses to one visible colour).
+
+fn count_rgb(canvas: &[u8], pred: impl Fn(u8, u8, u8) -> bool) -> u32 {
+    let mut n = 0u32;
+    for y in 0..H as i64 {
+        for x in 0..W as i64 {
+            let px = pixel_rgba(canvas, x, y);
+            if px.3 >= 200 && pred(px.0, px.1, px.2) {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+fn is_blue(r: u8, g: u8, b: u8) -> bool {
+    b > 180 && r < 80 && g < 80
+}
+fn is_yellow(r: u8, g: u8, b: u8) -> bool {
+    r > 180 && g > 180 && b < 80
+}
+fn is_magenta(r: u8, g: u8, b: u8) -> bool {
+    r > 180 && b > 180 && g < 80
+}
+fn is_red_paint(r: u8, g: u8, b: u8) -> bool {
+    r > 180 && g < 80 && b < 80
+}
+
+fn stroke_fixture(layers: Vec<(f64, [u8; 4])>) -> Vec<u8> {
+    render_fx(
+        |w| w.word_stroke = None,
+        |t| {
+            t.stroke_layers = layers
+                .into_iter()
+                .map(|(width, color)| Stroke { width, color })
+                .collect();
+        },
+    )
+}
+
+#[test]
+fn txt032b_ascending_widths_both_layers_visible() {
+    // RED pre-fix (TXT-032A): authored [blue3, yellow6] painted in order ->
+    // yellow's wider dilation covers blue entirely (blue = 0px).
+    let out = stroke_fixture(vec![
+        (3.0, [0, 0, 255, 255]),
+        (6.0, [255, 255, 0, 255]),
+    ]);
+    // Threshold calibrated in-harness (TXT-032B red run): pre-fix ascending
+    // blue was 2px of anti-alias fringe; the descending-order reference of
+    // the same layer set paints blue=121px. >=20 requires a real ring.
+    assert!(
+        count_rgb(&out, is_blue) >= 20,
+        "ascending: narrow first layer (blue) must remain visible as a ring, got {}px",
+        count_rgb(&out, is_blue)
+    );
+    assert!(
+        count_rgb(&out, is_yellow) > 0,
+        "ascending: wide layer (yellow) must remain visible"
+    );
+}
+
+#[test]
+fn txt032b_descending_widths_both_layers_visible() {
+    let out = stroke_fixture(vec![
+        (6.0, [255, 255, 0, 255]),
+        (3.0, [0, 0, 255, 255]),
+    ]);
+    assert!(count_rgb(&out, is_blue) > 0, "descending: blue must paint");
+    assert!(count_rgb(&out, is_yellow) > 0, "descending: yellow must paint");
+}
+
+#[test]
+fn txt032b_equal_widths_deterministic_last_authored_wins() {
+    let layers = || {
+        vec![
+            (4.0, [0, 0, 255, 255]),
+            (4.0, [255, 255, 0, 255]),
+        ]
+    };
+    let a = stroke_fixture(layers());
+    let b = stroke_fixture(layers());
+    assert_eq!(a, b, "equal-width paint must be byte-deterministic");
+    assert!(
+        count_rgb(&a, is_yellow) > 0,
+        "equal widths: last authored (yellow) paints last and covers blue"
+    );
+    assert_eq!(
+        count_rgb(&a, is_blue),
+        0,
+        "equal widths: identical geometry collapses to the last authored colour"
+    );
+}
+
+#[test]
+fn txt032b_single_layer_unchanged() {
+    let out = stroke_fixture(vec![(6.0, [0, 0, 255, 255])]);
+    assert!(count_rgb(&out, is_blue) > 0, "single stroke layer must paint");
+    assert_eq!(count_rgb(&out, is_yellow), 0);
+}
+
+#[test]
+fn txt032b_three_distinct_widths_all_visible() {
+    // RED pre-fix: authored [red2, green5-as-yellow, blue3] -> green covers red.
+    let out = stroke_fixture(vec![
+        (2.0, [255, 0, 0, 255]),
+        (5.0, [255, 255, 0, 255]),
+        (3.0, [0, 0, 255, 255]),
+    ]);
+    assert!(count_rgb(&out, is_red_paint) > 0, "narrowest layer must stay visible");
+    assert!(count_rgb(&out, is_yellow) > 0, "widest layer must stay visible");
+    assert!(count_rgb(&out, is_blue) > 0, "middle layer must stay visible");
+}
+
+#[test]
+fn txt032b_border_appended_layer_sorts_by_width() {
+    // IR appends the legacy border stroke LAST (builder.rs) regardless of
+    // width; composited here as authored [blue3, yellow6, magenta2(border)].
+    // RED pre-fix: yellow covers both blue and magenta.
+    let out = stroke_fixture(vec![
+        (3.0, [0, 0, 255, 255]),
+        (6.0, [255, 255, 0, 255]),
+        (2.0, [255, 0, 255, 255]),
+    ]);
+    assert!(count_rgb(&out, is_blue) > 0, "border interaction: blue must paint");
+    assert!(count_rgb(&out, is_yellow) > 0, "border interaction: yellow must paint");
+    assert!(count_rgb(&out, is_magenta) > 0, "border interaction: appended narrow layer must paint");
+}

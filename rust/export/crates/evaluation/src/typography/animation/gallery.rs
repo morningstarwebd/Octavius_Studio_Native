@@ -927,4 +927,103 @@ mod tests {
         assert!(w0 > w1, "stagger delays later words ({w0} vs {w1})");
         assert!(w1 < 1.0);
     }
+
+    // ── TXT-023 (N6 investigation): dynamic producer per clip shape ──
+    // Characterization of CURRENT behaviour (pins, green before/after any
+    // future correction): which shapes make evaluate_dynamic produce
+    // Some(state), and are its values identity or active at mid-flight?
+
+    #[test]
+    fn txt023_dynamic_corpus_softfocus_present_but_identity() {
+        // Applier-shaped corpus name: names present -> no early return,
+        // but resolve_gallery("softFocus") is None in every phase, so the
+        // state is Some(...) with identity defaults throughout.
+        let d = details(serde_json::json!({
+            "animations": { "in": { "name": "softFocus" }, "out": null, "loop": null },
+            "animDurationMs": 400.0,
+        }));
+        let mut typo = typo_with_words(2);
+        evaluate_dynamic(&d, 100.0, 0.0, 2000.0, &mut typo);
+        let s = typo.dynamic.as_ref().expect("dynamic state present for corpus shape");
+        assert_eq!(s.container_opacity, 1.0);
+        assert_eq!(s.container_scale, 1.0);
+        assert_eq!(s.container_translate_x, 0.0);
+        assert_eq!(s.container_translate_y, 0.0);
+        assert!(s.words.iter().all(|w| w.visible && w.opacity == 1.0 && w.scale == 1.0));
+    }
+
+    #[test]
+    fn txt023_dynamic_gallery_fadein_active() {
+        let d = details(serde_json::json!({
+            "animations": { "in": { "name": "fadeIn" }, "out": null, "loop": null },
+            "animDurationMs": 400.0,
+        }));
+        let mut typo = typo_with_words(2);
+        evaluate_dynamic(&d, 100.0, 0.0, 2000.0, &mut typo);
+        let s = typo.dynamic.as_ref().expect("dynamic state present for gallery shape");
+        assert!(
+            s.container_opacity < 1.0 && s.container_opacity > 0.0,
+            "gallery fadeIn container active mid-flight (got {})",
+            s.container_opacity
+        );
+    }
+
+    #[test]
+    fn txt023_dynamic_legacy_shape_stays_none() {
+        // Legacy keys only (details.animation): parse_animations reads the
+        // animations object exclusively -> early return, dynamic None.
+        let d = details(serde_json::json!({
+            "animation": "softFocus",
+            "animationDuration": 400.0,
+        }));
+        let mut typo = typo_with_words(2);
+        evaluate_dynamic(&d, 100.0, 0.0, 2000.0, &mut typo);
+        assert!(typo.dynamic.is_none(), "legacy shape -> no dynamic state");
+    }
+
+    #[test]
+    fn txt023_dynamic_both_shape_resolvable_active() {
+        // animations.in=fadeIn (resolvable) + legacy animation=softFocus:
+        // dynamic producer follows the gallery shape only.
+        let d = details(serde_json::json!({
+            "animations": { "in": { "name": "fadeIn" }, "out": null, "loop": null },
+            "animDurationMs": 400.0,
+            "animation": "softFocus",
+            "animationDuration": 400.0,
+        }));
+        let mut typo = typo_with_words(2);
+        evaluate_dynamic(&d, 100.0, 0.0, 2000.0, &mut typo);
+        let s = typo.dynamic.as_ref().expect("dynamic present (both-shape resolvable)");
+        assert!(s.container_opacity < 1.0, "both-shape resolvable: gallery dynamic active");
+    }
+
+    #[test]
+    fn txt023_dynamic_perword_targeted_words_active() {
+        let d = details(serde_json::json!({
+            "animatedWordIndices": [0, 1],
+            "perWordStaggerMs": 100.0,
+            "animDurationMs": 200.0,
+            "animations": { "in": { "name": "fadeIn" } },
+        }));
+        let mut typo = typo_with_words(2);
+        evaluate_dynamic(&d, 50.0, 0.0, 4000.0, &mut typo);
+        let s = typo.dynamic.as_ref().expect("dynamic present (per-word targeted)");
+        assert!(s.words[0].opacity < 1.0, "listed word0 mid-flight at t=50 (got {})", s.words[0].opacity);
+    }
+
+    #[test]
+    fn txt023_dynamic_typewriter_reveal_cuts_present() {
+        let d = details(serde_json::json!({
+            "animations": { "in": { "name": "typewriter" }, "out": null, "loop": null },
+            "animDurationMs": 400.0,
+        }));
+        let mut typo = typo_with_words(2);
+        // t=100/400ms -> wipe progress 0.25: first word partially cut.
+        evaluate_dynamic(&d, 100.0, 0.0, 1000.0, &mut typo);
+        let s = typo.dynamic.as_ref().expect("dynamic present (typewriter)");
+        assert!(
+            s.words.iter().any(|w| !w.visible || w.reveal_x.is_some()),
+            "typewriter per-word reveal cuts present at mid-flight"
+        );
+    }
 }

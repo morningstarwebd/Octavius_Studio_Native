@@ -2,6 +2,7 @@ use super::*;
 use crate::types::*;
 
 mod consumption_probe;
+mod font_store_resolution;
 mod phase_h_effects;
 
 fn word_with_blur(blur: f64) -> WordLayout {
