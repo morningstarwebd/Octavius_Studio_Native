@@ -1,0 +1,122 @@
+{
+  "started": "2026-12-15T11:39:47.343Z",
+  "steps": [
+    {
+      "name": "targets",
+      "at": "2026-12-15T11:39:47.388Z",
+      "count": 1,
+      "urls": [
+        "http://localhost:3000/"
+      ]
+    },
+    {
+      "name": "websocket-open",
+      "at": "2026-12-15T11:39:47.409Z"
+    },
+    {
+      "name": "Page.enable",
+      "at": "2026-12-15T11:39:47.416Z",
+      "ok": true,
+      "ms": 6
+    },
+    {
+      "name": "Runtime.enable",
+      "at": "2026-12-15T11:39:47.428Z",
+      "ok": true,
+      "ms": 11
+    },
+    {
+      "name": "href-probe-1",
+      "at": "2026-12-15T11:39:47.430Z",
+      "label": "href-1",
+      "ok": true,
+      "ms": 2,
+      "value": "http://localhost:3000/|complete"
+    },
+    {
+      "name": "arith",
+      "at": "2026-12-15T11:39:47.432Z",
+      "label": "arith",
+      "ok": true,
+      "ms": 2,
+      "value": 2
+    },
+    {
+      "name": "canvas-poll-0",
+      "at": "2026-12-15T11:39:47.474Z",
+      "label": "canvas-poll-0",
+      "ok": true,
+      "ms": 41,
+      "value": {
+        "href": "http://localhost:3000/",
+        "ready": "complete",
+        "n": 3,
+        "rects": [
+          [
+            569,
+            320
+          ],
+          [
+            725,
+            28
+          ],
+          [
+            725,
+            3
+          ]
+        ],
+        "hasFocus": true,
+        "title": "Octavius Studio"
+      }
+    },
+    {
+      "name": "ipc-ping",
+      "at": "2026-12-15T11:39:47.486Z",
+      "label": "ipc-ping",
+      "ok": true,
+      "ms": 11,
+      "value": "octavius-ok"
+    },
+    {
+      "name": "largest-canvas",
+      "at": "2026-12-15T11:39:47.488Z",
+      "label": "largest-canvas",
+      "ok": true,
+      "ms": 2,
+      "value": {
+        "x": 382.7375183105469,
+        "y": 90.66875457763672,
+        "width": 569,
+        "height": 320.0625
+      }
+    },
+    {
+      "name": "done",
+      "at": "2026-12-15T11:39:47.489Z",
+      "navigateIssued": false,
+      "canvasSeen": true
+    }
+  ],
+  "navigateIssued": false,
+  "canvasSeen": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "n": 3,
+    "rects": [
+      [
+        569,
+        320
+      ],
+      [
+        725,
+        28
+      ],
+      [
+        725,
+        3
+      ]
+    ],
+    "hasFocus": true,
+    "title": "Octavius Studio"
+  }
+}

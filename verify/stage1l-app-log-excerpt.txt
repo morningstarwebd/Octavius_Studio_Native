@@ -1,0 +1,108 @@
+== startup log octavius-startup-39612.log ==
+epoch_ms=1797335078442 pid=39612 probe-installed
+epoch_ms=1797335078443 pid=39612 stage=process-entry t_ms=2
+epoch_ms=1797335078444 pid=39612 stage=run-enter t_ms=3
+epoch_ms=1797335078445 pid=39612 stage=builder t_ms=4
+epoch_ms=1797335078450 pid=39612 stage=plugin-dialog t_ms=9
+epoch_ms=1797335078455 pid=39612 stage=plugin-fs t_ms=12
+epoch_ms=1797335078457 pid=39612 stage=state-new-enter t_ms=15
+epoch_ms=1797335078483 pid=39612 stage=state-new-exit t_ms=41
+epoch_ms=1797335078487 pid=39612 stage=handler-registered t_ms=44
+epoch_ms=1797335078488 pid=39612 stage=event-loop-enter t_ms=47
+epoch_ms=1797335079342 pid=39612 stage=setup-enter t_ms=901
+epoch_ms=1797335079866 pid=39612 stage=gst-configured t_ms=1425
+epoch_ms=1797335079871 pid=39612 stage=app-data-ready t_ms=1429
+epoch_ms=1797335079872 pid=39612 stage=governor-started t_ms=1431
+epoch_ms=1797335083226 pid=39612 stage=preview-service-bound t_ms=4783
+epoch_ms=1797335083229 pid=39612 stage=workers-spawned t_ms=4787
+epoch_ms=1797335083230 pid=39612 stage=setup-exit t_ms=4789
+epoch_ms=1797335083244 pid=39612 stage=window-shown t_ms=4802
+epoch_ms=1797335083796 pid=39612 stage=ipc-ready t_ms=5355
+epoch_ms=1797335120623 pid=39612 stage=ipc-ready t_ms=42181
+== stage1l-app-stdout.log filtered RESOURCE and seek lines ==
+2026-12-15T11:44:46.882547Z  INFO resource_governor: [RESOURCE] pressure tier changed from=Normal to=Elevated forced=false total_mib=8029 available_mib=745 commit_available_mib=2158 tracked_mib=2
+2026-12-15T11:44:46.884028Z  INFO resource_governor: [RESOURCE] reclaimed under pressure tier=Elevated reclaimed_mib=0 tracked_before_mib=2 tracked_after_mib=1
+2026-12-15T11:44:49.392495Z  INFO resource_governor: [RESOURCE] pressure tier changed from=Elevated to=Critical forced=false total_mib=8029 available_mib=557 commit_available_mib=1038 tracked_mib=1
+2026-12-15T11:44:52.906807Z  INFO resource_governor: [RESOURCE] pressure tier changed from=Critical to=Normal forced=false total_mib=8029 available_mib=2902 commit_available_mib=4620 tracked_mib=1
+2026-12-15T11:45:20.934256Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=1 gen=9 audio_active=false audio_playing=false audio_playhead=0.0ms
+2026-12-15T11:45:22.384240Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=1450.08ms seq=2 gen=10 audio_parked=true
+2026-12-15T11:45:22.945034Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=1722.3829671097258ms landed=1722.3829671097258ms playing=false was_playing=false audio_parked=true gen=12
+2026-12-15T11:45:22.960550Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=1722.3829671097258ms landed=1722.3829671097258ms playing=false was_playing=false audio_parked=true gen=13
+2026-12-15T11:45:28.213063Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=3100.2891473290993ms landed=3100.2891473290993ms playing=false was_playing=false audio_parked=true gen=17
+2026-12-15T11:45:28.226406Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=3100.2891473290993ms landed=3100.2891473290993ms playing=false was_playing=false audio_parked=true gen=18
+2026-12-15T11:45:33.531167Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=4478.195327548473ms landed=4478.195327548473ms playing=false was_playing=false audio_parked=true gen=22
+2026-12-15T11:45:33.558267Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=4478.195327548473ms landed=4478.195327548473ms playing=false was_playing=false audio_parked=true gen=23
+2026-12-15T11:45:38.804984Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5856.101507767846ms landed=5856.101507767846ms playing=false was_playing=false audio_parked=true gen=27
+2026-12-15T11:45:38.823733Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5856.101507767846ms landed=5856.101507767846ms playing=false was_playing=false audio_parked=true gen=28
+2026-12-15T11:45:44.049509Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=7234.008655329256ms landed=7234.008655329256ms playing=false was_playing=false audio_parked=true gen=32
+2026-12-15T11:45:44.067549Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=7234.008655329256ms landed=7234.008655329256ms playing=false was_playing=false audio_parked=true gen=33
+2026-12-15T11:45:49.312648Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=1722.3829671097258ms landed=1722.3829671097258ms playing=false was_playing=false audio_parked=true gen=37
+2026-12-15T11:45:49.326776Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=1722.3829671097258ms landed=1722.3829671097258ms playing=false was_playing=false audio_parked=true gen=38
+2026-12-15T11:45:54.617461Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=3100.2891473290993ms landed=3100.2891473290993ms playing=false was_playing=false audio_parked=true gen=42
+2026-12-15T11:45:54.632521Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=3100.2891473290993ms landed=3100.2891473290993ms playing=false was_playing=false audio_parked=true gen=43
+2026-12-15T11:45:59.870092Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=4478.195327548473ms landed=4478.195327548473ms playing=false was_playing=false audio_parked=true gen=47
+2026-12-15T11:45:59.882009Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=4478.195327548473ms landed=4478.195327548473ms playing=false was_playing=false audio_parked=true gen=48
+2026-12-15T11:46:05.120000Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5856.101507767846ms landed=5856.101507767846ms playing=false was_playing=false audio_parked=true gen=52
+2026-12-15T11:46:05.134962Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5856.101507767846ms landed=5856.101507767846ms playing=false was_playing=false audio_parked=true gen=53
+2026-12-15T11:46:10.371825Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=7234.008655329256ms landed=7234.008655329256ms playing=false was_playing=false audio_parked=true gen=57
+2026-12-15T11:46:10.384259Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=7234.008655329256ms landed=7234.008655329256ms playing=false was_playing=false audio_parked=true gen=58
+2026-12-15T11:46:15.657638Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=44 gen=63 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:15.866431Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=208.85ms seq=45 gen=64 audio_parked=true
+2026-12-15T11:46:16.264858Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=47 gen=67 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:16.508709Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=240.81ms seq=48 gen=68 audio_parked=true
+2026-12-15T11:46:16.832080Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=50 gen=71 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:17.354017Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=505.40ms seq=51 gen=72 audio_parked=true
+2026-12-15T11:46:17.783748Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=53 gen=75 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:18.084086Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=295.76ms seq=54 gen=76 audio_parked=true
+2026-12-15T11:46:18.474553Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=56 gen=79 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:18.549559Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=74.84ms seq=57 gen=80 audio_parked=true
+2026-12-15T11:46:18.940853Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=59 gen=83 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:19.055508Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=114.69ms seq=60 gen=84 audio_parked=true
+2026-12-15T11:46:19.363597Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=62 gen=87 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:19.547316Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=183.73ms seq=63 gen=88 audio_parked=true
+2026-12-15T11:46:19.815413Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=65 gen=91 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:20.023549Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=203.08ms seq=66 gen=92 audio_parked=true
+2026-12-15T11:46:20.289098Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=68 gen=95 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:20.407629Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=118.52ms seq=69 gen=96 audio_parked=true
+2026-12-15T11:46:20.714475Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=71 gen=99 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:20.859110Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=143.05ms seq=72 gen=100 audio_parked=true
+2026-12-15T11:46:21.204069Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=74 gen=103 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:22.188970Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=104
+2026-12-15T11:46:22.224886Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=105
+2026-12-15T11:46:23.406066Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=4466.71ms seq=81 gen=106 audio_parked=true
+2026-12-15T11:46:23.863320Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=83 gen=109 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:24.594057Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=110
+2026-12-15T11:46:24.666861Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=111
+2026-12-15T11:46:24.925069Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=7566.58ms seq=90 gen=112 audio_parked=true
+2026-12-15T11:46:25.280583Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=92 gen=115 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:26.240872Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=116
+2026-12-15T11:46:26.302643Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=117
+2026-12-15T11:46:26.567791Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=3597.15ms seq=99 gen=118 audio_parked=true
+2026-12-15T11:46:26.947580Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=101 gen=121 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:27.698814Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=122
+2026-12-15T11:46:27.766456Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=123
+2026-12-15T11:46:28.137923Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=7677.33ms seq=108 gen=124 audio_parked=true
+2026-12-15T11:46:28.544578Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=110 gen=127 audio_active=true audio_playing=true audio_playhead=9.2ms
+2026-12-15T11:46:29.566788Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=128
+2026-12-15T11:46:29.620068Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=129
+2026-12-15T11:46:30.014770Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=3757.20ms seq=117 gen=130 audio_parked=true
+2026-12-15T11:46:30.393035Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=119 gen=133 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:31.209880Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=134
+2026-12-15T11:46:31.291023Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=135
+2026-12-15T11:46:31.539306Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=7653.35ms seq=126 gen=136 audio_parked=true
+2026-12-15T11:46:31.910319Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=128 gen=139 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:33.281445Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=140
+2026-12-15T11:46:33.333016Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=141
+2026-12-15T11:46:33.989251Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=4036.02ms seq=135 gen=142 audio_parked=true
+2026-12-15T11:46:34.443033Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=137 gen=145 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:35.405117Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=146
+2026-12-15T11:46:35.428780Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=147
+2026-12-15T11:46:35.683110Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=7623.63ms seq=144 gen=148 audio_parked=true
+2026-12-15T11:46:35.958616Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=146 gen=151 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:36.716023Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=152
+2026-12-15T11:46:36.732066Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=3444.7654505484334ms landed=3444.7654505484334ms playing=true was_playing=true audio_parked=false gen=153
+2026-12-15T11:46:36.924375Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=3588.90ms seq=153 gen=154 audio_parked=true
+2026-12-15T11:46:37.267413Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=155 gen=157 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T11:46:38.000548Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=158
+2026-12-15T11:46:38.016323Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=7463.658556800109ms landed=7463.658556800109ms playing=true was_playing=true audio_parked=false gen=159
+2026-12-15T11:46:38.133353Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=7541.76ms seq=162 gen=160 audio_parked=true
