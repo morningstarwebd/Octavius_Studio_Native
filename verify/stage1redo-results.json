@@ -1,0 +1,125 @@
+{
+  "started": "2026-12-15T20:32:34.688Z",
+  "navigateIssued": false,
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T20:32:36.989Z",
+      "undoState": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "tracks": {
+          "f9bb5799d91d450a82491": "audio/audio pair=track-v2",
+          "track-a1": "audio/audio pair=track-v1",
+          "track-a2": "audio/audio",
+          "track-v1": "video/video pair=track-a1",
+          "track-v2": "video/video pair=f9bb5799d91d450a82491"
+        },
+        "clips": {
+          "clip-a": "track-v2@0-20000 link=grp1",
+          "clip-aa": "f9bb5799d91d450a82491@0-20000 link=grp1",
+          "clip-b": "track-v1@20000-40000",
+          "clip-c": "track-v1@60000-80000"
+        }
+      }
+    },
+    {
+      "label": "post-edit",
+      "at": "2026-12-15T20:32:41.149Z",
+      "undoState": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "tracks": {
+          "24f7d56a0e0744f9897e7": "video/video pair=2a3ad519cbc64bcca10f5",
+          "2a3ad519cbc64bcca10f5": "audio/audio pair=24f7d56a0e0744f9897e7",
+          "f9bb5799d91d450a82491": "audio/audio pair=track-v2",
+          "track-a1": "audio/audio pair=track-v1",
+          "track-a2": "audio/audio",
+          "track-v1": "video/video pair=track-a1",
+          "track-v2": "video/video pair=f9bb5799d91d450a82491"
+        },
+        "clips": {
+          "clip-a": "24f7d56a0e0744f9897e7@0-20000 link=grp1",
+          "clip-aa": "2a3ad519cbc64bcca10f5@0-20000 link=grp1",
+          "clip-b": "track-v1@20000-40000",
+          "clip-c": "track-v1@60000-80000"
+        }
+      }
+    },
+    {
+      "label": "after-keyboard-undo",
+      "at": "2026-12-15T20:32:42.694Z",
+      "undoState": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "tracks": {
+          "f9bb5799d91d450a82491": "audio/audio pair=track-v2",
+          "track-a1": "audio/audio pair=track-v1",
+          "track-a2": "audio/audio",
+          "track-v1": "video/video pair=track-a1",
+          "track-v2": "video/video pair=f9bb5799d91d450a82491"
+        },
+        "clips": {
+          "clip-a": "track-v2@0-20000 link=grp1",
+          "clip-aa": "f9bb5799d91d450a82491@0-20000 link=grp1",
+          "clip-b": "track-v1@20000-40000",
+          "clip-c": "track-v1@60000-80000"
+        }
+      }
+    },
+    {
+      "label": "after-keyboard-redo",
+      "at": "2026-12-15T20:32:44.243Z",
+      "undoState": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "tracks": {
+          "24f7d56a0e0744f9897e7": "video/video pair=2a3ad519cbc64bcca10f5",
+          "2a3ad519cbc64bcca10f5": "audio/audio pair=24f7d56a0e0744f9897e7",
+          "f9bb5799d91d450a82491": "audio/audio pair=track-v2",
+          "track-a1": "audio/audio pair=track-v1",
+          "track-a2": "audio/audio",
+          "track-v1": "video/video pair=track-a1",
+          "track-v2": "video/video pair=f9bb5799d91d450a82491"
+        },
+        "clips": {
+          "clip-a": "24f7d56a0e0744f9897e7@0-20000 link=grp1",
+          "clip-aa": "2a3ad519cbc64bcca10f5@0-20000 link=grp1",
+          "clip-b": "track-v1@20000-40000",
+          "clip-c": "track-v1@60000-80000"
+        }
+      }
+    }
+  ],
+  "drag": {
+    "startX": 601,
+    "startY": 670,
+    "dy": -40,
+    "laneDy": -36,
+    "rectBefore": {
+      "name": "ClipA",
+      "x": 501,
+      "y": 652,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0
+    }
+  },
+  "rectAfterDrag": {
+    "name": "ClipA",
+    "x": 501,
+    "y": 652,
+    "w": 1000,
+    "h": 35,
+    "contentX": 0
+  },
+  "doneAt": "2026-12-15T20:32:44.281Z"
+}
