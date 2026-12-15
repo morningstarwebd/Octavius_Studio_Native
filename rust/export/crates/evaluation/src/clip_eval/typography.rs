@@ -233,13 +233,25 @@ pub fn evaluate_typography(
     // the renderer-independent `dynamic` channel. Caption karaoke continues to
     // flow through WordLayout.anim_* as before; this path carries the gallery
     // in/out/loop + per-word entry + reveal families.
-    crate::typography::animation::evaluate_dynamic(
-        &clip.details,
-        ctx.time_ms,
-        clip.display.from,
-        clip.display.to,
-        &mut typo,
-    );
+    // TXT-024 (N6): single-producer gate. When Producer A (layout anim_*)
+    // already consumed the gallery configuration, evaluate_dynamic would
+    // fold the same animation a second time in the renderer. Skip it on
+    // GallerySkipDynamic only; typewriter/flip channel-gap exceptions
+    // (GalleryKeepDynamic) and template-fallback shapes keep Producer B
+    // exactly as before (identity-valued for corpus names).
+    let anim_config = crate::animation_eval::AnimationConfig::from_clip(clip);
+    if !matches!(
+        crate::animation_eval::gallery_route(&anim_config),
+        crate::animation_eval::GalleryRoute::GallerySkipDynamic
+    ) {
+        crate::typography::animation::evaluate_dynamic(
+            &clip.details,
+            ctx.time_ms,
+            clip.display.from,
+            clip.display.to,
+            &mut typo,
+        );
+    }
 
     // OBSERVATIONAL ONLY: dump every evaluated field at the Evaluator stage.
     // This never alters the values flowing downstream.

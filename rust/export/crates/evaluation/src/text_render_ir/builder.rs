@@ -99,17 +99,35 @@ fn fold_layer_opacity(color: [u8; 4], opacity: f64) -> [u8; 4] {
     [color[0], color[1], color[2], (a * 255.0).round() as u8]
 }
 
+/// A layer/object is disabled only when `enabled` is explicitly `false`.
+/// A missing (or non-boolean) `enabled` retains the layer — TS parity:
+/// every preview surface skips only explicit `enabled === false`.
+fn object_explicitly_disabled(o: &serde_json::Map<String, serde_json::Value>) -> bool {
+    matches!(o.get("enabled").and_then(|e| e.as_bool()), Some(false))
+}
+
 /// Normalize an editor `effects.<kind>` entry to the concrete effect object.
-/// The editor stores effects as `{ enabled, layers: [ { ... } ] }` (a single
-/// layer array), so we resolve the first layer; fall back to the entry itself
-/// when no `layers` array is present (the legacy single-object shape).
+/// The editor stores effects as `{ enabled, layers: [ { ... } ] }`, so we
+/// resolve the first *eligible* layer (explicitly disabled layers are
+/// skipped; TXT-013/D1). A wrapper with explicit `enabled: false` disables
+/// the whole entry. When no `layers` array is present, fall back to the
+/// entry itself (the legacy single-object shape), unless it is explicitly
+/// disabled.
 fn effect_entry(v: &serde_json::Value) -> Option<&serde_json::Map<String, serde_json::Value>> {
     let o = v.as_object()?;
-    o.get("layers")
-        .and_then(|l| l.as_array())
-        .and_then(|a| a.first())
-        .and_then(|e| e.as_object())
-        .or_else(|| Some(o))
+    if let Some(a) = o.get("layers").and_then(|l| l.as_array()) {
+        if object_explicitly_disabled(o) {
+            return None;
+        }
+        return a
+            .iter()
+            .filter_map(|e| e.as_object())
+            .find(|layer| !object_explicitly_disabled(layer));
+    }
+    if object_explicitly_disabled(o) {
+        return None;
+    }
+    Some(o)
 }
 
 pub(crate) fn parse_color(s: &str) -> Option<RgbaIR> {
@@ -376,7 +394,17 @@ fn read_effect_layers(
         })
         .and_then(|_| {
             let obj = fx.and_then(|o| o.get(key)).and_then(|v| v.as_object())?;
-            obj.get("layers").and_then(|l| l.as_array()).cloned()
+            obj.get("layers").and_then(|l| l.as_array()).map(|a| {
+                a.iter()
+                    .filter(|layer| {
+                        !matches!(
+                            layer.as_object().map(object_explicitly_disabled),
+                            Some(true)
+                        )
+                    })
+                    .cloned()
+                    .collect()
+            })
         })
         .unwrap_or_default()
 }
@@ -486,9 +514,11 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
         get(d, &["textShadow", "text_shadow", "shadow", "shadows"])
             .and_then(|v| {
                 effect_entry(&v).or_else(|| {
-                    v.as_array()
-                        .and_then(|a| a.first())
-                        .and_then(|e| e.as_object())
+                    v.as_array().and_then(|a| {
+                        a.iter()
+                            .filter_map(|e| e.as_object())
+                            .find(|o| !object_explicitly_disabled(o))
+                    })
                 })
             })
             .map(|o| ShadowIR {
@@ -556,19 +586,25 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     let background_opacity =
         get_f64(d, &["backgroundOpacity", "boxOpacity", "box_opacity"]).unwrap_or(0.0);
     let border_radius = get_f64(d, &["borderRadius", "boxRadius", "box_radius"]).unwrap_or(0.0);
-    let padding = get_f64(
-        d,
-        &[
-            "padding",
-            "containerPaddingX",
-            "containerPaddingY",
-            "boxPaddingX",
-            "boxPaddingY",
-            "box_padding_x",
-            "box_padding_y",
-        ],
-    )
-    .unwrap_or(0.0);
+    // TXT-016 (D4): the scalar is a DERIVED view of canonical quantity A
+    // (resolved padX) — box ?? container ?? legacy scalar ?? 16. It no
+    // longer resolves its own precedence. Explicit 0 at any slot wins;
+    // null/non-numeric counts as absent at ITS slot (per-key probing —
+    // get_f64 stops at the first present key regardless of type, which
+    // would let a malformed string block the fallthrough).
+    let padding = [
+        "boxPaddingX",
+        "box_padding_x",
+        "containerPaddingX",
+        "padding",
+    ]
+    .iter()
+    .find_map(|k| {
+        d.get(*k)
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite())
+    })
+    .unwrap_or(16.0);
     let box_shadow = get(d, &["boxShadow2", "boxShadow"])
         .and_then(effect_entry)
         .and_then(|o| {
