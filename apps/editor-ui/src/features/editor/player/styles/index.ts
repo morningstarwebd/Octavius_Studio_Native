@@ -1,10 +1,12 @@
 // Split module entry point (mechanical restructure — public API unchanged).
-// Apply per-layer opacity to a color string. Accepts #rgb, #rrggbb, rgb(...),
-// or rgba(...). Multiplies any existing alpha (like the native fold_layer_rgba)
-// so `rgba(0,0,0,0.75)` with layer opacity 0.5 → 0.375, not 0.5. hex/rgb have
-// no existing alpha so they become exactly `o`.
+// TXT-003: applyOpacityToColor now lives in render/shared/caption-box-style.ts
+// (single owner, mirrors Rust fold_layer_rgba) and is re-exported by part_01.
 export {
 	calculateMediaStyles,
 	calculateTextStyles,
+	resolveStrokePaintLayers,
 } from "./part_01";
+export type { StrokePaintLayer } from "./part_01";
+export { resolveSharedTextStyle, SHARED_TEXT_STYLE_DEFAULTS } from "./text-style-defaults";
+export type { SharedTextStyle } from "./text-style-defaults";
 export { calculateContainerStyles } from "./part_02";
