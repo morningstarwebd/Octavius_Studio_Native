@@ -16,6 +16,15 @@ pub fn fallback_font_bytes() -> &'static [u8] {
     FALLBACK_FONT_BYTES
 }
 
+/// Convert desired em pixels to ab_glyph PxScale. PxScale::from(px) means
+/// (ascent-descent) pixel height, so em sizes must be scaled by
+/// (ascent-descent)/units_per_em to render at true CSS/em size (Phase 1K).
+pub(crate) fn em_px_scale<F: Font>(font: &F, em_px: f32) -> PxScale {
+    let upem = font.units_per_em().unwrap_or(2048.0);
+    let range = font.ascent_unscaled() - font.descent_unscaled();
+    PxScale::from(em_px * range / upem)
+}
+
 /// Lazy-parse the bundled fallback once (bytes leaked for a 'static ref).
 pub(crate) fn fallback_font() -> &'static FontRef<'static> {
     static FALLBACK: OnceLock<FontRef<'static>> = OnceLock::new();
@@ -172,11 +181,25 @@ pub(crate) fn normalize_family(name: &str) -> String {
     canonical_family_key(name)
 }
 
+/// Canonical style vocabulary for matching (TEXT-001(a)). Word styles arrive
+/// as `"normal"` (CSS) while registered faces carry `"regular"`/`"italic"`;
+/// folding those vocabularies here is what makes an exact match possible.
+/// Unknown vocabularies pass through lowercased so they stay distinct.
+pub(crate) fn canonical_style_name(style: &str) -> String {
+    match style.trim().to_lowercase().as_str() {
+        "" | "normal" | "regular" => "regular".to_string(),
+        "italic" | "oblique" => "italic".to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// Font store: holds parsed fonts keyed by (family, weight, style).
 /// All fonts must be loaded before rendering begins.
 pub struct FontStore {
     fonts: Vec<(FontKey, Vec<u8>)>,
     parsed: HashMap<FontKey, FontRef<'static>>,
+    /// Raw leaked font bytes per resolved key (Phase 1 Skia paint seam).
+    bytes: HashMap<FontKey, &'static [u8]>,
 }
 
 impl FontStore {
@@ -184,6 +207,7 @@ impl FontStore {
         Self {
             fonts: Vec::new(),
             parsed: HashMap::new(),
+            bytes: HashMap::new(),
         }
     }
 
@@ -207,6 +231,9 @@ impl FontStore {
                     font.glyph_count()
                 );
                 self.parsed.insert(key.clone(), font);
+                self.bytes.insert(key.clone(), leaked);
+                #[cfg(feature = "skia-paint")]
+                super::skia_paint::prewarm(leaked, key.weight);
                 // Store the key for reference (actual bytes are leaked)
                 self.fonts.push((key, Vec::new()));
             }
@@ -226,57 +253,64 @@ impl FontStore {
     /// 4. Normalized family + closest weight
     /// 5. Normalized family (any weight/style)
     /// 6. Bundled fallback font (Inter) so output stays readable; never None
-    pub fn get_font(&self, family: &str, weight: u16, style: &str) -> Option<&FontRef<'static>> {
+    /// Deterministic resolution (TEXT-001(a)). Stage order is the historical
+    /// fallback chain, but every stage now sorts its candidates by a total
+    /// order instead of taking the first HashMap hit:
+    ///   1. family + requested weight + canonical-style match
+    ///   2. family + requested weight (style-mismatched faces last)
+    ///   3. family + weight 400 (style-mismatched last)
+    ///   4. family + closest weight (ties: style match, then bolder first)
+    /// Within a stage the tie-break is (style mismatch, raw style, family),
+    /// so the winner depends only on the registered faces — never on
+    /// HashMap iteration or registration order.
+    fn resolve_font_key(&self, family: &str, weight: u16, style: &str) -> Option<FontKey> {
         let norm = normalize_family(family);
-        let style_norm = style.to_lowercase();
+        let req_style = canonical_style_name(style);
+        let mismatch = |k: &FontKey| u8::from(canonical_style_name(&k.style) != req_style);
+        let diff = |k: &FontKey| (k.weight as i32 - weight as i32).unsigned_abs();
+        let mut family_keys: Vec<&FontKey> = self
+            .parsed
+            .keys()
+            .filter(|k| normalize_family(&k.family) == norm)
+            .collect();
+        family_keys.sort_by_key(|k| {
+            (
+                mismatch(k),
+                diff(k),
+                std::cmp::Reverse(k.weight),
+                k.style.clone(),
+                k.family.clone(),
+            )
+        });
+        family_keys
+            .iter()
+            .find(|k| k.weight == weight && mismatch(k) == 0)
+            .or_else(|| family_keys.iter().find(|k| k.weight == weight))
+            .or_else(|| family_keys.iter().find(|k| k.weight == 400))
+            // Stage 4 keeps the historical closest-weight precedence; only
+            // its tie-breaks are new (style match, then bolder first).
+            .or_else(|| {
+                family_keys.iter().min_by_key(|k| {
+                    (
+                        diff(k),
+                        mismatch(k),
+                        std::cmp::Reverse(k.weight),
+                        k.style.clone(),
+                        k.family.clone(),
+                    )
+                })
+            })
+            .map(|k| (*k).clone())
+    }
 
-        // 1. Normalized exact match (family + weight + style)
-        if let Some(f) = self.parsed.iter().find(|(k, _)| {
-            normalize_family(&k.family) == norm && k.weight == weight && k.style == style_norm
-        }) {
-            return Some(f.1);
-        }
-        // 2. Normalized family + weight (any style)
-        if let Some(f) = self
-            .parsed
-            .iter()
-            .find(|(k, _)| normalize_family(&k.family) == norm && k.weight == weight)
-        {
-            return Some(f.1);
-        }
-        // 3. Normalized family + regular weight (400)
-        if let Some(f) = self
-            .parsed
-            .iter()
-            .find(|(k, _)| normalize_family(&k.family) == norm && k.weight == 400)
-        {
-            return Some(f.1);
-        }
-        // 4. Normalized family + closest weight
-        let mut best: Option<(&FontKey, &FontRef<'static>)> = None;
-        let mut best_diff = u32::MAX;
-        for (k, f) in &self.parsed {
-            if normalize_family(&k.family) == norm {
-                let diff = (k.weight as i32 - weight as i32).unsigned_abs() as u32;
-                if diff < best_diff {
-                    best_diff = diff;
-                    best = Some((k, f));
-                }
+    pub fn get_font(&self, family: &str, weight: u16, style: &str) -> Option<&FontRef<'static>> {
+        if let Some(key) = self.resolve_font_key(family, weight, style) {
+            if let Some(f) = self.parsed.get(&key) {
+                return Some(f);
             }
         }
-        if let Some((_, f)) = best {
-            return Some(f);
-        }
-        // 5. Normalized family (any weight/style)
-        if let Some(f) = self
-            .parsed
-            .iter()
-            .find(|(k, _)| normalize_family(&k.family) == norm)
-        {
-            return Some(f.1);
-        }
-        // 6. Bundled fallback font (readable output instead of fallback
-        //    rectangles / wrong first-available font). Warn once per family.
+        // Bundled fallback font (readable output instead of fallback
+        // rectangles / wrong first-available font). Warn once per family.
         warn_once_fallback_family(family, weight, style);
         Some(fallback_font())
     }
@@ -285,50 +319,36 @@ impl FontStore {
     /// `FontKey` that was matched. Used to detect when the requested
     /// weight/style had to fall back to a lighter/upright face so the renderer
     /// can synthesize faux-bold / faux-italic to preserve the Preview look.
-    pub(crate) fn get_font_key(&self, family: &str, weight: u16, style: &str) -> Option<FontKey> {
-        let norm = normalize_family(family);
-        let style_norm = style.to_lowercase();
-        if let Some((k, _)) = self.parsed.iter().find(|(k, _)| {
-            normalize_family(&k.family) == norm && k.weight == weight && k.style == style_norm
-        }) {
-            return Some(k.clone());
-        }
-        if let Some((k, _)) = self
-            .parsed
-            .iter()
-            .find(|(k, _)| normalize_family(&k.family) == norm && k.weight == weight)
-        {
-            return Some(k.clone());
-        }
-        if let Some((k, _)) = self
-            .parsed
-            .iter()
-            .find(|(k, _)| normalize_family(&k.family) == norm && k.weight == 400)
-        {
-            return Some(k.clone());
-        }
-        let mut best: Option<&FontKey> = None;
-        let mut best_diff = u32::MAX;
-        for (k, _) in &self.parsed {
-            if normalize_family(&k.family) == norm {
-                let diff = (k.weight as i32 - weight as i32).unsigned_abs() as u32;
-                if diff < best_diff {
-                    best_diff = diff;
-                    best = Some(k);
-                }
+    /// Raw font bytes for the same deterministic resolution as `get_font`.
+    /// Returns None when resolution falls back to the bundled Inter face
+    /// (callers then keep the legacy painter for that word).
+    #[cfg(feature = "skia-paint")]
+    pub(crate) fn font_bytes_for(&self, family: &str, weight: u16, style: &str) -> Option<&'static [u8]> {
+        if let Some(key) = self.resolve_font_key(family, weight, style) {
+            if let Some(bytes) = self.bytes.get(&key).copied() {
+                return Some(bytes);
             }
         }
-        if let Some(k) = best {
-            return Some(k.clone());
+        // Mirror get_font fallback: bundled Inter closest weight.
+        let faces = super::bundled_fonts::bundled_font_faces("Inter")?;
+        let mut best: Option<&super::bundled_fonts::BundledFace> = None;
+        for f in faces {
+            let better = match best {
+                None => true,
+                Some(b) => (f.weight as i32 - weight as i32).unsigned_abs() < (b.weight as i32 - weight as i32).unsigned_abs(),
+            };
+            if better {
+                best = Some(f);
+            }
         }
-        if let Some((k, _)) = self
-            .parsed
-            .iter()
-            .find(|(k, _)| normalize_family(&k.family) == norm)
-        {
-            return Some(k.clone());
-        }
-        None
+        best.map(|f| f.bytes)
+    }
+
+    pub(crate) fn get_font_key(&self, family: &str, weight: u16, style: &str) -> Option<FontKey> {
+        // TEXT-001(a): same deterministic resolver as get_font — this lookup
+        // previously duplicated the chain with its own HashMap lottery, so
+        // synthetic-bold/italic detection could disagree with the painter.
+        self.resolve_font_key(family, weight, style)
     }
 
     /// Check if any fonts are loaded
@@ -366,7 +386,7 @@ impl TextMeasurer for FontStore {
         match self.get_font(family, weight, style) {
             Some(font) => {
                 let ppem = font_size as f32;
-                let scaled = font.as_scaled(PxScale::from(ppem));
+                let scaled = font.as_scaled(em_px_scale(font, ppem));
                 text.chars()
                     .map(|c| scaled.h_advance(font.glyph_id(c)) as f64)
                     .sum()

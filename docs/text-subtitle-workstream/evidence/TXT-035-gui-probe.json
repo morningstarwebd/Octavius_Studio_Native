@@ -1,0 +1,213 @@
+{
+ "target": {
+  "mode": "drive",
+  "seedFontSize": 80,
+  "typedFontSize": 96,
+  "seedColor": "#FF0000",
+  "targetHex6": "00FF00"
+ },
+ "steps": {
+  "discover": {
+   "ready": {
+    "iw": 1540,
+    "ih": 844,
+    "buttons": 79,
+    "clipDom": 0,
+    "keys": [
+     "acs_project_v1"
+    ],
+    "ready": "complete"
+   },
+   "iw": 1540,
+   "ih": 844,
+   "readyState": "complete",
+   "storageKeys": [
+    "acs_project_v1"
+   ],
+   "projectClips": [],
+   "tool": {
+    "x": 383,
+    "y": 824
+   }
+  },
+  "create_clip": {
+   "tries": [
+    {
+     "fx": 0.44,
+     "fy": 0.822,
+     "clips": 1
+    }
+   ]
+  },
+  "seed": {
+   "attempts": [
+    {
+     "attempt": 1,
+     "seedResult": {
+      "ok": true,
+      "clipId": "ecb1068183ee4c4dbf23a"
+     },
+     "stuck": false
+    },
+    {
+     "attempt": 2,
+     "seedResult": {
+      "ok": true,
+      "clipId": "ecb1068183ee4c4dbf23a"
+     },
+     "stuck": true
+    }
+   ],
+   "stored": {
+    "type": "caption",
+    "fontSize": 80,
+    "color": "#FF0000",
+    "marker": true,
+    "text": "B1"
+   }
+  },
+  "selection_verified": {
+   "verified": true,
+   "dockWord": {
+    "text": "B1",
+    "fontSize": 27,
+    "color": "rgb(255, 0, 0)",
+    "x": 1366,
+    "y": 261,
+    "w": 41,
+    "h": 36
+   },
+   "sizeInputValue": "80",
+   "fillRowValue": "#FF0000",
+   "storage": {
+    "type": "caption",
+    "fontSize": 80,
+    "color": "#FF0000",
+    "marker": true,
+    "text": "B1"
+   }
+  },
+  "size_plus_button": {
+   "before": 80,
+   "after": 81,
+   "click": {
+    "x": 1403.2000732421875,
+    "y": 508,
+    "w": 28,
+    "h": 28,
+    "text": ""
+   },
+   "btnCount": 2,
+   "inputValueBefore": "80"
+  },
+  "size_minus_button": {
+   "before": 81,
+   "after": 80,
+   "click": {
+    "x": 1303.2000732421875,
+    "y": 508,
+    "w": 28,
+    "h": 28,
+    "text": ""
+   },
+   "btnCount": 2,
+   "inputValueBefore": "81"
+  },
+  "size_numericfield_type": {
+   "before": 80,
+   "after": 96,
+   "typedValue": 96,
+   "inputClick": {
+    "x": 1341.2000732421875,
+    "y": 508,
+    "w": 40,
+    "h": 28,
+    "value": "80"
+   },
+   "dockWordAfter": {
+    "text": "B1",
+    "fontSize": 32,
+    "color": "rgb(255, 0, 0)",
+    "x": 1361,
+    "y": 191,
+    "w": 47,
+    "h": 43
+   },
+   "dockRatioVsSeed": 1.1851851851851851
+  },
+  "fill_popover_hex_ok": {
+   "before": "#FF0000",
+   "after": "#00ff00",
+   "afterHex6": "00ff00",
+   "row": {
+    "x": 1410.4000778198242,
+    "y": 637.6000366210938,
+    "w": 242.40000915527344,
+    "h": 24,
+    "value": "#FF0000",
+    "pe": "none"
+   },
+   "hexBefore": "#ff0000",
+   "hexClick": {
+    "x": 1353.9375534057617,
+    "y": 543.2000122070312,
+    "w": 170.27500915527344,
+    "h": 36,
+    "value": "#ff0000"
+   },
+   "okClick": {
+    "x": 1496.0125732421875,
+    "y": 593.5,
+    "w": 38.375,
+    "h": 23
+   },
+   "dockWordAfter": {
+    "text": "B1",
+    "fontSize": 32,
+    "color": "rgb(0, 255, 0)",
+    "x": 1361,
+    "y": 26,
+    "w": 47,
+    "h": 43
+   }
+  },
+  "monitor_capture": {
+   "preCaptureStorage": {
+    "type": "caption",
+    "fontSize": 96,
+    "color": "#00ff00",
+    "marker": true,
+    "text": "B1"
+   },
+   "clicked": {
+    "x": 567.7000122070312,
+    "y": 671.7999877929688
+   },
+   "rects": [
+    {
+     "x": 542.7000122070312,
+     "y": 689.7999877929688,
+     "w": 50,
+     "h": 35
+    }
+   ],
+   "monitor": {
+    "surface": {
+     "x": 357,
+     "y": 56,
+     "w": 219,
+     "h": 389
+    },
+    "canvas": {
+     "x": 357,
+     "y": 56,
+     "w": 219,
+     "h": 389
+    },
+    "surfaceStateAttr": "",
+    "banner": "Native preview is off"
+   }
+  }
+ },
+ "finishedAt": "2026-12-14T15:45:41.786Z"
+}

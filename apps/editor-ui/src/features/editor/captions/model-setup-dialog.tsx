@@ -138,10 +138,10 @@ export default function ModelSetupDialog({ open, onClose, onReady }: Props) {
 		<div className="fixed inset-0 z-[10060] flex items-center justify-center"
 			style={{ background: "rgba(0,0,0,0.62)", backdropFilter: "blur(10px)" }}>
 			<div className="relative flex flex-col overflow-hidden text-white"
-				style={{ width: "min(560px, calc(100vw - 48px))", borderRadius: 16, background: "#101014", border: "1px solid rgba(255,255,255,0.10)" }}>
+				style={{ width: "min(560px, calc(100vw - 48px))", borderRadius: 16, background: "#101114", border: "1px solid rgba(255,255,255,0.10)" }}>
 				<div className="px-6 pt-5 pb-4" style={{ borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
 					<div className="text-[17px] font-semibold">{CAPTION_COPY.setupTitle}</div>
-					<div className="mt-1 text-[12px] text-[#92929B]">{CAPTION_COPY.setupIntro}</div>
+					<div className="mt-1 text-[12px] text-[#A1A6B0]">{CAPTION_COPY.setupIntro}</div>
 				</div>
 
 				<div className="flex-1 px-6 py-5 flex flex-col gap-4">
@@ -157,7 +157,7 @@ export default function ModelSetupDialog({ open, onClose, onReady }: Props) {
 							</span>
 						</div>
 					) : (
-						<div className="text-[12px] text-[#92929B]">{CAPTION_COPY.readingCapabilities}</div>
+						<div className="text-[12px] text-[#A1A6B0]">{CAPTION_COPY.readingCapabilities}</div>
 					)}
 
 					{profiles.map((p) => {
@@ -172,12 +172,12 @@ export default function ModelSetupDialog({ open, onClose, onReady }: Props) {
 								}}>
 								<div className="flex items-center justify-between">
 									<span className="text-[14px] font-semibold">{p.displayName}</span>
-									<span className="text-[11px]" style={{ color: ready ? "#8BE28B" : "#92929B" }}>
+									<span className="text-[11px]" style={{ color: ready ? "#8BE28B" : "#A1A6B0" }}>
 										{ready ? CAPTION_COPY.ready : CAPTION_COPY.download}
 									</span>
 								</div>
 								{p.id === probe?.capabilities.recommendedProfile && (
-									<div className="mt-1 text-[11px] text-[#92929B]">{CAPTION_COPY.recommended}</div>
+									<div className="mt-1 text-[11px] text-[#A1A6B0]">{CAPTION_COPY.recommended}</div>
 								)}
 							</button>
 						);
@@ -189,7 +189,7 @@ export default function ModelSetupDialog({ open, onClose, onReady }: Props) {
 								style={{ width: `${phase === "finalizing" ? 100 : Math.max(2, percent)}%`, background: "#9B5CFF" }} />
 						</div>
 					)}
-					{statusLine && <div className="text-[11px] text-[#92929B]">{statusLine}</div>}
+					{statusLine && <div className="text-[11px] text-[#A1A6B0]">{statusLine}</div>}
 					{error && <div className="text-[11px]" style={{ color: "#FF7B7B" }}>{error}</div>}
 
 					<div className="flex items-center gap-2">

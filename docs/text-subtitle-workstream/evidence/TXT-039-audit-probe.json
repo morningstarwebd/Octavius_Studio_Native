@@ -1,0 +1,828 @@
+{
+ "steps": {
+  "seedA_control": {
+   "attempts": [
+    {
+     "attempt": 1,
+     "stuck": false,
+     "clip": {
+      "type": "text",
+      "text": "New Text",
+      "words": [],
+      "fontSize": 80,
+      "color": "#ffffff",
+      "fontStyle": null,
+      "fontWeight": null,
+      "textDecoration": null,
+      "letterSpacing": null,
+      "textAlign": "center",
+      "fontFamily": "Inter",
+      "lineBreaks": null,
+      "marker": null
+     }
+    },
+    {
+     "attempt": 2,
+     "stuck": true,
+     "clip": {
+      "type": "caption",
+      "text": "B1",
+      "words": [
+       "B1"
+      ],
+      "fontSize": 80,
+      "color": "#FF0000",
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "textDecoration": null,
+      "letterSpacing": null,
+      "textAlign": null,
+      "fontFamily": "Inter",
+      "lineBreaks": null,
+      "marker": true
+     }
+    }
+   ],
+   "stuck": {
+    "type": "caption",
+    "text": "B1",
+    "words": [
+     "B1"
+    ],
+    "fontSize": 80,
+    "color": "#FF0000",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": "Inter",
+    "lineBreaks": null,
+    "marker": true
+   },
+   "dock": {
+    "wordTexts": [
+     "B1"
+    ],
+    "fontSize": 28,
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecorationLine": "none",
+    "letterSpacing": "normal",
+    "fontFamily": "Inter",
+    "color": "rgb(255, 0, 0)",
+    "linesByY": 1,
+    "lineYs": [
+     261
+    ],
+    "containerTextAlign": "left",
+    "rowJustify": "center",
+    "rowCount": 1
+   }
+  },
+  "live_content_edit_stationary": {
+   "textareaValueBefore": "B1",
+   "before": {
+    "storage": {
+     "type": "caption",
+     "text": "B1",
+     "words": [
+      "B1"
+     ],
+     "fontSize": 80,
+     "color": "#FF0000",
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecoration": null,
+     "letterSpacing": null,
+     "textAlign": null,
+     "fontFamily": "Inter",
+     "lineBreaks": null,
+     "marker": true
+    },
+    "dock": {
+     "wordTexts": [
+      "B1"
+     ],
+     "fontSize": 28,
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecorationLine": "none",
+     "letterSpacing": "normal",
+     "fontFamily": "Inter",
+     "color": "rgb(255, 0, 0)",
+     "linesByY": 1,
+     "lineYs": [
+      261
+     ],
+     "containerTextAlign": "left",
+     "rowJustify": "center",
+     "rowCount": 1
+    }
+   },
+   "after": {
+    "storage": {
+     "type": "caption",
+     "text": "B2 X9",
+     "words": [
+      "B2",
+      "X9"
+     ],
+     "fontSize": 80,
+     "color": "#FF0000",
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecoration": null,
+     "letterSpacing": null,
+     "textAlign": null,
+     "fontFamily": "Inter",
+     "lineBreaks": [],
+     "marker": true
+    },
+    "dock": {
+     "wordTexts": [
+      "B2",
+      "X9"
+     ],
+     "fontSize": 28,
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecorationLine": "none",
+     "letterSpacing": "normal",
+     "fontFamily": "Inter",
+     "color": "rgb(255, 0, 0)",
+     "linesByY": 1,
+     "lineYs": [
+      261
+     ],
+     "containerTextAlign": "left",
+     "rowJustify": "center",
+     "rowCount": 1
+    }
+   }
+  },
+  "live_size_italic_align_stationary": {
+   "afterSize": {
+    "storage": {
+     "type": "caption",
+     "text": "B2 X9",
+     "words": [
+      "B2",
+      "X9"
+     ],
+     "fontSize": 96,
+     "color": "#FF0000",
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecoration": null,
+     "letterSpacing": null,
+     "textAlign": null,
+     "fontFamily": "Inter",
+     "lineBreaks": [],
+     "marker": true
+    },
+    "dock": {
+     "wordTexts": [
+      "B2",
+      "X9"
+     ],
+     "fontSize": 34,
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecorationLine": "none",
+     "letterSpacing": "normal",
+     "fontFamily": "Inter",
+     "color": "rgb(255, 0, 0)",
+     "linesByY": 1,
+     "lineYs": [
+      258
+     ],
+     "containerTextAlign": "left",
+     "rowJustify": "center",
+     "rowCount": 1
+    }
+   },
+   "italicBtn": {
+    "x": 1391.59375,
+    "y": 647
+   },
+   "afterItalic": {
+    "storage": {
+     "type": "caption",
+     "text": "B2 X9",
+     "words": [
+      "B2",
+      "X9"
+     ],
+     "fontSize": 96,
+     "color": "#FF0000",
+     "fontStyle": "italic",
+     "fontWeight": "400",
+     "textDecoration": null,
+     "letterSpacing": null,
+     "textAlign": null,
+     "fontFamily": "Inter",
+     "lineBreaks": [],
+     "marker": true
+    },
+    "dock": {
+     "wordTexts": [
+      "B2",
+      "X9"
+     ],
+     "fontSize": 34,
+     "fontStyle": "italic",
+     "fontWeight": "400",
+     "textDecorationLine": "none",
+     "letterSpacing": "normal",
+     "fontFamily": "Inter",
+     "color": "rgb(255, 0, 0)",
+     "linesByY": 1,
+     "lineYs": [
+      179
+     ],
+     "containerTextAlign": "left",
+     "rowJustify": "center",
+     "rowCount": 1
+    }
+   },
+   "alignBtn": {
+    "x": 1419.59375,
+    "y": 703
+   },
+   "afterAlign": {
+    "storage": {
+     "type": "caption",
+     "text": "B2 X9",
+     "words": [
+      "B2",
+      "X9"
+     ],
+     "fontSize": 96,
+     "color": "#FF0000",
+     "fontStyle": "italic",
+     "fontWeight": "400",
+     "textDecoration": null,
+     "letterSpacing": null,
+     "textAlign": "right",
+     "fontFamily": "Inter",
+     "lineBreaks": [],
+     "marker": true
+    },
+    "dock": {
+     "wordTexts": [
+      "B2",
+      "X9"
+     ],
+     "fontSize": 34,
+     "fontStyle": "italic",
+     "fontWeight": "400",
+     "textDecorationLine": "none",
+     "letterSpacing": "normal",
+     "fontFamily": "Inter",
+     "color": "rgb(255, 0, 0)",
+     "linesByY": 1,
+     "lineYs": [
+      179
+     ],
+     "containerTextAlign": "right",
+     "rowJustify": "flex-end",
+     "rowCount": 1
+    }
+   }
+  },
+  "leak_absent_properties": {
+   "attempts": [
+    {
+     "attempt": 1,
+     "stuck": true,
+     "clip": {
+      "type": "caption",
+      "text": "LK",
+      "words": [
+       "LK"
+      ],
+      "fontSize": 80,
+      "color": "#FF0000",
+      "fontStyle": null,
+      "fontWeight": null,
+      "textDecoration": null,
+      "letterSpacing": null,
+      "textAlign": null,
+      "fontFamily": null,
+      "lineBreaks": null,
+      "marker": true
+     }
+    }
+   ],
+   "stuck": {
+    "type": "caption",
+    "text": "LK",
+    "words": [
+     "LK"
+    ],
+    "fontSize": 80,
+    "color": "#FF0000",
+    "fontStyle": null,
+    "fontWeight": null,
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": null,
+    "lineBreaks": null,
+    "marker": true
+   },
+   "dock": {
+    "wordTexts": [
+     "LK"
+    ],
+    "fontSize": 28,
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecorationLine": "none",
+    "letterSpacing": "normal",
+    "fontFamily": "Inter",
+    "color": "rgb(255, 0, 0)",
+    "linesByY": 1,
+    "lineYs": [
+     261
+    ],
+    "containerTextAlign": "left",
+    "rowJustify": "center",
+    "rowCount": 1
+   }
+  },
+  "line_layout_long": {
+   "attempts": [
+    {
+     "attempt": 1,
+     "stuck": true,
+     "clip": {
+      "type": "caption",
+      "text": "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT",
+      "words": [
+       "ONE",
+       "TWO",
+       "THREE",
+       "FOUR",
+       "FIVE",
+       "SIX",
+       "SEVEN",
+       "EIGHT"
+      ],
+      "fontSize": 80,
+      "color": "#FF0000",
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "textDecoration": null,
+      "letterSpacing": null,
+      "textAlign": null,
+      "fontFamily": "Inter",
+      "lineBreaks": null,
+      "marker": true
+     }
+    }
+   ],
+   "stuck": {
+    "type": "caption",
+    "text": "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT",
+    "words": [
+     "ONE",
+     "TWO",
+     "THREE",
+     "FOUR",
+     "FIVE",
+     "SIX",
+     "SEVEN",
+     "EIGHT"
+    ],
+    "fontSize": 80,
+    "color": "#FF0000",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": "Inter",
+    "lineBreaks": null,
+    "marker": true
+   },
+   "dock": {
+    "wordTexts": [
+     "ONE",
+     "TWO",
+     "THREE",
+     "FOUR",
+     "FIVE",
+     "SIX",
+     "SEVEN",
+     "EIGHT"
+    ],
+    "fontSize": 28,
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecorationLine": "none",
+    "letterSpacing": "normal",
+    "fontFamily": "Inter",
+    "color": "rgb(255, 0, 0)",
+    "linesByY": 3,
+    "lineYs": [
+     232,
+     272,
+     312
+    ],
+    "containerTextAlign": "left",
+    "rowJustify": "center",
+    "rowCount": 1
+   }
+  },
+  "line_layout_authored_breaks": {
+   "attempts": [
+    {
+     "attempt": 1,
+     "stuck": true,
+     "clip": {
+      "type": "caption",
+      "text": "AAA BBB\nCCC DDD",
+      "words": [
+       "AAA",
+       "BBB",
+       "CCC",
+       "DDD"
+      ],
+      "fontSize": 80,
+      "color": "#FF0000",
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "textDecoration": null,
+      "letterSpacing": null,
+      "textAlign": null,
+      "fontFamily": "Inter",
+      "lineBreaks": [
+       2
+      ],
+      "marker": true
+     }
+    }
+   ],
+   "stuck": {
+    "type": "caption",
+    "text": "AAA BBB\nCCC DDD",
+    "words": [
+     "AAA",
+     "BBB",
+     "CCC",
+     "DDD"
+    ],
+    "fontSize": 80,
+    "color": "#FF0000",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": "Inter",
+    "lineBreaks": [
+     2
+    ],
+    "marker": true
+   },
+   "dock": {
+    "wordTexts": [
+     "AAA",
+     "BBB",
+     "CCC",
+     "DDD"
+    ],
+    "fontSize": 28,
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecorationLine": "none",
+    "letterSpacing": "normal",
+    "fontFamily": "Inter",
+    "color": "rgb(255, 0, 0)",
+    "linesByY": 2,
+    "lineYs": [
+     242,
+     280
+    ],
+    "containerTextAlign": "left",
+    "rowJustify": "center",
+    "rowCount": 2
+   }
+  },
+  "content_delete_line": {
+   "textareaBefore": "AAA BBB\nCCC DDD",
+   "storage": {
+    "type": "caption",
+    "text": "AAA BBB",
+    "words": [
+     "AAA",
+     "BBB"
+    ],
+    "fontSize": 80,
+    "color": "#FF0000",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": "Inter",
+    "lineBreaks": [],
+    "marker": true
+   },
+   "dock": {
+    "wordTexts": [
+     "AAA",
+     "BBB"
+    ],
+    "fontSize": 28,
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecorationLine": "none",
+    "letterSpacing": "normal",
+    "fontFamily": "Inter",
+    "color": "rgb(255, 0, 0)",
+    "linesByY": 1,
+    "lineYs": [
+     261
+    ],
+    "containerTextAlign": "left",
+    "rowJustify": "center",
+    "rowCount": 1
+   }
+  },
+  "selection_isolation": {
+   "clipB": "f83e6aad7fbb45ba9293e",
+   "seededB": {
+    "type": "caption",
+    "text": "ZZ",
+    "words": [
+     "ZZ"
+    ],
+    "fontSize": 61,
+    "color": "#0000FF",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": "center",
+    "fontFamily": "Inter",
+    "lineBreaks": null,
+    "marker": true
+   },
+   "selectedA": true,
+   "aBefore": {
+    "type": "caption",
+    "text": "AAA BBB",
+    "words": [
+     "AAA",
+     "BBB"
+    ],
+    "fontSize": 80,
+    "color": "#FF0000",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": "Inter",
+    "lineBreaks": [],
+    "marker": true
+   },
+   "bBefore": {
+    "type": "caption",
+    "text": "ZZ",
+    "words": [
+     "ZZ"
+    ],
+    "fontSize": 61,
+    "color": "#0000FF",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": "center",
+    "fontFamily": "Inter",
+    "lineBreaks": null,
+    "marker": true
+   },
+   "aAfter": {
+    "type": "caption",
+    "text": "AAA BBB",
+    "words": [
+     "AAA",
+     "BBB"
+    ],
+    "fontSize": 81,
+    "color": "#FF0000",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": "Inter",
+    "lineBreaks": [],
+    "marker": true
+   },
+   "bAfter": {
+    "type": "caption",
+    "text": "ZZ",
+    "words": [
+     "ZZ"
+    ],
+    "fontSize": 61,
+    "color": "#0000FF",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": "center",
+    "fontFamily": "Inter",
+    "lineBreaks": null,
+    "marker": true
+   }
+  },
+  "undo_redo": {
+   "before": {
+    "type": "caption",
+    "text": "AAA BBB",
+    "words": [
+     "AAA",
+     "BBB"
+    ],
+    "fontSize": 81,
+    "color": "#FF0000",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": "Inter",
+    "lineBreaks": [],
+    "marker": true
+   },
+   "afterUndo": {
+    "type": "caption",
+    "text": "AAA BBB",
+    "words": [
+     "AAA",
+     "BBB"
+    ],
+    "fontSize": 80,
+    "color": "#FF0000",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": "Inter",
+    "lineBreaks": [],
+    "marker": true
+   },
+   "afterRedo": {
+    "type": "caption",
+    "text": "AAA BBB",
+    "words": [
+     "AAA",
+     "BBB"
+    ],
+    "fontSize": 80,
+    "color": "#FF0000",
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecoration": null,
+    "letterSpacing": null,
+    "textAlign": null,
+    "fontFamily": "Inter",
+    "lineBreaks": [],
+    "marker": true
+   },
+   "dock": {
+    "wordTexts": [
+     "AAA",
+     "BBB"
+    ],
+    "fontSize": 28,
+    "fontStyle": "normal",
+    "fontWeight": "400",
+    "textDecorationLine": "none",
+    "letterSpacing": "normal",
+    "fontFamily": "Inter",
+    "color": "rgb(255, 0, 0)",
+    "linesByY": 1,
+    "lineYs": [
+     261
+    ],
+    "containerTextAlign": "left",
+    "rowJustify": "center",
+    "rowCount": 1
+   }
+  },
+  "animation_play_sampling": {
+   "play": {
+    "x": 60,
+    "y": 587.796875,
+    "label": " Play"
+   },
+   "frames": [
+    {
+     "transform": "none",
+     "opacity": "1"
+    },
+    {
+     "transform": "none",
+     "opacity": "1"
+    },
+    {
+     "transform": "none",
+     "opacity": "1"
+    },
+    {
+     "transform": "none",
+     "opacity": "1"
+    }
+   ],
+   "varied": false
+  },
+  "persistence_reload": {
+   "before": {
+    "A": {
+     "type": "caption",
+     "text": "AAA BBB",
+     "words": [
+      "AAA",
+      "BBB"
+     ],
+     "fontSize": 80,
+     "color": "#FF0000",
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecoration": null,
+     "letterSpacing": null,
+     "textAlign": null,
+     "fontFamily": "Inter",
+     "lineBreaks": [],
+     "marker": true
+    },
+    "B": {
+     "type": "caption",
+     "text": "ZZ",
+     "words": [
+      "ZZ"
+     ],
+     "fontSize": 61,
+     "color": "#0000FF",
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecoration": null,
+     "letterSpacing": null,
+     "textAlign": "center",
+     "fontFamily": "Inter",
+     "lineBreaks": null,
+     "marker": true
+    }
+   },
+   "after": {
+    "A": {
+     "type": "caption",
+     "text": "AAA BBB",
+     "words": [
+      "AAA",
+      "BBB"
+     ],
+     "fontSize": 80,
+     "color": "#FF0000",
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecoration": null,
+     "letterSpacing": null,
+     "textAlign": null,
+     "fontFamily": "Inter",
+     "lineBreaks": [],
+     "marker": true
+    },
+    "B": {
+     "type": "caption",
+     "text": "ZZ",
+     "words": [
+      "ZZ"
+     ],
+     "fontSize": 61,
+     "color": "#0000FF",
+     "fontStyle": "normal",
+     "fontWeight": "400",
+     "textDecoration": null,
+     "letterSpacing": null,
+     "textAlign": "center",
+     "fontFamily": "Inter",
+     "lineBreaks": null,
+     "marker": true
+    }
+   }
+  }
+ },
+ "clipA": "e9a5de0afb4a4e829894f",
+ "clipB": "f83e6aad7fbb45ba9293e",
+ "finishedAt": "2026-12-14T16:21:55.668Z"
+}

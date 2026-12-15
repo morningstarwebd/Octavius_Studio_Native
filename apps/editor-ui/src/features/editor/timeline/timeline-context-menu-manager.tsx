@@ -25,6 +25,7 @@ import RippleDeletePreviewPanel from "../panels/ripple-delete-preview-panel";
 import type { RipplePlan } from "../engine/ripple-delete";
 import { RenameDialog, SpeedDialog } from "./timeline-dialogs";
 import { PREVIEW_RENDER_IN_TO_OUT_EVENT } from "../hooks/use-preview-render-status";
+import { usePanelVisibility } from "../panel-visibility-context";
 import { useClipAdoptionActions } from "./useClipAdoptionActions";
 
 interface ClipContextMenuState {
@@ -79,6 +80,7 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
     durationMs: number;
   } | null>(null);
   const [speedValue, setSpeedValue] = useState(1);
+  const { setPanelVisible } = usePanelVisibility();
   const { adopted, dialogs: adoptionDialogs } = useClipAdoptionActions(
     clipContextMenu,
     () => setClipContextMenu(null),
@@ -297,6 +299,14 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
             setRenameValue("");
             setAutoCutClipId(clipContextMenu.clipId);
             setClipContextMenu(null);
+          }}
+          onCleanAudioLab={() => {
+            const clipId = clipContextMenu.clipId;
+            setClipContextMenu(null);
+            if (!clipId) return;
+            dispatch(setSelection([clipId]));
+            setPanelVisible("audioLab", true);
+            window.dispatchEvent(new CustomEvent("octavius:open-audio-lab"));
           }}
           onClipThisVideo={() => {
             const id = clipContextMenu.clipId;

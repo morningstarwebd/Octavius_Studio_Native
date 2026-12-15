@@ -1,0 +1,310 @@
+{
+  "started": "2026-12-15T11:46:38.385Z",
+  "clipId": "05d0188be4274c699a2ee",
+  "durationMs": 663071,
+  "summary": {
+    "gate": {
+      "g1_ipc": true,
+      "g2_focus": true,
+      "g3_cdp_keydown": true,
+      "g3_synthetic_keydown": false,
+      "g4_play_accepted": true,
+      "g5_promotion": true,
+      "g6_canvas_observed": true,
+      "g6_screenshot_ok": true,
+      "passed": true,
+      "g7_frame_change": false
+    },
+    "keyMethod": "cdp",
+    "paused_seek": {
+      "trials": 10,
+      "landed": 10,
+      "screenshot_changed": 0,
+      "land_ms": {
+        "n": 10,
+        "p50": 40,
+        "p95": 73,
+        "p99": 73,
+        "max": 73
+      },
+      "screenshot_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "play_start": {
+      "trials": 10,
+      "promoted": 10,
+      "promo_ms": {
+        "n": 10,
+        "p50": 46,
+        "p95": 225,
+        "p99": 225,
+        "max": 225
+      }
+    },
+    "playing_seek": {
+      "trials": 10,
+      "errors": 0,
+      "still_playing": 10,
+      "click_to_first_frame_ms": {
+        "n": 10,
+        "p50": 192,
+        "p95": 342,
+        "p99": 342,
+        "max": 342
+      }
+    }
+  },
+  "baselines": {
+    "pausedSeek": [
+      {
+        "rep": 0,
+        "frac": 0.15,
+        "landedMs": 73,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 1450.0812999999998,
+        "playheadAfter": 1722.3829671097258,
+        "presentedDelta": 0
+      },
+      {
+        "rep": 1,
+        "frac": 0.27,
+        "landedMs": 36,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 1722.3829671097258,
+        "playheadAfter": 3100.2891473290993,
+        "presentedDelta": 0
+      },
+      {
+        "rep": 2,
+        "frac": 0.39,
+        "landedMs": 62,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 3100.2891473290993,
+        "playheadAfter": 4478.195327548473,
+        "presentedDelta": 0
+      },
+      {
+        "rep": 3,
+        "frac": 0.51,
+        "landedMs": 49,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 4478.195327548473,
+        "playheadAfter": 5856.101507767846,
+        "presentedDelta": 0
+      },
+      {
+        "rep": 4,
+        "frac": 0.63,
+        "landedMs": 47,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 5856.101507767846,
+        "playheadAfter": 7234.008655329256,
+        "presentedDelta": 0
+      },
+      {
+        "rep": 5,
+        "frac": 0.15,
+        "landedMs": 34,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 7234.008655329256,
+        "playheadAfter": 1722.3829671097258,
+        "presentedDelta": 0
+      },
+      {
+        "rep": 6,
+        "frac": 0.27,
+        "landedMs": 40,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 1722.3829671097258,
+        "playheadAfter": 3100.2891473290993,
+        "presentedDelta": 0
+      },
+      {
+        "rep": 7,
+        "frac": 0.39,
+        "landedMs": 36,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 3100.2891473290993,
+        "playheadAfter": 4478.195327548473,
+        "presentedDelta": 0
+      },
+      {
+        "rep": 8,
+        "frac": 0.51,
+        "landedMs": 41,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 4478.195327548473,
+        "playheadAfter": 5856.101507767846,
+        "presentedDelta": 0
+      },
+      {
+        "rep": 9,
+        "frac": 0.63,
+        "landedMs": 33,
+        "shotMs": null,
+        "screenshotChanged": false,
+        "perfMs": null,
+        "perfDiff": null,
+        "playheadBefore": 5856.101507767846,
+        "playheadAfter": 7234.008655329256,
+        "presentedDelta": 0
+      }
+    ],
+    "playStart": [
+      {
+        "rep": 0,
+        "keyReceived": true,
+        "promoMs": 73
+      },
+      {
+        "rep": 1,
+        "keyReceived": true,
+        "promoMs": 46
+      },
+      {
+        "rep": 2,
+        "keyReceived": true,
+        "promoMs": 225
+      },
+      {
+        "rep": 3,
+        "keyReceived": true,
+        "promoMs": 48
+      },
+      {
+        "rep": 4,
+        "keyReceived": true,
+        "promoMs": 29
+      },
+      {
+        "rep": 5,
+        "keyReceived": true,
+        "promoMs": 21
+      },
+      {
+        "rep": 6,
+        "keyReceived": true,
+        "promoMs": 48
+      },
+      {
+        "rep": 7,
+        "keyReceived": true,
+        "promoMs": 37
+      },
+      {
+        "rep": 8,
+        "keyReceived": true,
+        "promoMs": 34
+      },
+      {
+        "rep": 9,
+        "keyReceived": true,
+        "promoMs": 61
+      }
+    ],
+    "playingSeek": [
+      {
+        "rep": 0,
+        "frac": 0.3,
+        "clickToFirstFrameMs": 342,
+        "playingAfter": true,
+        "playheadAfter": 3747.1697505484335
+      },
+      {
+        "rep": 1,
+        "frac": 0.65,
+        "clickToFirstFrameMs": 277,
+        "playingAfter": true,
+        "playheadAfter": 7510.018156800109
+      },
+      {
+        "rep": 2,
+        "frac": 0.3,
+        "clickToFirstFrameMs": 268,
+        "playingAfter": true,
+        "playheadAfter": 3470.3012505484335
+      },
+      {
+        "rep": 3,
+        "frac": 0.65,
+        "clickToFirstFrameMs": 243,
+        "playingAfter": true,
+        "playheadAfter": 7504.2832568001095
+      },
+      {
+        "rep": 4,
+        "frac": 0.3,
+        "clickToFirstFrameMs": 192,
+        "playingAfter": true,
+        "playheadAfter": 3474.991550548433
+      },
+      {
+        "rep": 5,
+        "frac": 0.65,
+        "clickToFirstFrameMs": 180,
+        "playingAfter": true,
+        "playheadAfter": 7510.529556800109
+      },
+      {
+        "rep": 6,
+        "frac": 0.3,
+        "clickToFirstFrameMs": 273,
+        "playingAfter": true,
+        "playheadAfter": 3630.0300505484333
+      },
+      {
+        "rep": 7,
+        "frac": 0.65,
+        "clickToFirstFrameMs": 181,
+        "playingAfter": true,
+        "playheadAfter": 7501.291956800109
+      },
+      {
+        "rep": 8,
+        "frac": 0.3,
+        "clickToFirstFrameMs": 117,
+        "playingAfter": true,
+        "playheadAfter": 3480.7385505484335
+      },
+      {
+        "rep": 9,
+        "frac": 0.65,
+        "clickToFirstFrameMs": 69,
+        "playingAfter": true,
+        "playheadAfter": 7465.380356800109
+      }
+    ]
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "started": "2026-12-15T21:00:40.851Z",
+  "steps": [
+    {
+      "name": "seed-armed",
+      "ok": true
+    },
+    {
+      "name": "seeded",
+      "poll": 0
+    }
+  ],
+  "assetUrl": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5C6cd86c351150ad2a.mp4",
+  "seedBytes": 4182,
+  "seeded": true,
+  "clipRects": [
+    {
+      "name": "ClipA",
+      "x": 501,
+      "y": 688,
+      "w": 1000,
+      "h": 35
+    },
+    {
+      "name": "ClipB",
+      "x": 1501,
+      "y": 688,
+      "w": 1000,
+      "h": 35
+    },
+    {
+      "name": "ClipC",
+      "x": 3501,
+      "y": 688,
+      "w": 1000,
+      "h": 35
+    },
+    {
+      "name": "ClipAA",
+      "x": 501,
+      "y": 728,
+      "w": 1000,
+      "h": 35
+    }
+  ],
+  "trackHeaders": [
+    {
+      "name": "V1",
+      "x": 369,
+      "y": 694
+    },
+    {
+      "name": "V2",
+      "x": 369,
+      "y": 658
+    },
+    {
+      "name": "A1",
+      "x": 369,
+      "y": 734
+    },
+    {
+      "name": "A2",
+      "x": 369,
+      "y": 770
+    }
+  ]
+}

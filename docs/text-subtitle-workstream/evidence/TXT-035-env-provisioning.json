@@ -1,0 +1,9 @@
+{
+  "package": "libclang (PyPI wheel) 18.1.1",
+  "method": "py -m pip install --target <Temp>/libclang-pkg libclang (user-scope, no admin)",
+  "dllPath": "C:\\Users\\jishu\\AppData\\Local\\Temp\\opencode\\libclang-pkg\\clang\\native\\libclang.dll",
+  "dllSizeBytes": 83988992,
+  "dllSha256": "B13EC96D9A036D6C6C36DD09E00415EAD7ACC7FCFD40E721BF33EA86B3490F9D",
+  "vs": "Visual Studio Build Tools 2026 (18.8) at C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools, MSVC 14.51.36231 cl.exe+vcvars64 verified via vswhere",
+  "usage": "LIBCLANG_PATH env (build process only); no repo build-config/Whisper feature changes"
+}

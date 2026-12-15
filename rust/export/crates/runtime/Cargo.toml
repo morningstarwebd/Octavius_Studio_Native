@@ -21,7 +21,6 @@ ner-renderer.workspace = true
 ner-evaluation.workspace = true
 ner-gpu.workspace = true
 ner-encoder.workspace = true
-ner-h264-backend = { path = "../h264-backend" }
 ner-audio.workspace = true
 ner-muxer.workspace = true
 ner-preflight.workspace = true

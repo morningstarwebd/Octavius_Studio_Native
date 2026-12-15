@@ -566,10 +566,10 @@ export function AIPanel() {
 			>
 				<div className="flex min-w-0 flex-1 items-center gap-2.5">
 					<div className="min-w-0 flex-1">
-						<div className="truncate text-[13px] font-semibold leading-none tracking-tight text-[#F4F2FA]">
+						<div className="truncate text-[13px] font-semibold leading-none tracking-tight text-[#F0F1F4]">
 							Agent X
 						</div>
-						<div className="truncate text-[11px] leading-none text-[#A5A1B5]">
+						<div className="truncate text-[11px] leading-none text-[#A1A6B0]">
 							AI editing assistant
 						</div>
 					</div>
@@ -578,13 +578,13 @@ export function AIPanel() {
 					{/* status dot only — no text to avoid overlap on narrow panels; tooltip conveys state */}
 					<span
 						title={hasConnection ? "Connected" : "Not connected"}
-						className={`h-2 w-2 shrink-0 rounded-full ${hasConnection ? "bg-[#22C55E] shadow-[0_0_6px_rgba(34,197,94,0.45)]" : "bg-white/25"}`}
+						className={`h-2 w-2 shrink-0 rounded-full ${hasConnection ? "bg-[#22C55E]" : "bg-white/25"}`}
 						aria-label={hasConnection ? "Connected" : "Not connected"}
 					/>
 					<button
 						type="button"
 						onClick={() => setMediaSourcesOpen(true)}
-						className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.07] bg-[#1A1A22] text-[#A5A1B5] transition-colors hover:bg-[#23232E] hover:text-[#F4F2FA] hover:border-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]/30"
+						className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.07] bg-[#17191E] text-[#A1A6B0] transition-colors hover:bg-[#23232E] hover:text-[#F0F1F4] hover:border-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B78D6]/30"
 						title="Media Sources (Pexels BYOK)"
 						aria-label="Media Sources"
 					>
@@ -593,7 +593,7 @@ export function AIPanel() {
 					<button
 						type="button"
 						onClick={() => setSettingsOpen(true)}
-						className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.07] bg-[#1A1A22] text-[#A5A1B5] transition-colors hover:bg-[#23232E] hover:text-[#F4F2FA] hover:border-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]/30"
+						className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.07] bg-[#17191E] text-[#A1A6B0] transition-colors hover:bg-[#23232E] hover:text-[#F0F1F4] hover:border-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B78D6]/30"
 						title="AI provider settings"
 						aria-label="AI provider settings"
 					>
@@ -641,8 +641,8 @@ export function AIPanel() {
 					className="flex h-6 shrink-0 items-center gap-1.5 border-b border-white/[0.06] bg-white/[0.02] px-3"
 					style={{ flexShrink: 0 }}
 				>
-					<span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[#B9A3FF]" />
-					<span className="text-[11px] text-[#A5A1B5]">
+					<span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[#A99BDD]" />
+					<span className="text-[11px] text-[#A1A6B0]">
 						Working…{showElapsed ? ` ${busyElapsed}s` : ""}
 						{providerSlow && (
 							<span className="text-[#ffd08a]">
@@ -810,17 +810,17 @@ export function AIPanel() {
 				<div className="shrink-0 px-3 pt-2" style={{ flexShrink: 0 }}>
 					<div className="flex items-center gap-2 rounded-md border border-white/[0.05] bg-[#121218] px-2.5 py-1.5">
 						<div className="min-w-0 flex-1">
-							<div className="truncate text-[11.5px] font-medium leading-tight text-[#F4F2FA]">
+							<div className="truncate text-[11.5px] font-medium leading-tight text-[#F0F1F4]">
 								Connect an AI provider to chat
 							</div>
-							<div className="truncate text-[11px] leading-tight text-[#A5A1B5]">
+							<div className="truncate text-[11px] leading-tight text-[#A1A6B0]">
 								OpenAI · OpenRouter · Custom
 							</div>
 						</div>
 						<button
 							type="button"
 							onClick={() => setSettingsOpen(true)}
-							className="shrink-0 rounded-md bg-[#A78BFA] px-2.5 py-1 text-[11px] font-semibold text-[#0D0D11] hover:bg-[#D1B8FF]"
+							className="shrink-0 rounded-md bg-[#8B78D6] px-2.5 py-1 text-[11px] font-semibold text-[#0D0D11] hover:bg-[#9B89E5]"
 						>
 							Configure
 						</button>
@@ -847,7 +847,7 @@ export function AIPanel() {
 							)}
 							{isBusy && (
 								<div className="flex items-center gap-2 text-[11px] text-[#6E6A79]">
-									<Loader2 className="h-3 w-3 animate-spin text-[#A78BFA]" />
+									<Loader2 className="h-3 w-3 animate-spin text-[#8B78D6]" />
 									Thinking…{showElapsed ? ` ${busyElapsed}s` : ""}
 								</div>
 							)}
@@ -976,10 +976,10 @@ function CleanEmpty({
 }) {
 	return (
 		<div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center">
-			<div className="mt-3 text-[13px] font-semibold tracking-tight text-[#F4F2FA]">
+			<div className="mt-3 text-[13px] font-semibold tracking-tight text-[#F0F1F4]">
 				How can I help you edit?
 			</div>
-			<div className="mt-1 max-w-[220px] text-[11px] leading-relaxed text-[#A5A1B5]">
+			<div className="mt-1 max-w-[220px] text-[11px] leading-relaxed text-[#A1A6B0]">
 				Ask Agent X to trim, caption, or organize your timeline.
 			</div>
 			<div className="mt-4 flex flex-wrap justify-center gap-1.5">
@@ -988,7 +988,7 @@ function CleanEmpty({
 						key={label}
 						type="button"
 						onClick={() => (hasConnection ? onPick(label) : onConfigure())}
-						className="rounded-full border border-white/[0.07] bg-white/[0.03] px-3 py-1 text-[11px] font-medium leading-none text-[#A5A1B5] transition-colors hover:border-white/[0.12] hover:bg-white/[0.06] hover:text-[#F4F2FA]"
+						className="rounded-full border border-white/[0.07] bg-white/[0.03] px-3 py-1 text-[11px] font-medium leading-none text-[#A1A6B0] transition-colors hover:border-white/[0.12] hover:bg-white/[0.06] hover:text-[#F0F1F4]"
 					>
 						{label}
 					</button>
@@ -1009,7 +1009,7 @@ function UserBlock({ text }: { text: string }) {
 			<div className="mb-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#6E6A79]">
 				You
 			</div>
-			<div className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-[#F4F2FA]">
+			<div className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-[#F0F1F4]">
 				{text}
 			</div>
 		</div>
@@ -1036,7 +1036,7 @@ function AssistantBlock({ parts }: { parts: any[] }) {
 				if (p.type === "text" && p.text?.trim()) {
 					return (
 						<div key={i}>
-							<div className="mb-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#A5A1B5]">
+							<div className="mb-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#A1A6B0]">
 								Agent X
 							</div>
 							<div className="text-[12.5px] leading-relaxed text-[#D7D7DD]">
@@ -1061,7 +1061,7 @@ function AssistantBlock({ parts }: { parts: any[] }) {
 							<summary className="cursor-pointer text-[11px] text-[#6E6A79]">
 								Reasoning
 							</summary>
-							<div className="mt-1 whitespace-pre-wrap text-[11px] text-[#A5A1B5]">
+							<div className="mt-1 whitespace-pre-wrap text-[11px] text-[#A1A6B0]">
 								{capped}
 							</div>
 						</details>
@@ -1112,16 +1112,16 @@ function ToolActivity({ invocation }: { invocation: any }) {
 			{cancelled ? (
 				<>
 					<X className="h-3 w-3 flex-none text-[#ff8a80]" strokeWidth={2} aria-hidden />
-					<span className="text-[#A5A1B5] line-through">{name}</span>
+					<span className="text-[#A1A6B0] line-through">{name}</span>
 				</>
 			) : done ? (
 				<>
 					<CheckIcon size={13} className="shrink-0 text-[#54E3A8]/80" />
-					<span className="text-[#A5A1B5]">{name}</span>
+					<span className="text-[#A1A6B0]">{name}</span>
 				</>
 			) : (
 				<>
-					<span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[#A78BFA]" />
+					<span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[#8B78D6]" />
 					<span className="text-[#D8D6E0]">{name}</span>
 					<Loader2 className="ml-auto h-3 w-3 animate-spin text-[#6E6A79]" />
 				</>

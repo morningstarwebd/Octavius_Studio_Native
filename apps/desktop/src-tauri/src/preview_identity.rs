@@ -14,7 +14,7 @@
 //! 8   4  width
 //! 12  4  height
 //! 16  4  flags   (bit 0: GPU-generated readback)
-//! 20  4  context_kind (1 Live, 2 PausedStill, 3 CachedPreview, 4 HistoricalVcs)
+//! 20  4  context_kind (1 Live, 2 PausedStill, 3 CachedPreview, 4 HistoricalVcs, 5 SourceLive)
 //! 24  8  context_id   (session identity; 1 = the canonical live context)
 //! 32  8  generation   (supersession epoch, scoped to the context)
 //! 40  8  revision     (project content revision at render time)
@@ -62,6 +62,10 @@ pub enum PreviewContextKind {
     PausedStill = 2,
     CachedPreview = 3,
     HistoricalVcs = 4,
+    /// Source Monitor playback: one original media asset, decoded directly
+    /// (no sequence composition). Carried on its own FrameStream + attach
+    /// surface; Program frames and Source frames never share a context.
+    SourceLive = 5,
 }
 
 impl PreviewContextKind {
@@ -76,6 +80,7 @@ impl PreviewContextKind {
             2 => Some(Self::PausedStill),
             3 => Some(Self::CachedPreview),
             4 => Some(Self::HistoricalVcs),
+            5 => Some(Self::SourceLive),
             _ => None,
         }
     }
@@ -170,13 +175,14 @@ mod tests {
     #[test]
     fn unknown_context_kind_fails_closed() {
         assert_eq!(PreviewContextKind::from_u32(0), None);
-        assert_eq!(PreviewContextKind::from_u32(5), None);
+        assert_eq!(PreviewContextKind::from_u32(6), None);
         assert_eq!(PreviewContextKind::from_u32(u32::MAX), None);
         for kind in [
             PreviewContextKind::Live,
             PreviewContextKind::PausedStill,
             PreviewContextKind::CachedPreview,
             PreviewContextKind::HistoricalVcs,
+            PreviewContextKind::SourceLive,
         ] {
             assert_eq!(PreviewContextKind::from_u32(kind.as_u32()), Some(kind));
         }

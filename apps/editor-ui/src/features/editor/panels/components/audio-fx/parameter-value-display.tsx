@@ -63,7 +63,7 @@ export function ParameterValueDisplay({
           if (e.key === "Enter") commit();
           else if (e.key === "Escape") setEditing(false);
         }}
-        className="w-16 bg-[#0B0B0E] border border-[#A78BFA]/50 rounded px-1 py-0.5 text-[10px] font-mono text-center text-[#C4B5FD] focus:outline-none"
+        className="w-16 bg-[#0B0B0E] border border-[#8B78D6]/50 rounded px-1 py-0.5 text-[10px] font-mono text-center text-[#B7A9E8] focus:outline-none"
         style={{ fontVariantNumeric: "tabular-nums" }}
       />
     );

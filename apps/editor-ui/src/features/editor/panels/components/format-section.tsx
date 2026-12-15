@@ -28,6 +28,23 @@ interface FormatSectionProps {
 }
 
 /**
+ * TXT-046: compute ONLY the changed style writes for a Bold/Italic
+ * toggle change. Toggling one must never rewrite (and potentially
+ * clear) the other property.
+ */
+export function diffStyleToggleWrites(
+	prev: { bold: boolean; italic: boolean },
+	next: readonly string[],
+): Record<string, string> {
+	const writes: Record<string, string> = {};
+	const boldNext = next.includes("bold");
+	const italicNext = next.includes("italic");
+	if (boldNext !== prev.bold) writes.fontWeight = boldNext ? "700" : "400";
+	if (italicNext !== prev.italic) writes.fontStyle = italicNext ? "italic" : "normal";
+	return writes;
+}
+
+/**
  * Format section.
  *
  * Owns the per-selection formatting toggles (Bold, Italic, Underline,
@@ -65,14 +82,16 @@ export const FormatSection: React.FC<FormatSectionProps> = ({
 									fontStyle === "italic" ? "italic" : "",
 								].filter(Boolean)}
 								onValueChange={(v) => {
-									onPropertyChange(
-										"fontWeight",
-										v.includes("bold") ? "700" : "400",
+									const writes = diffStyleToggleWrites(
+										{
+											bold: fontWeight === "700" || fontWeight === "bold",
+											italic: fontStyle === "italic",
+										},
+										v,
 									);
-									onPropertyChange(
-										"fontStyle",
-										v.includes("italic") ? "italic" : "normal",
-									);
+									for (const [property, value] of Object.entries(writes)) {
+										onPropertyChange(property, value);
+									}
 								}}
 								className="grid grid-cols-2 gap-1"
 							>
@@ -162,7 +181,7 @@ export const FormatSection: React.FC<FormatSectionProps> = ({
 								<PopoverTrigger asChild>
 									<Button
 										variant="secondary"
-										className="flex h-7 w-full items-center justify-between rounded-md border border-white/[0.06] bg-[#202027] px-2 text-[11px] text-white/85 transition-colors hover:border-white/[0.14]"
+										className="flex h-7 w-full items-center justify-between rounded-md border border-white/[0.06] bg-[#202329] px-2 text-[11px] text-white/85 transition-colors hover:border-white/[0.14]"
 									>
 										<span className="truncate">
 											{textTransform === "none" ? "As Typed" : textTransform}

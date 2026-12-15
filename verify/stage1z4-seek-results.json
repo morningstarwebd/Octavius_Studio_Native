@@ -1,0 +1,2326 @@
+{
+  "started": "2026-12-15T17:59:03.345Z",
+  "navigateIssued": false,
+  "trials": [
+    {
+      "rep": 0,
+      "freeMBStart": 982,
+      "setupStartMs": 10000,
+      "frac": 0.25,
+      "startedMs": 203,
+      "clockAdvanceMs": 599,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial0-playA",
+        "startedAt": "2026-12-15T17:59:06.890Z",
+        "startedEpochMs": 1797357546890,
+        "freeMBBefore": 1079,
+        "ok": true,
+        "bytes": 156225,
+        "hash": "538218aaee337c71",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357547269,
+        "durMs": 379,
+        "freeMBAfter": 1083
+      },
+      "playingCaptureB": {
+        "label": "trial0-playB",
+        "startedAt": "2026-12-15T17:59:07.823Z",
+        "startedEpochMs": 1797357547823,
+        "freeMBBefore": 1061,
+        "ok": true,
+        "bytes": 198626,
+        "hash": "a34ecafb71cd435c",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357548427,
+        "durMs": 604,
+        "freeMBAfter": 993
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial0-pre",
+        "startedAt": "2026-12-15T17:59:08.428Z",
+        "startedEpochMs": 1797357548428,
+        "freeMBBefore": 993,
+        "ok": true,
+        "bytes": 195465,
+        "hash": "4e830c023756e11f",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357548956,
+        "durMs": 528,
+        "freeMBAfter": 993
+      },
+      "point": {
+        "x": 682.2250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 13996.9426,
+      "genBase": {
+        "published": 13,
+        "consumed": 13,
+        "requested": 13
+      },
+      "sliceBase": {
+        "ev": 0,
+        "inv": 0,
+        "lt": 8,
+        "rg": 0,
+        "origin": true
+      },
+      "clickEpochMs": 1797357549909,
+      "clickAt": "2026-12-15T17:59:09.909Z",
+      "pubMs": 200,
+      "consMs": 200,
+      "lastPollGen": {
+        "published": 15,
+        "consumed": 15,
+        "requested": 15,
+        "consumedPts": 12445
+      },
+      "corrMs": 200,
+      "corrPerf": {
+        "publishedGen": 15,
+        "consumedGen": 15,
+        "requestedGen": 15,
+        "lastConsumedPts": 12445,
+        "lastProducedPts": 12479,
+        "lastRequestFrame": 548,
+        "lastPublishedFrame": 546
+      },
+      "landedMs": 200,
+      "playheadAfter": 18347.21625175781,
+      "requestedMs": 18347.21625175781,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 174.89999999850988,
+        "queued_ms": 0,
+        "at_ms": 61719.89999999851
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial0-post",
+        "startedAt": "2026-12-15T17:59:10.994Z",
+        "startedEpochMs": 1797357550994,
+        "freeMBBefore": 964,
+        "ok": true,
+        "bytes": 167704,
+        "hash": "ec4d3e939953650b",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357551412,
+        "durMs": 418,
+        "freeMBAfter": 942
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 61434.5,
+            "epoch": 1797357549936,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 61532.89999999851,
+            "epoch": 1797357550019,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 56949.79999999702,
+            "dur": 82
+          },
+          {
+            "start": 57597,
+            "dur": 54
+          },
+          {
+            "start": 58137,
+            "dur": 52
+          },
+          {
+            "start": 58343.79999999702,
+            "dur": 50
+          },
+          {
+            "start": 59090.29999999702,
+            "dur": 57
+          },
+          {
+            "start": 59306.79999999702,
+            "dur": 67
+          },
+          {
+            "start": 60829.79999999702,
+            "dur": 55
+          },
+          {
+            "start": 61253.89999999851,
+            "dur": 56
+          },
+          {
+            "start": 61435.39999999851,
+            "dur": 77
+          },
+          {
+            "start": 61540.10000000149,
+            "dur": 88
+          },
+          {
+            "start": 62002.89999999851,
+            "dur": 64
+          },
+          {
+            "start": 62328.10000000149,
+            "dur": 57
+          },
+          {
+            "start": 62436.10000000149,
+            "dur": 66
+          },
+          {
+            "start": 62537.89999999851,
+            "dur": 54
+          }
+        ],
+        "rafGaps": [],
+        "pageNow": 63037.39999999851,
+        "timeOrigin": 1797357488479.6,
+        "counts": {
+          "ev": 2,
+          "inv": 0,
+          "lt": 14,
+          "rg": 0
+        }
+      },
+      "freeMBEnd": 996
+    },
+    {
+      "rep": 1,
+      "freeMBStart": 1057,
+      "setupStartMs": 30000,
+      "frac": 0.4,
+      "startedMs": 104,
+      "clockAdvanceMs": 513,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial1-playA",
+        "startedAt": "2026-12-15T17:59:14.914Z",
+        "startedEpochMs": 1797357554914,
+        "freeMBBefore": 1055,
+        "ok": true,
+        "bytes": 193511,
+        "hash": "69ded20530783319",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357555401,
+        "durMs": 487,
+        "freeMBAfter": 1021
+      },
+      "playingCaptureB": {
+        "label": "trial1-playB",
+        "startedAt": "2026-12-15T17:59:15.911Z",
+        "startedEpochMs": 1797357555911,
+        "freeMBBefore": 1024,
+        "ok": true,
+        "bytes": 369371,
+        "hash": "96e84d34440093d1",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357556767,
+        "durMs": 856,
+        "freeMBAfter": 1014
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial1-pre",
+        "startedAt": "2026-12-15T17:59:16.767Z",
+        "startedEpochMs": 1797357556767,
+        "freeMBBefore": 1014,
+        "ok": true,
+        "bytes": 371451,
+        "hash": "17c574bfa955d9ce",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357557566,
+        "durMs": 799,
+        "freeMBAfter": 1005
+      },
+      "point": {
+        "x": 790.9000061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 34212.1891,
+      "genBase": {
+        "published": 19,
+        "consumed": 19,
+        "requested": 19
+      },
+      "sliceBase": {
+        "ev": 2,
+        "inv": 0,
+        "lt": 29,
+        "rg": 0,
+        "origin": true
+      },
+      "clickEpochMs": 1797357558337,
+      "clickAt": "2026-12-15T17:59:18.337Z",
+      "pubMs": 1355,
+      "consMs": 1355,
+      "lastPollGen": {
+        "published": 21,
+        "consumed": 21,
+        "requested": 21,
+        "consumedPts": 29000
+      },
+      "corrMs": 1355,
+      "corrPerf": {
+        "publishedGen": 21,
+        "consumedGen": 21,
+        "requestedGen": 21,
+        "lastConsumedPts": 29000,
+        "lastProducedPts": 33533,
+        "lastRequestFrame": 905,
+        "lastPublishedFrame": 904
+      },
+      "landedMs": 188,
+      "playheadAfter": 29019.285731054686,
+      "requestedMs": 29019.285731054686,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 104.89999999850988,
+        "queued_ms": 0,
+        "at_ms": 70096.5
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial1-post",
+        "startedAt": "2026-12-15T17:59:20.322Z",
+        "startedEpochMs": 1797357560322,
+        "freeMBBefore": 964,
+        "ok": true,
+        "bytes": 364649,
+        "hash": "a42a396c98957940",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357561111,
+        "durMs": 789,
+        "freeMBAfter": 978
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 61434.5,
+            "epoch": 1797357549936,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 61532.89999999851,
+            "epoch": 1797357550019,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 69908.69999999553,
+            "epoch": 1797357558389,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 69986.89999999851,
+            "epoch": 1797357558467,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 56949.79999999702,
+            "dur": 82
+          },
+          {
+            "start": 57597,
+            "dur": 54
+          },
+          {
+            "start": 58137,
+            "dur": 52
+          },
+          {
+            "start": 58343.79999999702,
+            "dur": 50
+          },
+          {
+            "start": 59090.29999999702,
+            "dur": 57
+          },
+          {
+            "start": 59306.79999999702,
+            "dur": 67
+          },
+          {
+            "start": 60829.79999999702,
+            "dur": 55
+          },
+          {
+            "start": 61253.89999999851,
+            "dur": 56
+          },
+          {
+            "start": 61435.39999999851,
+            "dur": 77
+          },
+          {
+            "start": 61540.10000000149,
+            "dur": 88
+          },
+          {
+            "start": 62002.89999999851,
+            "dur": 64
+          },
+          {
+            "start": 62328.10000000149,
+            "dur": 57
+          },
+          {
+            "start": 62436.10000000149,
+            "dur": 66
+          },
+          {
+            "start": 62537.89999999851,
+            "dur": 54
+          },
+          {
+            "start": 63828.19999999553,
+            "dur": 54
+          },
+          {
+            "start": 65007.5,
+            "dur": 50
+          },
+          {
+            "start": 66695.89999999851,
+            "dur": 54
+          },
+          {
+            "start": 67004.89999999851,
+            "dur": 55
+          },
+          {
+            "start": 67110.60000000149,
+            "dur": 55
+          },
+          {
+            "start": 67528.10000000149,
+            "dur": 58
+          },
+          {
+            "start": 67858.19999999553,
+            "dur": 55
+          },
+          {
+            "start": 68069.10000000149,
+            "dur": 66
+          },
+          {
+            "start": 68478.60000000149,
+            "dur": 63
+          },
+          {
+            "start": 68795,
+            "dur": 58
+          },
+          {
+            "start": 68899.89999999851,
+            "dur": 56
+          },
+          {
+            "start": 69104.79999999702,
+            "dur": 61
+          },
+          {
+            "start": 69327.19999999553,
+            "dur": 58
+          },
+          {
+            "start": 69428.19999999553,
+            "dur": 52
+          },
+          {
+            "start": 69635.29999999702,
+            "dur": 53
+          },
+          {
+            "start": 69909.39999999851,
+            "dur": 64
+          },
+          {
+            "start": 71296,
+            "dur": 54
+          },
+          {
+            "start": 71411.60000000149,
+            "dur": 52
+          },
+          {
+            "start": 71617.5,
+            "dur": 61
+          },
+          {
+            "start": 71826.69999999553,
+            "dur": 50
+          },
+          {
+            "start": 71946,
+            "dur": 59
+          },
+          {
+            "start": 72477.79999999702,
+            "dur": 67
+          }
+        ],
+        "rafGaps": [],
+        "pageNow": 72642.29999999702,
+        "timeOrigin": 1797357488479.6,
+        "counts": {
+          "ev": 4,
+          "inv": 0,
+          "lt": 36,
+          "rg": 0
+        }
+      },
+      "freeMBEnd": 966
+    },
+    {
+      "rep": 2,
+      "freeMBStart": 984,
+      "setupStartMs": 50000,
+      "frac": 0.55,
+      "startedMs": 122,
+      "clockAdvanceMs": 618,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial2-playA",
+        "startedAt": "2026-12-15T17:59:24.322Z",
+        "startedEpochMs": 1797357564322,
+        "freeMBBefore": 962,
+        "ok": true,
+        "bytes": 244197,
+        "hash": "9bd79c752dab4b7b",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357564901,
+        "durMs": 579,
+        "freeMBAfter": 953
+      },
+      "playingCaptureB": {
+        "label": "trial2-playB",
+        "startedAt": "2026-12-15T17:59:25.403Z",
+        "startedEpochMs": 1797357565403,
+        "freeMBBefore": 935,
+        "ok": true,
+        "bytes": 232509,
+        "hash": "d4a0863596a675c9",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357565962,
+        "durMs": 559,
+        "freeMBAfter": 928
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial2-pre",
+        "startedAt": "2026-12-15T17:59:25.962Z",
+        "startedEpochMs": 1797357565962,
+        "freeMBBefore": 928,
+        "ok": true,
+        "bytes": 237567,
+        "hash": "29c30b7440f7c61c",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357566624,
+        "durMs": 662,
+        "freeMBAfter": 957
+      },
+      "point": {
+        "x": 899.5750061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 54049.7753,
+      "genBase": {
+        "published": 25,
+        "consumed": 25,
+        "requested": 25
+      },
+      "sliceBase": {
+        "ev": 4,
+        "inv": 0,
+        "lt": 45,
+        "rg": 1,
+        "origin": true
+      },
+      "clickEpochMs": 1797357567487,
+      "clickAt": "2026-12-15T17:59:27.487Z",
+      "pubMs": 398,
+      "consMs": 398,
+      "lastPollGen": {
+        "published": 26,
+        "consumed": 26,
+        "requested": 27,
+        "consumedPts": 75700
+      },
+      "corrMs": 398,
+      "corrPerf": {
+        "publishedGen": 26,
+        "consumedGen": 26,
+        "requestedGen": 27,
+        "lastConsumedPts": 75700,
+        "lastProducedPts": 54237,
+        "lastRequestFrame": 2272,
+        "lastPublishedFrame": 2271
+      },
+      "landedMs": 398,
+      "playheadAfter": 75833.9429,
+      "requestedMs": 75833.9429,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 73.29999999701977,
+        "queued_ms": 0,
+        "at_ms": 79390.19999999553
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial2-post",
+        "startedAt": "2026-12-15T17:59:28.305Z",
+        "startedEpochMs": 1797357568305,
+        "freeMBBefore": 958,
+        "ok": true,
+        "bytes": 89802,
+        "hash": "63cc83052a77032b",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357568612,
+        "durMs": 307,
+        "freeMBAfter": 966
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 61434.5,
+            "epoch": 1797357549936,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 61532.89999999851,
+            "epoch": 1797357550019,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 69908.69999999553,
+            "epoch": 1797357558389,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 69986.89999999851,
+            "epoch": 1797357558467,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 79066.69999999553,
+            "epoch": 1797357567559,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 79311.19999999553,
+            "epoch": 1797357567792,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 56949.79999999702,
+            "dur": 82
+          },
+          {
+            "start": 57597,
+            "dur": 54
+          },
+          {
+            "start": 58137,
+            "dur": 52
+          },
+          {
+            "start": 58343.79999999702,
+            "dur": 50
+          },
+          {
+            "start": 59090.29999999702,
+            "dur": 57
+          },
+          {
+            "start": 59306.79999999702,
+            "dur": 67
+          },
+          {
+            "start": 60829.79999999702,
+            "dur": 55
+          },
+          {
+            "start": 61253.89999999851,
+            "dur": 56
+          },
+          {
+            "start": 61435.39999999851,
+            "dur": 77
+          },
+          {
+            "start": 61540.10000000149,
+            "dur": 88
+          },
+          {
+            "start": 62002.89999999851,
+            "dur": 64
+          },
+          {
+            "start": 62328.10000000149,
+            "dur": 57
+          },
+          {
+            "start": 62436.10000000149,
+            "dur": 66
+          },
+          {
+            "start": 62537.89999999851,
+            "dur": 54
+          },
+          {
+            "start": 63828.19999999553,
+            "dur": 54
+          },
+          {
+            "start": 65007.5,
+            "dur": 50
+          },
+          {
+            "start": 66695.89999999851,
+            "dur": 54
+          },
+          {
+            "start": 67004.89999999851,
+            "dur": 55
+          },
+          {
+            "start": 67110.60000000149,
+            "dur": 55
+          },
+          {
+            "start": 67528.10000000149,
+            "dur": 58
+          },
+          {
+            "start": 67858.19999999553,
+            "dur": 55
+          },
+          {
+            "start": 68069.10000000149,
+            "dur": 66
+          },
+          {
+            "start": 68478.60000000149,
+            "dur": 63
+          },
+          {
+            "start": 68795,
+            "dur": 58
+          },
+          {
+            "start": 68899.89999999851,
+            "dur": 56
+          },
+          {
+            "start": 69104.79999999702,
+            "dur": 61
+          },
+          {
+            "start": 69327.19999999553,
+            "dur": 58
+          },
+          {
+            "start": 69428.19999999553,
+            "dur": 52
+          },
+          {
+            "start": 69635.29999999702,
+            "dur": 53
+          },
+          {
+            "start": 69909.39999999851,
+            "dur": 64
+          },
+          {
+            "start": 71296,
+            "dur": 54
+          },
+          {
+            "start": 71411.60000000149,
+            "dur": 52
+          },
+          {
+            "start": 71617.5,
+            "dur": 61
+          },
+          {
+            "start": 71826.69999999553,
+            "dur": 50
+          },
+          {
+            "start": 71946,
+            "dur": 59
+          },
+          {
+            "start": 72477.79999999702,
+            "dur": 67
+          },
+          {
+            "start": 75506.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 76662.39999999851,
+            "dur": 51
+          },
+          {
+            "start": 77017.60000000149,
+            "dur": 80
+          },
+          {
+            "start": 77353.79999999702,
+            "dur": 54
+          },
+          {
+            "start": 77469.69999999553,
+            "dur": 57
+          },
+          {
+            "start": 77900.89999999851,
+            "dur": 53
+          },
+          {
+            "start": 78005.39999999851,
+            "dur": 60
+          },
+          {
+            "start": 78118.19999999553,
+            "dur": 60
+          },
+          {
+            "start": 78327.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 78876.39999999851,
+            "dur": 68
+          },
+          {
+            "start": 79073.5,
+            "dur": 88
+          },
+          {
+            "start": 79674.29999999702,
+            "dur": 56
+          },
+          {
+            "start": 79882.39999999851,
+            "dur": 51
+          },
+          {
+            "start": 79983.29999999702,
+            "dur": 80
+          }
+        ],
+        "rafGaps": [
+          {
+            "at": 77096.8,
+            "gap": 125
+          }
+        ],
+        "pageNow": 80173.69999999553,
+        "timeOrigin": 1797357488479.6,
+        "counts": {
+          "ev": 6,
+          "inv": 0,
+          "lt": 50,
+          "rg": 1
+        }
+      },
+      "freeMBEnd": 948
+    },
+    {
+      "rep": 3,
+      "freeMBStart": 946,
+      "setupStartMs": 70000,
+      "frac": 0.7,
+      "startedMs": 62,
+      "clockAdvanceMs": 831,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial3-playA",
+        "startedAt": "2026-12-15T17:59:32.290Z",
+        "startedEpochMs": 1797357572290,
+        "freeMBBefore": 918,
+        "ok": true,
+        "bytes": 343474,
+        "hash": "c7412389b0866ed6",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357572944,
+        "durMs": 654,
+        "freeMBAfter": 964
+      },
+      "playingCaptureB": {
+        "label": "trial3-playB",
+        "startedAt": "2026-12-15T17:59:33.461Z",
+        "startedEpochMs": 1797357573461,
+        "freeMBBefore": 961,
+        "ok": true,
+        "bytes": 128099,
+        "hash": "a1ab209cfd5bbf90",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357573952,
+        "durMs": 491,
+        "freeMBAfter": 928
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial3-pre",
+        "startedAt": "2026-12-15T17:59:33.952Z",
+        "startedEpochMs": 1797357573952,
+        "freeMBBefore": 928,
+        "ok": true,
+        "bytes": 50384,
+        "hash": "63fb883706161005",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357574421,
+        "durMs": 469,
+        "freeMBAfter": 952
+      },
+      "point": {
+        "x": 1008.2500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 74273.0366,
+      "genBase": {
+        "published": 31,
+        "consumed": 31,
+        "requested": 31
+      },
+      "sliceBase": {
+        "ev": 6,
+        "inv": 0,
+        "lt": 70,
+        "rg": 1,
+        "origin": true
+      },
+      "clickEpochMs": 1797357575026,
+      "clickAt": "2026-12-15T17:59:35.026Z",
+      "pubMs": 281,
+      "consMs": 281,
+      "lastPollGen": {
+        "published": 33,
+        "consumed": 33,
+        "requested": 32,
+        "consumedPts": 86666
+      },
+      "corrMs": 281,
+      "corrPerf": {
+        "publishedGen": 33,
+        "consumedGen": 33,
+        "requestedGen": 32,
+        "lastConsumedPts": 86666,
+        "lastProducedPts": 74491,
+        "lastRequestFrame": 2597,
+        "lastPublishedFrame": 2597
+      },
+      "landedMs": 281,
+      "playheadAfter": 86705.90257929688,
+      "requestedMs": 86705.90257929688,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 50.79999999701977,
+        "queued_ms": 0,
+        "at_ms": 86793.39999999851
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial3-post",
+        "startedAt": "2026-12-15T17:59:35.712Z",
+        "startedEpochMs": 1797357575712,
+        "freeMBBefore": 884,
+        "ok": true,
+        "bytes": 50747,
+        "hash": "d66c770b4a312e13",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357575941,
+        "durMs": 229,
+        "freeMBAfter": 873
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 61434.5,
+            "epoch": 1797357549936,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 61532.89999999851,
+            "epoch": 1797357550019,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 69908.69999999553,
+            "epoch": 1797357558389,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 69986.89999999851,
+            "epoch": 1797357558467,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 79066.69999999553,
+            "epoch": 1797357567559,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 79311.19999999553,
+            "epoch": 1797357567792,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 86557.79999999702,
+            "epoch": 1797357575043,
+            "x": 1008.25,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 86739.39999999851,
+            "epoch": 1797357575219,
+            "x": 1008.25,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 56949.79999999702,
+            "dur": 82
+          },
+          {
+            "start": 57597,
+            "dur": 54
+          },
+          {
+            "start": 58137,
+            "dur": 52
+          },
+          {
+            "start": 58343.79999999702,
+            "dur": 50
+          },
+          {
+            "start": 59090.29999999702,
+            "dur": 57
+          },
+          {
+            "start": 59306.79999999702,
+            "dur": 67
+          },
+          {
+            "start": 60829.79999999702,
+            "dur": 55
+          },
+          {
+            "start": 61253.89999999851,
+            "dur": 56
+          },
+          {
+            "start": 61435.39999999851,
+            "dur": 77
+          },
+          {
+            "start": 61540.10000000149,
+            "dur": 88
+          },
+          {
+            "start": 62002.89999999851,
+            "dur": 64
+          },
+          {
+            "start": 62328.10000000149,
+            "dur": 57
+          },
+          {
+            "start": 62436.10000000149,
+            "dur": 66
+          },
+          {
+            "start": 62537.89999999851,
+            "dur": 54
+          },
+          {
+            "start": 63828.19999999553,
+            "dur": 54
+          },
+          {
+            "start": 65007.5,
+            "dur": 50
+          },
+          {
+            "start": 66695.89999999851,
+            "dur": 54
+          },
+          {
+            "start": 67004.89999999851,
+            "dur": 55
+          },
+          {
+            "start": 67110.60000000149,
+            "dur": 55
+          },
+          {
+            "start": 67528.10000000149,
+            "dur": 58
+          },
+          {
+            "start": 67858.19999999553,
+            "dur": 55
+          },
+          {
+            "start": 68069.10000000149,
+            "dur": 66
+          },
+          {
+            "start": 68478.60000000149,
+            "dur": 63
+          },
+          {
+            "start": 68795,
+            "dur": 58
+          },
+          {
+            "start": 68899.89999999851,
+            "dur": 56
+          },
+          {
+            "start": 69104.79999999702,
+            "dur": 61
+          },
+          {
+            "start": 69327.19999999553,
+            "dur": 58
+          },
+          {
+            "start": 69428.19999999553,
+            "dur": 52
+          },
+          {
+            "start": 69635.29999999702,
+            "dur": 53
+          },
+          {
+            "start": 69909.39999999851,
+            "dur": 64
+          },
+          {
+            "start": 71296,
+            "dur": 54
+          },
+          {
+            "start": 71411.60000000149,
+            "dur": 52
+          },
+          {
+            "start": 71617.5,
+            "dur": 61
+          },
+          {
+            "start": 71826.69999999553,
+            "dur": 50
+          },
+          {
+            "start": 71946,
+            "dur": 59
+          },
+          {
+            "start": 72477.79999999702,
+            "dur": 67
+          },
+          {
+            "start": 75506.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 76662.39999999851,
+            "dur": 51
+          },
+          {
+            "start": 77017.60000000149,
+            "dur": 80
+          },
+          {
+            "start": 77353.79999999702,
+            "dur": 54
+          },
+          {
+            "start": 77469.69999999553,
+            "dur": 57
+          },
+          {
+            "start": 77900.89999999851,
+            "dur": 53
+          },
+          {
+            "start": 78005.39999999851,
+            "dur": 60
+          },
+          {
+            "start": 78118.19999999553,
+            "dur": 60
+          },
+          {
+            "start": 78327.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 78876.39999999851,
+            "dur": 68
+          },
+          {
+            "start": 79073.5,
+            "dur": 88
+          },
+          {
+            "start": 79674.29999999702,
+            "dur": 56
+          },
+          {
+            "start": 79882.39999999851,
+            "dur": 51
+          },
+          {
+            "start": 79983.29999999702,
+            "dur": 80
+          },
+          {
+            "start": 80084.5,
+            "dur": 68
+          },
+          {
+            "start": 80292.89999999851,
+            "dur": 61
+          },
+          {
+            "start": 80421,
+            "dur": 51
+          },
+          {
+            "start": 80494.29999999702,
+            "dur": 53
+          },
+          {
+            "start": 80618.89999999851,
+            "dur": 51
+          },
+          {
+            "start": 82518.79999999702,
+            "dur": 54
+          },
+          {
+            "start": 82850.89999999851,
+            "dur": 57
+          },
+          {
+            "start": 83813.19999999553,
+            "dur": 57
+          },
+          {
+            "start": 83947.19999999553,
+            "dur": 67
+          },
+          {
+            "start": 84386.39999999851,
+            "dur": 57
+          },
+          {
+            "start": 84727.69999999553,
+            "dur": 51
+          },
+          {
+            "start": 84932.69999999553,
+            "dur": 60
+          },
+          {
+            "start": 85039.29999999702,
+            "dur": 61
+          },
+          {
+            "start": 85244.10000000149,
+            "dur": 71
+          },
+          {
+            "start": 85354.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 85461.69999999553,
+            "dur": 112
+          },
+          {
+            "start": 85815.60000000149,
+            "dur": 64
+          },
+          {
+            "start": 85923,
+            "dur": 56
+          },
+          {
+            "start": 86023,
+            "dur": 50
+          },
+          {
+            "start": 86126,
+            "dur": 61
+          }
+        ],
+        "rafGaps": [
+          {
+            "at": 77096.8,
+            "gap": 125
+          }
+        ],
+        "pageNow": 87468.39999999851,
+        "timeOrigin": 1797357488479.6,
+        "counts": {
+          "ev": 8,
+          "inv": 0,
+          "lt": 70,
+          "rg": 1
+        }
+      },
+      "freeMBEnd": 865
+    },
+    {
+      "rep": 4,
+      "freeMBStart": 922,
+      "setupStartMs": 90000,
+      "frac": 0.85,
+      "startedMs": 78,
+      "clockAdvanceMs": 566,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial4-playA",
+        "startedAt": "2026-12-15T17:59:38.785Z",
+        "startedEpochMs": 1797357578785,
+        "freeMBBefore": 899,
+        "ok": true,
+        "bytes": 66604,
+        "hash": "8d6267a8dd4f67e6",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357579195,
+        "durMs": 410,
+        "freeMBAfter": 867
+      },
+      "playingCaptureB": {
+        "label": "trial4-playB",
+        "startedAt": "2026-12-15T17:59:39.702Z",
+        "startedEpochMs": 1797357579702,
+        "freeMBBefore": 873,
+        "ok": true,
+        "bytes": 68091,
+        "hash": "f562f255deaa10dc",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357580044,
+        "durMs": 342,
+        "freeMBAfter": 874
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial4-pre",
+        "startedAt": "2026-12-15T17:59:40.044Z",
+        "startedEpochMs": 1797357580045,
+        "freeMBBefore": 874,
+        "ok": true,
+        "bytes": 66739,
+        "hash": "4116a4bcf2d63073",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357580457,
+        "durMs": 412,
+        "freeMBAfter": 865
+      },
+      "point": {
+        "x": 1116.9250061035154,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 93357.9059,
+      "genBase": {
+        "published": 37,
+        "consumed": 37,
+        "requested": 37
+      },
+      "sliceBase": {
+        "ev": 8,
+        "inv": 0,
+        "lt": 79,
+        "rg": 1,
+        "origin": true
+      },
+      "clickEpochMs": 1797357580902,
+      "clickAt": "2026-12-15T17:59:40.902Z",
+      "pubMs": 238,
+      "consMs": 238,
+      "lastPollGen": {
+        "published": 39,
+        "consumed": 39,
+        "requested": 39,
+        "consumedPts": 89773
+      },
+      "corrMs": 238,
+      "corrPerf": {
+        "publishedGen": 39,
+        "consumedGen": 39,
+        "requestedGen": 39,
+        "lastConsumedPts": 89773,
+        "lastProducedPts": 89889,
+        "lastRequestFrame": 2926,
+        "lastPublishedFrame": 2925
+      },
+      "landedMs": 118,
+      "playheadAfter": 97439.22406210938,
+      "requestedMs": 97439.22406210938,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 87.39999999850988,
+        "queued_ms": 0,
+        "at_ms": 92589
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial4-post",
+        "startedAt": "2026-12-15T17:59:41.884Z",
+        "startedEpochMs": 1797357581884,
+        "freeMBBefore": 803,
+        "ok": true,
+        "bytes": 53467,
+        "hash": "cc1982e3d97f0787",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357582195,
+        "durMs": 311,
+        "freeMBAfter": 836
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 61434.5,
+            "epoch": 1797357549936,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 61532.89999999851,
+            "epoch": 1797357550019,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 69908.69999999553,
+            "epoch": 1797357558389,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 69986.89999999851,
+            "epoch": 1797357558467,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 79066.69999999553,
+            "epoch": 1797357567559,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 79311.19999999553,
+            "epoch": 1797357567792,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 86557.79999999702,
+            "epoch": 1797357575043,
+            "x": 1008.25,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 86739.39999999851,
+            "epoch": 1797357575219,
+            "x": 1008.25,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 92426.79999999702,
+            "epoch": 1797357580912,
+            "x": 1116.925048828125,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 92497.60000000149,
+            "epoch": 1797357580978,
+            "x": 1116.925048828125,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 56949.79999999702,
+            "dur": 82
+          },
+          {
+            "start": 57597,
+            "dur": 54
+          },
+          {
+            "start": 58137,
+            "dur": 52
+          },
+          {
+            "start": 58343.79999999702,
+            "dur": 50
+          },
+          {
+            "start": 59090.29999999702,
+            "dur": 57
+          },
+          {
+            "start": 59306.79999999702,
+            "dur": 67
+          },
+          {
+            "start": 60829.79999999702,
+            "dur": 55
+          },
+          {
+            "start": 61253.89999999851,
+            "dur": 56
+          },
+          {
+            "start": 61435.39999999851,
+            "dur": 77
+          },
+          {
+            "start": 61540.10000000149,
+            "dur": 88
+          },
+          {
+            "start": 62002.89999999851,
+            "dur": 64
+          },
+          {
+            "start": 62328.10000000149,
+            "dur": 57
+          },
+          {
+            "start": 62436.10000000149,
+            "dur": 66
+          },
+          {
+            "start": 62537.89999999851,
+            "dur": 54
+          },
+          {
+            "start": 63828.19999999553,
+            "dur": 54
+          },
+          {
+            "start": 65007.5,
+            "dur": 50
+          },
+          {
+            "start": 66695.89999999851,
+            "dur": 54
+          },
+          {
+            "start": 67004.89999999851,
+            "dur": 55
+          },
+          {
+            "start": 67110.60000000149,
+            "dur": 55
+          },
+          {
+            "start": 67528.10000000149,
+            "dur": 58
+          },
+          {
+            "start": 67858.19999999553,
+            "dur": 55
+          },
+          {
+            "start": 68069.10000000149,
+            "dur": 66
+          },
+          {
+            "start": 68478.60000000149,
+            "dur": 63
+          },
+          {
+            "start": 68795,
+            "dur": 58
+          },
+          {
+            "start": 68899.89999999851,
+            "dur": 56
+          },
+          {
+            "start": 69104.79999999702,
+            "dur": 61
+          },
+          {
+            "start": 69327.19999999553,
+            "dur": 58
+          },
+          {
+            "start": 69428.19999999553,
+            "dur": 52
+          },
+          {
+            "start": 69635.29999999702,
+            "dur": 53
+          },
+          {
+            "start": 69909.39999999851,
+            "dur": 64
+          },
+          {
+            "start": 71296,
+            "dur": 54
+          },
+          {
+            "start": 71411.60000000149,
+            "dur": 52
+          },
+          {
+            "start": 71617.5,
+            "dur": 61
+          },
+          {
+            "start": 71826.69999999553,
+            "dur": 50
+          },
+          {
+            "start": 71946,
+            "dur": 59
+          },
+          {
+            "start": 72477.79999999702,
+            "dur": 67
+          },
+          {
+            "start": 75506.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 76662.39999999851,
+            "dur": 51
+          },
+          {
+            "start": 77017.60000000149,
+            "dur": 80
+          },
+          {
+            "start": 77353.79999999702,
+            "dur": 54
+          },
+          {
+            "start": 77469.69999999553,
+            "dur": 57
+          },
+          {
+            "start": 77900.89999999851,
+            "dur": 53
+          },
+          {
+            "start": 78005.39999999851,
+            "dur": 60
+          },
+          {
+            "start": 78118.19999999553,
+            "dur": 60
+          },
+          {
+            "start": 78327.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 78876.39999999851,
+            "dur": 68
+          },
+          {
+            "start": 79073.5,
+            "dur": 88
+          },
+          {
+            "start": 79674.29999999702,
+            "dur": 56
+          },
+          {
+            "start": 79882.39999999851,
+            "dur": 51
+          },
+          {
+            "start": 79983.29999999702,
+            "dur": 80
+          },
+          {
+            "start": 80084.5,
+            "dur": 68
+          },
+          {
+            "start": 80292.89999999851,
+            "dur": 61
+          },
+          {
+            "start": 80421,
+            "dur": 51
+          },
+          {
+            "start": 80494.29999999702,
+            "dur": 53
+          },
+          {
+            "start": 80618.89999999851,
+            "dur": 51
+          },
+          {
+            "start": 82518.79999999702,
+            "dur": 54
+          },
+          {
+            "start": 82850.89999999851,
+            "dur": 57
+          },
+          {
+            "start": 83813.19999999553,
+            "dur": 57
+          },
+          {
+            "start": 83947.19999999553,
+            "dur": 67
+          },
+          {
+            "start": 84386.39999999851,
+            "dur": 57
+          },
+          {
+            "start": 84727.69999999553,
+            "dur": 51
+          },
+          {
+            "start": 84932.69999999553,
+            "dur": 60
+          },
+          {
+            "start": 85039.29999999702,
+            "dur": 61
+          },
+          {
+            "start": 85244.10000000149,
+            "dur": 71
+          },
+          {
+            "start": 85354.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 85461.69999999553,
+            "dur": 112
+          },
+          {
+            "start": 85815.60000000149,
+            "dur": 64
+          },
+          {
+            "start": 85923,
+            "dur": 56
+          },
+          {
+            "start": 86023,
+            "dur": 50
+          },
+          {
+            "start": 86126,
+            "dur": 61
+          },
+          {
+            "start": 88936.89999999851,
+            "dur": 57
+          },
+          {
+            "start": 90403.39999999851,
+            "dur": 56
+          },
+          {
+            "start": 90519.29999999702,
+            "dur": 62
+          },
+          {
+            "start": 90650.89999999851,
+            "dur": 63
+          },
+          {
+            "start": 91073.60000000149,
+            "dur": 59
+          },
+          {
+            "start": 91307.5,
+            "dur": 56
+          },
+          {
+            "start": 91558.29999999702,
+            "dur": 72
+          },
+          {
+            "start": 91916,
+            "dur": 54
+          },
+          {
+            "start": 92030.89999999851,
+            "dur": 68
+          },
+          {
+            "start": 92430.79999999702,
+            "dur": 51
+          },
+          {
+            "start": 92856.29999999702,
+            "dur": 51
+          },
+          {
+            "start": 92972.79999999702,
+            "dur": 61
+          },
+          {
+            "start": 93292.5,
+            "dur": 88
+          },
+          {
+            "start": 93388.10000000149,
+            "dur": 60
+          },
+          {
+            "start": 93538.29999999702,
+            "dur": 52
+          }
+        ],
+        "rafGaps": [
+          {
+            "at": 77096.8,
+            "gap": 125
+          },
+          {
+            "at": 93443.1,
+            "gap": 152.70000000001164
+          }
+        ],
+        "pageNow": 93778.60000000149,
+        "timeOrigin": 1797357488479.6,
+        "counts": {
+          "ev": 10,
+          "inv": 0,
+          "lt": 85,
+          "rg": 2
+        }
+      },
+      "freeMBEnd": 805
+    }
+  ],
+  "boot": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "n": 3,
+    "hasFocus": true,
+    "preview": {
+      "x": 382.7375183105469,
+      "y": 90.66875457763672,
+      "width": 569,
+      "height": 320.0625
+    },
+    "backing": [
+      2400,
+      1350
+    ]
+  },
+  "project": {
+    "name": "Stage1O Fixture",
+    "clips": {
+      "clip-v1": "video"
+    }
+  },
+  "durationMs": 120000,
+  "freeMBBoot": 979,
+  "focusAfterClick": true,
+  "instrumentationInstalled": true,
+  "clockSamples": [
+    {
+      "harnessBefore": 1797357543761,
+      "harnessAfter": 1797357543762,
+      "rtt": 1,
+      "sample": {
+        "epoch": 1797357543763,
+        "perf": 55283.39999999851,
+        "timeOrigin": 1797357488479.6
+      }
+    },
+    {
+      "harnessBefore": 1797357543883,
+      "harnessAfter": 1797357543884,
+      "rtt": 1,
+      "sample": {
+        "epoch": 1797357543884,
+        "perf": 55405,
+        "timeOrigin": 1797357488479.6
+      }
+    },
+    {
+      "harnessBefore": 1797357544004,
+      "harnessAfter": 1797357544006,
+      "rtt": 2,
+      "sample": {
+        "epoch": 1797357544006,
+        "perf": 55526.79999999702,
+        "timeOrigin": 1797357488479.6
+      }
+    },
+    {
+      "harnessBefore": 1797357544129,
+      "harnessAfter": 1797357544130,
+      "rtt": 1,
+      "sample": {
+        "epoch": 1797357544130,
+        "perf": 55651.10000000149,
+        "timeOrigin": 1797357488479.6
+      }
+    },
+    {
+      "harnessBefore": 1797357544255,
+      "harnessAfter": 1797357544256,
+      "rtt": 1,
+      "sample": {
+        "epoch": 1797357544256,
+        "perf": 55776.79999999702,
+        "timeOrigin": 1797357488479.6
+      }
+    }
+  ],
+  "pingControl": [
+    {
+      "durMs": 4.700000002980232,
+      "epoch": 1797357544382,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.2999999970197678,
+      "epoch": 1797357544387,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3,
+      "epoch": 1797357544390,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.600000001490116,
+      "epoch": 1797357544393,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.7999999970197678,
+      "epoch": 1797357544397,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.299999997019768,
+      "epoch": 1797357544401,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.3000000044703484,
+      "epoch": 1797357544405,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.7999999970197678,
+      "epoch": 1797357544408,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.100000001490116,
+      "epoch": 1797357544412,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.600000001490116,
+      "epoch": 1797357544415,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.299999997019768,
+      "epoch": 1797357544419,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.399999998509884,
+      "epoch": 1797357544423,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.7000000029802322,
+      "epoch": 1797357544426,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.899999998509884,
+      "epoch": 1797357544430,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.5,
+      "epoch": 1797357544434,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.100000001490116,
+      "epoch": 1797357544438,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.399999998509884,
+      "epoch": 1797357544443,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3,
+      "epoch": 1797357544447,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.8000000044703484,
+      "epoch": 1797357544450,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.1999999955296516,
+      "epoch": 1797357544454,
+      "result": "octavius-ok"
+    }
+  ],
+  "doneAt": "2026-12-15T17:59:43.126Z"
+}

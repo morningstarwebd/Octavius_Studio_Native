@@ -1,0 +1,11 @@
+{
+  "started": "2026-12-15T15:23:55.546Z",
+  "descriptor": {
+    "writable": false,
+    "configurable": false,
+    "enumerable": false,
+    "hasGet": false
+  },
+  "assignTest": false,
+  "defineTest": "TypeError: Cannot redefine property: invoke"
+}

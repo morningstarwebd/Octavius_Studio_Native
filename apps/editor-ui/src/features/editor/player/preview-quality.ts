@@ -36,6 +36,19 @@
 
 export type PreviewQualityMode = "performance" | "balanced" | "quality" | "full";
 
+/**
+ * Premiere-style playback resolution: a literal fraction of the sequence
+ * frame (Full / 1/2 / 1/4), independent of the absolute quality-mode cap
+ * above. The delivered frame is capped by BOTH (the smaller cap wins).
+ */
+export type PlaybackResolution = "full" | "half" | "quarter";
+
+export const PLAYBACK_RESOLUTION_FACTORS: Record<PlaybackResolution, number> = {
+	full: 1,
+	half: 0.5,
+	quarter: 0.25,
+};
+
 /** Device-pixel longest-edge cap per mode. `null` = no quality cap. */
 export const PREVIEW_QUALITY_CAPS: Record<PreviewQualityMode, number | null> = {
 	performance: 960,
@@ -126,9 +139,51 @@ export function subscribePreviewQuality(listener: () => void): () => void {
 	};
 }
 
+const RESOLUTION_STORAGE_KEY = "octavius.preview.resolution";
+
+function isResolution(value: unknown): value is PlaybackResolution {
+	return value === "full" || value === "half" || value === "quarter";
+}
+
+function readStoredResolution(): PlaybackResolution {
+	try {
+		const raw =
+			typeof window !== "undefined" ? window.localStorage.getItem(RESOLUTION_STORAGE_KEY) : null;
+		return isResolution(raw) ? raw : "full";
+	} catch {
+		return "full";
+	}
+}
+
+let currentResolution: PlaybackResolution = readStoredResolution();
+
+/** Current Premiere-style playback resolution fraction. */
+export function getPlaybackResolution(): PlaybackResolution {
+	return currentResolution;
+}
+
+/** Persist and publish a new playback resolution. No-op when unchanged. */
+export function setPlaybackResolution(resolution: PlaybackResolution): void {
+	if (resolution === currentResolution) return;
+	currentResolution = resolution;
+	try {
+		window.localStorage.setItem(RESOLUTION_STORAGE_KEY, resolution);
+	} catch {
+		/* storage unavailable (private mode) — the in-memory choice still holds */
+	}
+	for (const listener of listeners) listener();
+}
+
+/** Subscribe to playback-resolution choices (mode listeners are notified too). */
+export function subscribePlaybackResolution(listener: () => void): () => void {
+	listeners.add(listener);
+	return () => listeners.delete(listener);
+}
+
 /** Test seam: reset to the default without a window. */
 export function resetPreviewQualityForTests(): void {
 	current = DEFAULT_PREVIEW_QUALITY;
+	currentResolution = "full";
 	listeners.clear();
 }
 
@@ -141,12 +196,23 @@ export function applyPreviewQualityCap(
 	width: number,
 	height: number,
 	mode: PreviewQualityMode,
+	sequenceLongestEdge?: number,
 ): { width: number; height: number } {
 	const long = Math.max(width, height);
 	if (!Number.isFinite(long) || long <= 0) {
 		return { width: Math.max(1, Math.round(width) || 1), height: Math.max(1, Math.round(height) || 1) };
 	}
-	const cap = PREVIEW_QUALITY_CAPS[mode];
+	const modeCap = PREVIEW_QUALITY_CAPS[mode];
+	const resolutionCap =
+		sequenceLongestEdge && Number.isFinite(sequenceLongestEdge) && sequenceLongestEdge > 0
+			? sequenceLongestEdge * PLAYBACK_RESOLUTION_FACTORS[currentResolution]
+			: null;
+	const cap =
+		modeCap === null
+			? resolutionCap
+			: resolutionCap === null
+				? modeCap
+				: Math.min(modeCap, resolutionCap);
 	if (cap === null || long <= cap) {
 		return { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) };
 	}

@@ -1,0 +1,72 @@
+{
+ "long": {
+  "attempt": 2,
+  "cur": {
+   "text": "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT",
+   "words": [
+    "ONE",
+    "TWO",
+    "THREE",
+    "FOUR",
+    "FIVE",
+    "SIX",
+    "SEVEN",
+    "EIGHT"
+   ]
+  },
+  "dock": {
+   "wordTexts": [
+    "ONE",
+    "TWO",
+    "THREE",
+    "FOUR",
+    "FIVE",
+    "SIX",
+    "SEVEN",
+    "EIGHT"
+   ],
+   "linesByY": 4,
+   "lineYs": [
+    232,
+    270,
+    308,
+    346
+   ],
+   "rowCount": 4,
+   "fontSize": 28,
+   "boxPx": 210,
+   "predictedRowsAtBox": 4,
+   "contW": 190
+  }
+ },
+ "authored": {
+  "attempt": 1,
+  "cur": {
+   "text": "AAA BBB\nCCC DDD",
+   "words": [
+    "AAA",
+    "BBB",
+    "CCC",
+    "DDD"
+   ]
+  },
+  "dock": {
+   "wordTexts": [
+    "AAA",
+    "BBB",
+    "CCC",
+    "DDD"
+   ],
+   "linesByY": 2,
+   "lineYs": [
+    242,
+    280
+   ],
+   "rowCount": 2,
+   "fontSize": 28,
+   "boxPx": 210,
+   "predictedRowsAtBox": 2,
+   "contW": 136
+  }
+ }
+}

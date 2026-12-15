@@ -22,9 +22,7 @@ import { Diamond, ChevronLeft, ChevronRight, Plus, Trash2, X, ZoomIn, ZoomOut, M
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import type { Clip } from "../engine/engine-core";
 import { selectActiveClip, selectFps, selectPlayheadTime, selectSelection } from "../engine/selectors";
-import { setPlayhead } from "../engine/commands";
-import { driveNativeTransport } from "../player/native-transport-driver";
-import { driveNativeAudio } from "../player/native-audio-driver";
+import { seekToTimeMs } from "../player/native-seek";
 import {
   useKeyframeStore,
   getKeyframesVersion,
@@ -48,7 +46,7 @@ const MIN_PX_PER_SEC = 20;
 const MAX_PX_PER_SEC = 1400;
 
 const laneColors: Record<string, string> = {
-  video: "#8B6FE8", audio: "#5B7290", text: "#7C5CFF", caption: "#A3A3A3", image: "#7C5CFF",
+  video: "#8B6FE8", audio: "#5B7290", text: "#6C6198", caption: "#A3A3A3", image: "#6C6198",
 };
 
 export const KeyframeEditorStrip: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -116,9 +114,7 @@ export const KeyframeEditorStrip: React.FC<{ onClose: () => void }> = ({ onClose
 
   const handleSeek = useCallback(
     (timeMs: number) => {
-      dispatch(setPlayhead(timeMs));
-      void driveNativeTransport({ type: "seek", timeMs });
-      driveNativeAudio({ type: "seek", timeMs });
+      seekToTimeMs(dispatch, timeMs);
     },
     [dispatch],
   );
@@ -196,7 +192,7 @@ export const KeyframeEditorStrip: React.FC<{ onClose: () => void }> = ({ onClose
 
   return (
     <div
-      className="flex-none border-t border-[#2E2E37] bg-[#141419] flex flex-col min-h-0 select-none"
+      className="flex-none border-t border-[#272B31] bg-[#131519] flex flex-col min-h-0 select-none"
       style={{ height: `min(${height}px, 42%)` }}
     >
       {/* Drag-to-resize handle */}
@@ -305,7 +301,7 @@ export const KeyframeEditorStrip: React.FC<{ onClose: () => void }> = ({ onClose
                     type="button"
                     onClick={() => selectProperty(row.path)}
                     data-kf-row={row.path}
-                    className="sticky left-0 z-10 w-44 flex-none flex items-center gap-1.5 px-2 bg-[#141419] border-r border-[#2E2E37] text-left hover:bg-white/[0.03] transition-colors"
+                    className="sticky left-0 z-10 w-44 flex-none flex items-center gap-1.5 px-2 bg-[#131519] border-r border-[#272B31] text-left hover:bg-white/[0.03] transition-colors"
                     title={`${row.label} — ${count} keyframe${count === 1 ? "" : "s"}`}
                     aria-pressed={isSelected}
                   >

@@ -1,0 +1,283 @@
+{
+  "started": "2026-12-15T12:10:20.003Z",
+  "fileBtn": {
+    "x": 340,
+    "y": 12.550000190734863,
+    "w": 38.23749923706055,
+    "h": 24.5
+  },
+  "menuItems": [
+    {
+      "tag": "BUTTON",
+      "text": "File",
+      "x": 340,
+      "y": 13,
+      "w": 38,
+      "h": 25
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Edit",
+      "x": 380,
+      "y": 13,
+      "w": 40,
+      "h": 25
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Clip",
+      "x": 422,
+      "y": 13,
+      "w": 40,
+      "h": 25
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Sequence",
+      "x": 464,
+      "y": 13,
+      "w": 72,
+      "h": 25
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Markers",
+      "x": 538,
+      "y": 13,
+      "w": 63,
+      "h": 25
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Graphics & Titles",
+      "x": 603,
+      "y": 13,
+      "w": 108,
+      "h": 25
+    },
+    {
+      "tag": "BUTTON",
+      "text": "View",
+      "x": 714,
+      "y": 13,
+      "w": 45,
+      "h": 25
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Window",
+      "x": 761,
+      "y": 13,
+      "w": 62,
+      "h": 25
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Help",
+      "x": 825,
+      "y": 13,
+      "w": 44,
+      "h": 25
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Agent X",
+      "x": 1361,
+      "y": 8,
+      "w": 76,
+      "h": 32
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Export",
+      "x": 1445,
+      "y": 8,
+      "w": 75,
+      "h": 32
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Fit",
+      "x": 149,
+      "y": 394,
+      "w": 22,
+      "h": 22
+    },
+    {
+      "tag": "BUTTON",
+      "text": "1/2",
+      "x": 175,
+      "y": 394,
+      "w": 25,
+      "h": 22
+    },
+    {
+      "tag": "BUTTON",
+      "text": "[",
+      "x": 119,
+      "y": 452,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "tag": "BUTTON",
+      "text": "]",
+      "x": 147,
+      "y": 452,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Insert ,",
+      "x": 89,
+      "y": 490,
+      "w": 48,
+      "h": 22
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Overwrite .",
+      "x": 145,
+      "y": 490,
+      "w": 68,
+      "h": 22
+    },
+    {
+      "tag": "BUTTON",
+      "text": "View",
+      "x": 874,
+      "y": 479,
+      "w": 66,
+      "h": 30
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Transitions",
+      "x": 965,
+      "y": 59,
+      "w": 83,
+      "h": 29
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Keyframes",
+      "x": 1051,
+      "y": 59,
+      "w": 83,
+      "h": 29
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Curve",
+      "x": 1136,
+      "y": 59,
+      "w": 83,
+      "h": 29
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Media",
+      "x": 0,
+      "y": 535,
+      "w": 177,
+      "h": 34
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Effects",
+      "x": 177,
+      "y": 535,
+      "w": 177,
+      "h": 34
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Import",
+      "x": 164,
+      "y": 579,
+      "w": 72,
+      "h": 30
+    },
+    {
+      "tag": "BUTTON",
+      "text": "≡",
+      "x": 242,
+      "y": 578,
+      "w": 32,
+      "h": 32
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Selection\nV",
+      "x": 369,
+      "y": 542,
+      "w": 136,
+      "h": 26
+    },
+    {
+      "tag": "BUTTON",
+      "text": "[",
+      "x": 765,
+      "y": 584,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "tag": "BUTTON",
+      "text": "]",
+      "x": 795,
+      "y": 584,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Effect Controls",
+      "x": 1238,
+      "y": 59,
+      "w": 99,
+      "h": 29
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Text",
+      "x": 1337,
+      "y": 59,
+      "w": 99,
+      "h": 29
+    },
+    {
+      "tag": "BUTTON",
+      "text": "Subtitle",
+      "x": 1437,
+      "y": 59,
+      "w": 99,
+      "h": 29
+    },
+    {
+      "tag": "BUTTON",
+      "text": "MOTION",
+      "x": 1242,
+      "y": 132,
+      "w": 290,
+      "h": 28
+    },
+    {
+      "tag": "BUTTON",
+      "text": "OPACITY",
+      "x": 1242,
+      "y": 385,
+      "w": 290,
+      "h": 28
+    },
+    {
+      "tag": "BUTTON",
+      "text": "CLIP INFO",
+      "x": 1242,
+      "y": 458,
+      "w": 290,
+      "h": 28
+    }
+  ]
+}

@@ -49,6 +49,7 @@ mod resource_governor;
 pub mod preview_pipeline;
 pub mod preview_render;
 pub mod frame_stream;
+pub mod source_monitor;
 pub mod preview_surface;
 pub mod historical_preview;
 pub mod monitor_presentation;

@@ -1,0 +1,66 @@
+{
+  "started": "2026-12-15T11:40:53.434Z",
+  "clipId": "05d0188be4274c699a2ee",
+  "durationMs": 663071,
+  "summary": {
+    "gate": {
+      "g1_ipc": true,
+      "g2_focus": true,
+      "g3_cdp_keydown": true,
+      "g3_synthetic_keydown": false,
+      "g4_play_accepted": true,
+      "g5_promotion": true,
+      "g6_canvas_observed": true,
+      "g6_screenshot_ok": false,
+      "passed": false
+    },
+    "keyMethod": "cdp",
+    "paused_seek": {
+      "trials": 0,
+      "landed": 0,
+      "screenshot_changed": 0,
+      "land_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      },
+      "screenshot_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "play_start": {
+      "trials": 0,
+      "promoted": 0,
+      "promo_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "playing_seek": {
+      "trials": 0,
+      "errors": 0,
+      "still_playing": 0,
+      "click_to_first_frame_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    }
+  },
+  "baselines": {
+    "pausedSeek": [],
+    "playStart": [],
+    "playingSeek": []
+  }
+}

@@ -1,0 +1,798 @@
+{
+  "generatedAtUtc": "2026-12-14T13:04:39.402736+00:00",
+  "head": "1b45ba323787fa8beaf7aa337e97a1b06266a785",
+  "identitySha256": "edaa0dd85f4fafda4260936f7da80ec3f0e1e51a5fd62e2794deb90d54c8fb6f",
+  "shortId": "edaa0dd85f4f",
+  "nextBuildId": "pV_xUTIB_ZIUWzPg3GrrM",
+  "node": "v24.12.0",
+  "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)",
+  "python": "3.12.10",
+  "fileCount": 157,
+  "files": [
+    {
+      "path": "NAVBAR_MENU_FLOW.md",
+      "status": "A",
+      "sha256": "fbc3cb6d88625be84ffcb71da96b9d677840fd2ee3513441ca36b2d9cfeaa234"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/ai/utils/transcribe.ts",
+      "status": "M",
+      "sha256": "8b86f2eafdd2cdc4e0f0d8a0a3962c81573b6400d90cd2b9e6c190b0e791a453"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/captions/auto-caption-effects.ts",
+      "status": "A",
+      "sha256": "044fc4bcb5b07d37e141d5f5fe39c69fb593a3486fce460d75c0935034a29e6a"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/captions/caption-clip-factory.ts",
+      "status": "M",
+      "sha256": "5e764f6533b646672d976c855f2165939f94cdd30f4673d495d5dbbfc0b7f4e7"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item-horizontal/part_02.tsx",
+      "status": "M",
+      "sha256": "95c78267446a06987628044fbde1d387e87c73f3d05510d8de0a16e5242a2535"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/animations.tsx",
+      "status": "M",
+      "sha256": "735f04f4a6a35525d76b45173642da67d07a0bac165b819e24270654edee3eb2"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/basic-caption.tsx",
+      "status": "M",
+      "sha256": "82d2f90a4bfd3aa682a4a6c54a48a5c900c46d2b415027bcce895443f005731a"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/basic-text.tsx",
+      "status": "M",
+      "sha256": "bcdf092e2393df3b709165cca685b117de45ebac4d9563b7c5e1a0f60d457443"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/clip-compat.ts",
+      "status": "M",
+      "sha256": "839abc157dd28695900df8f8f3f41b847bf7bd52e980533cc65c5c62e3a6c3d0"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/caption-words.tsx",
+      "status": "M",
+      "sha256": "34597a724a1afbee11adfac315b848e0a765154cd68e621544d98321d89e6aee"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/preset-caption.tsx",
+      "status": "M",
+      "sha256": "bb93578951986fdde2c290c53eb8c6b6196b68893707648f3acb655756f2aac3"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/preset-picker.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/subtitle-animation.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/subtitle-background-box.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/subtitle-colors.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/subtitle-edit.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/subtitle-glow.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/subtitle-text-effects.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/subtitle-transform.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/common/subtitle-typography.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/floating-controls/animation-picker.tsx",
+      "status": "M",
+      "sha256": "116f541aaba8b89f26557122c988f6bef21afa4b3121814eafbdf3e49999b579"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/floating-controls/caption-preset-picker.tsx",
+      "status": "M",
+      "sha256": "195b09cf17c6226f80a8773518d9c35c8962bd9caf3ae6ba10307b6d33b1ba33"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/control-item/floating-controls/text-preset-picker.tsx",
+      "status": "M",
+      "sha256": "892468d4da5e3be430be4e97eb612a43a4abc2bf52deef2446e697c146acdc9b"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/data/caption-template-apply.ts",
+      "status": "M",
+      "sha256": "dc0395587244cf1bfebef17dbb85d08432158595d81ec90905d722a6f453a347"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/data/caption-template-types.ts",
+      "status": "M",
+      "sha256": "050b2a4585eb7f9cdd2f90fd5bfd9728ee16c15927a9b4ab49b0f223e4698210"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/drag/pointer-media-drag.ts",
+      "status": "M",
+      "sha256": "afb5123e3d6279cd63c820f18870c6180f04d33d4a3a573a2e408d8547537eba"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/editor.tsx",
+      "status": "M",
+      "sha256": "7c46588810d76d2ac436d4a7f16b058b52348ba98b6fd3f573111c491f0ba1ac"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/engine/engine-core/types/part_01.ts",
+      "status": "M",
+      "sha256": "af52e53acfbae192fc54376671dd6a41a6e8d0eea8717aabc21ddc4caf7916a1"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/engine/trim-logic.ts",
+      "status": "M",
+      "sha256": "00d95bec845dc7d82a92cadd7260c51f00f860473eddb47aec47392754949309"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/hooks/surface-shortcut-guard.ts",
+      "status": "M",
+      "sha256": "4a62635febbe9c266cf7d3925859c86b29b2cc99f6e4d71da904269f1835637d"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/layout/editor-areas.tsx",
+      "status": "M",
+      "sha256": "3f06880f61f06a562b959fe440909d7501c221ebe235935423876dabc97d266d"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/layout/editor-context.tsx",
+      "status": "M",
+      "sha256": "66d77cad9a2905e4c656aa30b5329f844947576305935ea089bf90a0c31b46ff"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/layout/editor-storage.ts",
+      "status": "M",
+      "sha256": "ebb8eee1c81b6d40a6e98443d3262b15302733d1c9c5a6a1053e9effb1eea3c7"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/layout/genie-panel.tsx",
+      "status": "M",
+      "sha256": "2e23ff9976cc5536f3f4429fd3def20617a6d7fd21d635c443810269f46b37bb"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/layout/legacy-effects-migration.ts",
+      "status": "A",
+      "sha256": "1ae0c8a9bb3727307609b5d51eeb332266dc66c49a6475ffeac64790a91c0a03"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/layout/sidebar-panels.tsx",
+      "status": "M",
+      "sha256": "3ec37b8e39e851b004028dfc8b8c3647e6c3adf0d85ac97dd77c7630082cb52d"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/layout/use-panel-fullscreen-animation.ts",
+      "status": "M",
+      "sha256": "2e15069041c03f0e198f5af3c21fb579cd8acf13f85e74dcf732f52c3659644a"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/menu-adoption/actions.ts",
+      "status": "M",
+      "sha256": "f9d40c009065d6a2f77ddc09b632fd240568d748f1b3d22f3a4477a7ef2f7746"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/menu-adoption/adoption-dialogs.tsx",
+      "status": "M",
+      "sha256": "f083fc615fb194ff813eb097bc8f7216b699f073d33f7ac8e1845b32ccb42779"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/menu-adoption/catalog.ts",
+      "status": "M",
+      "sha256": "ed7e51bce9d677ee93818e1f2f285544e08028f5c05a9c7390be39142d334abd"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/menu-adoption/dialogs.tsx",
+      "status": "M",
+      "sha256": "bc71505204545657887106a89facf90055423a69819cdd14b3b2849741c4bb11"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/menu-adoption/useMenuAdoptions.tsx",
+      "status": "M",
+      "sha256": "b9253012b5be7572ca87ea81ea4383d047e7bfff5a5b5d67c3a714f2696a5d53"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/menu-adoption/workspace-storage.ts",
+      "status": "M",
+      "sha256": "63965bec883fbbfc7e1c5330c1a50946d026915987da297d6441019c1a0d42e1"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/menu-bar.tsx",
+      "status": "M",
+      "sha256": "1ff329c1d0c1f4edc46c0519b5aa744d78f15a4ca0ce79bd73c4b3a401a99598"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/navbar.tsx",
+      "status": "M",
+      "sha256": "9147b57840ed6feb71b316fa899dcfea171208511afda12bf1215e84d46c88be"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panel-visibility-context.tsx",
+      "status": "M",
+      "sha256": "c5a8def16016820b1aa097fe2f9ea7fbea9b36d2911bbe1e868d55f8988eb1bf"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/animation-gallery-panel/part_01.tsx",
+      "status": "M",
+      "sha256": "463bd20384414e94622c0c6c13e0cd911a6c7139529f4bbc335da1d90d1398e2"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/animation-gallery-panel/part_02.tsx",
+      "status": "M",
+      "sha256": "9eb8dd5624463b70789d58f5221c479d80289be2f960f184885aed2c1c30081c"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/caption-preview.tsx",
+      "status": "M",
+      "sha256": "e904b3aae60054282a0302019684e3b522b39e1d1dc8b60f1546020507cb9347"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/components/animations-section/part_01.tsx",
+      "status": "M",
+      "sha256": "8c4aa245a028f02c903b7adf85f32be4242d0ca9338e8f2ada7ae63c6ce30e70"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/components/appearance-section.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/components/background-section/part_01.tsx",
+      "status": "M",
+      "sha256": "2c15b6aa42fdbb5cc29d43acff3f0d372495d31eb91d72eca9ebf2154936603a"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/components/background-section/part_02.tsx",
+      "status": "M",
+      "sha256": "addec2d3ee816d318753b2e5092523ebb8b07c29e2c9376ff985de5a24c89212"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/components/caption-colors-section.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/components/caption-settings-section.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/components/presets-section.tsx",
+      "status": "M",
+      "sha256": "97056b31ae15e5168ef00c3ee69ca97f17291aed7a66082bbae11de897f2b3d2"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/panel-animation-layer.tsx",
+      "status": "M",
+      "sha256": "ea158f21cb6b03b501e78e234f1bed9c0289b4c5d1895a8f05abb8c73423ecd6"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/preset-gallery-panel.tsx",
+      "status": "M",
+      "sha256": "75c375065ee48af4dd6d8ff0b0b004ee63eca1d70b89688550f4f9a8046500c1"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-control-panel.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-actions.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-audio.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-controller.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-controls.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-edit.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-guides.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-input.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-model.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-scrubber.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-transport.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/source-monitor-waveform.tsx",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/subtitle-edit-panel.tsx",
+      "status": "M",
+      "sha256": "c1fdf74154908b33f73e583dd8ae69edbc049740cb5dcd58eccd3cfb249a3b7e"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/subtitle-panel.tsx",
+      "status": "M",
+      "sha256": "5474e2c645381cb6c22d4940269a3fb2826394650fa6485ee34bc9b2b045c232"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/text-properties-panel.tsx",
+      "status": "M",
+      "sha256": "88f6575501c9564e7c6e67f16eb34528f77f2f2221b25c4791ca60283cf08d27"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/timeline-markers.tsx",
+      "status": "M",
+      "sha256": "417881b443a8210b4af1ac510b8fedf2eb2961db34db97c1ca8f5f597b23af2d"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/utils/animation-preview-style.ts",
+      "status": "A",
+      "sha256": "8bc81436cb86509bb24e28d76964b3260a7ecf5fbef67048aead85b5092b63ca"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/panels/utils/caption-targets.ts",
+      "status": "A",
+      "sha256": "93da899ae684372983743b4a5b70939c8e07f2b05b1ac31c46049435e1fa7255"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/player/preview-quality.ts",
+      "status": "M",
+      "sha256": "30548bae82c65aa2f10b2714f6eab3bd9eb09f6803663d90adc4ec512358a555"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/player/styles/index.ts",
+      "status": "M",
+      "sha256": "55b98f6e21d323f4a3b8d41c4fed606e667ff75a10049c108685c0fb6408b94d"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/player/styles/part_01.ts",
+      "status": "M",
+      "sha256": "8c7ff3f76807b15e4dc065ccdcd43f3e0f22bb1554b6f7b7ac24da26698cb316"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/render/shared/caption-box-style.ts",
+      "status": "M",
+      "sha256": "aa8b2490e85b756b13ad0628b0b6e7c7996db49f8e2cbb52a43500910a5f51e1"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/scene/droppable.tsx",
+      "status": "M",
+      "sha256": "0967c588750b37902c9056d861e80f3fdb9e181f560c0a13c6e706c13b1ef267"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/scene/native-preview-surface.tsx",
+      "status": "M",
+      "sha256": "e37562228cedcd8715b479454a8f4cd0ddda618b2618a0281b874248f7572e3e"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/settings/preferences-dialog.tsx",
+      "status": "M",
+      "sha256": "3241f9e67812d95978a1bbd81f8dff96036f5daeaab55657db73bfa49179a98c"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/settings/project-settings-dialog.tsx",
+      "status": "M",
+      "sha256": "47d26e8f4221b84d2731fea953854e73be019366d93ec20e2245c72211cae08a"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/store/use-layout-store.ts",
+      "status": "M",
+      "sha256": "3f3169168e576ee3c5f4e766897e130ebebcf79c3509775a0f47cef087c1145c"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/timeline/clip-selection.ts",
+      "status": "M",
+      "sha256": "28bf5950cc5b87d2c3dafe8cc6776b9a92e8d6d7e3e52884fa5df8cabd0dacf6"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/timeline/header.tsx",
+      "status": "M",
+      "sha256": "99d32a488badbd819bc66b6b2224c5cf8de3488d641a0c559e86e8a755ac28fb"
+    },
+    {
+      "path": "apps/editor-ui/src/features/editor/timeline/timeline-clip-interactions.ts",
+      "status": "M",
+      "sha256": "03054c37133cb0ac1e4a774fac1b9703f06abd2edffe2225a95921ba16af1451"
+    },
+    {
+      "path": "apps/editor-ui/src/lib/animation/alias.ts",
+      "status": "M",
+      "sha256": "cb6c6703c6fcac01874516a6525abe574616dd6f38343af79d27deb700b3f49e"
+    },
+    {
+      "path": "apps/editor-ui/src/store/upload-store.ts",
+      "status": "M",
+      "sha256": "64e7881230fb2d0bac2bd28e9ee8d02ee3ee8b86a31a9fa5eb49ec158cfe600c"
+    },
+    {
+      "path": "apps/editor-ui/tests/animation-preview-style.test.ts",
+      "status": "A",
+      "sha256": "7624751aa973e0085fac261c024e854c2c1e2531ff6fd892bc4ae283aea1b203"
+    },
+    {
+      "path": "apps/editor-ui/tests/bodoni-radiance-template.test.ts",
+      "status": "M",
+      "sha256": "0cea471b95b91e2ecd8358cd9cc8291920039cf501c469483524457aef78bb59"
+    },
+    {
+      "path": "apps/editor-ui/tests/caption-selection-targets.test.ts",
+      "status": "A",
+      "sha256": "2ca872b8e74251fb6b44646fefc72284bc4f6a88a9db3198d3dc783095502a90"
+    },
+    {
+      "path": "apps/editor-ui/tests/caption-template-layers.test.ts",
+      "status": "A",
+      "sha256": "d9b647da731269f3563b83d18b9509dcc4d14d24063b40bc9a437d45701690ab"
+    },
+    {
+      "path": "apps/editor-ui/tests/clip-compat-layers.test.ts",
+      "status": "A",
+      "sha256": "c3d122f6b38051ae4a591b7d945c6d9d12fc1dae316fd08a8b76257ca7f927ff"
+    },
+    {
+      "path": "apps/editor-ui/tests/clip-selection-modifier.test.ts",
+      "status": "A",
+      "sha256": "d3787e76af47a73779ff4ed52751b6e7bb6cdc5ca4f519517d7e8cfdc7a9948e"
+    },
+    {
+      "path": "apps/editor-ui/tests/glow-canonical.test.ts",
+      "status": "A",
+      "sha256": "6cbc957f066f6153087128c0c206bc748180c3d5488609282aa4f1b576acd5ea"
+    },
+    {
+      "path": "apps/editor-ui/tests/header-shorthand.test.ts",
+      "status": "A",
+      "sha256": "17b03775ded0a5ffe9727bcba324860268c484192c1be01264f6e31742355d8e"
+    },
+    {
+      "path": "apps/editor-ui/tests/horizontal-bar-mount.test.ts",
+      "status": "A",
+      "sha256": "deb2bf9b6fdbb38f8456afa3c94270f48342764545bc5bfa4cd0209ddb43ce6d"
+    },
+    {
+      "path": "apps/editor-ui/tests/layout-trackitem-selection.test.ts",
+      "status": "A",
+      "sha256": "1e9cabcc0b426ac65821e733d5b3bf310456390e05f15cd57a404009be957217"
+    },
+    {
+      "path": "apps/editor-ui/tests/legacy-migration.test.ts",
+      "status": "A",
+      "sha256": "712ab0d59425f5400bdb8b91ab52b76f924de4687025b5114eae65cfd20a9a91"
+    },
+    {
+      "path": "apps/editor-ui/tests/locked-track-authority.test.ts",
+      "status": "M",
+      "sha256": "6fea3fd435d1bb8c280ab4a670dc3ba6c7ff639702322b8bea7ae002f17cbbec"
+    },
+    {
+      "path": "apps/editor-ui/tests/menu-adoption-surfaces.test.ts",
+      "status": "M",
+      "sha256": "43e4bc13a117df0fd934b8160a3913d88d2c4b54e7a402a4b9dff4779799476a"
+    },
+    {
+      "path": "apps/editor-ui/tests/menu-adoption.test.ts",
+      "status": "M",
+      "sha256": "39f7f7bca213a1c16669fcc15dbf2c24916b3697666aab72ee67d501da2ebba1"
+    },
+    {
+      "path": "apps/editor-ui/tests/padding-canonical.test.ts",
+      "status": "A",
+      "sha256": "c85e46448626854782d4bb726d5f0b86114823f413e8fbbf7c75b9ef4e2cb8b4"
+    },
+    {
+      "path": "apps/editor-ui/tests/panels-parity.test.ts",
+      "status": "M",
+      "sha256": "6d67b8d772a49201dc9a81513838084f84d17c6eb74f2388aaea36a24dd77f3c"
+    },
+    {
+      "path": "apps/editor-ui/tests/pointer-media-drag.test.ts",
+      "status": "M",
+      "sha256": "081548e05d3aea2a93348a47a3debfad79852616b3676e3ac97bbd2f7c9903ba"
+    },
+    {
+      "path": "apps/editor-ui/tests/preview-style-parity.test.ts",
+      "status": "A",
+      "sha256": "7313cdbc630b0a5ee6b5d84ff226b3563dfd4b335fc8fb0834b4b5bf0e4f75ea"
+    },
+    {
+      "path": "apps/editor-ui/tests/project-name-repair.test.ts",
+      "status": "M",
+      "sha256": "36bdb014dc475f4de81881fdfa8cd50e754e405782007fcfba272545f042bd5d"
+    },
+    {
+      "path": "apps/editor-ui/tests/source-monitor-edit-contract.test.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/tests/source-monitor-model.test.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/tests/source-monitor-ripple-hydration-contract.test.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/tests/source-panel-removed-contract.test.ts",
+      "status": "A",
+      "sha256": "2c72ffb9e91e587a9dbdd9d74b740f90bbe2ec7e14474b0ed4cf27c757fd2d06"
+    },
+    {
+      "path": "apps/editor-ui/tests/source-stepped-time.test.ts",
+      "status": "D",
+      "sha256": ""
+    },
+    {
+      "path": "apps/editor-ui/tests/surface-shortcut-guard.test.ts",
+      "status": "M",
+      "sha256": "342411a67aae18843a7c0848eeb67fa6aee19cd6dd887de0a134b3a4ee65c69e"
+    },
+    {
+      "path": "apps/editor-ui/tests/text-canonical-writers.test.ts",
+      "status": "A",
+      "sha256": "082b115a482b0adc68c0e8ead2c6eebc527e8ca8e205ddf1ba41de7aed3ddfe3"
+    },
+    {
+      "path": "apps/editor-ui/tests/txt032a-stroke-layers.test.ts",
+      "status": "A",
+      "sha256": "8e5666f696cbc7badfa65aa445ca2b06b8cbd085a262c4f9e88e2fb784cd7c6a"
+    },
+    {
+      "path": "apps/editor-ui/tests/txt032c-stroke-variants.test.ts",
+      "status": "A",
+      "sha256": "3705b2332bb3c3c570fa280678689ddbc6407e9c7f3cdb2ddefc6752359273bc"
+    },
+    {
+      "path": "apps/native-gpui/src/shell.rs",
+      "status": "M",
+      "sha256": "ae83d40957504d1f08aaa1882776094d3d463f768459ef93dd6e73082e27573f"
+    },
+    {
+      "path": "apps/native-gpui/src/ui/navbar.rs",
+      "status": "M",
+      "sha256": "51ee4554161d1ac59828a3b890b80c56a4a9ee6cc1c6e537d5d0ffd238b69523"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/animation_eval/pipeline.rs",
+      "status": "M",
+      "sha256": "bcff366938b1b7270a7c93ab3471b711b9c54d0ca8993cdfdba802de850a8c7f"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/animation_eval/tests.rs",
+      "status": "M",
+      "sha256": "97fd84559d8d7f400a66aa11414384a528801d36b3ae85e23b29a160cb045c76"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/canonical.rs",
+      "status": "M",
+      "sha256": "9b30774a08c95559ffdb2f1d6e415c64ebfade24bcc4ad0d67b1eaae1ccbf0c0"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/clip_eval/tests.rs",
+      "status": "M",
+      "sha256": "551f909abc9616d5f0c223143bb587822f06117a99d84118d4d74b5c94449454"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/clip_eval/typography.rs",
+      "status": "M",
+      "sha256": "0a5290415192c3d50d93d3ca05017607ce0d093acd45a00aa193a75f15018ddc"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/text_render_ir/builder.rs",
+      "status": "M",
+      "sha256": "7df50e7504aa3c591db62f3779749860639553aa465a5390531e000a27d45204"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/text_render_ir/tests.rs",
+      "status": "M",
+      "sha256": "c2358679243013420fb648b810f06f6f86e25198c5eb07ec62f6bf7e1047f8e3"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/text_renderer/layout.rs",
+      "status": "M",
+      "sha256": "89fc92a33cf06d540f9be9cff13475e0ffe8fce40b7c7bba69d45f70c9e62944"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/text_renderer/pipeline.rs",
+      "status": "M",
+      "sha256": "55467322941865fd8cb1bb2b41566a6c217438353670e745376ac48e44642bbb"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/text_renderer/tests/phase_h_effects.rs",
+      "status": "M",
+      "sha256": "02270f91e6276c9fae7d27da580fac6ad650e044f804b5b035d688da965deabd"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/text_renderer/word_run.rs",
+      "status": "M",
+      "sha256": "b35a290283a39b17cacfba892338162aa8235c60ebfb61d2b0f93b9b5686dc1d"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/typography/animation/gallery.rs",
+      "status": "M",
+      "sha256": "a95751937f93addefcae9567108fd9e39963668a4b790ae0d63bfb7c51c7ac33"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/typography_eval/builder.rs",
+      "status": "M",
+      "sha256": "17f97d27b969177e803130d2a4fef9f63ad4b103ae03f37959ad1fea391cf574"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/typography_eval/tests.rs",
+      "status": "M",
+      "sha256": "65f7495393c5667818bc726b02cafe88160946d020d744d156202557aa00b5da"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/typography_eval/word_box.rs",
+      "status": "M",
+      "sha256": "24c50e4e58ed5efe7fba51c771de9f3c7fbaf888dd42607bfd29ef01678d6232"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/typography_eval/words.rs",
+      "status": "M",
+      "sha256": "5d1880d17bfe6433f188673bfe8ff54081ef21db367c760ee756604c72ec5932"
+    },
+    {
+      "path": "rust/export/crates/evaluation/src/word_resolve.rs",
+      "status": "M",
+      "sha256": "8a9c80452681569b7847314e5fc8d9b274430c30971afeaf991d37e893773632"
+    },
+    {
+      "path": "rust/export/tests/fixtures/certification/typography/canonical-eval.json",
+      "status": "M",
+      "sha256": "d541d6a7f3b4f3aa197e8ef68bd5c667da9f9d905bbc319b3c49d7e4bd4d9171"
+    },
+    {
+      "path": "rust/export/tests/fixtures/certification/typography/final.mp4",
+      "status": "M",
+      "sha256": "fb9fa8445c0b6a5b5b9fecb49595bf546bff6be1b02b852ab6856236c8ce9f4a"
+    },
+    {
+      "path": "rust/export/tests/fixtures/certification/typography/forensic-trace.json",
+      "status": "M",
+      "sha256": "9742bb45e008d7a4719ed7ba0e41c7c793fe3636dfae81476acd6a717dc42437"
+    },
+    {
+      "path": "rust/export/tests/fixtures/certification/typography/manifest.json",
+      "status": "M",
+      "sha256": "c4d1d9e9fe76ced31a68a38b0fa9d70a8a5609f6c060de54367a90241a771898"
+    },
+    {
+      "path": "rust/export/tests/fixtures/certification/typography/native/frame-008.png",
+      "status": "M",
+      "sha256": "e61521abe51b5e59657df66a9fde27803a75d1126061eef9aadea7f4921eab16"
+    },
+    {
+      "path": "rust/export/tests/fixtures/certification/typography/native/frame-019.png",
+      "status": "M",
+      "sha256": "90bed69537acf31dd6ce4ea53fb462f8125f4816767e816d87b2bbb05e24b532"
+    },
+    {
+      "path": "rust/export/tests/fixtures/certification/typography/project.snapshot.json",
+      "status": "M",
+      "sha256": "0f01c8ee627049d5e3cd4767c97714eb9c7175db05032d7693d31040a01b6e95"
+    },
+    {
+      "path": "rust/export/tests/tests/caption_template_suite_resolves.rs",
+      "status": "M",
+      "sha256": "8df0027efd65408db4cfe64729a868bd62b323957d935a04e7dae20d6e0866d0"
+    },
+    {
+      "path": "rust/export/tests/tests/certification_export_test.rs",
+      "status": "M",
+      "sha256": "8407f31e7bd5d5fb8297a93bb9d7eac12ff6966d847b3edf8e751c1d2c9eccff"
+    },
+    {
+      "path": "rust/export/tests/tests/typography_e2e_test.rs",
+      "status": "M",
+      "sha256": "6a1b44d12c391113381858b3ed67fecfaa9a73c442b1995d88178901d423f4af"
+    },
+    {
+      "path": "specs/canonical-text-schema/caption-template-suite.json",
+      "status": "M",
+      "sha256": "75ec58b513971bc4a8dd742543c17cbb5afb5d66c77037af66256a54c28cd7c2"
+    },
+    {
+      "path": "tools/text-subtitle-qc/contracts.json",
+      "status": "A",
+      "sha256": "42bbeade66e85bd0389ab7113cc492ad5c2d243afa4b0b9513416fc3b652c466"
+    },
+    {
+      "path": "tools/text-subtitle-qc/generate-template-spec.ts",
+      "status": "A",
+      "sha256": "9d76ed2aced0f4df0b48af482bc3c7a00bb06b964218c580ba26d995931978fe"
+    },
+    {
+      "path": "tools/text-subtitle-qc/text_qc.py",
+      "status": "A",
+      "sha256": "d983024b0d0450c32fe0fe69b24ec8d779b4bd28f704c9f1f6dfb848dca386df"
+    },
+    {
+      "path": "tools/text-subtitle-qc/txt030-native-probe/Cargo.lock",
+      "status": "A",
+      "sha256": "7bd89cc9bb6d0c4ca0415b3e67be0f29f6ff096960a297c57d99008721b6f6a9"
+    },
+    {
+      "path": "tools/text-subtitle-qc/txt030-native-probe/Cargo.toml",
+      "status": "A",
+      "sha256": "1a338717f480b8cd3fb7dc9c3e0efee9812650e22689aed752ac5e61c7187c67"
+    },
+    {
+      "path": "tools/text-subtitle-qc/txt030-native-probe/src/main.rs",
+      "status": "A",
+      "sha256": "14eae63e5e98f61c75a74b4220385e247151c4ccb57e3ef22b622be2353460d8"
+    },
+    {
+      "path": "tools/text-subtitle-qc/txt031-export-probe/Cargo.lock",
+      "status": "A",
+      "sha256": "dee4befca25fc3afa223058c9d7fa037ff21256a980c48a00d64b7812339c9f3"
+    },
+    {
+      "path": "tools/text-subtitle-qc/txt031-export-probe/Cargo.toml",
+      "status": "A",
+      "sha256": "f68c3586717c4009a75dd8c890e487a229e5a625eb50ccf8ac04350bf8c48e46"
+    },
+    {
+      "path": "tools/text-subtitle-qc/txt031-export-probe/src/main.rs",
+      "status": "A",
+      "sha256": "2e861362ebb73fc8ab1c18e8d7235110bfd586a90ef821c3286fe41676e23108"
+    }
+  ]
+}

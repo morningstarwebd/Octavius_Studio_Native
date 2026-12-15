@@ -1,0 +1,245 @@
+{
+ "steps": [
+  {
+   "name": "seed attempt 1",
+   "data": {
+    "ok": true,
+    "trackClipIds": 2,
+    "clipCount": 2
+   }
+  },
+  {
+   "name": "readback 1",
+   "data": [
+    {
+     "id": "ea211d124a7041e795afd",
+     "type": "text",
+     "text": "New Text",
+     "fontFamily": "Inter",
+     "fontSize": 80,
+     "color": "#ffffff",
+     "from": 0,
+     "keys": 5
+    }
+   ]
+  },
+  {
+   "name": "seed attempt 2",
+   "data": {
+    "ok": true,
+    "trackClipIds": 2,
+    "clipCount": 2
+   }
+  },
+  {
+   "name": "readback 2",
+   "data": [
+    {
+     "id": "ea211d124a7041e795afd",
+     "type": "caption",
+     "text": "I",
+     "fontFamily": "Inter",
+     "fontSize": 80,
+     "color": "#FFFFFF",
+     "from": 0,
+     "keys": 10
+    },
+    {
+     "id": "ea211d124a7041e795afd-txt018b",
+     "type": "caption",
+     "text": "J",
+     "fontFamily": "Inter",
+     "fontSize": 80,
+     "color": "#FFFFFF",
+     "from": 6000,
+     "keys": 10
+    }
+   ]
+  },
+  {
+   "name": "seeded",
+   "data": true
+  },
+  {
+   "name": "clip rects",
+   "data": [
+    {
+     "i": 0,
+     "x": 613,
+     "y": 771.90625,
+     "w": 50,
+     "y0": 754.40625,
+     "txt": "Text"
+    },
+    {
+     "i": 1,
+     "x": 673,
+     "y": 771.90625,
+     "w": 50,
+     "y0": 754.40625,
+     "txt": "Text"
+    }
+   ]
+  },
+  {
+   "name": "subtitle tab",
+   "data": {
+    "x": 1544.53125,
+    "y": 73.5
+   }
+  },
+  {
+   "name": "dock word I (single)",
+   "data": [
+    {
+     "x": 1434.828125,
+     "y": 261,
+     "w": 13.53125,
+     "h": 38,
+     "fs": 28,
+     "ff": "Inter",
+     "fw": "400",
+     "color": "rgb(255, 255, 255)",
+     "ts": "none"
+    }
+   ]
+  },
+  {
+   "name": "clip rects before multi",
+   "data": [
+    {
+     "i": 0,
+     "x": 613,
+     "y": 771.90625,
+     "w": 50,
+     "y0": 754.40625,
+     "txt": "Text"
+    },
+    {
+     "i": 1,
+     "x": 673,
+     "y": 771.90625,
+     "w": 50,
+     "y0": 754.40625,
+     "txt": "Text"
+    }
+   ]
+  },
+  {
+   "name": "multi-select banner lines",
+   "data": [
+    "Showing first of 2 selected — edits apply to all 2 — displayed values are from the first selected caption."
+   ]
+  },
+  {
+   "name": "dock buttons sample",
+   "data": [
+    {
+     "label": "Agent X",
+     "x": 1458.5859375,
+     "y": 24
+    },
+    {
+     "label": "Export",
+     "x": 1542.359375,
+     "y": 24
+    },
+    {
+     "label": "View",
+     "x": 1230.2109375,
+     "y": 558.40625
+    },
+    {
+     "label": "Effect Controls",
+     "x": 1338.6640625,
+     "y": 73.5
+    },
+    {
+     "label": "Text",
+     "x": 1441.59375,
+     "y": 73.5
+    },
+    {
+     "label": "Subtitle",
+     "x": 1544.53125,
+     "y": 73.5
+    },
+    {
+     "label": "Edit",
+     "x": 1322.1796875,
+     "y": 121
+    },
+    {
+     "label": "Animations",
+     "x": 1395.609375,
+     "y": 121
+    },
+    {
+     "label": "Presets",
+     "x": 1478.828125,
+     "y": 121
+    },
+    {
+     "label": "Inter",
+     "x": 1467.6015625,
+     "y": 516
+    },
+    {
+     "label": "400",
+     "x": 1467.6015625,
+     "y": 548
+    },
+    {
+     "label": "Regular",
+     "x": 1467.6015625,
+     "y": 580
+    }
+   ]
+  },
+  {
+   "name": "storage after reload",
+   "data": [
+    {
+     "id": "ea211d124a7041e795afd",
+     "type": "caption",
+     "text": "I",
+     "fontFamily": "Inter",
+     "fontSize": 80,
+     "color": "#FFFFFF",
+     "from": 0,
+     "keys": 10
+    },
+    {
+     "id": "ea211d124a7041e795afd-txt018b",
+     "type": "caption",
+     "text": "J",
+     "fontFamily": "Inter",
+     "fontSize": 80,
+     "color": "#FFFFFF",
+     "from": 6000,
+     "keys": 10
+    }
+   ]
+  },
+  {
+   "name": "dock word I after reload",
+   "data": [
+    {
+     "x": 1434.828125,
+     "y": 261,
+     "w": 13.53125,
+     "h": 38,
+     "fs": 28,
+     "ff": "Inter",
+     "fw": "400",
+     "color": "rgb(255, 255, 255)",
+     "ts": "none"
+    }
+   ]
+  }
+ ],
+ "finishedAt": "2026-12-14T02:44:55.405Z",
+ "identity": {
+  "BUILD_ID_note": "campaign bd94dec79da9 source-identical app build rSThJEOUYtXyQj0t4CFaU"
+ }
+}

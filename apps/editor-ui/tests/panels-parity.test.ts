@@ -6,10 +6,11 @@
  * into a `ui/main.slint` file. That UI was retired: the architecture is now
  * Tauri + React, where the React editor IS the panel UI, and `main.slint` no
  * longer exists in the repo. So the audit's "panels" gate is a STALE PREMISE
- * about a removed UI.
+ * about a removed UI. (The Source Monitor panel was later removed from the
+ * React editor entirely — see source-panel-removed-contract.test.ts.)
  *
- * This test is the contract we actually need: the two left-column panels the
- * audit named must exist as real, non-placeholder React components in the
+ * This test is the contract we actually need: the left-column panel the
+ * audit named must exist as a real, non-placeholder React component in the
  * reference UI, and the native engine must implement the panel-*state*
  * commands (rotoscope / audio-graph open + position) that the audit itself
  * marked VERIFIED_EQUIVALENT. A future revert to a placeholder — or removal of
@@ -30,7 +31,6 @@ import assert from "node:assert/strict";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 const PANEL_FILES: Array<{ name: string; rel: string; minLines: number }> = [
-  { name: "source-control-panel.tsx", rel: "apps/editor-ui/src/features/editor/panels/source-control-panel.tsx", minLines: 200 },
   { name: "project-panel.tsx", rel: "apps/editor-ui/src/features/editor/panels/project-panel.tsx", minLines: 200 },
 ];
 
@@ -60,16 +60,7 @@ for (const { name, rel, minLines } of PANEL_FILES) {
   test(`panel "${name}" exists and is a real component (not a placeholder)`, () => {
     const abs = resolve(ROOT, rel);
     assert.ok(existsSync(abs), `${rel} must exist as a real panel`);
-    // The Source Monitor is deliberately split into a renderer plus
-    // `source-monitor-*` controller/components; count the whole module set so
-    // modularisation cannot be mistaken for a placeholder revert.
-    const modules = name === "source-control-panel.tsx"
-      ? readdirSync(dirname(abs))
-          .filter((file) => file.startsWith("source-monitor-"))
-          .map((file) => readFileSync(resolve(dirname(abs), file), "utf8"))
-          .join("\n")
-      : "";
-    assertIsRealPanel(name, `${readFileSync(abs, "utf8")}\n${modules}`, minLines);
+    assertIsRealPanel(name, readFileSync(abs, "utf8"), minLines);
   });
 }
 
@@ -78,12 +69,12 @@ test("the panel guard rejects a placeholder (so a future stub revert is caught)"
   // guard accepted such a stub, it would be vacuous. Feed it the audit's described
   // stub and assert it is rejected.
   const stub = [
-    'export default function SourceControlPanel() {',
-    '  return <div>Source Monitor</div>;',
+    'export default function ProjectPanel() {',
+    '  return <div>Project Panel</div>;',
     '}',
   ].join("\n");
   assert.throws(
-    () => assertIsRealPanel("SourceControlPanel", stub, 200),
+    () => assertIsRealPanel("ProjectPanel", stub, 200),
     /placeholder|must import shared UI primitives/,
     "a label-only placeholder must NOT satisfy the guard",
   );

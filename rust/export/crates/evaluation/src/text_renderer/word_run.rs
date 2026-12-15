@@ -18,6 +18,24 @@ pub(crate) struct WordRun {
     pub(crate) cy: f64,
 }
 
+/// TXT-032B (approved Option A per TXT-032A ruling): order eligible stroke
+/// layers for compositing widest-first, narrowest last, so distinct-width
+/// layers remain visible as nested outline rings. Sequential paint in
+/// authored order let any wider later layer fully cover narrower earlier
+/// ones (TXT-032A root cause). The sort is stable: equal widths keep their
+/// authored relative order and the last authored equal layer still paints
+/// last, exactly as before the ruling — deterministic tie-break derived
+/// from the existing authored-order semantics (IR preserves authored
+/// order, TXT-013). Authored/IR data is never mutated; this only reorders
+/// the painter's local selection copy.
+pub(crate) fn sort_strokes_for_paint(strokes: &mut [Stroke]) {
+    strokes.sort_by(|a, b| {
+        b.width
+            .partial_cmp(&a.width)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+}
+
 pub(crate) fn build_word_run(
     word: &WordLayout,
     font: &FontRef<'static>,
@@ -34,7 +52,7 @@ pub(crate) fn build_word_run(
     pad: i64,
 ) -> Option<WordRun> {
     let ppem = (word.font_size * scale) as f32;
-    let scaled_font = font.as_scaled(PxScale::from(ppem));
+    let scaled_font = font.as_scaled(super::font_store::em_px_scale(font, ppem));
     let slant = if synthetic_italic { 0.30 } else { 0.0 };
     let skew_x = (word.skew_x_deg * std::f64::consts::PI / 180.0).tan();
     let skew_y = (word.skew_y_deg * std::f64::consts::PI / 180.0).tan();
@@ -66,7 +84,7 @@ pub(crate) fn build_word_run(
         let glyph_id = font.glyph_id(ch);
         let advance = scaled_font.h_advance(glyph_id);
         let glyph =
-            glyph_id.with_scale_and_position(PxScale::from(ppem), ab_glyph::point(0.0, 0.0));
+            glyph_id.with_scale_and_position(super::font_store::em_px_scale(font, ppem), ab_glyph::point(0.0, 0.0));
         if let Some(outline) = font.outline_glyph(glyph) {
             let bounds = outline.px_bounds();
             let glyph_x = cursor_x + bounds.min.x as f64;
@@ -153,7 +171,7 @@ pub(crate) fn render_word_with_font(
 ) {
     let base_color = parse_color(&word.color).unwrap_or([255, 255, 255, 255]);
     let ppem = (word.font_size * scale) as f32;
-    let scaled_font = font.as_scaled(PxScale::from(ppem));
+    let scaled_font = font.as_scaled(super::font_store::em_px_scale(font, ppem));
 
     // Faux-bold: when the requested weight (≥700) fell back to a lighter face,
     // thicken the glyphs by stamping them at a small horizontal offset. The
@@ -217,7 +235,7 @@ pub(crate) fn render_word_with_font(
         let advance = scaled_font.h_advance(glyph_id);
 
         let glyph =
-            glyph_id.with_scale_and_position(PxScale::from(ppem), ab_glyph::point(0.0, 0.0));
+            glyph_id.with_scale_and_position(super::font_store::em_px_scale(font, ppem), ab_glyph::point(0.0, 0.0));
         if let Some(outline) = font.outline_glyph(glyph) {
             let bounds = outline.px_bounds();
             let glyph_x = cursor_x + bounds.min.x as f64;

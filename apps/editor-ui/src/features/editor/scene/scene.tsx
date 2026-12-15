@@ -151,7 +151,7 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 							height: canvasSize.height,
 							background: "transparent",
 							boxShadow:
-								"0 0 0 5000px #0E0E12, 0 0 0 1px rgba(255,255,255,0.045)",
+								"0 0 0 5000px #0C0D0F, 0 0 0 1px rgba(255,255,255,0.045)",
 						}}
 					/>
 					<Board size={canvasSize}>

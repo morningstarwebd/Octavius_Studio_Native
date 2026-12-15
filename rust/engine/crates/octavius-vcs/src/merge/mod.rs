@@ -242,6 +242,11 @@ pub fn three_way_merge_accumulate(
         &base.timeline_markers, &ours.timeline_markers, &theirs.timeline_markers, &mut conflicts,
     );
 
+    // 6b. Merge Source Markers (Phase 2; presence-based; (asset_id, position_ms, id) order)
+    merged.source_markers = markers::merge_source_markers(
+        &base.source_markers, &ours.source_markers, &theirs.source_markers, &mut conflicts,
+    );
+
     // 7. Detect relationship conflicts & reconstruct dual projections (§7.5, Invariant I4)
     conflicts.extend(crate::relationships::detect_relationship_conflicts(base, ours, theirs));
     crate::relationships::reconstruct_dual_projections(&mut merged);

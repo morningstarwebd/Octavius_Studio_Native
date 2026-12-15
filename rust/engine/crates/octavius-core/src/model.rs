@@ -516,6 +516,26 @@ pub struct TimelineMarker {
     pub notes: Option<String>,
 }
 
+/// Asset-scoped Source Monitor marker (Phase 2, plan §5.3). Distinct
+/// from [`TimelineMarker`] (sequence/clip scoped): belongs to the media
+/// asset, so it is discoverable from every timeline use of that asset.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceMarker {
+    pub id: String,
+    pub asset_id: String,
+    pub position_ms: f64,
+    #[serde(default)]
+    pub end_ms: Option<f64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
+    pub color: MarkerColor,
+    #[serde(default)]
+    pub created_at_ms: i64,
+}
+
 // ---------------------------------------------------------------------------
 // UI state (shell + layout + tool + crop + export + scopes + workspace)
 // ---------------------------------------------------------------------------
@@ -964,6 +984,24 @@ impl<'de> Deserialize<'de> for StorageMode {
     }
 }
 
+/// Per-asset Source Monitor review checkpoint (Phase 2, plan §5.1).
+/// All fields optional; absent == never reviewed. Wall-clock stamps are
+/// UI metadata only and never enter canonical identity.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceReview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_position_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_opened_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_count: Option<u64>,
+}
+
 /// TS `MediaAsset` (engine-core.ts:111).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -1026,6 +1064,10 @@ pub struct MediaAsset {
     /// to reclassify storage mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
+    /// Source Monitor review checkpoint (Phase 2). `None` on legacy
+    /// assets; absent serializes omitted (additive, backward compatible).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_review: Option<SourceReview>,
 }
 
 /// TS `FontData` (engine-core.ts:131). Canonical family in `name`; snapshot
@@ -1125,6 +1167,10 @@ pub struct Project {
     pub view_timeline: bool,
     #[serde(default)]
     pub timeline_markers: Vec<TimelineMarker>,
+    /// Asset-scoped Source Monitor markers (Phase 2). Absent/empty in
+    /// legacy projects; omitted from serialization when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_markers: Vec<SourceMarker>,
     #[serde(default)]
     pub global_grading: GlobalGradingState,
     /// Master gain applied post-mix (live session + export), 1.0 = unity.
@@ -1234,6 +1280,7 @@ pub fn create_empty_project(name: &str) -> Project {
         },
         view_timeline: true,
         timeline_markers: Vec::new(),
+        source_markers: Vec::new(),
         global_grading: GlobalGradingState::default(),
         master_volume: 1.0,
     }

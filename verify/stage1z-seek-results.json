@@ -1,0 +1,1744 @@
+{
+  "started": "2026-12-15T17:55:15.332Z",
+  "navigateIssued": false,
+  "trials": [
+    {
+      "rep": 0,
+      "freeMBStart": 1199,
+      "setupStartMs": 10000,
+      "frac": 0.25,
+      "startedMs": 77,
+      "clockAdvanceMs": 543,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial0-playA",
+        "startedAt": "2026-12-15T17:55:18.677Z",
+        "startedEpochMs": 1797357318677,
+        "freeMBBefore": 1176,
+        "ok": true,
+        "bytes": 263799,
+        "hash": "1eceb49a511f7503",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357319156,
+        "durMs": 479,
+        "freeMBAfter": 1153
+      },
+      "playingCaptureB": {
+        "label": "trial0-playB",
+        "startedAt": "2026-12-15T17:55:19.671Z",
+        "startedEpochMs": 1797357319671,
+        "freeMBBefore": 1127,
+        "ok": true,
+        "bytes": 186517,
+        "hash": "91e7c37253e86d0b",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357319966,
+        "durMs": 295,
+        "freeMBAfter": 1121
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial0-pre",
+        "startedAt": "2026-12-15T17:55:19.966Z",
+        "startedEpochMs": 1797357319967,
+        "freeMBBefore": 1121,
+        "ok": true,
+        "bytes": 183164,
+        "hash": "1f1117a838379bf0",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357320257,
+        "durMs": 290,
+        "freeMBAfter": 1109
+      },
+      "point": {
+        "x": 682.2250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 13082.594000000001,
+      "genBase": {
+        "published": 13,
+        "consumed": 13,
+        "requested": 13
+      },
+      "sliceBase": {
+        "ev": 0,
+        "inv": 0,
+        "lt": 4,
+        "rg": 1,
+        "origin": true
+      },
+      "clickEpochMs": 1797357320428,
+      "clickAt": "2026-12-15T17:55:20.428Z",
+      "pubMs": 166,
+      "consMs": 166,
+      "lastPollGen": {
+        "published": 15,
+        "consumed": 15,
+        "requested": 15,
+        "consumedPts": 11895
+      },
+      "corrMs": 166,
+      "corrPerf": {
+        "publishedGen": 15,
+        "consumedGen": 15,
+        "requestedGen": 15,
+        "lastConsumedPts": 11895,
+        "lastProducedPts": 11961,
+        "lastRequestFrame": 546,
+        "lastPublishedFrame": 545
+      },
+      "landedMs": 166,
+      "playheadAfter": 18182.749751757812,
+      "requestedMs": 18182.749751757812,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 88.89999999850988,
+        "queued_ms": 0,
+        "at_ms": 60937.39999999851
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial0-post",
+        "startedAt": "2026-12-15T17:55:21.026Z",
+        "startedEpochMs": 1797357321026,
+        "freeMBBefore": 1089,
+        "ok": true,
+        "bytes": 175894,
+        "hash": "a12e9e8a152d2df1",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357321352,
+        "durMs": 326,
+        "freeMBAfter": 1077
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 60749,
+            "epoch": 1797357320460,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 60834.60000000149,
+            "epoch": 1797357320525,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 59016.30000000447,
+            "dur": 75
+          },
+          {
+            "start": 59403,
+            "dur": 51
+          },
+          {
+            "start": 59507.60000000149,
+            "dur": 54
+          },
+          {
+            "start": 60023.60000000149,
+            "dur": 53
+          },
+          {
+            "start": 60755.5,
+            "dur": 63
+          },
+          {
+            "start": 60842.60000000149,
+            "dur": 77
+          },
+          {
+            "start": 61199.30000000447,
+            "dur": 51
+          },
+          {
+            "start": 61409.39999999851,
+            "dur": 55
+          }
+        ],
+        "rafGaps": [
+          {
+            "at": 59407.4,
+            "gap": 166.70000000000437
+          }
+        ],
+        "pageNow": 61675.39999999851,
+        "timeOrigin": 1797357259682.4,
+        "counts": {
+          "ev": 2,
+          "inv": 0,
+          "lt": 8,
+          "rg": 1
+        }
+      },
+      "freeMBEnd": 1063
+    },
+    {
+      "rep": 1,
+      "freeMBStart": 1069,
+      "setupStartMs": 30000,
+      "frac": 0.4,
+      "startedMs": 72,
+      "clockAdvanceMs": 515,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial1-playA",
+        "startedAt": "2026-12-15T17:55:24.050Z",
+        "startedEpochMs": 1797357324050,
+        "freeMBBefore": 1074,
+        "ok": true,
+        "bytes": 368058,
+        "hash": "3a24c05e663ddf21",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357324545,
+        "durMs": 495,
+        "freeMBAfter": 1062
+      },
+      "playingCaptureB": {
+        "label": "trial1-playB",
+        "startedAt": "2026-12-15T17:55:25.059Z",
+        "startedEpochMs": 1797357325059,
+        "freeMBBefore": 1054,
+        "ok": true,
+        "bytes": 370619,
+        "hash": "6bd7f58230ff779c",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357325547,
+        "durMs": 488,
+        "freeMBAfter": 1046
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial1-pre",
+        "startedAt": "2026-12-15T17:55:25.548Z",
+        "startedEpochMs": 1797357325548,
+        "freeMBBefore": 1046,
+        "ok": true,
+        "bytes": 321908,
+        "hash": "eec3db1e6bfbbe86",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357325940,
+        "durMs": 392,
+        "freeMBAfter": 1042
+      },
+      "point": {
+        "x": 790.9000061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 33295.4389,
+      "genBase": {
+        "published": 19,
+        "consumed": 19,
+        "requested": 19
+      },
+      "sliceBase": {
+        "ev": 2,
+        "inv": 0,
+        "lt": 13,
+        "rg": 1,
+        "origin": true
+      },
+      "clickEpochMs": 1797357326159,
+      "clickAt": "2026-12-15T17:55:26.159Z",
+      "pubMs": 1365,
+      "consMs": 1365,
+      "lastPollGen": {
+        "published": 21,
+        "consumed": 21,
+        "requested": 21,
+        "consumedPts": 29079
+      },
+      "corrMs": 1365,
+      "corrPerf": {
+        "publishedGen": 21,
+        "consumedGen": 21,
+        "requestedGen": 21,
+        "lastConsumedPts": 29079,
+        "lastProducedPts": 29129,
+        "lastRequestFrame": 906,
+        "lastPublishedFrame": 905
+      },
+      "landedMs": 132,
+      "playheadAfter": 29009.290331054686,
+      "requestedMs": 29009.290331054686,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 62.600000001490116,
+        "queued_ms": 0,
+        "at_ms": 66651.5
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial1-post",
+        "startedAt": "2026-12-15T17:55:28.144Z",
+        "startedEpochMs": 1797357328144,
+        "freeMBBefore": 1039,
+        "ok": true,
+        "bytes": 367748,
+        "hash": "414de5e3d86b66b9",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357328604,
+        "durMs": 460,
+        "freeMBAfter": 1042
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 60749,
+            "epoch": 1797357320460,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 60834.60000000149,
+            "epoch": 1797357320525,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 66485.80000000447,
+            "epoch": 1797357326215,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 66578.60000000149,
+            "epoch": 1797357326266,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 59016.30000000447,
+            "dur": 75
+          },
+          {
+            "start": 59403,
+            "dur": 51
+          },
+          {
+            "start": 59507.60000000149,
+            "dur": 54
+          },
+          {
+            "start": 60023.60000000149,
+            "dur": 53
+          },
+          {
+            "start": 60755.5,
+            "dur": 63
+          },
+          {
+            "start": 60842.60000000149,
+            "dur": 77
+          },
+          {
+            "start": 61199.30000000447,
+            "dur": 51
+          },
+          {
+            "start": 61409.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 61815.5,
+            "dur": 53
+          },
+          {
+            "start": 64886.80000000447,
+            "dur": 52
+          },
+          {
+            "start": 65423.89999999851,
+            "dur": 52
+          },
+          {
+            "start": 65944.30000000447,
+            "dur": 51
+          },
+          {
+            "start": 66358.20000000298,
+            "dur": 56
+          },
+          {
+            "start": 66474.5,
+            "dur": 58
+          },
+          {
+            "start": 68459.60000000149,
+            "dur": 60
+          }
+        ],
+        "rafGaps": [
+          {
+            "at": 59407.4,
+            "gap": 166.70000000000437
+          }
+        ],
+        "pageNow": 68932.30000000447,
+        "timeOrigin": 1797357259682.4,
+        "counts": {
+          "ev": 4,
+          "inv": 0,
+          "lt": 15,
+          "rg": 1
+        }
+      },
+      "freeMBEnd": 1036
+    },
+    {
+      "rep": 2,
+      "freeMBStart": 1036,
+      "setupStartMs": 50000,
+      "frac": 0.55,
+      "startedMs": 88,
+      "clockAdvanceMs": 558,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial2-playA",
+        "startedAt": "2026-12-15T17:55:31.377Z",
+        "startedEpochMs": 1797357331377,
+        "freeMBBefore": 1033,
+        "ok": true,
+        "bytes": 247452,
+        "hash": "79dc3a5690447294",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357331844,
+        "durMs": 467,
+        "freeMBAfter": 1010
+      },
+      "playingCaptureB": {
+        "label": "trial2-playB",
+        "startedAt": "2026-12-15T17:55:32.355Z",
+        "startedEpochMs": 1797357332355,
+        "freeMBBefore": 1043,
+        "ok": true,
+        "bytes": 231692,
+        "hash": "5cab65d8d56d8e49",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357332825,
+        "durMs": 470,
+        "freeMBAfter": 1031
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial2-pre",
+        "startedAt": "2026-12-15T17:55:32.825Z",
+        "startedEpochMs": 1797357332825,
+        "freeMBBefore": 1031,
+        "ok": true,
+        "bytes": 237490,
+        "hash": "3e0233ac7e0f626c",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357333212,
+        "durMs": 387,
+        "freeMBAfter": 1026
+      },
+      "point": {
+        "x": 899.5750061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 53304.5687,
+      "genBase": {
+        "published": 25,
+        "consumed": 25,
+        "requested": 25
+      },
+      "sliceBase": {
+        "ev": 4,
+        "inv": 0,
+        "lt": 19,
+        "rg": 2,
+        "origin": true
+      },
+      "clickEpochMs": 1797357333464,
+      "clickAt": "2026-12-15T17:55:33.464Z",
+      "pubMs": 998,
+      "consMs": 998,
+      "lastPollGen": {
+        "published": 27,
+        "consumed": 27,
+        "requested": 27,
+        "consumedPts": 40106
+      },
+      "corrMs": 998,
+      "corrPerf": {
+        "publishedGen": 27,
+        "consumedGen": 27,
+        "requestedGen": 27,
+        "lastConsumedPts": 40106,
+        "lastProducedPts": 40140,
+        "lastRequestFrame": 1221,
+        "lastPublishedFrame": 1220
+      },
+      "landedMs": 111,
+      "playheadAfter": 39887.56831035156,
+      "requestedMs": 39887.56831035156,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 77.30000000447035,
+        "queued_ms": 0,
+        "at_ms": 73941.70000000298
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial2-post",
+        "startedAt": "2026-12-15T17:55:34.962Z",
+        "startedEpochMs": 1797357334962,
+        "freeMBBefore": 1013,
+        "ok": true,
+        "bytes": 156529,
+        "hash": "6cc22c768bfa6df2",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357335274,
+        "durMs": 312,
+        "freeMBAfter": 1012
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 60749,
+            "epoch": 1797357320460,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 60834.60000000149,
+            "epoch": 1797357320525,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 66485.80000000447,
+            "epoch": 1797357326215,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 66578.60000000149,
+            "epoch": 1797357326266,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 73783.89999999851,
+            "epoch": 1797357333493,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 73853.5,
+            "epoch": 1797357333542,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 59016.30000000447,
+            "dur": 75
+          },
+          {
+            "start": 59403,
+            "dur": 51
+          },
+          {
+            "start": 59507.60000000149,
+            "dur": 54
+          },
+          {
+            "start": 60023.60000000149,
+            "dur": 53
+          },
+          {
+            "start": 60755.5,
+            "dur": 63
+          },
+          {
+            "start": 60842.60000000149,
+            "dur": 77
+          },
+          {
+            "start": 61199.30000000447,
+            "dur": 51
+          },
+          {
+            "start": 61409.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 61815.5,
+            "dur": 53
+          },
+          {
+            "start": 64886.80000000447,
+            "dur": 52
+          },
+          {
+            "start": 65423.89999999851,
+            "dur": 52
+          },
+          {
+            "start": 65944.30000000447,
+            "dur": 51
+          },
+          {
+            "start": 66358.20000000298,
+            "dur": 56
+          },
+          {
+            "start": 66474.5,
+            "dur": 58
+          },
+          {
+            "start": 68459.60000000149,
+            "dur": 60
+          },
+          {
+            "start": 72468.89999999851,
+            "dur": 55
+          },
+          {
+            "start": 73009.30000000447,
+            "dur": 52
+          },
+          {
+            "start": 73464.20000000298,
+            "dur": 57
+          },
+          {
+            "start": 73678.20000000298,
+            "dur": 55
+          },
+          {
+            "start": 74531.39999999851,
+            "dur": 57
+          },
+          {
+            "start": 74631.20000000298,
+            "dur": 53
+          },
+          {
+            "start": 75365.5,
+            "dur": 52
+          }
+        ],
+        "rafGaps": [
+          {
+            "at": 59407.4,
+            "gap": 166.70000000000437
+          },
+          {
+            "at": 73471.1,
+            "gap": 147.5
+          }
+        ],
+        "pageNow": 75598.70000000298,
+        "timeOrigin": 1797357259682.4,
+        "counts": {
+          "ev": 6,
+          "inv": 0,
+          "lt": 22,
+          "rg": 2
+        }
+      },
+      "freeMBEnd": 991
+    },
+    {
+      "rep": 3,
+      "freeMBStart": 1005,
+      "setupStartMs": 70000,
+      "frac": 0.7,
+      "startedMs": 62,
+      "clockAdvanceMs": 611,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial3-playA",
+        "startedAt": "2026-12-15T17:55:38.170Z",
+        "startedEpochMs": 1797357338170,
+        "freeMBBefore": 1020,
+        "ok": true,
+        "bytes": 341409,
+        "hash": "c43807a86ab17c8b",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357338630,
+        "durMs": 460,
+        "freeMBAfter": 989
+      },
+      "playingCaptureB": {
+        "label": "trial3-playB",
+        "startedAt": "2026-12-15T17:55:39.152Z",
+        "startedEpochMs": 1797357339152,
+        "freeMBBefore": 966,
+        "ok": true,
+        "bytes": 308104,
+        "hash": "2ac1e7b287fa808f",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357339562,
+        "durMs": 410,
+        "freeMBAfter": 989
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial3-pre",
+        "startedAt": "2026-12-15T17:55:39.562Z",
+        "startedEpochMs": 1797357339562,
+        "freeMBBefore": 989,
+        "ok": true,
+        "bytes": 200416,
+        "hash": "ba30f491b3f11792",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357339888,
+        "durMs": 326,
+        "freeMBAfter": 980
+      },
+      "point": {
+        "x": 1008.2500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 73273.4488,
+      "genBase": {
+        "published": 31,
+        "consumed": 31,
+        "requested": 31
+      },
+      "sliceBase": {
+        "ev": 6,
+        "inv": 0,
+        "lt": 26,
+        "rg": 2,
+        "origin": true
+      },
+      "clickEpochMs": 1797357340052,
+      "clickAt": "2026-12-15T17:55:40.052Z",
+      "pubMs": 548,
+      "consMs": 548,
+      "lastPollGen": {
+        "published": 33,
+        "consumed": 33,
+        "requested": 33,
+        "consumedPts": 99532
+      },
+      "corrMs": 548,
+      "corrPerf": {
+        "publishedGen": 33,
+        "consumedGen": 33,
+        "requestedGen": 33,
+        "lastConsumedPts": 99532,
+        "lastProducedPts": 99566,
+        "lastRequestFrame": 2993,
+        "lastPublishedFrame": 2992
+      },
+      "landedMs": 95,
+      "playheadAfter": 99327.4634,
+      "requestedMs": 99327.4634,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 46.600000001490116,
+        "queued_ms": 0,
+        "at_ms": 80464.10000000149
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial3-post",
+        "startedAt": "2026-12-15T17:55:41.218Z",
+        "startedEpochMs": 1797357341218,
+        "freeMBBefore": 973,
+        "ok": true,
+        "bytes": 342338,
+        "hash": "e74c56e4d91eb238",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357341698,
+        "durMs": 480,
+        "freeMBAfter": 982
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 60749,
+            "epoch": 1797357320460,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 60834.60000000149,
+            "epoch": 1797357320525,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 66485.80000000447,
+            "epoch": 1797357326215,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 66578.60000000149,
+            "epoch": 1797357326266,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 73783.89999999851,
+            "epoch": 1797357333493,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 73853.5,
+            "epoch": 1797357333542,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 80371.10000000149,
+            "epoch": 1797357340054,
+            "x": 1008.25,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 80408.30000000447,
+            "epoch": 1797357340095,
+            "x": 1008.25,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 59016.30000000447,
+            "dur": 75
+          },
+          {
+            "start": 59403,
+            "dur": 51
+          },
+          {
+            "start": 59507.60000000149,
+            "dur": 54
+          },
+          {
+            "start": 60023.60000000149,
+            "dur": 53
+          },
+          {
+            "start": 60755.5,
+            "dur": 63
+          },
+          {
+            "start": 60842.60000000149,
+            "dur": 77
+          },
+          {
+            "start": 61199.30000000447,
+            "dur": 51
+          },
+          {
+            "start": 61409.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 61815.5,
+            "dur": 53
+          },
+          {
+            "start": 64886.80000000447,
+            "dur": 52
+          },
+          {
+            "start": 65423.89999999851,
+            "dur": 52
+          },
+          {
+            "start": 65944.30000000447,
+            "dur": 51
+          },
+          {
+            "start": 66358.20000000298,
+            "dur": 56
+          },
+          {
+            "start": 66474.5,
+            "dur": 58
+          },
+          {
+            "start": 68459.60000000149,
+            "dur": 60
+          },
+          {
+            "start": 72468.89999999851,
+            "dur": 55
+          },
+          {
+            "start": 73009.30000000447,
+            "dur": 52
+          },
+          {
+            "start": 73464.20000000298,
+            "dur": 57
+          },
+          {
+            "start": 73678.20000000298,
+            "dur": 55
+          },
+          {
+            "start": 74531.39999999851,
+            "dur": 57
+          },
+          {
+            "start": 74631.20000000298,
+            "dur": 53
+          },
+          {
+            "start": 75365.5,
+            "dur": 52
+          },
+          {
+            "start": 77282.39999999851,
+            "dur": 51
+          },
+          {
+            "start": 79089.70000000298,
+            "dur": 58
+          },
+          {
+            "start": 79503.10000000149,
+            "dur": 55
+          },
+          {
+            "start": 79911.30000000447,
+            "dur": 74
+          }
+        ],
+        "rafGaps": [
+          {
+            "at": 59407.4,
+            "gap": 166.70000000000437
+          },
+          {
+            "at": 73471.1,
+            "gap": 147.5
+          }
+        ],
+        "pageNow": 82033.70000000298,
+        "timeOrigin": 1797357259682.4,
+        "counts": {
+          "ev": 8,
+          "inv": 0,
+          "lt": 26,
+          "rg": 2
+        }
+      },
+      "freeMBEnd": 970
+    },
+    {
+      "rep": 4,
+      "freeMBStart": 956,
+      "setupStartMs": 90000,
+      "frac": 0.85,
+      "startedMs": 112,
+      "clockAdvanceMs": 606,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial4-playA",
+        "startedAt": "2026-12-15T17:55:44.524Z",
+        "startedEpochMs": 1797357344524,
+        "freeMBBefore": 812,
+        "ok": true,
+        "bytes": 60127,
+        "hash": "4678734d9e221c57",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357344775,
+        "durMs": 251,
+        "freeMBAfter": 777
+      },
+      "playingCaptureB": {
+        "label": "trial4-playB",
+        "startedAt": "2026-12-15T17:55:45.281Z",
+        "startedEpochMs": 1797357345281,
+        "freeMBBefore": 769,
+        "ok": true,
+        "bytes": 60728,
+        "hash": "b53e1993bf714831",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357345469,
+        "durMs": 188,
+        "freeMBAfter": 770
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial4-pre",
+        "startedAt": "2026-12-15T17:55:45.469Z",
+        "startedEpochMs": 1797357345469,
+        "freeMBBefore": 770,
+        "ok": true,
+        "bytes": 67315,
+        "hash": "3df5e0a4022d4546",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357345769,
+        "durMs": 300,
+        "freeMBAfter": 769
+      },
+      "point": {
+        "x": 1116.9250061035154,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 92878.7968,
+      "genBase": {
+        "published": 37,
+        "consumed": 37,
+        "requested": 37
+      },
+      "sliceBase": {
+        "ev": 8,
+        "inv": 0,
+        "lt": 33,
+        "rg": 2,
+        "origin": true
+      },
+      "clickEpochMs": 1797357346102,
+      "clickAt": "2026-12-15T17:55:46.102Z",
+      "pubMs": 186,
+      "consMs": 186,
+      "lastPollGen": {
+        "published": 39,
+        "consumed": 39,
+        "requested": 39,
+        "consumedPts": 92675
+      },
+      "corrMs": 186,
+      "corrPerf": {
+        "publishedGen": 39,
+        "consumedGen": 39,
+        "requestedGen": 39,
+        "lastConsumedPts": 92675,
+        "lastProducedPts": 92709,
+        "lastRequestFrame": 3304,
+        "lastPublishedFrame": 3305
+      },
+      "landedMs": 186,
+      "playheadAfter": 110277.9962828125,
+      "requestedMs": 110277.9962828125,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 53,
+        "queued_ms": 0,
+        "at_ms": 86584.20000000298
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial4-post",
+        "startedAt": "2026-12-15T17:55:46.732Z",
+        "startedEpochMs": 1797357346732,
+        "freeMBBefore": 782,
+        "ok": true,
+        "bytes": 69890,
+        "hash": "7295277ca96239dc",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797357346900,
+        "durMs": 168,
+        "freeMBAfter": 782
+      },
+      "frontend": {
+        "events": [
+          {
+            "type": "pointerdown",
+            "ts": 60749,
+            "epoch": 1797357320460,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 60834.60000000149,
+            "epoch": 1797357320525,
+            "x": 682.2250366210938,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 66485.80000000447,
+            "epoch": 1797357326215,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 66578.60000000149,
+            "epoch": 1797357326266,
+            "x": 790.9000244140625,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 73783.89999999851,
+            "epoch": 1797357333493,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 73853.5,
+            "epoch": 1797357333542,
+            "x": 899.5750122070312,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 80371.10000000149,
+            "epoch": 1797357340054,
+            "x": 1008.25,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 80408.30000000447,
+            "epoch": 1797357340095,
+            "x": 1008.25,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerdown",
+            "ts": 86430.39999999851,
+            "epoch": 1797357346160,
+            "x": 1116.925048828125,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          },
+          {
+            "type": "pointerup",
+            "ts": 86519.5,
+            "epoch": 1797357346210,
+            "x": 1116.925048828125,
+            "y": 634.7999877929688,
+            "target": "CANVAS.",
+            "rect": [
+              501,
+              621,
+              725,
+              28
+            ]
+          }
+        ],
+        "invokes": [],
+        "longtasks": [
+          {
+            "start": 59016.30000000447,
+            "dur": 75
+          },
+          {
+            "start": 59403,
+            "dur": 51
+          },
+          {
+            "start": 59507.60000000149,
+            "dur": 54
+          },
+          {
+            "start": 60023.60000000149,
+            "dur": 53
+          },
+          {
+            "start": 60755.5,
+            "dur": 63
+          },
+          {
+            "start": 60842.60000000149,
+            "dur": 77
+          },
+          {
+            "start": 61199.30000000447,
+            "dur": 51
+          },
+          {
+            "start": 61409.39999999851,
+            "dur": 55
+          },
+          {
+            "start": 61815.5,
+            "dur": 53
+          },
+          {
+            "start": 64886.80000000447,
+            "dur": 52
+          },
+          {
+            "start": 65423.89999999851,
+            "dur": 52
+          },
+          {
+            "start": 65944.30000000447,
+            "dur": 51
+          },
+          {
+            "start": 66358.20000000298,
+            "dur": 56
+          },
+          {
+            "start": 66474.5,
+            "dur": 58
+          },
+          {
+            "start": 68459.60000000149,
+            "dur": 60
+          },
+          {
+            "start": 72468.89999999851,
+            "dur": 55
+          },
+          {
+            "start": 73009.30000000447,
+            "dur": 52
+          },
+          {
+            "start": 73464.20000000298,
+            "dur": 57
+          },
+          {
+            "start": 73678.20000000298,
+            "dur": 55
+          },
+          {
+            "start": 74531.39999999851,
+            "dur": 57
+          },
+          {
+            "start": 74631.20000000298,
+            "dur": 53
+          },
+          {
+            "start": 75365.5,
+            "dur": 52
+          },
+          {
+            "start": 77282.39999999851,
+            "dur": 51
+          },
+          {
+            "start": 79089.70000000298,
+            "dur": 58
+          },
+          {
+            "start": 79503.10000000149,
+            "dur": 55
+          },
+          {
+            "start": 79911.30000000447,
+            "dur": 74
+          },
+          {
+            "start": 83712.70000000298,
+            "dur": 59
+          },
+          {
+            "start": 84025.20000000298,
+            "dur": 77
+          },
+          {
+            "start": 84759.10000000149,
+            "dur": 56
+          },
+          {
+            "start": 85069.89999999851,
+            "dur": 54
+          },
+          {
+            "start": 85285.39999999851,
+            "dur": 50
+          },
+          {
+            "start": 85802.10000000149,
+            "dur": 60
+          },
+          {
+            "start": 86011.5,
+            "dur": 64
+          },
+          {
+            "start": 86426.20000000298,
+            "dur": 50
+          }
+        ],
+        "rafGaps": [
+          {
+            "at": 59407.4,
+            "gap": 166.70000000000437
+          },
+          {
+            "at": 73471.1,
+            "gap": 147.5
+          }
+        ],
+        "pageNow": 87236.80000000447,
+        "timeOrigin": 1797357259682.4,
+        "counts": {
+          "ev": 10,
+          "inv": 0,
+          "lt": 34,
+          "rg": 2
+        }
+      },
+      "freeMBEnd": 780
+    }
+  ],
+  "boot": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "n": 3,
+    "hasFocus": true,
+    "preview": {
+      "x": 382.7375183105469,
+      "y": 90.66875457763672,
+      "width": 569,
+      "height": 320.0625
+    },
+    "backing": [
+      2400,
+      1350
+    ]
+  },
+  "project": {
+    "name": "Stage1O Fixture",
+    "clips": {
+      "clip-v1": "video"
+    }
+  },
+  "durationMs": 120000,
+  "freeMBBoot": 1196,
+  "focusAfterClick": true,
+  "instrumentationInstalled": true,
+  "clockSamples": [
+    {
+      "harnessBefore": 1797357315751,
+      "harnessAfter": 1797357315752,
+      "rtt": 1,
+      "sample": {
+        "epoch": 1797357315753,
+        "perf": 56070.60000000149,
+        "timeOrigin": 1797357259682.4
+      }
+    },
+    {
+      "harnessBefore": 1797357315874,
+      "harnessAfter": 1797357315875,
+      "rtt": 1,
+      "sample": {
+        "epoch": 1797357315875,
+        "perf": 56193.60000000149,
+        "timeOrigin": 1797357259682.4
+      }
+    },
+    {
+      "harnessBefore": 1797357315999,
+      "harnessAfter": 1797357316000,
+      "rtt": 1,
+      "sample": {
+        "epoch": 1797357316001,
+        "perf": 56318.80000000447,
+        "timeOrigin": 1797357259682.4
+      }
+    },
+    {
+      "harnessBefore": 1797357316125,
+      "harnessAfter": 1797357316126,
+      "rtt": 1,
+      "sample": {
+        "epoch": 1797357316126,
+        "perf": 56444.5,
+        "timeOrigin": 1797357259682.4
+      }
+    },
+    {
+      "harnessBefore": 1797357316250,
+      "harnessAfter": 1797357316251,
+      "rtt": 1,
+      "sample": {
+        "epoch": 1797357316252,
+        "perf": 56569.89999999851,
+        "timeOrigin": 1797357259682.4
+      }
+    }
+  ],
+  "pingControl": [
+    {
+      "durMs": 3.8000000044703484,
+      "epoch": 1797357316376,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.1999999955296516,
+      "epoch": 1797357316380,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.2000000029802322,
+      "epoch": 1797357316383,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.2999999970197678,
+      "epoch": 1797357316386,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.899999998509884,
+      "epoch": 1797357316390,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.600000001490116,
+      "epoch": 1797357316394,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.100000001490116,
+      "epoch": 1797357316398,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.6999999955296516,
+      "epoch": 1797357316402,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.9000000059604645,
+      "epoch": 1797357316406,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.6999999955296516,
+      "epoch": 1797357316410,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.7000000029802322,
+      "epoch": 1797357316413,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.6999999955296516,
+      "epoch": 1797357316417,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.100000001490116,
+      "epoch": 1797357316421,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.7000000029802322,
+      "epoch": 1797357316425,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.699999995529652,
+      "epoch": 1797357316429,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.100000001490116,
+      "epoch": 1797357316433,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.8000000044703484,
+      "epoch": 1797357316437,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.7999999970197678,
+      "epoch": 1797357316441,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.5,
+      "epoch": 1797357316445,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.899999998509884,
+      "epoch": 1797357316449,
+      "result": "octavius-ok"
+    }
+  ],
+  "doneAt": "2026-12-15T17:55:47.316Z"
+}

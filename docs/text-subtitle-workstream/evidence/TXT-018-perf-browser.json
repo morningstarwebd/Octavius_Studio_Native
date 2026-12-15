@@ -1,0 +1,14 @@
+{
+ "clips": 120,
+ "rendered": 23,
+ "waitedMs": 20293,
+ "heap": {
+  "usedMB": 38.3,
+  "totalMB": 52
+ },
+ "navigation": {
+  "domContentLoadedMs": 18,
+  "loadMs": 98
+ },
+ "at": "2026-12-14T02:46:07.239Z"
+}

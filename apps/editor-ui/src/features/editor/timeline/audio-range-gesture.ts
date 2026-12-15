@@ -16,7 +16,8 @@
 
 import React, { useCallback } from "react";
 import { engineStore, type EditorCommand } from "../engine/engine-core";
-import { setPlayhead, setSelection } from "../engine/commands";
+import { setSelection } from "../engine/commands";
+import { seekToTimeMs } from "../player/native-seek";
 import { audioEditorStore } from "../panels/audio-workspace/audio-editor-store";
 
 const MIN_DRAG_MS = 40;
@@ -96,7 +97,7 @@ export function useAudioRangeGesture({ pixelsPerMs, dispatch }: AudioRangeGestur
         if (!moved) {
           audioEditorStore.clearSelection();
           dispatch(setSelection([clipId]));
-          dispatch(setPlayhead(Math.max(0, clip.display.from + anchor)));
+          seekToTimeMs(dispatch, Math.max(0, clip.display.from + anchor));
           return;
         }
         paint();

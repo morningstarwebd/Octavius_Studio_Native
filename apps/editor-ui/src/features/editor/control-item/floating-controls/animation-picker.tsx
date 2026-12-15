@@ -16,6 +16,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { AnimationDuration } from "../common/animation-duration";
 import { updateDetails } from "../../engine";
 import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
+import { engineStore } from "../../engine/engine-core";
 import { getKeyframeFor, previewDurationCss } from "@/lib/animation/presets";
 
 // Live CSS keyframe previews are used when a preset has no static previewUrl.
@@ -165,10 +166,17 @@ const applyAnimation = (
       name: "Scale"
     });
   }
+  // TXT-002: merge with existing animations — writing {[type]: …} alone
+  // erased the other directions (details merge is shallow downstream).
+  const existing =
+    (trackItemsMap[activeIds[0]]?.details?.animations as
+      | Record<string, unknown>
+      | undefined) ?? {};
   dispatch(ADD_ANIMATION, {
     payload: {
       id: activeIds[0],
       animations: {
+        ...existing,
         [type]: {
           name: presetName,
           composition
@@ -183,9 +191,13 @@ const clearAnimation = (
   activeIds: string[]
 ) => {
   if (!activeIds.length) return;
+  // TXT-002: preserve sibling directions when clearing one slot.
+  const existing =
+    ((engineStore.getState().clips?.[activeIds[0]]?.details as Record<string, any> | undefined)
+      ?.animations as Record<string, unknown> | undefined) ?? {};
   void dispatchEditorCommand(
     updateDetails(activeIds[0], {
-      animations: { [type]: null },
+      animations: { ...existing, [type]: null },
     })
   );
 };

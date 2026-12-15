@@ -109,6 +109,7 @@
 		"dotenv": "^17.0.0",
 		"form-data": "^4.0.3",
 		"framer-motion": "^12.4.0",
+		"gsap": "^3.15.1",
 		"html-to-image": "^1.11.13",
 		"idb-keyval": "^6.2.2",
 		"jszip": "^3.10.1",

@@ -77,7 +77,7 @@ const SceneEmpty = () => {
 					<div className="flex flex-col items-center justify-center gap-4 pb-12">
 						<button
 							onClick={handleImportClick}
-							className="hover:bg-primary-dark cursor-pointer rounded-md border bg-primary p-2 text-secondary transition-colors duration-200"
+							className="hover:bg-primary-dark cursor-pointer rounded-md border bg-primary p-2 text-[#171321] transition-colors duration-200"
 							aria-label="Import media"
 						>
 							<PlusIcon className="h-5 w-5" aria-hidden="true" />

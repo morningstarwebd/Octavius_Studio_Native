@@ -1,0 +1,17 @@
+[package]
+name = "soundcraft-dsp"
+description = "SoundCraft DSP: realtime plugins (EQ, dynamics, reverb, delay, modulation, instruments), meters, loudness, and offline AudioSuite-style processing"
+version = "0.21.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/storytold/soundcraft"
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+log = "0.4"
+rustfft = "6"
+
+[dev-dependencies]
+proptest = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }

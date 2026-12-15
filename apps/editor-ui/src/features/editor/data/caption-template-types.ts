@@ -85,6 +85,8 @@ export interface CaptionTemplate {
 		borderRadius?: number;
 		maxWidth?: string;
 		lineGap?: number;
+		// TXT-004: honoured by the applier (was hardcoded to 0.8).
+		boxOpacity?: number;
 	};
 
 	colors: {
@@ -96,12 +98,26 @@ export interface CaptionTemplate {
 		glow?: string;
 	};
 
+	// TXT-004: effect kinds may be authored as a single shorthand object
+	// (back-compatible, expanded to one layer by the applier) OR as an
+	// explicit `layers` array — the same multi-layer form the Effects
+	// panel authors and the Rust renderer paints (shadow/glow/stroke/
+	// outline are each independent layer stacks there). When `layers` is
+	// present and non-empty it wins; the shorthand fields are ignored.
 	effects?: {
 		shadow?: {
 			x: number;
 			y: number;
 			blur?: number;
 			color: string;
+			opacity?: number;
+			layers?: Array<{
+				x: number;
+				y: number;
+				blur?: number;
+				color: string;
+				opacity?: number;
+			}>;
 		};
 		glow?: {
 			radius: number;
@@ -110,10 +126,34 @@ export interface CaptionTemplate {
 			/** Layer opacity 0..1 (default 1). Soft halos at low opacity need
 			 *  this — intensity alone only scales the radius. */
 			opacity?: number;
+			layers?: Array<{
+				radius?: number;
+				blur?: number;
+				color: string;
+				intensity?: number;
+				opacity?: number;
+				spread?: number;
+			}>;
 		};
 		stroke?: {
 			width: number;
 			color: string;
+			opacity?: number;
+			layers?: Array<{
+				width: number;
+				color: string;
+				opacity?: number;
+			}>;
+		};
+		outline?: {
+			width: number;
+			color: string;
+			opacity?: number;
+			layers?: Array<{
+				width: number;
+				color: string;
+				opacity?: number;
+			}>;
 		};
 		blur?: {
 			amount: number;

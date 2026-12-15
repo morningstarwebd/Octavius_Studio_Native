@@ -6,39 +6,45 @@ import { runGenie, captureLayoutRects, animateFLIP } from "./panels/panel-animat
 import { prefersReducedMotion, GENIE_DURATIONS, GENIE_EASINGS } from "./panels/genie-animation";
 
 export interface PanelVisibility {
-  sourceMonitor: boolean;
   projectPanel: boolean;
   effectControls: boolean;
   preview: boolean;
+  sourceMonitor: boolean;
+  audioMeters: boolean;
   keyframePanel: boolean;
   timeline: boolean;
   videoScopes: boolean;
   rotoscopePanel: boolean;
+  audioLab: boolean;
   aiChat: boolean;
 }
 
 const defaultPanelVisibility: PanelVisibility = {
-  sourceMonitor: true,
   projectPanel: true,
   effectControls: true,
   preview: true,
+  sourceMonitor: true,
+  audioMeters: false,
   keyframePanel: true,
   timeline: true,
   videoScopes: false,
   rotoscopePanel: false,
+  audioLab: false,
   aiChat: false,
 };
 
 type AnimatedPanel = Exclude<keyof PanelVisibility, "aiChat">;
 const ANIMATED: ReadonlySet<string> = new Set<string>([
-  "sourceMonitor",
   "projectPanel",
   "effectControls",
   "preview",
+  "sourceMonitor",
+  "audioMeters",
   "keyframePanel",
   "timeline",
   "videoScopes",
   "rotoscopePanel",
+  "audioLab",
 ]);
 
 interface PanelVisibilityCtx {

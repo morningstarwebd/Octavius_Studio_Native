@@ -1,0 +1,57 @@
+{
+  "started": "2026-12-15T12:22:42.159Z",
+  "steps": [
+    {
+      "name": "seed-armed",
+      "ok": true
+    },
+    {
+      "name": "seeded",
+      "poll": 1
+    }
+  ],
+  "assetUrl": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5C6cd86c351150ad2a.mp4",
+  "seedBytes": 2017,
+  "seeded": true,
+  "perfDuration": 120000,
+  "project": {
+    "name": "Stage1O Fixture",
+    "clips": {
+      "clip-v1": "video"
+    }
+  },
+  "transport": {
+    "sequence": 0,
+    "playing": false,
+    "playhead_ms": 0,
+    "playback_rate": 1,
+    "loop_enabled": false,
+    "loop_in_ms": 0,
+    "loop_out_ms": 0
+  },
+  "boot": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "n": 3,
+    "rects": [
+      [
+        383,
+        91,
+        569,
+        320
+      ],
+      [
+        501,
+        621,
+        725,
+        28
+      ],
+      [
+        501,
+        649,
+        725,
+        3
+      ]
+    ]
+  }
+}

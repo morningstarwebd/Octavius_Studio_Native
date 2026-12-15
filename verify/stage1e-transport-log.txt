@@ -1,0 +1,801 @@
+2026-12-15T05:02:44.315456Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=14
+2026-12-15T05:02:44.477046Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=16
+2026-12-15T05:02:44.505693Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=17
+2026-12-15T05:02:44.724147Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5741.28ms seq=6 gen=18 audio_active=false audio_playing=false audio_playhead=5741.3ms
+2026-12-15T05:02:44.724352Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=None
+2026-12-15T05:02:46.162826Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=true gen=19
+2026-12-15T05:02:46.412557Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=true gen=20
+2026-12-15T05:02:47.100391Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5874.75ms seq=13 gen=21 audio_parked=true
+2026-12-15T05:02:47.108833Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:02:47.977392Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=23
+2026-12-15T05:02:48.104533Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=25
+2026-12-15T05:02:48.128449Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=26
+2026-12-15T05:02:48.315663Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5741.28ms seq=19 gen=27 audio_active=false audio_playing=false audio_playhead=5741.3ms
+2026-12-15T05:02:48.315706Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(176)
+2026-12-15T05:02:48.842622Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=28
+2026-12-15T05:02:48.909754Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=29
+2026-12-15T05:02:49.254054Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5919.87ms seq=26 gen=30 audio_parked=true
+2026-12-15T05:02:49.286451Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:02:50.056299Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=32
+2026-12-15T05:02:50.214800Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=34
+2026-12-15T05:02:50.241028Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=35
+2026-12-15T05:02:50.422425Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5741.28ms seq=32 gen=36 audio_active=true audio_playing=true audio_playhead=5741.3ms
+2026-12-15T05:02:50.422482Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(177)
+2026-12-15T05:02:50.956382Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=37
+2026-12-15T05:02:50.983667Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=38
+2026-12-15T05:02:51.240595Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5901.84ms seq=39 gen=39 audio_parked=true
+2026-12-15T05:02:51.310639Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:02:51.857465Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=41
+2026-12-15T05:02:51.998262Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=43
+2026-12-15T05:02:52.022491Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=44
+2026-12-15T05:02:52.214117Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5741.28ms seq=45 gen=45 audio_active=true audio_playing=true audio_playhead=5741.3ms
+2026-12-15T05:02:52.214159Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(177)
+2026-12-15T05:02:52.603305Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=46
+2026-12-15T05:02:52.612746Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=47
+2026-12-15T05:02:52.826692Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5880.64ms seq=52 gen=48 audio_parked=true
+2026-12-15T05:02:52.858933Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:02:53.363853Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=50
+2026-12-15T05:02:53.675541Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=54 gen=52 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:02:53.675674Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(176)
+2026-12-15T05:02:59.968577Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=6292.58ms seq=55 gen=53 audio_parked=true
+2026-12-15T05:02:59.972780Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:03:01.719507Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=54
+2026-12-15T05:03:01.724442Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=55
+2026-12-15T05:03:01.725515Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5741.28ms seq=59 gen=56 audio_active=true audio_playing=true audio_playhead=5741.3ms
+2026-12-15T05:03:01.725547Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(188)
+2026-12-15T05:03:08.391661Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=57
+2026-12-15T05:03:08.758019Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=58
+2026-12-15T05:03:08.770919Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5754.30ms seq=66 gen=59 audio_parked=true
+2026-12-15T05:03:08.781718Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:03:09.862309Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=61
+2026-12-15T05:03:09.997730Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=63
+2026-12-15T05:03:10.023107Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=64
+2026-12-15T05:03:10.216848Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5741.28ms seq=73 gen=65 audio_active=true audio_playing=true audio_playhead=5741.3ms
+2026-12-15T05:03:10.217041Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(172)
+2026-12-15T05:03:11.102683Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=66
+2026-12-15T05:03:11.110397Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=67
+2026-12-15T05:03:11.466856Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5992.62ms seq=80 gen=68 audio_parked=true
+2026-12-15T05:03:11.495285Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:03:12.148786Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5992.62ms seq=81 gen=70 audio_active=true audio_playing=true audio_playhead=5992.6ms
+2026-12-15T05:03:12.148832Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(179)
+2026-12-15T05:03:24.431287Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=71
+2026-12-15T05:03:24.463743Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=72
+2026-12-15T05:03:24.467152Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=11577.02ms seq=87 gen=73 audio_parked=true
+2026-12-15T05:03:24.469076Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:03:26.352004Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=76
+2026-12-15T05:03:26.893545Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=90 gen=79 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:03:26.893592Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(347)
+2026-12-15T05:03:31.877665Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=80
+2026-12-15T05:03:31.882306Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=81
+2026-12-15T05:03:31.888839Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=11580.24ms seq=96 gen=82 audio_parked=true
+2026-12-15T05:03:31.933548Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:03:32.716668Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11573.683021618299ms landed=11573.683021618299ms playing=false was_playing=false audio_parked=true gen=84
+2026-12-15T05:03:32.759793Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11573.683021618299ms landed=11573.683021618299ms playing=false was_playing=false audio_parked=true gen=85
+2026-12-15T05:03:33.083966Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=11573.68ms seq=102 gen=89 audio_active=true audio_playing=true audio_playhead=11573.7ms
+2026-12-15T05:03:33.084007Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(347)
+2026-12-15T05:03:46.896101Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=90
+2026-12-15T05:03:46.899965Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=91
+2026-12-15T05:03:46.918362Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=11592.03ms seq=108 gen=92 audio_parked=true
+2026-12-15T05:03:46.924496Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:03:47.972805Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=94
+2026-12-15T05:03:48.606406Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=111 gen=97 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:03:48.609457Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(347)
+2026-12-15T05:03:53.399218Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=98
+2026-12-15T05:03:56.009819Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=99
+2026-12-15T05:03:57.126881Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=11881.85ms seq=118 gen=100 audio_parked=true
+2026-12-15T05:03:57.147259Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:03:58.249082Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=102
+2026-12-15T05:03:58.480536Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11573.683021618299ms landed=11573.683021618299ms playing=false was_playing=false audio_parked=true gen=104
+2026-12-15T05:03:58.506048Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11573.683021618299ms landed=11573.683021618299ms playing=false was_playing=false audio_parked=true gen=105
+2026-12-15T05:03:58.692604Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=11573.68ms seq=124 gen=106 audio_active=true audio_playing=true audio_playhead=11573.7ms
+2026-12-15T05:03:58.693012Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(356)
+2026-12-15T05:04:00.769475Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:00.775804Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=11625.75ms seq=126 gen=107 audio_parked=true
+2026-12-15T05:04:00.939404Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11573.683021618299ms landed=11573.683021618299ms playing=false was_playing=false audio_parked=true gen=108
+2026-12-15T05:04:01.208838Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11573.683021618299ms landed=11573.683021618299ms playing=false was_playing=false audio_parked=true gen=109
+2026-12-15T05:04:01.211873Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=11573.68ms seq=130 gen=110 audio_active=true audio_playing=true audio_playhead=11573.7ms
+2026-12-15T05:04:01.212504Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(348)
+2026-12-15T05:04:01.957060Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=111
+2026-12-15T05:04:02.019709Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11573.683021618299ms landed=11573.683021618299ms playing=true was_playing=true audio_parked=false gen=112
+2026-12-15T05:04:02.253097Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=11678.95ms seq=137 gen=113 audio_parked=true
+2026-12-15T05:04:02.284702Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:02.848287Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=11678.95ms seq=138 gen=115 audio_active=true audio_playing=true audio_playhead=11679.0ms
+2026-12-15T05:04:02.848323Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(350)
+2026-12-15T05:04:11.674060Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17279.298514478305ms landed=17279.298514478305ms playing=true was_playing=true audio_parked=false gen=116
+2026-12-15T05:04:11.676384Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17279.298514478305ms landed=17279.298514478305ms playing=true was_playing=true audio_parked=false gen=117
+2026-12-15T05:04:11.687126Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=17290.03ms seq=144 gen=118 audio_parked=true
+2026-12-15T05:04:11.720435Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:12.669566Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=120
+2026-12-15T05:04:12.842200Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17279.298514478305ms landed=17279.298514478305ms playing=false was_playing=false audio_parked=true gen=122
+2026-12-15T05:04:12.872955Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17279.298514478305ms landed=17279.298514478305ms playing=false was_playing=false audio_parked=true gen=123
+2026-12-15T05:04:13.065937Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=17279.30ms seq=151 gen=124 audio_active=true audio_playing=true audio_playhead=17279.3ms
+2026-12-15T05:04:13.065973Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(518)
+2026-12-15T05:04:13.768940Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=17982.16ms seq=152 gen=125 audio_parked=true
+2026-12-15T05:04:13.776618Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:14.467826Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=127
+2026-12-15T05:04:14.620214Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17279.298514478305ms landed=17279.298514478305ms playing=false was_playing=false audio_parked=true gen=129
+2026-12-15T05:04:14.687393Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17279.298514478305ms landed=17279.298514478305ms playing=false was_playing=false audio_parked=true gen=130
+2026-12-15T05:04:14.863348Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=17279.30ms seq=158 gen=131 audio_active=true audio_playing=true audio_playhead=17279.3ms
+2026-12-15T05:04:14.863398Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(539)
+2026-12-15T05:04:15.681702Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17279.298514478305ms landed=17279.298514478305ms playing=true was_playing=true audio_parked=false gen=132
+2026-12-15T05:04:15.724131Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17279.298514478305ms landed=17279.298514478305ms playing=true was_playing=true audio_parked=false gen=133
+2026-12-15T05:04:16.000926Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=17485.38ms seq=165 gen=134 audio_parked=true
+2026-12-15T05:04:16.011830Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:16.837975Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=136
+2026-12-15T05:04:16.968234Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17279.298514478305ms landed=17279.298514478305ms playing=false was_playing=false audio_parked=true gen=138
+2026-12-15T05:04:16.984005Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17279.298514478305ms landed=17279.298514478305ms playing=false was_playing=false audio_parked=true gen=139
+2026-12-15T05:04:17.165219Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=17279.30ms seq=171 gen=140 audio_active=true audio_playing=true audio_playhead=17279.3ms
+2026-12-15T05:04:17.165259Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(524)
+2026-12-15T05:04:18.917301Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17279.298514478305ms landed=17279.298514478305ms playing=true was_playing=true audio_parked=false gen=141
+2026-12-15T05:04:18.923247Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17279.298514478305ms landed=17279.298514478305ms playing=true was_playing=true audio_parked=false gen=142
+2026-12-15T05:04:19.147082Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=17328.89ms seq=178 gen=143 audio_parked=true
+2026-12-15T05:04:19.161250Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:20.014538Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=17328.89ms seq=179 gen=145 audio_active=true audio_playing=true audio_playhead=17328.9ms
+2026-12-15T05:04:20.041614Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(519)
+2026-12-15T05:04:31.441585Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=146
+2026-12-15T05:04:31.789567Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=147
+2026-12-15T05:04:31.840428Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=23048.56ms seq=185 gen=148 audio_parked=true
+2026-12-15T05:04:31.883920Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:33.042636Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=150
+2026-12-15T05:04:33.232091Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22997.593926751633ms landed=22997.593926751633ms playing=false was_playing=false audio_parked=true gen=152
+2026-12-15T05:04:33.261330Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22997.593926751633ms landed=22997.593926751633ms playing=false was_playing=false audio_parked=true gen=153
+2026-12-15T05:04:33.449266Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=22997.59ms seq=192 gen=154 audio_active=true audio_playing=true audio_playhead=22997.6ms
+2026-12-15T05:04:33.449300Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(691)
+2026-12-15T05:04:34.462306Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=155
+2026-12-15T05:04:34.576446Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=156
+2026-12-15T05:04:34.812697Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=23208.30ms seq=199 gen=157 audio_parked=true
+2026-12-15T05:04:34.856973Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:35.511558Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=159
+2026-12-15T05:04:35.645740Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22997.593926751633ms landed=22997.593926751633ms playing=false was_playing=false audio_parked=true gen=161
+2026-12-15T05:04:35.665590Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22997.593926751633ms landed=22997.593926751633ms playing=false was_playing=false audio_parked=true gen=162
+2026-12-15T05:04:35.837732Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=22997.59ms seq=205 gen=163 audio_active=true audio_playing=true audio_playhead=22997.6ms
+2026-12-15T05:04:35.837804Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(696)
+2026-12-15T05:04:36.524234Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=164
+2026-12-15T05:04:36.559113Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=165
+2026-12-15T05:04:36.820797Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=23117.18ms seq=212 gen=166 audio_parked=true
+2026-12-15T05:04:36.844871Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:37.479828Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=168
+2026-12-15T05:04:37.610370Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22997.593926751633ms landed=22997.593926751633ms playing=false was_playing=false audio_parked=true gen=170
+2026-12-15T05:04:37.629591Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22997.593926751633ms landed=22997.593926751633ms playing=false was_playing=false audio_parked=true gen=171
+2026-12-15T05:04:37.805757Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=22997.59ms seq=218 gen=172 audio_active=true audio_playing=true audio_playhead=22997.6ms
+2026-12-15T05:04:37.805812Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(693)
+2026-12-15T05:04:38.624447Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=173
+2026-12-15T05:04:38.671307Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=174
+2026-12-15T05:04:38.928919Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=23154.91ms seq=225 gen=175 audio_parked=true
+2026-12-15T05:04:38.945874Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:39.496035Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=177
+2026-12-15T05:04:39.864212Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=227 gen=179 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:04:39.864288Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(694)
+2026-12-15T05:04:56.557810Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=180
+2026-12-15T05:04:56.575161Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22997.593926751633ms landed=22997.593926751633ms playing=true was_playing=true audio_parked=false gen=181
+2026-12-15T05:04:56.683178Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=23113.39ms seq=233 gen=182 audio_parked=true
+2026-12-15T05:04:56.703139Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:04:58.375183Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=184
+2026-12-15T05:04:58.897680Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22997.593926751633ms landed=22997.593926751633ms playing=false was_playing=false audio_parked=true gen=186
+2026-12-15T05:04:59.117928Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22997.593926751633ms landed=22997.593926751633ms playing=false was_playing=false audio_parked=true gen=188
+2026-12-15T05:04:59.734877Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=22997.59ms seq=240 gen=190 audio_active=true audio_playing=true audio_playhead=22997.6ms
+2026-12-15T05:04:59.734915Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(693)
+2026-12-15T05:05:28.737712Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=191
+2026-12-15T05:05:28.743842Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=192
+2026-12-15T05:05:28.770515Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=28691.88ms seq=246 gen=193 audio_parked=true
+2026-12-15T05:05:28.803281Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:05:30.655294Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=195
+2026-12-15T05:05:31.348907Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=249 gen=198 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:05:31.348936Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(860)
+2026-12-15T05:05:57.354130Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=199
+2026-12-15T05:05:57.359164Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=200
+2026-12-15T05:05:58.008134Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=29311.61ms seq=255 gen=201 audio_parked=true
+2026-12-15T05:05:58.023636Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:06:01.096631Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=203
+2026-12-15T05:06:01.337287Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=false was_playing=false audio_parked=true gen=205
+2026-12-15T05:06:01.370838Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=false was_playing=false audio_parked=true gen=206
+2026-12-15T05:06:01.588367Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=28665.17ms seq=262 gen=207 audio_active=true audio_playing=true audio_playhead=28665.2ms
+2026-12-15T05:06:01.588395Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(879)
+2026-12-15T05:06:08.161172Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=208
+2026-12-15T05:06:08.168031Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=209
+2026-12-15T05:06:11.701321Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=32123.12ms seq=268 gen=210 audio_parked=true
+2026-12-15T05:06:11.722632Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:06:12.422666Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=28665.17ms seq=270 gen=212 audio_active=true audio_playing=true audio_playhead=28665.2ms
+2026-12-15T05:06:12.422695Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(963)
+2026-12-15T05:06:12.779698Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=213
+2026-12-15T05:06:12.830718Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=214
+2026-12-15T05:06:13.100950Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=28899.87ms seq=277 gen=215 audio_parked=true
+2026-12-15T05:06:13.101867Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:06:13.566164Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=217
+2026-12-15T05:06:14.054789Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=279 gen=219 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:06:14.054821Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(866)
+2026-12-15T05:06:15.510874Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=220
+2026-12-15T05:06:15.552760Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=221
+2026-12-15T05:06:15.842050Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=28667.88ms seq=286 gen=222 audio_parked=true
+2026-12-15T05:06:15.877433Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:06:16.534772Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=false was_playing=false audio_parked=true gen=224
+2026-12-15T05:06:16.623428Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=false was_playing=false audio_parked=true gen=227
+2026-12-15T05:06:16.841391Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=28665.17ms seq=291 gen=229 audio_active=true audio_playing=true audio_playhead=28665.2ms
+2026-12-15T05:06:16.841489Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(860)
+2026-12-15T05:06:27.772688Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34408.824912471646ms landed=34408.824912471646ms playing=true was_playing=true audio_parked=false gen=230
+2026-12-15T05:06:27.795992Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34408.824912471646ms landed=34408.824912471646ms playing=true was_playing=true audio_parked=false gen=231
+2026-12-15T05:06:28.163213Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=34795.29ms seq=297 gen=232 audio_parked=true
+2026-12-15T05:06:28.188782Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:06:29.513399Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=234
+2026-12-15T05:06:29.663578Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34408.824912471646ms landed=34408.824912471646ms playing=false was_playing=false audio_parked=true gen=236
+2026-12-15T05:06:29.724846Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34408.824912471646ms landed=34408.824912471646ms playing=false was_playing=false audio_parked=true gen=237
+2026-12-15T05:06:29.927251Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=34408.82ms seq=304 gen=238 audio_active=true audio_playing=true audio_playhead=34408.8ms
+2026-12-15T05:06:29.927277Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1043)
+2026-12-15T05:06:30.587868Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34408.824912471646ms landed=34408.824912471646ms playing=true was_playing=true audio_parked=false gen=239
+2026-12-15T05:06:30.668748Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34408.824912471646ms landed=34408.824912471646ms playing=true was_playing=true audio_parked=false gen=240
+2026-12-15T05:06:30.997016Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:06:30.998440Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=34706.10ms seq=311 gen=241 audio_parked=true
+2026-12-15T05:06:31.388164Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34408.824912471646ms landed=34408.824912471646ms playing=false was_playing=false audio_parked=true gen=243
+2026-12-15T05:06:31.462495Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34408.824912471646ms landed=34408.824912471646ms playing=false was_playing=false audio_parked=true gen=245
+2026-12-15T05:06:31.719369Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=34408.82ms seq=316 gen=247 audio_active=true audio_playing=true audio_playhead=34408.8ms
+2026-12-15T05:06:31.719413Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1041)
+2026-12-15T05:06:38.191060Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=40076.4006470917ms landed=40076.4006470917ms playing=true was_playing=true audio_parked=false gen=248
+2026-12-15T05:06:39.457495Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=40076.4006470917ms landed=40076.4006470917ms playing=true was_playing=true audio_parked=false gen=249
+2026-12-15T05:06:39.766371Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=40385.25ms seq=322 gen=250 audio_parked=true
+2026-12-15T05:06:39.801895Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:06:42.240081Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=252
+2026-12-15T05:06:42.419228Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=40076.4006470917ms landed=40076.4006470917ms playing=false was_playing=false audio_parked=true gen=254
+2026-12-15T05:06:42.489968Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=40076.4006470917ms landed=40076.4006470917ms playing=false was_playing=false audio_parked=true gen=255
+2026-12-15T05:06:42.739305Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=40076.40ms seq=329 gen=256 audio_active=true audio_playing=true audio_playhead=40076.4ms
+2026-12-15T05:06:42.747177Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1211)
+2026-12-15T05:06:44.361174Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=40076.4006470917ms landed=40076.4006470917ms playing=true was_playing=true audio_parked=false gen=257
+2026-12-15T05:06:44.364159Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=40076.4006470917ms landed=40076.4006470917ms playing=true was_playing=true audio_parked=false gen=258
+2026-12-15T05:06:44.779783Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=40077.87ms seq=336 gen=259 audio_parked=true
+2026-12-15T05:06:44.812202Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:06:45.466545Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=261
+2026-12-15T05:06:45.791594Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=338 gen=263 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:06:45.791679Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1202)
+2026-12-15T05:06:47.038253Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=40076.4006470917ms landed=40076.4006470917ms playing=true was_playing=true audio_parked=false gen=264
+2026-12-15T05:06:47.086124Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=40076.4006470917ms landed=40076.4006470917ms playing=true was_playing=true audio_parked=false gen=265
+2026-12-15T05:06:47.318885Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=40186.80ms seq=345 gen=266 audio_parked=true
+2026-12-15T05:06:47.355684Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:06:47.900010Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=40186.80ms seq=346 gen=268 audio_active=true audio_playing=true audio_playhead=40186.8ms
+2026-12-15T05:06:47.900072Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1205)
+2026-12-15T05:06:59.822163Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=45769.34008990654ms landed=45769.34008990654ms playing=true was_playing=true audio_parked=false gen=269
+2026-12-15T05:06:59.825160Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=45769.34008990654ms landed=45769.34008990654ms playing=true was_playing=true audio_parked=false gen=270
+2026-12-15T05:06:59.831637Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=45775.49ms seq=352 gen=271 audio_parked=true
+2026-12-15T05:06:59.857689Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:07:01.014967Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=273
+2026-12-15T05:07:01.182145Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=45769.34008990654ms landed=45769.34008990654ms playing=false was_playing=false audio_parked=true gen=275
+2026-12-15T05:07:01.273678Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=45769.34008990654ms landed=45769.34008990654ms playing=false was_playing=false audio_parked=true gen=276
+2026-12-15T05:07:01.635946Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1373)
+2026-12-15T05:07:01.635789Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=45769.34ms seq=359 gen=278 audio_active=true audio_playing=true audio_playhead=45769.3ms
+2026-12-15T05:07:02.591657Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=45769.34008990654ms landed=45769.34008990654ms playing=true was_playing=true audio_parked=false gen=279
+2026-12-15T05:07:02.683761Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=45769.34008990654ms landed=45769.34008990654ms playing=true was_playing=true audio_parked=false gen=280
+2026-12-15T05:07:02.933746Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=45808.15ms seq=366 gen=281 audio_parked=true
+2026-12-15T05:07:02.966697Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:07:03.578029Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=45808.15ms seq=367 gen=283 audio_active=true audio_playing=true audio_playhead=45808.1ms
+2026-12-15T05:07:03.578072Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1374)
+2026-12-15T05:07:15.179526Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51538.35131046499ms landed=51538.35131046499ms playing=true was_playing=true audio_parked=false gen=284
+2026-12-15T05:07:15.233517Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51538.35131046499ms landed=51538.35131046499ms playing=true was_playing=true audio_parked=false gen=285
+2026-12-15T05:07:15.248288Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=51553.02ms seq=373 gen=286 audio_parked=true
+2026-12-15T05:07:15.248961Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:07:16.960219Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=288
+2026-12-15T05:07:17.432479Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=376 gen=290 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:07:17.432799Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1546)
+2026-12-15T05:07:18.410909Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51538.35131046499ms landed=51538.35131046499ms playing=true was_playing=true audio_parked=false gen=291
+2026-12-15T05:07:18.451109Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51538.35131046499ms landed=51538.35131046499ms playing=true was_playing=true audio_parked=false gen=292
+2026-12-15T05:07:18.729556Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=51721.65ms seq=383 gen=293 audio_parked=true
+2026-12-15T05:07:18.738197Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:07:19.689211Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=295
+2026-12-15T05:07:19.860314Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51538.35131046499ms landed=51538.35131046499ms playing=false was_playing=false audio_parked=true gen=297
+2026-12-15T05:07:19.915469Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51538.35131046499ms landed=51538.35131046499ms playing=false was_playing=false audio_parked=true gen=298
+2026-12-15T05:07:20.111975Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=51538.35ms seq=389 gen=299 audio_active=true audio_playing=true audio_playhead=51538.4ms
+2026-12-15T05:07:20.112000Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1551)
+2026-12-15T05:07:21.719780Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51538.35131046499ms landed=51538.35131046499ms playing=true was_playing=true audio_parked=false gen=300
+2026-12-15T05:07:21.765824Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51538.35131046499ms landed=51538.35131046499ms playing=true was_playing=true audio_parked=false gen=301
+2026-12-15T05:07:22.021252Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=51667.24ms seq=396 gen=302 audio_parked=true
+2026-12-15T05:07:22.043920Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:07:22.605936Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=51667.24ms seq=397 gen=304 audio_active=true audio_playing=true audio_playhead=51667.2ms
+2026-12-15T05:07:22.606035Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1550)
+2026-12-15T05:07:33.874037Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=57205.927045085045ms landed=57205.927045085045ms playing=true was_playing=true audio_parked=false gen=305
+2026-12-15T05:07:33.882919Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=57205.927045085045ms landed=57205.927045085045ms playing=true was_playing=true audio_parked=false gen=306
+2026-12-15T05:07:34.314421Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=57639.53ms seq=403 gen=307 audio_parked=true
+2026-12-15T05:07:34.331192Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:07:36.605317Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=309
+2026-12-15T05:07:37.034706Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=57205.927045085045ms landed=57205.927045085045ms playing=false was_playing=false audio_parked=true gen=311
+2026-12-15T05:07:37.078980Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=57205.927045085045ms landed=57205.927045085045ms playing=false was_playing=false audio_parked=true gen=312
+2026-12-15T05:07:37.363188Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=57205.93ms seq=410 gen=314 audio_active=true audio_playing=true audio_playhead=57205.9ms
+2026-12-15T05:07:37.363217Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1729)
+2026-12-15T05:07:40.099166Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=57205.927045085045ms landed=57205.927045085045ms playing=true was_playing=true audio_parked=false gen=315
+2026-12-15T05:07:40.108280Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=57205.927045085045ms landed=57205.927045085045ms playing=true was_playing=true audio_parked=false gen=316
+2026-12-15T05:07:40.840305Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=57412.46ms seq=417 gen=317 audio_parked=true
+2026-12-15T05:07:40.859816Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:07:41.216011Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=57205.927045085045ms landed=57205.927045085045ms playing=false was_playing=false audio_parked=true gen=319
+2026-12-15T05:07:41.277235Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=57205.927045085045ms landed=57205.927045085045ms playing=false was_playing=false audio_parked=true gen=320
+2026-12-15T05:07:41.494305Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=57205.93ms seq=422 gen=322 audio_active=true audio_playing=true audio_playhead=57205.9ms
+2026-12-15T05:07:41.494617Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1722)
+2026-12-15T05:07:57.094508Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=62911.54253794505ms landed=62911.54253794505ms playing=true was_playing=true audio_parked=false gen=323
+2026-12-15T05:07:57.097686Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=62911.54253794505ms landed=62911.54253794505ms playing=true was_playing=true audio_parked=false gen=324
+2026-12-15T05:07:57.107180Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=62921.09ms seq=428 gen=325 audio_parked=true
+2026-12-15T05:07:57.129608Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:07:59.601421Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=327
+2026-12-15T05:08:00.013297Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=431 gen=329 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:08:00.013332Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1887)
+2026-12-15T05:08:13.281048Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=62911.54253794505ms landed=62911.54253794505ms playing=true was_playing=true audio_parked=false gen=330
+2026-12-15T05:08:13.285083Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=62911.54253794505ms landed=62911.54253794505ms playing=true was_playing=true audio_parked=false gen=331
+2026-12-15T05:08:13.294625Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=62921.10ms seq=437 gen=332 audio_parked=true
+2026-12-15T05:08:13.341637Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:08:15.934968Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=334
+2026-12-15T05:08:16.517014Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=440 gen=336 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:08:16.522026Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1887)
+2026-12-15T05:08:18.383936Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=62911.54253794505ms landed=62911.54253794505ms playing=true was_playing=true audio_parked=false gen=337
+2026-12-15T05:08:18.843304Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=62911.54253794505ms landed=62911.54253794505ms playing=true was_playing=true audio_parked=false gen=338
+2026-12-15T05:08:19.266022Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=63333.85ms seq=446 gen=339 audio_parked=true
+2026-12-15T05:08:19.275459Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:08:21.506705Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=342
+2026-12-15T05:08:21.882388Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=62911.54253794505ms landed=62911.54253794505ms playing=false was_playing=false audio_parked=true gen=343
+2026-12-15T05:08:22.053803Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=62911.54253794505ms landed=62911.54253794505ms playing=false was_playing=false audio_parked=true gen=344
+2026-12-15T05:08:22.540867Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=62911.54ms seq=453 gen=346 audio_active=true audio_playing=true audio_playhead=62911.5ms
+2026-12-15T05:08:22.540909Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1887)
+2026-12-15T05:08:27.640919Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=62911.54253794505ms landed=62911.54253794505ms playing=true was_playing=true audio_parked=false gen=347
+2026-12-15T05:08:28.562986Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=62911.54253794505ms landed=62911.54253794505ms playing=true was_playing=true audio_parked=false gen=348
+2026-12-15T05:08:28.660659Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=63009.27ms seq=459 gen=349 audio_parked=true
+2026-12-15T05:08:28.685536Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:02.509575Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=358
+2026-12-15T05:09:02.646368Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=360
+2026-12-15T05:09:02.682752Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=361
+2026-12-15T05:09:02.903037Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5741.28ms seq=466 gen=362 audio_active=true audio_playing=true audio_playhead=5741.3ms
+2026-12-15T05:09:02.903109Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1890)
+2026-12-15T05:09:03.292344Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=363
+2026-12-15T05:09:03.358374Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=364
+2026-12-15T05:09:03.564662Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5928.22ms seq=473 gen=365 audio_parked=true
+2026-12-15T05:09:03.588613Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:04.163271Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=367
+2026-12-15T05:09:04.473737Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=475 gen=369 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:09:04.473778Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(177)
+2026-12-15T05:09:07.515665Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=370
+2026-12-15T05:09:07.550608Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=371
+2026-12-15T05:09:07.732609Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5920.38ms seq=481 gen=372 audio_parked=true
+2026-12-15T05:09:07.740595Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:08.665497Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=375
+2026-12-15T05:09:08.686742Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=false was_playing=false audio_parked=true gen=376
+2026-12-15T05:09:08.866901Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5741.28ms seq=487 gen=380 audio_active=true audio_playing=true audio_playhead=5741.3ms
+2026-12-15T05:09:08.866976Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(177)
+2026-12-15T05:09:16.970359Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11446.89156622141ms landed=11446.89156622141ms playing=true was_playing=true audio_parked=false gen=381
+2026-12-15T05:09:16.976252Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11446.89156622141ms landed=11446.89156622141ms playing=true was_playing=true audio_parked=false gen=382
+2026-12-15T05:09:16.983241Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=11453.94ms seq=493 gen=383 audio_parked=true
+2026-12-15T05:09:17.006491Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:18.397952Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=385
+2026-12-15T05:09:18.858695Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(343)
+2026-12-15T05:09:18.858580Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=496 gen=387 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:09:20.582227Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11446.89156622141ms landed=11446.89156622141ms playing=true was_playing=true audio_parked=false gen=388
+2026-12-15T05:09:20.584228Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11446.89156622141ms landed=11446.89156622141ms playing=true was_playing=true audio_parked=false gen=389
+2026-12-15T05:09:20.904399Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=11450.47ms seq=503 gen=390 audio_parked=true
+2026-12-15T05:09:20.931383Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:21.554851Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=11446.89156622141ms landed=11446.89156622141ms playing=false was_playing=false audio_parked=true gen=392
+2026-12-15T05:09:21.582324Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=11446.89156622141ms landed=11446.89156622141ms playing=false was_playing=false audio_parked=true gen=393
+2026-12-15T05:09:21.775985Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=11446.89ms seq=508 gen=396 audio_active=true audio_playing=true audio_playhead=11446.9ms
+2026-12-15T05:09:21.776066Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(343)
+2026-12-15T05:09:29.462704Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17165.1860111527ms landed=17165.1860111527ms playing=true was_playing=true audio_parked=false gen=397
+2026-12-15T05:09:29.491541Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17165.1860111527ms landed=17165.1860111527ms playing=true was_playing=true audio_parked=false gen=398
+2026-12-15T05:09:29.494384Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=17168.04ms seq=514 gen=399 audio_parked=true
+2026-12-15T05:09:29.542206Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:31.010352Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=401
+2026-12-15T05:09:31.174649Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17165.1860111527ms landed=17165.1860111527ms playing=false was_playing=false audio_parked=true gen=403
+2026-12-15T05:09:31.205933Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17165.1860111527ms landed=17165.1860111527ms playing=false was_playing=false audio_parked=true gen=404
+2026-12-15T05:09:31.403606Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=17165.19ms seq=521 gen=405 audio_active=true audio_playing=true audio_playhead=17165.2ms
+2026-12-15T05:09:31.403664Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(515)
+2026-12-15T05:09:37.407018Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17165.1860111527ms landed=17165.1860111527ms playing=true was_playing=true audio_parked=false gen=406
+2026-12-15T05:09:37.415490Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17165.1860111527ms landed=17165.1860111527ms playing=true was_playing=true audio_parked=false gen=407
+2026-12-15T05:09:38.359787Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=18109.53ms seq=527 gen=408 audio_parked=true
+2026-12-15T05:09:38.365503Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:39.354187Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=410
+2026-12-15T05:09:39.613894Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17165.1860111527ms landed=17165.1860111527ms playing=false was_playing=false audio_parked=true gen=412
+2026-12-15T05:09:39.651200Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17165.1860111527ms landed=17165.1860111527ms playing=false was_playing=false audio_parked=true gen=413
+2026-12-15T05:09:39.852935Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=17165.19ms seq=534 gen=414 audio_active=true audio_playing=true audio_playhead=17165.2ms
+2026-12-15T05:09:39.853602Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(543)
+2026-12-15T05:09:40.883443Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=17165.1860111527ms landed=17165.1860111527ms playing=true was_playing=true audio_parked=false gen=415
+2026-12-15T05:09:41.021690Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=17165.1860111527ms landed=17165.1860111527ms playing=true was_playing=true audio_parked=false gen=416
+2026-12-15T05:09:41.223839Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=17349.76ms seq=541 gen=417 audio_parked=true
+2026-12-15T05:09:41.250216Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:41.918541Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=17349.76ms seq=542 gen=419 audio_active=true audio_playing=true audio_playhead=17355.2ms
+2026-12-15T05:09:41.918578Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(520)
+2026-12-15T05:09:50.654465Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22883.480456083988ms landed=22883.480456083988ms playing=true was_playing=true audio_parked=false gen=420
+2026-12-15T05:09:50.668918Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22883.480456083988ms landed=22883.480456083988ms playing=true was_playing=true audio_parked=false gen=421
+2026-12-15T05:09:50.675776Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=22890.32ms seq=548 gen=422 audio_parked=true
+2026-12-15T05:09:50.689703Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:51.504806Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=424
+2026-12-15T05:09:51.983596Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=551 gen=426 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:09:51.983639Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(686)
+2026-12-15T05:09:52.866049Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=22883.480456083988ms landed=22883.480456083988ms playing=true was_playing=true audio_parked=false gen=427
+2026-12-15T05:09:52.940173Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=22883.480456083988ms landed=22883.480456083988ms playing=true was_playing=true audio_parked=false gen=428
+2026-12-15T05:09:53.188216Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=23011.60ms seq=558 gen=429 audio_parked=true
+2026-12-15T05:09:53.223019Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:09:53.715588Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=23011.60ms seq=559 gen=431 audio_active=true audio_playing=true audio_playhead=23011.6ms
+2026-12-15T05:09:53.715648Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(690)
+2026-12-15T05:10:01.673745Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=432
+2026-12-15T05:10:01.686338Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=433
+2026-12-15T05:10:01.687957Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=28666.81ms seq=565 gen=434 audio_parked=true
+2026-12-15T05:10:01.700564Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:10:02.870308Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=436
+2026-12-15T05:10:03.308195Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=568 gen=438 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:10:03.315451Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(860)
+2026-12-15T05:10:07.053754Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=439
+2026-12-15T05:10:07.064161Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=440
+2026-12-15T05:10:07.166814Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=28767.93ms seq=574 gen=441 audio_parked=true
+2026-12-15T05:10:07.195869Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:10:09.702383Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=444
+2026-12-15T05:10:10.051789Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=577 gen=446 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:10:10.051831Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(863)
+2026-12-15T05:10:12.920853Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=447
+2026-12-15T05:10:12.933337Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=448
+2026-12-15T05:10:15.380250Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=29177.47ms seq=584 gen=449 audio_parked=true
+2026-12-15T05:10:15.401190Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:10:16.832623Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=451
+2026-12-15T05:10:17.077692Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=false was_playing=false audio_parked=true gen=453
+2026-12-15T05:10:17.121411Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=false was_playing=false audio_parked=true gen=454
+2026-12-15T05:10:17.360223Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=28665.17ms seq=590 gen=455 audio_active=true audio_playing=true audio_playhead=28665.2ms
+2026-12-15T05:10:17.360250Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(875)
+2026-12-15T05:10:19.669469Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=456
+2026-12-15T05:10:19.699335Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=true was_playing=true audio_parked=false gen=457
+2026-12-15T05:10:20.594653Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=28827.32ms seq=597 gen=458 audio_parked=true
+2026-12-15T05:10:20.620098Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:10:21.208963Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28665.17159605576ms landed=28665.17159605576ms playing=false was_playing=false audio_parked=true gen=460
+2026-12-15T05:10:21.266062Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28665.17159605576ms landed=28665.17159605576ms playing=false was_playing=false audio_parked=true gen=462
+2026-12-15T05:10:21.552579Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=28665.17ms seq=602 gen=464 audio_active=true audio_playing=true audio_playhead=28665.2ms
+2026-12-15T05:10:21.553201Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(864)
+2026-12-15T05:10:33.559127Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=465
+2026-12-15T05:10:33.567104Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=466
+2026-12-15T05:10:33.571921Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=34540.41ms seq=608 gen=467 audio_parked=true
+2026-12-15T05:10:33.577894Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:10:34.425766Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=469
+2026-12-15T05:10:34.865454Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=611 gen=471 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:10:34.872343Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1036)
+2026-12-15T05:10:35.448133Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=472
+2026-12-15T05:10:35.465654Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=473
+2026-12-15T05:10:35.709109Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=34669.85ms seq=618 gen=474 audio_parked=true
+2026-12-15T05:10:35.738589Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:10:36.360684Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=476
+2026-12-15T05:10:36.677619Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=620 gen=478 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:10:36.677724Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1040)
+2026-12-15T05:10:37.128181Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=479
+2026-12-15T05:10:37.155434Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=480
+2026-12-15T05:10:37.410369Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=34719.39ms seq=627 gen=481 audio_parked=true
+2026-12-15T05:10:37.449014Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:10:38.073510Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=483
+2026-12-15T05:10:38.407774Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=629 gen=485 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:10:38.407811Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1041)
+2026-12-15T05:10:39.054047Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=486
+2026-12-15T05:10:39.156648Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=487
+2026-12-15T05:10:39.658243Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=34979.89ms seq=636 gen=488 audio_parked=true
+2026-12-15T05:10:39.664604Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:10:40.227604Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34535.61636786854ms landed=34535.61636786854ms playing=false was_playing=false audio_parked=true gen=490
+2026-12-15T05:10:40.311120Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34535.61636786854ms landed=34535.61636786854ms playing=false was_playing=false audio_parked=true gen=491
+2026-12-15T05:10:40.557127Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=34535.62ms seq=641 gen=494 audio_active=true audio_playing=true audio_playhead=34535.6ms
+2026-12-15T05:10:40.557917Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1049)
+2026-12-15T05:10:47.169871Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=495
+2026-12-15T05:10:47.178447Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34535.61636786854ms landed=34535.61636786854ms playing=true was_playing=true audio_parked=false gen=496
+2026-12-15T05:10:47.193806Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=34538.51ms seq=647 gen=497 audio_parked=true
+2026-12-15T05:10:47.193806Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:10:47.732716Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=34535.61636786854ms landed=34535.61636786854ms playing=false was_playing=false audio_parked=true gen=499
+2026-12-15T05:10:47.764463Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=34535.61636786854ms landed=34535.61636786854ms playing=false was_playing=false audio_parked=true gen=500
+2026-12-15T05:10:47.953550Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=34535.62ms seq=653 gen=503 audio_active=true audio_playing=true audio_playhead=34535.6ms
+2026-12-15T05:10:47.953894Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1036)
+2026-12-15T05:11:00.329611Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=40317.307507840305ms landed=40317.307507840305ms playing=true was_playing=true audio_parked=false gen=504
+2026-12-15T05:11:00.332414Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=40317.307507840305ms landed=40317.307507840305ms playing=true was_playing=true audio_parked=false gen=505
+2026-12-15T05:11:01.053611Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=41038.54ms seq=659 gen=506 audio_parked=true
+2026-12-15T05:11:01.095965Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:11:02.041031Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=508
+2026-12-15T05:11:02.199315Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=40317.307507840305ms landed=40317.307507840305ms playing=false was_playing=false audio_parked=true gen=510
+2026-12-15T05:11:02.246892Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=40317.307507840305ms landed=40317.307507840305ms playing=false was_playing=false audio_parked=true gen=511
+2026-12-15T05:11:02.453162Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=40317.31ms seq=666 gen=512 audio_active=true audio_playing=true audio_playhead=40317.3ms
+2026-12-15T05:11:02.453210Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1231)
+2026-12-15T05:11:03.221321Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=40317.307507840305ms landed=40317.307507840305ms playing=true was_playing=true audio_parked=false gen=513
+2026-12-15T05:11:03.408205Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=40317.307507840305ms landed=40317.307507840305ms playing=true was_playing=true audio_parked=false gen=514
+2026-12-15T05:11:03.672292Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=40559.63ms seq=673 gen=515 audio_parked=true
+2026-12-15T05:11:03.678632Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:11:04.203935Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=40317.307507840305ms landed=40317.307507840305ms playing=false was_playing=false audio_parked=true gen=517
+2026-12-15T05:11:04.276648Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=40317.307507840305ms landed=40317.307507840305ms playing=false was_playing=false audio_parked=true gen=520
+2026-12-15T05:11:04.496218Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=40317.31ms seq=678 gen=522 audio_active=true audio_playing=true audio_playhead=40317.3ms
+2026-12-15T05:11:04.496281Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1216)
+2026-12-15T05:11:22.725043Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=58289.23ms seq=679 gen=523 audio_parked=true
+2026-12-15T05:11:22.784462Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:11:24.069160Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=525
+2026-12-15T05:11:24.384874Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=45997.56316187368ms landed=45997.56316187368ms playing=false was_playing=false audio_parked=true gen=527
+2026-12-15T05:11:24.422622Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=45997.56316187368ms landed=45997.56316187368ms playing=false was_playing=false audio_parked=true gen=528
+2026-12-15T05:11:24.794629Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=45997.56ms seq=685 gen=530 audio_active=true audio_playing=true audio_playhead=45997.6ms
+2026-12-15T05:11:24.794960Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1748)
+2026-12-15T05:11:27.247328Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=45997.56316187368ms landed=45997.56316187368ms playing=true was_playing=true audio_parked=false gen=531
+2026-12-15T05:11:27.271504Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=45997.56316187368ms landed=45997.56316187368ms playing=true was_playing=true audio_parked=false gen=532
+2026-12-15T05:11:29.455673Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=46036.48ms seq=692 gen=533 audio_parked=true
+2026-12-15T05:11:29.460088Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:11:31.351528Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=535
+2026-12-15T05:11:31.800980Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=694 gen=537 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:11:31.801037Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1381)
+2026-12-15T05:11:33.404024Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=45997.56316187368ms landed=45997.56316187368ms playing=true was_playing=true audio_parked=false gen=538
+2026-12-15T05:11:33.467652Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=45997.56316187368ms landed=45997.56316187368ms playing=true was_playing=true audio_parked=false gen=539
+2026-12-15T05:11:33.779167Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=46017.28ms seq=701 gen=540 audio_parked=true
+2026-12-15T05:11:33.811077Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:11:34.403157Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=46017.28ms seq=702 gen=542 audio_active=true audio_playing=true audio_playhead=46017.3ms
+2026-12-15T05:11:34.408008Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1380)
+2026-12-15T05:11:48.148560Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=543
+2026-12-15T05:11:48.163942Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=544
+2026-12-15T05:11:48.169725Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=51671.03ms seq=708 gen=545 audio_parked=true
+2026-12-15T05:11:48.177655Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:11:48.976662Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=548
+2026-12-15T05:11:49.480099Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=711 gen=550 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:11:49.480140Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1550)
+2026-12-15T05:12:01.413955Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=551
+2026-12-15T05:12:01.424160Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=552
+2026-12-15T05:12:01.436549Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=51677.58ms seq=717 gen=553 audio_parked=true
+2026-12-15T05:12:01.451099Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:12:02.347669Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=555
+2026-12-15T05:12:02.646359Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=557
+2026-12-15T05:12:02.675997Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=558
+2026-12-15T05:12:02.885271Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=51665.14ms seq=724 gen=560 audio_active=true audio_playing=true audio_playhead=51665.1ms
+2026-12-15T05:12:02.887504Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1550)
+2026-12-15T05:12:03.546369Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=52325.38ms seq=725 gen=561 audio_parked=true
+2026-12-15T05:12:03.554719Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:12:04.343724Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=563
+2026-12-15T05:12:06.207596Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=564
+2026-12-15T05:12:06.356100Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=565
+2026-12-15T05:12:06.886796Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=51665.14ms seq=731 gen=568 audio_active=true audio_playing=true audio_playhead=51665.1ms
+2026-12-15T05:12:06.886851Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1569)
+2026-12-15T05:12:09.799625Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=569
+2026-12-15T05:12:10.085224Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=570
+2026-12-15T05:12:10.424422Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=51971.47ms seq=738 gen=571 audio_parked=true
+2026-12-15T05:12:10.456688Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:12:10.803946Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=573
+2026-12-15T05:12:10.845922Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=574
+2026-12-15T05:12:11.079733Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=51665.14ms seq=743 gen=576 audio_active=true audio_playing=true audio_playhead=51665.1ms
+2026-12-15T05:12:11.079774Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1559)
+2026-12-15T05:12:24.178954Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=577
+2026-12-15T05:12:24.185671Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=578
+2026-12-15T05:12:24.194279Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=51673.77ms seq=749 gen=579 audio_parked=true
+2026-12-15T05:12:24.208813Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:12:25.003994Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=581
+2026-12-15T05:12:25.765901Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=752 gen=583 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:12:25.765901Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1550)
+2026-12-15T05:12:28.226050Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=584
+2026-12-15T05:12:28.596713Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=585
+2026-12-15T05:12:29.636039Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=52704.43ms seq=758 gen=586 audio_parked=true
+2026-12-15T05:12:29.657425Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:12:30.530726Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=588
+2026-12-15T05:12:30.784263Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=590
+2026-12-15T05:12:30.817730Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=591
+2026-12-15T05:12:31.030610Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=51665.14ms seq=765 gen=592 audio_active=true audio_playing=true audio_playhead=51665.1ms
+2026-12-15T05:12:31.031076Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1581)
+2026-12-15T05:12:36.885309Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=593
+2026-12-15T05:12:36.895631Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=594
+2026-12-15T05:12:38.386604Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=53155.76ms seq=771 gen=595 audio_parked=true
+2026-12-15T05:12:38.450749Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:12:39.862715Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=597
+2026-12-15T05:12:40.120474Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=599
+2026-12-15T05:12:40.151537Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=600
+2026-12-15T05:12:40.353957Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=51665.14ms seq=778 gen=601 audio_active=true audio_playing=true audio_playhead=51665.1ms
+2026-12-15T05:12:40.353980Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1594)
+2026-12-15T05:12:45.643816Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=602
+2026-12-15T05:12:47.932453Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=603
+2026-12-15T05:12:49.117328Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=52850.15ms seq=784 gen=604 audio_parked=true
+2026-12-15T05:12:49.132179Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:12:50.436762Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=606
+2026-12-15T05:12:50.681126Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=608
+2026-12-15T05:12:50.706970Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=609
+2026-12-15T05:12:50.902960Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=51665.14ms seq=791 gen=610 audio_active=true audio_playing=true audio_playhead=51665.1ms
+2026-12-15T05:12:50.902997Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1585)
+2026-12-15T05:12:52.201812Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=611
+2026-12-15T05:12:52.254577Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=true was_playing=true audio_parked=false gen=612
+2026-12-15T05:12:52.575059Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=51964.08ms seq=798 gen=613 audio_parked=true
+2026-12-15T05:12:52.577289Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:12:53.164291Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=615
+2026-12-15T05:12:53.220436Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=51665.14276586188ms landed=51665.14276586188ms playing=false was_playing=false audio_parked=true gen=616
+2026-12-15T05:12:53.436762Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=51665.14ms seq=803 gen=618 audio_active=true audio_playing=true audio_playhead=51665.1ms
+2026-12-15T05:12:53.437869Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1558)
+2026-12-15T05:13:12.946970Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=57396.11422818038ms landed=57396.11422818038ms playing=true was_playing=true audio_parked=false gen=619
+2026-12-15T05:13:12.954122Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=57396.11422818038ms landed=57396.11422818038ms playing=true was_playing=true audio_parked=false gen=620
+2026-12-15T05:13:13.789980Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=58231.56ms seq=809 gen=621 audio_parked=true
+2026-12-15T05:13:13.818332Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:13:15.606350Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=623
+2026-12-15T05:13:15.905287Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=57396.11422818038ms landed=57396.11422818038ms playing=false was_playing=false audio_parked=true gen=625
+2026-12-15T05:13:15.961470Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=57396.11422818038ms landed=57396.11422818038ms playing=false was_playing=false audio_parked=true gen=626
+2026-12-15T05:13:16.271327Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=57396.11ms seq=816 gen=628 audio_active=true audio_playing=true audio_playhead=57396.1ms
+2026-12-15T05:13:16.271806Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1746)
+2026-12-15T05:13:19.126412Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=57396.11422818038ms landed=57396.11422818038ms playing=true was_playing=true audio_parked=false gen=629
+2026-12-15T05:13:19.273367Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=57396.11422818038ms landed=57396.11422818038ms playing=true was_playing=true audio_parked=false gen=630
+2026-12-15T05:13:19.596336Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=57631.00ms seq=823 gen=631 audio_parked=true
+2026-12-15T05:13:19.615770Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:13:20.042682Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=57396.11422818038ms landed=57396.11422818038ms playing=false was_playing=false audio_parked=true gen=633
+2026-12-15T05:13:20.088031Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=57396.11422818038ms landed=57396.11422818038ms playing=false was_playing=false audio_parked=true gen=634
+2026-12-15T05:13:20.334915Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=57396.11ms seq=828 gen=636 audio_active=true audio_playing=true audio_playhead=57396.1ms
+2026-12-15T05:13:20.338072Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1728)
+2026-12-15T05:13:38.511747Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=63165.12544873883ms landed=63165.12544873883ms playing=true was_playing=true audio_parked=false gen=637
+2026-12-15T05:13:38.528421Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=63165.12544873883ms landed=63165.12544873883ms playing=true was_playing=true audio_parked=false gen=638
+2026-12-15T05:13:38.544800Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=63181.68ms seq=834 gen=639 audio_parked=true
+2026-12-15T05:13:38.580382Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:13:39.932344Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=641
+2026-12-15T05:13:40.488755Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=837 gen=643 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:13:40.489528Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1895)
+2026-12-15T05:13:44.360833Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=63165.12544873883ms landed=63165.12544873883ms playing=true was_playing=true audio_parked=false gen=644
+2026-12-15T05:13:44.367908Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=63165.12544873883ms landed=63165.12544873883ms playing=true was_playing=true audio_parked=false gen=645
+2026-12-15T05:13:44.410778Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=63208.25ms seq=843 gen=646 audio_parked=true
+2026-12-15T05:13:44.418248Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:13:47.657453Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=648
+2026-12-15T05:13:48.287303Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=846 gen=650 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:13:48.287329Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1896)
+2026-12-15T05:13:53.378751Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=63165.12544873883ms landed=63165.12544873883ms playing=true was_playing=true audio_parked=false gen=651
+2026-12-15T05:13:53.399276Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=63165.12544873883ms landed=63165.12544873883ms playing=true was_playing=true audio_parked=false gen=652
+2026-12-15T05:13:53.733151Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=63500.99ms seq=852 gen=653 audio_parked=true
+2026-12-15T05:13:53.774183Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:13:58.417806Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=655
+2026-12-15T05:13:58.941240Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=63165.12544873883ms landed=63165.12544873883ms playing=false was_playing=false audio_parked=true gen=657
+2026-12-15T05:13:59.003279Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=63165.12544873883ms landed=63165.12544873883ms playing=false was_playing=false audio_parked=true gen=658
+2026-12-15T05:13:59.356703Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=63165.13ms seq=859 gen=660 audio_active=true audio_playing=true audio_playhead=63165.1ms
+2026-12-15T05:13:59.356947Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(1905)
+2026-12-15T05:14:02.738556Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=68870.74094159884ms landed=68870.74094159884ms playing=true was_playing=true audio_parked=false gen=661
+2026-12-15T05:14:02.828391Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=68870.74094159884ms landed=68870.74094159884ms playing=true was_playing=true audio_parked=false gen=662
+2026-12-15T05:14:04.136340Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=70052.59ms seq=866 gen=663 audio_parked=true
+2026-12-15T05:14:04.137547Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:14:05.224407Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=665
+2026-12-15T05:14:05.463496Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=68870.74094159884ms landed=68870.74094159884ms playing=false was_playing=false audio_parked=true gen=667
+2026-12-15T05:14:05.488997Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=68870.74094159884ms landed=68870.74094159884ms playing=false was_playing=false audio_parked=true gen=668
+2026-12-15T05:14:05.684276Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=68870.74ms seq=872 gen=669 audio_active=true audio_playing=true audio_playhead=68870.8ms
+2026-12-15T05:14:05.684312Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(2101)
+2026-12-15T05:14:09.345394Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=68870.74094159884ms landed=68870.74094159884ms playing=true was_playing=true audio_parked=false gen=670
+2026-12-15T05:14:09.583465Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=68870.74094159884ms landed=68870.74094159884ms playing=true was_playing=true audio_parked=false gen=671
+2026-12-15T05:14:11.929769Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=70523.46ms seq=879 gen=672 audio_parked=true
+2026-12-15T05:14:11.960386Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:14:12.832886Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=674
+2026-12-15T05:14:13.084962Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=68870.74094159884ms landed=68870.74094159884ms playing=false was_playing=false audio_parked=true gen=675
+2026-12-15T05:14:13.160490Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=68870.74094159884ms landed=68870.74094159884ms playing=false was_playing=false audio_parked=true gen=676
+2026-12-15T05:14:13.494122Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(2115)
+2026-12-15T05:14:13.494548Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=68870.74ms seq=885 gen=677 audio_active=true audio_playing=true audio_playhead=68870.8ms
+2026-12-15T05:14:17.392092Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=74538.31667621889ms landed=74538.31667621889ms playing=true was_playing=true audio_parked=false gen=678
+2026-12-15T05:14:17.395480Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=74538.31667621889ms landed=74538.31667621889ms playing=true was_playing=true audio_parked=false gen=679
+2026-12-15T05:14:22.438713Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=78629.86ms seq=892 gen=680 audio_parked=true
+2026-12-15T05:14:22.440479Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:14:24.776961Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=682
+2026-12-15T05:14:24.935243Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=74538.31667621889ms landed=74538.31667621889ms playing=false was_playing=false audio_parked=true gen=684
+2026-12-15T05:14:24.966981Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=74538.31667621889ms landed=74538.31667621889ms playing=false was_playing=false audio_parked=true gen=685
+2026-12-15T05:14:25.160269Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=74538.32ms seq=898 gen=686 audio_active=true audio_playing=true audio_playhead=74538.3ms
+2026-12-15T05:14:25.160299Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(2358)
+2026-12-15T05:14:32.807829Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=80193.22023016193ms landed=80193.22023016193ms playing=true was_playing=true audio_parked=false gen=687
+2026-12-15T05:14:33.225944Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=80193.22023016193ms landed=80193.22023016193ms playing=true was_playing=true audio_parked=false gen=688
+2026-12-15T05:14:34.312488Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=81279.90ms seq=904 gen=689 audio_parked=true
+2026-12-15T05:14:34.322399Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:14:35.620368Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=691
+2026-12-15T05:14:35.851468Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=80193.22023016193ms landed=80193.22023016193ms playing=false was_playing=false audio_parked=true gen=693
+2026-12-15T05:14:35.885637Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=80193.22023016193ms landed=80193.22023016193ms playing=false was_playing=false audio_parked=true gen=694
+2026-12-15T05:14:36.078418Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=80193.22ms seq=911 gen=695 audio_active=true audio_playing=true audio_playhead=80193.2ms
+2026-12-15T05:14:36.078443Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(2438)
+2026-12-15T05:14:49.897213Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=85962.23145072037ms landed=85962.23145072037ms playing=true was_playing=true audio_parked=false gen=696
+2026-12-15T05:14:51.350643Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=85962.23145072037ms landed=85962.23145072037ms playing=true was_playing=true audio_parked=false gen=697
+2026-12-15T05:14:51.354404Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=85966.29ms seq=917 gen=698 audio_parked=true
+2026-12-15T05:14:51.369670Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:17:01.896522Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=700
+2026-12-15T05:17:01.903790Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=85962.23145072037ms landed=85962.23145072037ms playing=false was_playing=false audio_parked=true gen=701
+2026-12-15T05:17:01.930347Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=85962.23145072037ms landed=85962.23145072037ms playing=false was_playing=false audio_parked=true gen=702
+2026-12-15T05:17:02.128608Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=85962.23ms seq=924 gen=705 audio_active=true audio_playing=true audio_playhead=85962.2ms
+2026-12-15T05:17:02.128969Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(2578)
+2026-12-15T05:17:05.174420Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=85962.23145072037ms landed=85962.23145072037ms playing=true was_playing=true audio_parked=false gen=706
+2026-12-15T05:17:05.182272Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=85962.23145072037ms landed=85962.23145072037ms playing=true was_playing=true audio_parked=false gen=707
+2026-12-15T05:17:13.895612Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=94512.46ms seq=930 gen=708 audio_parked=true
+2026-12-15T05:17:13.923712Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:17:15.958569Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=710
+2026-12-15T05:17:15.967026Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=85962.23145072037ms landed=85962.23145072037ms playing=false was_playing=false audio_parked=true gen=711
+2026-12-15T05:17:15.989935Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=85962.23145072037ms landed=85962.23145072037ms playing=false was_playing=false audio_parked=true gen=712
+2026-12-15T05:17:16.190968Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=85962.23ms seq=937 gen=715 audio_active=true audio_playing=true audio_playhead=85962.2ms
+2026-12-15T05:17:16.191669Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(2835)
+2026-12-15T05:17:34.349125Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=91642.48710475375ms landed=91642.48710475375ms playing=true was_playing=true audio_parked=false gen=716
+2026-12-15T05:17:34.355012Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=91642.48710475375ms landed=91642.48710475375ms playing=true was_playing=true audio_parked=false gen=717
+2026-12-15T05:17:34.644490Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=91931.63ms seq=943 gen=718 audio_parked=true
+2026-12-15T05:17:34.650701Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:17:36.261618Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=720
+2026-12-15T05:17:36.291152Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=91642.48710475375ms landed=91642.48710475375ms playing=false was_playing=false audio_parked=true gen=721
+2026-12-15T05:17:36.349188Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=91642.48710475375ms landed=91642.48710475375ms playing=false was_playing=false audio_parked=true gen=722
+2026-12-15T05:17:36.569514Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=91642.49ms seq=950 gen=725 audio_active=true audio_playing=true audio_playhead=91642.5ms
+2026-12-15T05:17:36.569549Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(2757)
+2026-12-15T05:17:40.806669Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=91642.48710475375ms landed=91642.48710475375ms playing=true was_playing=true audio_parked=false gen=726
+2026-12-15T05:17:40.813493Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=91642.48710475375ms landed=91642.48710475375ms playing=true was_playing=true audio_parked=false gen=727
+2026-12-15T05:17:40.817435Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=91646.40ms seq=956 gen=728 audio_parked=true
+2026-12-15T05:17:40.836199Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:17:41.846282Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=91642.48710475375ms landed=91642.48710475375ms playing=false was_playing=false audio_parked=true gen=730
+2026-12-15T05:17:41.863258Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=91642.48710475375ms landed=91642.48710475375ms playing=false was_playing=false audio_parked=true gen=731
+2026-12-15T05:17:42.069504Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=91642.49ms seq=962 gen=734 audio_active=true audio_playing=true audio_playhead=91642.5ms
+2026-12-15T05:17:42.077588Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(2749)
+2026-12-15T05:17:48.052285Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=97411.49832531219ms landed=97411.49832531219ms playing=true was_playing=true audio_parked=false gen=735
+2026-12-15T05:17:48.059192Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=97411.49832531219ms landed=97411.49832531219ms playing=true was_playing=true audio_parked=false gen=736
+2026-12-15T05:17:48.359297Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=97711.45ms seq=968 gen=737 audio_parked=true
+2026-12-15T05:17:48.369148Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:17:49.218086Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=739
+2026-12-15T05:17:49.227961Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=97411.49832531219ms landed=97411.49832531219ms playing=false was_playing=false audio_parked=true gen=740
+2026-12-15T05:17:49.266937Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=97411.49832531219ms landed=97411.49832531219ms playing=false was_playing=false audio_parked=true gen=741
+2026-12-15T05:17:49.537194Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=97411.50ms seq=975 gen=744 audio_active=true audio_playing=true audio_playhead=97411.5ms
+2026-12-15T05:17:49.537220Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(2931)
+2026-12-15T05:18:11.969079Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=105931.8856757304ms landed=105931.8856757304ms playing=true was_playing=true audio_parked=false gen=745
+2026-12-15T05:18:12.017053Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=105931.8856757304ms landed=105931.8856757304ms playing=true was_playing=true audio_parked=false gen=746
+2026-12-15T05:18:13.028501Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=106950.36ms seq=981 gen=747 audio_parked=true
+2026-12-15T05:18:13.071966Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:18:14.372993Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=750
+2026-12-15T05:18:14.392059Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=105931.8856757304ms landed=105931.8856757304ms playing=false was_playing=false audio_parked=true gen=751
+2026-12-15T05:18:14.447101Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=105931.8856757304ms landed=105931.8856757304ms playing=false was_playing=false audio_parked=true gen=752
+2026-12-15T05:18:14.665220Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=105931.89ms seq=988 gen=755 audio_active=true audio_playing=true audio_playhead=105931.9ms
+2026-12-15T05:18:14.666906Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3208)
+2026-12-15T05:18:37.627558Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=111700.89689628885ms landed=111700.89689628885ms playing=true was_playing=true audio_parked=false gen=756
+2026-12-15T05:18:37.637507Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=111700.89689628885ms landed=111700.89689628885ms playing=true was_playing=true audio_parked=false gen=757
+2026-12-15T05:18:37.648567Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=111711.42ms seq=994 gen=758 audio_parked=true
+2026-12-15T05:18:37.653696Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:18:38.648796Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=760
+2026-12-15T05:18:38.833603Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=997 gen=761 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:18:38.833685Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3351)
+2026-12-15T05:19:00.841000Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=111700.89689628885ms landed=111700.89689628885ms playing=true was_playing=true audio_parked=false gen=762
+2026-12-15T05:19:00.843794Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=111700.89689628885ms landed=111700.89689628885ms playing=true was_playing=true audio_parked=false gen=763
+2026-12-15T05:19:02.764665Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=113609.25ms seq=1003 gen=764 audio_parked=true
+2026-12-15T05:19:02.768553Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:19:04.072116Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=766
+2026-12-15T05:19:04.087062Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=111700.89689628885ms landed=111700.89689628885ms playing=false was_playing=false audio_parked=true gen=767
+2026-12-15T05:19:04.138704Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=111700.89689628885ms landed=111700.89689628885ms playing=false was_playing=false audio_parked=true gen=768
+2026-12-15T05:19:04.362214Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=111700.90ms seq=1010 gen=771 audio_active=true audio_playing=true audio_playhead=111700.9ms
+2026-12-15T05:19:04.363390Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3408)
+2026-12-15T05:19:19.543383Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=111700.89689628885ms landed=111700.89689628885ms playing=true was_playing=true audio_parked=false gen=772
+2026-12-15T05:19:19.547828Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=111700.89689628885ms landed=111700.89689628885ms playing=true was_playing=true audio_parked=false gen=773
+2026-12-15T05:19:19.632657Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=111785.71ms seq=1016 gen=774 audio_parked=true
+2026-12-15T05:19:19.638485Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:19:21.157964Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=776
+2026-12-15T05:19:21.329168Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=1019 gen=777 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:19:21.329234Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3353)
+2026-12-15T05:19:36.872023Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=111700.89689628885ms landed=111700.89689628885ms playing=true was_playing=true audio_parked=false gen=778
+2026-12-15T05:19:37.118031Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=111700.89689628885ms landed=111700.89689628885ms playing=true was_playing=true audio_parked=false gen=779
+2026-12-15T05:19:37.123170Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=111706.02ms seq=1025 gen=780 audio_parked=true
+2026-12-15T05:19:37.133528Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:19:38.471095Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=782
+2026-12-15T05:19:38.478832Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=111700.89689628885ms landed=111700.89689628885ms playing=false was_playing=false audio_parked=true gen=783
+2026-12-15T05:19:38.504914Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=111700.89689628885ms landed=111700.89689628885ms playing=false was_playing=false audio_parked=true gen=784
+2026-12-15T05:19:38.723228Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=111700.90ms seq=1032 gen=787 audio_active=true audio_playing=true audio_playhead=111700.9ms
+2026-12-15T05:19:38.723464Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3351)
+2026-12-15T05:19:55.293272Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=117393.8286003674ms landed=117393.8286003674ms playing=true was_playing=true audio_parked=false gen=788
+2026-12-15T05:19:55.323831Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=117393.8286003674ms landed=117393.8286003674ms playing=true was_playing=true audio_parked=false gen=789
+2026-12-15T05:19:55.347460Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=117396.88ms seq=1038 gen=790 audio_parked=true
+2026-12-15T05:19:55.361726Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:19:56.134056Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=792
+2026-12-15T05:19:56.306332Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=1041 gen=793 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:19:56.306369Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3521)
+2026-12-15T05:20:07.212221Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=117393.8286003674ms landed=117393.8286003674ms playing=true was_playing=true audio_parked=false gen=794
+2026-12-15T05:20:07.217469Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=117393.8286003674ms landed=117393.8286003674ms playing=true was_playing=true audio_parked=false gen=795
+2026-12-15T05:20:07.224919Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=117401.30ms seq=1047 gen=796 audio_parked=true
+2026-12-15T05:20:07.248520Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:20:08.095338Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=799
+2026-12-15T05:20:08.103842Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=117393.8286003674ms landed=117393.8286003674ms playing=false was_playing=false audio_parked=true gen=800
+2026-12-15T05:20:08.128819Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=117393.8286003674ms landed=117393.8286003674ms playing=false was_playing=false audio_parked=true gen=801
+2026-12-15T05:20:08.319204Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=117393.83ms seq=1054 gen=805 audio_active=true audio_playing=true audio_playhead=117393.8ms
+2026-12-15T05:20:08.319389Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3522)
+2026-12-15T05:20:18.990990Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=117393.8286003674ms landed=117393.8286003674ms playing=true was_playing=true audio_parked=false gen=806
+2026-12-15T05:20:18.998772Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=117393.8286003674ms landed=117393.8286003674ms playing=true was_playing=true audio_parked=false gen=807
+2026-12-15T05:20:19.075455Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=117470.51ms seq=1060 gen=808 audio_parked=true
+2026-12-15T05:20:19.106835Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:20:20.931141Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=810
+2026-12-15T05:20:21.104764Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=1063 gen=811 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:20:21.104882Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3524)
+2026-12-15T05:20:27.721503Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=117393.8286003674ms landed=117393.8286003674ms playing=true was_playing=true audio_parked=false gen=812
+2026-12-15T05:20:27.758581Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=117393.8286003674ms landed=117393.8286003674ms playing=true was_playing=true audio_parked=false gen=813
+2026-12-15T05:20:28.054919Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=117690.16ms seq=1069 gen=814 audio_parked=true
+2026-12-15T05:20:28.089189Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:20:28.614367Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=117393.8286003674ms landed=117393.8286003674ms playing=false was_playing=false audio_parked=true gen=816
+2026-12-15T05:20:28.640642Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=117393.8286003674ms landed=117393.8286003674ms playing=false was_playing=false audio_parked=true gen=817
+2026-12-15T05:20:28.819708Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=117393.83ms seq=1075 gen=820 audio_active=true audio_playing=true audio_playhead=117393.8ms
+2026-12-15T05:20:28.819755Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3530)
+2026-12-15T05:20:34.440335Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=123061.4082043556ms landed=123061.4082043556ms playing=true was_playing=true audio_parked=false gen=821
+2026-12-15T05:20:34.442318Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=123061.4082043556ms landed=123061.4082043556ms playing=true was_playing=true audio_parked=false gen=822
+2026-12-15T05:20:34.504327Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=123123.35ms seq=1081 gen=823 audio_parked=true
+2026-12-15T05:20:34.507676Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:20:35.096881Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=825
+2026-12-15T05:20:35.269410Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=1084 gen=826 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:20:35.269454Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3693)
+2026-12-15T05:20:38.468597Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=123061.4082043556ms landed=123061.4082043556ms playing=true was_playing=true audio_parked=false gen=827
+2026-12-15T05:20:38.472381Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=123061.4082043556ms landed=123061.4082043556ms playing=true was_playing=true audio_parked=false gen=828
+2026-12-15T05:20:39.583596Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=123068.18ms seq=1091 gen=829 audio_parked=true
+2026-12-15T05:20:39.648269Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:20:42.611074Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=831
+2026-12-15T05:20:42.789348Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=1093 gen=832 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:20:42.789410Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3692)
+2026-12-15T05:20:57.885470Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=123061.4082043556ms landed=123061.4082043556ms playing=true was_playing=true audio_parked=false gen=833
+2026-12-15T05:21:02.151700Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=123061.4082043556ms landed=123061.4082043556ms playing=true was_playing=true audio_parked=false gen=834
+2026-12-15T05:21:02.179583Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=123089.40ms seq=1099 gen=835 audio_parked=true
+2026-12-15T05:21:02.203425Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T05:21:03.769277Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1e-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=837
+2026-12-15T05:21:03.997917Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=1102 gen=838 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T05:21:03.997957Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(3692)
+2026-12-15T05:21:15.603958Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=123061.4082043556ms landed=123061.4082043556ms playing=true was_playing=true audio_parked=false gen=839
+2026-12-15T05:21:15.788723Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=123061.4082043556ms landed=123061.4082043556ms playing=true was_playing=true audio_parked=false gen=840
+2026-12-15T05:21:17.805061Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=125165.15ms seq=1108 gen=841 audio_parked=true
+2026-12-15T05:21:17.833082Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false

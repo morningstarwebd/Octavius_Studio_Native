@@ -68,7 +68,7 @@ fn lock_media_slot(
 /// Item 2: this is a separate mutex from [`lock_media_slot`], so an audio
 /// extraction no longer blocks an import (and vice versa). It is still a
 /// mutex, so concurrent extractions remain bounded to one at a time.
-fn lock_audio_lane(
+pub(crate) fn lock_audio_lane(
     state: &AppState,
     budget: Duration,
 ) -> Result<parking_lot::MutexGuard<'_, ()>, String> {

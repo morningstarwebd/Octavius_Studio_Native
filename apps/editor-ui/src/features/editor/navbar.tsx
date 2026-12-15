@@ -10,10 +10,6 @@ import {
 import {
   ChevronDown,
   Download,
-  Pencil,
-  Palette,
-  AudioWaveform,
-  Sparkles,
   ProportionsIcon,
   ShareIcon
 } from "@/components/shared/premium-lucide";
@@ -22,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { useDownloadState } from "./store/use-download-state";
 import { setExportRunner } from "@/features/editor/ai/export-bridge";
 import { useNativeRuntime } from "./hooks/use-native-runtime";
+import { isNativeShell } from "./bridge/native-event-bridge";
 import { nativeExportConfig } from "./native-export/config";
 import { NativeExportSetupModal } from "./native-export-setup-modal";
 import DownloadProgressModal from "./download-progress-modal";
@@ -40,8 +37,7 @@ import { ProjectNameLabel } from "./project-name-label";
 import { usePanelVisibility } from "./panel-visibility-context";
 import { handleFileUpload } from "@/store/upload-store";
 import { dispatchEditorCommand } from "./bridge/dispatch-facade";
-import { setCanvas, setRotoscopePanelOpen, setShowVideoScopes, setWorkspace } from "./engine/commands";
-import { useEngineSelector } from "./engine/engine-provider";
+import { setCanvas, setRotoscopePanelOpen, setShowVideoScopes } from "./engine/commands";
 import { useCanUndo, useCanRedo } from "./engine/engine-hooks";
 import { showEditorNotice } from "./editor-notice";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
@@ -175,7 +171,10 @@ export default function Navbar({
   const handleSaveAs = useCallback(async () => {
     try {
       const begun = await nativePersistenceClient.beginProjectIo("save");
-      if (!begun) return; // cancelled (or off-shell: null)
+      if (!begun) {
+        if (!isNativeShell()) showEditorNotice("Save As is unavailable outside the desktop app.");
+        return;
+      }
       const saved = await nativePersistenceClient.saveProject(begun.token);
       if (!saved) {
         showEditorNotice("Save is unavailable outside the desktop app.");
@@ -200,7 +199,10 @@ export default function Navbar({
         return;
       }
       const begun = await nativePersistenceClient.beginProjectIo("save");
-      if (!begun) return;
+      if (!begun) {
+        if (!isNativeShell()) showEditorNotice("Save is unavailable outside the desktop app.");
+        return;
+      }
       const saved = await nativePersistenceClient.saveProject(begun.token);
       if (!saved) {
         showEditorNotice("Save is unavailable outside the desktop app.");
@@ -217,7 +219,10 @@ export default function Navbar({
   const handleOpen = useCallback(async () => {
     try {
       const begun = await nativePersistenceClient.beginProjectIo("open");
-      if (!begun) return;
+      if (!begun) {
+        if (!isNativeShell()) showEditorNotice("Open is unavailable outside the desktop app.");
+        return;
+      }
       // One switch transition: the load IPC is mailbox-ordered behind pending
       // commands, and editor dispatches are refused until the TS store has
       // adopted the loaded project (see bridge/project-switch.ts).
@@ -253,27 +258,10 @@ export default function Navbar({
   const canUndo = useCanUndo();
   const canRedo = useCanRedo();
 
-  const workspace = useEngineSelector((s) => s.ui?.workspace ?? "edit");
   const { panelVisibility, togglePanel, togglePanelAnimated, setPanelVisible } = usePanelVisibility();
 
   const handleShowScopes = () => {
     setPanelVisible("videoScopes", true);
-  };
-
-  const handleShowColor = () => {
-    void dispatchEditorCommand(setWorkspace("color"));
-  };
-
-  const handleShowEdit = () => {
-    void dispatchEditorCommand(setWorkspace("edit"));
-  };
-
-  const handleShowAudio = () => {
-    void dispatchEditorCommand(setWorkspace("audio"));
-  };
-
-  const handleShowAgenting = () => {
-    void dispatchEditorCommand(setWorkspace("agenting"));
   };
 
   const handleImport = useCallback(() => {
@@ -361,7 +349,7 @@ export default function Navbar({
           <ProjectNameLabel name={projectName} />
         </div>
 
-        <div className=" pointer-events-auto hidden h-10 items-center px-1.5 opacity-70 2xl:flex">
+        <div className=" pointer-events-auto flex h-10 items-center px-1.5 opacity-70">
           <Button
             onClick={handleUndo}
             disabled={!canUndo}
@@ -394,15 +382,10 @@ export default function Navbar({
           projectName={projectName}
           onProjectNameChange={setProjectName}
           onShowScopes={handleShowScopes}
-          onShowColor={handleShowColor}
-          onShowEdit={handleShowEdit}
-          onShowAudio={handleShowAudio}
-          onShowAgenting={handleShowAgenting}
           fileInputRef={importFileRef}
           panelVisibility={panelVisibility}
           togglePanel={togglePanelAnimated}
           setPanelVisible={(panel, visible) => setPanelVisible(panel as any, visible)}
-          activeWorkspace={workspace}
           onCreateTrack={() => {
             window.dispatchEvent(new CustomEvent("opentrackmodal"));
           }}
@@ -411,69 +394,16 @@ export default function Navbar({
           }}
           onExport={handleExport}
           onConnectorExport={handleConnectorExport}
+          canUndo={canUndo}
+          canRedo={canRedo}
         />
-        <div className="mx-2 h-5 w-px bg-border/60" />
-        <div className="flex items-center rounded-md bg-card border border-border/60 p-0.5 gap-0.5">
-          <button
-            aria-label="Edit workspace"
-            onClick={handleShowEdit}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors",
-              workspace === "edit"
-                ? "bg-primary/15 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Pencil className="w-3.5 h-3.5" />
-            Edit
-          </button>
-          <button
-            aria-label="Agenting workspace"
-            onClick={handleShowAgenting}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors",
-              workspace === "agenting"
-                ? "bg-primary/15 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Agenting
-          </button>
-          <button
-            aria-label="Color workspace"
-            onClick={handleShowColor}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors",
-              workspace === "color"
-                ? "bg-primary/15 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Palette className="w-3.5 h-3.5" />
-            Color
-          </button>
-          <button
-            aria-label="Audio workspace"
-            onClick={handleShowAudio}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors",
-              workspace === "audio"
-                ? "bg-primary/15 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <AudioWaveform className="w-3.5 h-3.5" />
-            Audio
-          </button>
-        </div>
       </div>
 
       <style>{`.agentx-btn{transition: background-color 150ms ease, color 150ms ease}`}</style>
       <div className="flex h-12 items-center justify-end gap-2">
         {/* VCS Status & Toolbar Controls */}
         {vcsState && (
-          <div className="pointer-events-auto flex items-center gap-1.5 bg-[#17171C] border border-[#34343E] rounded-md px-2 py-1 text-xs">
+          <div className="pointer-events-auto flex items-center gap-1.5 bg-[#17191E] border border-[#30343B] rounded-md px-2 py-1 text-xs">
             {/* Version Line Badge */}
             <div
               className="flex items-center gap-1 font-medium px-1.5 py-0.5 rounded text-[11px]"
@@ -503,7 +433,7 @@ export default function Navbar({
                   vcsState.is_dirty ? "bg-amber-400 animate-pulse" : "bg-emerald-400"
                 }`}
               />
-              <span className={vcsState.is_dirty ? "text-amber-400" : "text-[#757582]"}>
+              <span className={vcsState.is_dirty ? "text-amber-400" : "text-[#777E89]"}>
                 {vcsState.is_dirty ? "Unsaved" : "Saved"}
               </span>
             </div>
@@ -515,7 +445,7 @@ export default function Navbar({
               size="sm"
               variant="ghost"
               onClick={() => setSaveVersionDialogOpen(true)}
-              className="h-6 px-2 text-[11px] text-[#C4B5FD] hover:bg-[#A78BFA]/15 hover:text-white"
+              className="h-6 px-2 text-[11px] text-[#B7A9E8] hover:bg-[#8B78D6]/15 hover:text-white"
             >
               <PlusIcon className="h-3 w-3 mr-1" />
               Save Version
@@ -572,9 +502,8 @@ export default function Navbar({
 
 const DownloadPopover = () => {
   const isMediumScreen = useIsMediumScreen();
-  const { actions, exportType, exporting } = useDownloadState();
+  const { actions, exporting } = useDownloadState();
   const { state: runtimeState, check: checkRuntime } = useNativeRuntime();
-  const [isExportTypeOpen, setIsExportTypeOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const [showSetupModal, setShowSetupModal] = useState(false);
   const exportLockRef = useRef(false);
@@ -613,7 +542,7 @@ const DownloadPopover = () => {
         <PopoverTrigger asChild>
           <Button
             disabled={exporting}
-            className="flex h-8 gap-1.5 rounded-md border border-[rgba(27,20,48,0.4)] bg-[#A78BFA] px-4 font-semibold text-[#1B1430] hover:bg-[#B4A0FB] transition-[background-color] duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex h-8 gap-1.5 rounded-md border border-[rgba(23,19,33,0.4)] bg-[#8B78D6] px-4 font-semibold text-[#171321] hover:bg-[#9B89E5] transition-[background-color] duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
             size={isMediumScreen ? "sm" : "default"}
           >
             <span className="hidden md:block text-[13px] tracking-wide">Export</span>
@@ -625,34 +554,10 @@ const DownloadPopover = () => {
         >
           <Label>Export settings</Label>
 
-          <Popover open={isExportTypeOpen} onOpenChange={setIsExportTypeOpen}>
-            <PopoverTrigger asChild>
-              <Button className="w-full justify-between" variant="outline">
-                <div>{exportType.toUpperCase()}</div>
-                <ChevronDown width={16} />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="bg-background z-[251] w-[--radix-popover-trigger-width] px-2 py-2">
-              <div
-                className="flex h-7 items-center rounded-sm px-3 text-sm hover:cursor-pointer hover:bg-zinc-800"
-                onClick={() => {
-                  actions.setExportType("mp4");
-                  setIsExportTypeOpen(false);
-                }}
-              >
-                MP4
-              </div>
-              <div
-                className="flex h-7 items-center rounded-sm px-3 text-sm hover:cursor-pointer hover:bg-zinc-800"
-                onClick={() => {
-                  actions.setExportType("json");
-                  setIsExportTypeOpen(false);
-                }}
-              >
-                JSON
-              </div>
-            </PopoverContent>
-          </Popover>
+          <div className="text-xs text-muted-foreground">
+            MP4 via the native renderer. More formats and presets in
+            File &gt; Export &gt; Export Workspace…
+          </div>
 
           <div>
             <Button onClick={handleExport} disabled={exporting} className="w-full">

@@ -1,0 +1,301 @@
+{
+  "started": "2026-12-15T20:48:44.443Z",
+  "navigateIssued": false,
+  "consoleErrors": [
+    {
+      "type": "warning",
+      "args": "[VideoDebug] ✅ Debug logging ACTIVE — filter console by [VideoDebug]",
+      "at": "2026-12-15T20:48:44.495Z"
+    },
+    {
+      "type": "warning",
+      "args": "[VideoDebug] Frame skip detection: gap >33ms = skip, >50ms = large skip",
+      "at": "2026-12-15T20:48:44.496Z"
+    },
+    {
+      "type": "warning",
+      "args": "[a94b5710] 0.036s session-start {\"level\":\"BASIC\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\"}",
+      "at": "2026-12-15T20:48:44.496Z"
+    },
+    {
+      "type": "warning",
+      "args": "\n=== DIAGNOSTIC INSTRUMENTATION ACTIVE ===\nSession: a94b5710 | Level: BASIC\n\nTo capture a Chrome Performance profile:\n  1. Open DevTools → Performance tab\n  2. Check 'Screenshots' and 'Memory'\n  3. Click Record\n  4. Reproduce the issue (play until preview degrades)\n  5. Stop recording → Save .cpuprofile\n\nCompare Profile A (no render, baseline) vs Profile B (after render, failure)\nFocus on: Self ti",
+      "at": "2026-12-15T20:48:44.497Z"
+    },
+    {
+      "type": "error",
+      "args": "[native-revision-mirror] history refresh failed Error: Native command \"octavius_undo_redo_state\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:49:05.454Z"
+    },
+    {
+      "type": "error",
+      "args": "[dispatch-facade] native dispatch failed Error: Native command \"octavius_dispatch\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:49:05.575Z"
+    },
+    {
+      "type": "error",
+      "args": "[editor] native asset storage init failed Error: Native command \"octavius_assets_init\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:49:05.579Z"
+    },
+    {
+      "type": "error",
+      "args": "[native-reconcile] declined-command reconcile failed Error: Native command \"octavius_get_project\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:50:05.582Z"
+    },
+    {
+      "type": "error",
+      "args": "[editor] media reconciliation failed Error: Native command \"octavius_assets_init\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:50:05.612Z"
+    },
+    {
+      "type": "warning",
+      "args": "[PV] req=1 reason=revision FAILED age=60002ms Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:50:05.854Z"
+    },
+    {
+      "type": "error",
+      "args": "[octavius] native preview scrub failed; the monitor keeps its last frame Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:50:05.855Z"
+    },
+    {
+      "type": "error",
+      "args": "[dispatch-facade] native dispatch failed Error: Native command \"octavius_dispatch\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:50:47.675Z"
+    },
+    {
+      "type": "warning",
+      "args": "[PV] req=2 reason=revision FAILED age=60001ms Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:51:06.107Z"
+    },
+    {
+      "type": "error",
+      "args": "[octavius] native preview scrub failed; the monitor keeps its last frame Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:51:06.107Z"
+    },
+    {
+      "type": "error",
+      "args": "[native-reconcile] declined-command reconcile failed Error: Native command \"octavius_get_project\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:51:47.678Z"
+    },
+    {
+      "type": "warning",
+      "args": "[PV] req=3 reason=revision FAILED age=60002ms Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:52:06.360Z"
+    },
+    {
+      "type": "error",
+      "args": "[octavius] native preview scrub failed; the monitor keeps its last frame Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:52:06.361Z"
+    },
+    {
+      "type": "warning",
+      "args": "[PV] req=4 reason=revision FAILED age=60001ms Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:53:06.612Z"
+    },
+    {
+      "type": "error",
+      "args": "[octavius] native preview scrub failed; the monitor keeps its last frame Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:53:06.613Z"
+    },
+    {
+      "type": "warning",
+      "args": "[PV] req=5 reason=revision FAILED age=60002ms Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:54:06.866Z"
+    },
+    {
+      "type": "error",
+      "args": "[octavius] native preview scrub failed; the monitor keeps its last frame Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:54:06.867Z"
+    },
+    {
+      "type": "warning",
+      "args": "[PV] req=6 reason=revision FAILED age=60002ms Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:55:07.119Z"
+    },
+    {
+      "type": "error",
+      "args": "[octavius] native preview scrub failed; the monitor keeps its last frame Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:55:07.120Z"
+    },
+    {
+      "type": "warning",
+      "args": "[PV] req=7 reason=revision FAILED age=60001ms Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:56:07.372Z"
+    },
+    {
+      "type": "error",
+      "args": "[octavius] native preview scrub failed; the monitor keeps its last frame Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:56:07.373Z"
+    },
+    {
+      "type": "warning",
+      "args": "[PV] req=8 reason=revision FAILED age=60003ms Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:57:07.626Z"
+    },
+    {
+      "type": "error",
+      "args": "[octavius] native preview scrub failed; the monitor keeps its last frame Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:57:07.628Z"
+    },
+    {
+      "type": "error",
+      "args": "[history] native undo failed Error: Native command \"octavius_undo\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:57:17.668Z"
+    },
+    {
+      "type": "warning",
+      "args": "[PV] req=9 reason=revision FAILED age=60001ms Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:58:07.879Z"
+    },
+    {
+      "type": "error",
+      "args": "[octavius] native preview scrub failed; the monitor keeps its last frame Error: Native command \"octavius_render_frame\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:58:07.880Z"
+    },
+    {
+      "type": "error",
+      "args": "[history] native redo failed Error: Native command \"octavius_redo\" timed out after 60000ms (the shell may have reloaded mid-call).\n    at http://localhost:3000/_next/static/chunks/04xgix54pd5x5.js:1:413",
+      "at": "2026-12-15T20:58:18.682Z"
+    }
+  ],
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T20:48:46.008Z",
+      "state": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "project": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "transport": null
+    },
+    {
+      "label": "post-razor-click-0",
+      "at": "2026-12-15T20:49:51.891Z",
+      "state": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "project": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "transport": null
+    },
+    {
+      "label": "post-razor-click-1",
+      "at": "2026-12-15T20:50:53.125Z",
+      "state": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "project": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "transport": null
+    },
+    {
+      "label": "post-razor-click-2",
+      "at": "2026-12-15T20:51:54.366Z",
+      "state": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "project": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "transport": null
+    },
+    {
+      "label": "post-razor-click-3",
+      "at": "2026-12-15T20:52:55.598Z",
+      "state": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "project": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "transport": null
+    },
+    {
+      "label": "pre-keyC",
+      "at": "2026-12-15T20:54:16.335Z",
+      "state": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "project": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "transport": null
+    },
+    {
+      "label": "post-keyC",
+      "at": "2026-12-15T20:55:17.645Z",
+      "state": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "project": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "transport": null
+    },
+    {
+      "label": "after-undo",
+      "at": "2026-12-15T20:56:18.654Z",
+      "state": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "project": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "transport": null
+    },
+    {
+      "label": "after-redo",
+      "at": "2026-12-15T20:57:19.661Z",
+      "state": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "project": {
+        "error": "Error: CDP timeout: Runtime.evaluate"
+      },
+      "transport": null
+    }
+  ],
+  "razorItem": {
+    "x": 382,
+    "y": 489,
+    "w": 294,
+    "h": 55
+  },
+  "toolState": {
+    "bodyTool": "razor",
+    "hasFocus": true,
+    "visibility": "visible"
+  },
+  "clipCRect": {
+    "x": 1213,
+    "y": 688,
+    "w": 563,
+    "h": 35
+  },
+  "cutPoint": {
+    "x": 1401,
+    "y": 706
+  },
+  "elementAtCut": [
+    "SPAN:min-w-0 flex-1 truncate text-left",
+    "BUTTON:flex h-7 min-w-0 flex-1 items-center gap",
+    "DIV:flex h-7 w-full items-center",
+    "DIV:border-b border-white/[0.04]",
+    "DIV:flex-1 overflow-y-auto overflow-x-hidden"
+  ],
+  "hoverProbe": [
+    {
+      "tag": "BUTTON",
+      "cls": "inline-flex items-center justify-center gap-2 whitespace-now",
+      "x": 1361,
+      "y": 8,
+      "w": 76,
+      "h": 32
+    }
+  ],
+  "doneAt": "2026-12-15T20:58:19.691Z"
+}

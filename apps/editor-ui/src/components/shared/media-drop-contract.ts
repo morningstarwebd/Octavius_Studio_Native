@@ -28,6 +28,8 @@ export interface MediaDragPayload {
   width?: unknown;
   height?: unknown;
   fps?: unknown;
+  /** Source Monitor stream selection (Phase 3): "video" | "audio" restricts placement to that stream. */
+  streamKind?: unknown;
 }
 
 interface MediaDragTransferLike {

@@ -39,15 +39,15 @@ export const getTypeColor = (type: string) => {
 	switch (type) {
 		case "video":
 			// Muted purple — the app's accent hue, desaturated for a pro NLE look.
-			return "bg-[#8B6FE8]/25 border-[#A78BFA]/40 text-[#C9B8FA]";
+			return "bg-[#8B6FE8]/25 border-[#8B78D6]/40 text-[#B7A9E8]";
 		case "audio":
 			return "bg-[#5B7290]/25 border-[#7A8CA3]/45 text-[#A9BCCF]";
 		case "image":
-			return "bg-[#7C5CFF]/20 border-[#A78BFA]/35 text-[#C4B5FD]";
+			return "bg-[#6C6198]/20 border-[#8B78D6]/35 text-[#B7A9E8]";
 		case "text":
 			return "bg-[#B45309]/25 border-[#D97706]/40 text-[#E7C58A]";
 		default:
-			return "bg-[#6E6E79]/20 border-[#8E8E9A]/35 text-[#C9C9D1]";
+			return "bg-[#777E89]/20 border-[#8E8E9A]/35 text-[#C9C9D1]";
 	}
 };
 

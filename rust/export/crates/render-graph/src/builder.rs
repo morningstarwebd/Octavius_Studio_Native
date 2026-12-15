@@ -148,6 +148,11 @@ impl RenderGraphBuilder {
                 // stretched full-canvas for PIP/scaled clips (debug_assert in
                 // render_composite guards this hazard).
                 let mut transition_dest_rect = clip_rect;
+                // G1 (PREV-001): the incoming side's own dest rect, carried
+                // on the Transition node so the executor can place each
+                // side at its own geometry (canvas-space blend) instead of
+                // conforming both to the outgoing rect.
+                let mut incoming_side_rect: Option<LayerRect> = None;
 
                 let (outgoing_final, incoming_final) = if let Some(paired) = paired {
                     // ── BETWEEN: both sides are real clips ──
@@ -174,9 +179,11 @@ impl RenderGraphBuilder {
                     // the outgoing rect lives in incoming_rect.
                     if clip.transition_is_incoming {
                         transition_dest_rect = incoming_rect;
+                        incoming_side_rect = clip_rect;
                         (incoming_masked, clip_final)
                     } else {
                         // clip is outgoing — its rect already in transition_dest_rect
+                        incoming_side_rect = incoming_rect;
                         (clip_final, incoming_masked)
                     }
                 } else {
@@ -222,6 +229,32 @@ impl RenderGraphBuilder {
                         });
                     }
                 };
+                // G1: normalize full-canvas rects to None per side (visually
+                // identical, preserves golden graph shapes). Edge placements
+                // (paired == None) deliberately carry the clip rect on BOTH
+                // sides so the executor keeps the legacy max-target path —
+                // canvas-space placement there would paint the black edge
+                // side across the whole canvas outside the clip rect.
+                let normalize_rect = |r: Option<LayerRect>| -> Option<LayerRect> {
+                    match r {
+                        Some(r)
+                            if r.x == 0.0
+                                && r.y == 0.0
+                                && (r.width as u32) == width
+                                && (r.height as u32) == height =>
+                        {
+                            None
+                        }
+                        other => other,
+                    }
+                };
+                let node_dest_rect_a = normalize_rect(transition_dest_rect);
+                let node_dest_rect_b = if paired.is_some() {
+                    normalize_rect(incoming_side_rect)
+                } else {
+                    node_dest_rect_a
+                };
+
                 nodes.push(RenderNode::Transition {
                     node_id: trans_id.clone(),
                     input_a: Port::new(&outgoing_final),
@@ -229,22 +262,19 @@ impl RenderGraphBuilder {
                     progress: clip.transition_progress.max(0.0).min(1.0),
                     kind: resolved_kind.to_string(),
                     params: clip.transition_params.clone(),
+                    dest_rect_a: node_dest_rect_a,
+                    dest_rect_b: node_dest_rect_b,
                 });
 
                 // Keep dest_rect byte-stable for full-canvas transitions (None and
                 // Some(0,0,canvas) are visually identical — None preserves the
-                // existing golden graph shapes). Only emit a rect when the
-                // outgoing side's box doesn't cover the whole canvas (PIP/scaled).
-                let dest_rect = match transition_dest_rect {
-                    Some(r)
-                        if r.x == 0.0
-                            && r.y == 0.0
-                            && (r.width as u32) == width
-                            && (r.height as u32) == height =>
-                    {
-                        None
-                    }
-                    other => other,
+                // existing golden graph shapes). Differing side rects mean the
+                // executor blends in canvas space, so the layer covers the
+                // whole canvas (None); equal rects keep the legacy placement.
+                let dest_rect = if node_dest_rect_a == node_dest_rect_b {
+                    node_dest_rect_a
+                } else {
+                    None
                 };
                 layers.push(CompositeLayer {
                     input: Port::new(&trans_id),

@@ -31,10 +31,14 @@ import {
 } from "../src/features/editor/player/native-transport";
 import {
 	adoptTransportAnchor,
+	freezeAnchorAtCurrentPosition,
 	installNativeAnchor,
+	notePresentedFrame,
+	readNativePlayheadAt,
+	readNativePlayheadMs,
+	restoreFrozenAnchor,
 	uninstallNativeAnchor,
 	getLatestAnchor,
-	readNativePlayheadMs,
 	subscribeNativeAnchor,
 } from "../src/features/editor/player/native-playhead-anchor";
 
@@ -409,4 +413,55 @@ test("the anchor event is declared on the transport surface (single source of tr
 			src.includes("NativePlaybackAnchor"),
 		"anchor module must depend on the typed transport surface",
 	);
+});
+
+test("freezeAnchorAtCurrentPosition stops extrapolation at the frozen position", () => {
+	reset();
+	try {
+		adoptTransportAnchor({ ...SAMPLE_ANCHOR, sequence: 21, anchor_playhead_ms: 1000 });
+		const frozen = freezeAnchorAtCurrentPosition();
+		assert.ok(frozen, "freeze must succeed while playing");
+		assert.equal(getLatestAnchor()?.playing, false);
+		const far = readNativePlayheadAt(performance.now() + 60_000);
+		assert.equal(far, frozen!.derivedMs, "frozen anchor must not advance");
+	} finally {
+		reset();
+	}
+});
+
+test("restoreFrozenAnchor resumes extrapolation from the frozen position", () => {
+	reset();
+	try {
+		adoptTransportAnchor({ ...SAMPLE_ANCHOR, sequence: 22, anchor_playhead_ms: 2000 });
+		const frozen = freezeAnchorAtCurrentPosition();
+		assert.ok(frozen);
+		restoreFrozenAnchor(frozen);
+		assert.equal(getLatestAnchor()?.playing, true);
+		const future = readNativePlayheadAt(performance.now() + 5000);
+		assert.ok(
+			(future as number) > frozen!.derivedMs + 1000,
+			"restored anchor must advance again",
+		);
+	} finally {
+		reset();
+	}
+});
+
+test("playhead clamps to presented frame during preview stall", () => {
+	reset();
+	try {
+		adoptTransportAnchor({ ...SAMPLE_ANCHOR, sequence: 23, anchor_playhead_ms: 0 });
+		notePresentedFrame(0);
+		const stalled = readNativePlayheadAt(performance.now() + 60_000);
+		assert.equal(stalled, 100, "single presented frame caps extrapolation at fallback allowance");
+		notePresentedFrame(33_366);
+		notePresentedFrame(66_732);
+		const capped = readNativePlayheadAt(performance.now() + 60_000);
+		assert.ok(
+			Math.abs((capped as number) - 133.464) < 0.01,
+			"cap equals last presented PTS plus two frame intervals",
+		);
+	} finally {
+		reset();
+	}
 });

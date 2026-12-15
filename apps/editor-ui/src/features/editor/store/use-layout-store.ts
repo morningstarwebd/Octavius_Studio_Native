@@ -65,10 +65,14 @@ export function useLayoutStore() {
   }, []);
   
   const setTrackItem = useCallback((item: any) => {
+    // TXT-010: a null item means "no single active clip" (which includes
+    // every multi-selection), NOT "clear the selection". Selection is
+    // owned by the interaction handlers; the layout sync (part_02
+    // effect) must never wipe it. Previously the null branch dispatched
+    // setSelection([]), clearing every multi-selection on desktop once
+    // the horizontal bar mounted there (TXT-009).
     if (item?.id) {
       void dispatchEditorCommand(setSelectionCmd([item.id]));
-    } else {
-      void dispatchEditorCommand(setSelectionCmd([]));
     }
   }, []);
 

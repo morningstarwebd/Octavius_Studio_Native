@@ -88,7 +88,7 @@ export function RotaryBody({
       aria-valuemax={max}
       aria-valuenow={value}
       aria-disabled={disabled || undefined}
-      className={`relative select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-[#A78BFA]/60 rounded-full ${
+      className={`relative select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-[#8B78D6]/60 rounded-full ${
         disabled ? "opacity-35 pointer-events-none" : "cursor-ns-resize"
       }`}
       style={{ width: px, height: px }}
@@ -103,7 +103,7 @@ export function RotaryBody({
           <radialGradient id={`rot-body-${px}`} cx="38%" cy="34%" r="75%">
             <stop offset="0%" stopColor="#33343B" />
             <stop offset="55%" stopColor="#232329" />
-            <stop offset="100%" stopColor="#141419" />
+            <stop offset="100%" stopColor="#131519" />
           </radialGradient>
         </defs>
         {/* track */}
@@ -113,7 +113,7 @@ export function RotaryBody({
           <path
             d={arcPath(cx, cy, trackR, arcFrom, valueDeg)}
             fill="none"
-            stroke="#A78BFA"
+            stroke="#8B78D6"
             strokeWidth={2.4}
             strokeLinecap="round"
           />

@@ -17,9 +17,9 @@ export const FX = {
 	/** Surfaces — never pure black; the graph sits deeper than the card. */
 	surface: {
 		card: "#151720",
-		cardElevated: "#1B1E28",
+		cardElevated: "#202329",
 		graph: "#0D0E14",
-		input: "#1B1E28",
+		input: "#202329",
 		meterBg: "#14151D",
 	},
 	border: {
@@ -29,19 +29,19 @@ export const FX = {
 	},
 	/** Primary accent family (violet). */
 	accent: {
-		primary: "#A78BFA",
-		bright: "#A78BFA",
+		primary: "#8B78D6",
+		bright: "#8B78D6",
 		dark: "#7448D8",
-		soft: "rgba(167,139,250,0.16)",
-		softBorder: "rgba(167,139,250,0.28)",
-		softBgHover: "rgba(167,139,250,0.12)",
+		soft: "rgba(139,120,214,0.16)",
+		softBorder: "rgba(139,120,214,0.28)",
+		softBgHover: "rgba(139,120,214,0.12)",
 	},
 	/** Signal colors — graphs only, muted. Hierarchy: curve > target > grid. */
 	signal: {
 		/** DRY / input tap. */
 		input: "rgba(133,138,153,0.70)",
 		/** WET / output tap. */
-		output: "rgba(167,139,250,0.95)",
+		output: "rgba(139,120,214,0.95)",
 		/** Subdued waveform trace. */
 		waveform: "rgba(154,150,184,0.85)",
 		/** Reference lines / harmonic ticks (dashed annotations). */
@@ -49,7 +49,7 @@ export const FX = {
 		/** Peak warning (amber). */
 		warning: "#E9B45B",
 		/** Neutral measurement. */
-		neutral: "#858A99",
+		neutral: "#A1A6B0",
 		/** Clipping (red). */
 		clipping: "#F06C72",
 		/** Active signal (green). */
@@ -62,9 +62,9 @@ export const FX = {
 	/** Restrained EQ band differentiation (low saturation, no neon). */
 	eqBands: ["#A58CFF", "#8FA7D9", "#9BAE8B", "#B99E77", "#A98FAE"],
 	text: {
-		primary: "#E7E8EF", // effect name
-		label: "#A9ACB9", // parameter label
-		meta: "#858A99", // secondary metadata
+		primary: "#E6E8ED", // effect name
+		label: "#A1A6B0", // parameter label
+		meta: "#A1A6B0", // secondary metadata
 		value: "#EDEEF3", // numeric values (stronger than labels)
 		axis: "#767B89", // graph axis labels
 		group: "#6F7480", // subgroup headers
@@ -100,7 +100,7 @@ export const FX_GRAPH = {
 	input: FX.signal.input,
 	output: FX.signal.output,
 	wave: FX.signal.waveform,
-	fill: "rgba(167,139,250,0.17)",
+	fill: "rgba(139,120,214,0.17)",
 	model: "rgba(170,139,255,0.90)", // #AA8BFF — primary response curves
 	mark: FX.signal.reference,
 	measured: FX.signal.measured,

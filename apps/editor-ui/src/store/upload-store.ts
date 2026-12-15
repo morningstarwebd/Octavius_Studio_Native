@@ -1079,7 +1079,7 @@ export async function addVideoWithAudioExtraction(
   })().finally(() => {
     if (!afterPlacement) return;
     void Promise.resolve(afterPlacement(placedClipIds)).catch((error: unknown) => {
-      console.error("[source-monitor] post-placement edit failed", error);
+      console.error("[upload-store] post-placement edit failed", error);
     });
   });
 
@@ -1093,6 +1093,10 @@ export interface MediaDropPlacement {
   range?: MediaInsertionRange;
   /** "exact" places at dropTimeMs verbatim for source Insert/Overwrite edits. */
   placementMode?: "gapFit" | "exact";
+  /** Source Monitor stream restriction (Phase 3): "video" places the
+   * video clip only (no audio companion extraction); "audio" places an
+   * audio clip only. Absent = combined placement (existing behavior). */
+  streamKind?: "video" | "audio";
   /** Runs after the gesture's last clip lands (video audio companion included). */
   afterPlacement?: (clipIds: readonly string[]) => Promise<void> | void;
 }
@@ -1103,6 +1107,7 @@ export async function placeMediaDrop({
   dropTimeMs,
   range,
   placementMode = "gapFit",
+  streamKind,
   afterPlacement,
 }: MediaDropPlacement): Promise<{
   success: boolean;
@@ -1132,14 +1137,23 @@ export async function placeMediaDrop({
   if (!existingUploads.find((candidate) => candidate.id === upload.id)) {
     void dispatchEditorCommand(addUploadCmd(upload));
   }
-  const result = upload.type === "video"
-    ? await addVideoWithAudioExtraction(upload, targetTrackId, dropTimeMs, range, placementMode, afterPlacement)
-    : await addFileToTimeline(upload, targetTrackId, dropTimeMs, range, placementMode).then(async (single) => {
-        if (single.success && afterPlacement && single.clipId) {
-          await afterPlacement([single.clipId]);
-        }
-        return single;
-      });
+  const directPlace = async (u: UploadedFile) =>
+    addFileToTimeline(u, targetTrackId, dropTimeMs, range, placementMode).then(async (single) => {
+      if (single.success && afterPlacement && single.clipId) {
+        await afterPlacement([single.clipId]);
+      }
+      return single;
+    });
+  // Phase 3 stream restriction: video-only skips companion extraction;
+  // audio-only places an audio clip from the same source file.
+  const result =
+    streamKind === "video" && upload.type === "video"
+      ? await directPlace(upload)
+      : streamKind === "audio"
+        ? await directPlace({ ...upload, type: "audio" } as UploadedFile)
+        : upload.type === "video"
+          ? await addVideoWithAudioExtraction(upload, targetTrackId, dropTimeMs, range, placementMode, afterPlacement)
+          : await directPlace(upload);
   console.debug("[media-debug] placeMediaDrop result", {
     id: upload.id,
     fileName: upload.fileName,

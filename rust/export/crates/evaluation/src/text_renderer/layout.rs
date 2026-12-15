@@ -120,11 +120,13 @@ pub(crate) fn render_word_block(
 
     if let Some(font) = font {
         // Resolved effect layers: per-word overrides win over the style arrays.
-        let strokes: Vec<Stroke> = match word.word_stroke {
+        let mut strokes: Vec<Stroke> = match word.word_stroke {
             Some(s) => vec![s],
             None if !typography.stroke_layers.is_empty() => typography.stroke_layers.clone(),
             None => typography.stroke.into_iter().collect(),
         };
+        // TXT-032B Option A: widest-first paint order (see word_run.rs).
+        sort_strokes_for_paint(&mut strokes);
         // Outline effect layers (effects.outline / wordOutlines). Preview
         // renders them as a transparent-fill wrapper span carrying a CENTERED
         // `-webkit-text-stroke` (caption-word-renderer.tsx:793-808), so only

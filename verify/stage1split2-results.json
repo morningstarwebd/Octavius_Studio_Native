@@ -1,0 +1,121 @@
+{
+  "started": "2026-12-15T20:45:41.838Z",
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T20:45:43.110Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      },
+      "transport": {
+        "sequence": 25,
+        "playing": false,
+        "playhead_ms": 46673.77712673611,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "setup-seek-70000",
+      "at": "2026-12-15T20:45:43.846Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      },
+      "transport": {
+        "sequence": 26,
+        "playing": false,
+        "playhead_ms": 70000,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "after-playhead-seek",
+      "at": "2026-12-15T20:45:43.857Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      },
+      "transport": {
+        "sequence": 26,
+        "playing": false,
+        "playhead_ms": 70000,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "after-keyC-split",
+      "at": "2026-12-15T20:45:44.898Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      },
+      "transport": {
+        "sequence": 26,
+        "playing": false,
+        "playhead_ms": 70000,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "after-undo",
+      "at": "2026-12-15T20:45:45.905Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      },
+      "transport": {
+        "sequence": 27,
+        "playing": false,
+        "playhead_ms": 70000,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    }
+  ],
+  "doneAt": "2026-12-15T20:45:45.920Z"
+}

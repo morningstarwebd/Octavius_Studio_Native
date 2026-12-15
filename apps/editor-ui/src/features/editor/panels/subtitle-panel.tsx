@@ -9,6 +9,10 @@ import {
 } from "../engine/engine-provider";
 import { selectActiveClip, selectSelection } from "../engine/selectors";
 import SubtitleEditPanel from "./subtitle-edit-panel";
+import {
+	resolveCaptionTargets,
+	captionScopeLabel,
+} from "./utils/caption-targets";
 import PresetGalleryPanel from "./preset-gallery-panel";
 import AnimationGalleryPanel from "./animation-gallery-panel";
 
@@ -18,23 +22,18 @@ const SubtitlePanel: React.FC = () => {
 	const selection = useEngineSelector(selectSelection);
 	const allClips = useEngineSelector((p: any) => p.clips || {});
 
-	const captionClipIds = useMemo(() => {
-		const ids: string[] = [];
-		if (selection.length > 0) {
-			for (const id of selection) {
-				if (allClips[id]?.type === "caption") ids.push(id);
-			}
-		}
-		if (ids.length === 0 && clipId && allClips[clipId]?.type === "caption") {
-			ids.push(clipId);
-		}
-		if (ids.length === 0) {
-			for (const [id, c] of Object.entries(allClips)) {
-				if ((c as any)?.type === "caption") ids.push(id);
-			}
-		}
-		return ids;
-	}, [selection, clipId, allClips]);
+	// TXT-001: explicit selection, else the single active caption, else no
+	// target. Never fall back to every caption in the project.
+	const captionClipIds = useMemo(
+		() =>
+			resolveCaptionTargets({
+				selection,
+				activeClipId: clipId,
+				isCaption: (id) => allClips[id]?.type === "caption",
+			}).clipIds,
+		[selection, clipId, allClips],
+	);
+	const scopeLabel = captionScopeLabel(captionClipIds);
 
 	if (captionClipIds.length === 0) {
 		return (
@@ -102,6 +101,11 @@ const SubtitlePanel: React.FC = () => {
 								SUBTITLE
 							</span>
 						</div>
+						{scopeLabel && (
+							<div className="px-3 py-1 border-b border-[rgba(255,255,255,0.04)] text-[8px] text-amber-200/80 shrink-0">
+								{scopeLabel} — displayed values are from the first selected caption.
+							</div>
+						)}
 
 					{/* Edit Panel */}
 					<div className="flex-1 min-h-0 overflow-hidden flex flex-col">

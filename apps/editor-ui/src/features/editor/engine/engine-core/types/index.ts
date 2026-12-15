@@ -44,6 +44,8 @@ export type {
 	TransitionSource,
 	MarkerColor,
 	TimelineMarker,
+	SourceReview,
+	SourceMarker,
 	UIState,
 	AppliedEffect,
 	MaskType,

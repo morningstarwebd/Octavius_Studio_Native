@@ -2,6 +2,11 @@
 // Part 1 of the split module (mechanical; logic unchanged).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeFrameBasedStyle, resolveGalleryAnimation } from "../../player/animated/css-keyframes";
+import {
+  buildAnimPreviewTextStyle,
+  resolveAnimPreviewStrokeLayers,
+  resolveAnimPreviewWords,
+} from "../utils/animation-preview-style";
 
 export type AnimKind = {
   key: string;
@@ -55,7 +60,7 @@ export const Slider: React.FC<SliderProps> = ({ label, value, min, max, step = 1
       <div className="relative h-4 flex items-center group">
         <div className="absolute h-[3px] w-full rounded-full bg-white/10" />
         <div
-          className="absolute h-[3px] rounded-full bg-[rgba(167,139,250,0.7)]"
+          className="absolute h-[3px] rounded-full bg-[rgba(139,120,214,0.7)]"
           style={{ width: `${pct}%` }}
         />
         <input
@@ -178,6 +183,8 @@ export const WordSelectorPanel: React.FC<WordSelectorPanelProps> = ({
 // â”€â”€ AnimCard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export interface AnimCardProps {
   item: AnimKind;
+  /** TXT-005: selected clip's details for a resolved-style preview. */
+  previewDetails?: Record<string, unknown>;
   isActive: boolean;
   clipDurationMs: number;
   clipStaggerMs: number;
@@ -194,7 +201,7 @@ export interface AnimCardProps {
 }
 
 export const AnimCard: React.FC<AnimCardProps> = ({
-  item, isActive, clipDurationMs, clipStaggerMs, clipImpact, clipVariable,
+  item, previewDetails, isActive, clipDurationMs, clipStaggerMs, clipImpact, clipVariable,
   words, animatedWordIndices,
   onApply, onDurationChange, onStaggerChange, onImpactChange, onVariableChange,
   onWordSelectionChange,
@@ -209,12 +216,24 @@ export const AnimCard: React.FC<AnimCardProps> = ({
   const stagger = clipStaggerMs;
   const resolved = resolveGalleryAnimation(item.key);
   const isReverse = item.direction === "reverse";
+  // TXT-005: preview the clip's actual words with its resolved style.
+  const previewWords = useMemo(() => resolveAnimPreviewWords(words), [words]);
+  const previewTextStyle = useMemo(
+    // TXT-017 (D3): the subtitle animation gallery previews caption clips.
+    () => buildAnimPreviewTextStyle(previewDetails, true),
+    [previewDetails],
+  );
+  // TXT-032D: nested stroke rings (widest-first copies) for multi-layer clips.
+  const previewStrokeLayers = useMemo(
+    () => resolveAnimPreviewStrokeLayers(previewDetails),
+    [previewDetails],
+  );
 
   const animate = useCallback((timestamp: number) => {
     if (!startRef.current) startRef.current = timestamp;
     const elapsed = timestamp - startRef.current;
 
-    const styles = WORDS.map((_, i) => {
+    const styles = previewWords.map((_, i) => {
       const wordDelay = i * stagger;
       const wordElapsed = Math.max(0, elapsed - wordDelay);
 
@@ -229,13 +248,13 @@ export const AnimCard: React.FC<AnimCardProps> = ({
 
     setWordStyles(styles);
 
-    const totalMs = WORDS.length * stagger + dur;
+    const totalMs = previewWords.length * stagger + dur;
     if (!item.loop && elapsed >= totalMs + 300) {
       setPlaying(false);
       return;
     }
     rafRef.current = requestAnimationFrame(animate);
-  }, [dur, stagger, resolved, item.key, item.loop, isReverse, clipImpact, clipVariable]);
+  }, [dur, stagger, resolved, item.key, item.loop, isReverse, clipImpact, clipVariable, previewWords]);
 
   useEffect(() => {
     if (!playing) {
@@ -279,7 +298,7 @@ export const AnimCard: React.FC<AnimCardProps> = ({
     <div
       className={`flex flex-col rounded-lg overflow-hidden border transition-[border-color,background-color,box-shadow] ${
         isActive
-          ? "border-[rgba(167,139,250,0.85)] ring-1 ring-[rgba(167,139,250,0.35)]"
+          ? "border-[rgba(139,120,214,0.85)] ring-1 ring-[rgba(139,120,214,0.35)]"
           : "border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)]"
       }`}
       style={{ background: "#1D1D23" }}
@@ -296,32 +315,60 @@ export const AnimCard: React.FC<AnimCardProps> = ({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            background: "#0E0E12",
+            background: "#0C0D0F",
           }}
         >
           <div
             style={{
               display: "flex",
               gap: 6,
-              fontSize: 15,
-              fontWeight: 600,
-              color: "white",
-              fontFamily: "system-ui, -apple-system, sans-serif",
+              flexWrap: "wrap",
+              justifyContent: "center",
+              ...previewTextStyle,
             }}
           >
-            {WORDS.map((w, i) => (
-              <span
-                key={i}
-                style={{
-                  display: "inline-block",
-                  padding: "2px 4px",
-                  willChange: "transform, opacity",
-                  ...wordStyles[i],
-                }}
-              >
-                {w}
-              </span>
-            ))}
+            {previewWords.map((w, i) =>
+              previewStrokeLayers.length > 1 ? (
+                <span
+                  key={i}
+                  style={{
+                    display: "inline-grid",
+                    padding: "2px 4px",
+                    willChange: "transform, opacity",
+                    ...wordStyles[i],
+                  }}
+                >
+                  {previewStrokeLayers.map((l, li) => (
+                    <span
+                      key={li}
+                      aria-hidden="true"
+                      style={{
+                        gridArea: "1 / 1",
+                        color: "transparent",
+                        WebkitTextStroke: `${l.width}px ${l.color}`,
+                        paintOrder: "stroke fill",
+                        pointerEvents: "none",
+                      }}
+                    >
+                      {w}
+                    </span>
+                  ))}
+                  <span style={{ gridArea: "1 / 1", WebkitTextStroke: "0px transparent" }}>{w}</span>
+                </span>
+              ) : (
+                <span
+                  key={i}
+                  style={{
+                    display: "inline-block",
+                    padding: "2px 4px",
+                    willChange: "transform, opacity",
+                    ...wordStyles[i],
+                  }}
+                >
+                  {w}
+                </span>
+              ),
+            )}
           </div>
         </div>
         <div className="px-2 py-1.5 flex items-center justify-between" style={{ background: "#1D1D23" }}>

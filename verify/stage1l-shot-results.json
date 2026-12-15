@@ -1,0 +1,29 @@
+{
+  "started": "2026-12-15T11:42:05.281Z",
+  "trials": [
+    {
+      "name": "full-page",
+      "ok": false,
+      "ms": 15013,
+      "error": "Error: CDP timeout: Page.captureScreenshot"
+    },
+    {
+      "name": "clip-preview",
+      "ok": false,
+      "ms": 15015,
+      "error": "Error: CDP timeout: Page.captureScreenshot"
+    },
+    {
+      "name": "full-page-jpeg",
+      "ok": false,
+      "ms": 15015,
+      "error": "Error: CDP timeout: Page.captureScreenshot"
+    },
+    {
+      "name": "full-page-2",
+      "ok": false,
+      "ms": 15012,
+      "error": "Error: CDP timeout: Page.captureScreenshot"
+    }
+  ]
+}

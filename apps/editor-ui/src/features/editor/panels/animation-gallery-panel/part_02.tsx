@@ -6,6 +6,10 @@ import { useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectSelection } from "../../engine/selectors";
 import { engineStore, updateDetails } from "../../engine";
 import { dispatchEditorCommands } from "../../bridge/dispatch-facade";
+import {
+  resolveCaptionTargets,
+  captionScopeLabel,
+} from "../utils/caption-targets";
 
 
 // â”€â”€ Panel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -14,23 +18,18 @@ export const AnimationGalleryPanel: React.FC = () => {
   const selection = useEngineSelector(selectSelection);
   const allClips = useEngineSelector((p: any) => p.clips || {});
 
-  const captionClipIds = useMemo(() => {
-    const ids: string[] = [];
-    if (selection.length > 0) {
-      for (const id of selection) {
-        if (allClips[id]?.type === "caption") ids.push(id);
-      }
-    }
-    if (ids.length === 0 && clip && clip.type === "caption") {
-      ids.push(clip.id);
-    }
-    if (ids.length === 0) {
-      for (const [id, c] of Object.entries(allClips)) {
-        if ((c as any)?.type === "caption") ids.push(id);
-      }
-    }
-    return ids;
-  }, [selection, clip, allClips]);
+  // TXT-001: explicit selection, else the single active caption, else no
+  // target. Never fall back to every caption in the project.
+  const captionClipIds = useMemo(
+    () =>
+      resolveCaptionTargets({
+        selection,
+        activeClipId: clip?.type === "caption" ? clip.id : null,
+        isCaption: (id) => allClips[id]?.type === "caption",
+      }).clipIds,
+    [selection, clip, allClips],
+  );
+  const scopeLabel = captionScopeLabel(captionClipIds);
 
   const activeKey = useMemo(() => {
     if (captionClipIds.length === 0) return null;
@@ -50,6 +49,13 @@ export const AnimationGalleryPanel: React.FC = () => {
       impact: firstClip?.details?.impactIntensity ?? 0.5,
       variable: firstClip?.details?.motionVariability ?? 0.5,
     };
+  }, [captionClipIds, allClips]);
+
+  // TXT-005: first target clip's details drive the resolved-style previews.
+  const previewDetails = useMemo(() => {
+    if (captionClipIds.length === 0) return undefined;
+    const firstClip = allClips[captionClipIds[0]] as any;
+    return (firstClip?.details as Record<string, unknown>) ?? undefined;
   }, [captionClipIds, allClips]);
 
   // Words from the active clip for the word selector
@@ -129,13 +135,18 @@ export const AnimationGalleryPanel: React.FC = () => {
         }
       }}
     >
+      {scopeLabel && (
+        <div className="px-3 py-1 border-b border-white/[0.06] text-[9px] text-amber-200/80 shrink-0">
+          {scopeLabel}. Animations apply to every selected caption.
+        </div>
+      )}
       <ScrollArea className="h-full">
         <div className="p-2 flex flex-col gap-2">
           {/* None card */}
           <div
             className={`flex flex-col rounded-lg overflow-hidden border transition-[border-color,background-color,box-shadow] cursor-pointer ${
               activeKey === null
-                ? "border-[rgba(167,139,250,0.85)] ring-1 ring-[rgba(167,139,250,0.35)]"
+                ? "border-[rgba(139,120,214,0.85)] ring-1 ring-[rgba(139,120,214,0.35)]"
                 : "border-dashed border-[rgba(255,255,255,0.12)] hover:border-[rgba(255,255,255,0.2)]"
             }`}
             style={{ background: "#1D1D23" }}
@@ -143,7 +154,7 @@ export const AnimationGalleryPanel: React.FC = () => {
           >
             <div
               className="w-full flex items-center justify-center"
-              style={{ height: 84, background: "#0E0E12" }}
+              style={{ height: 84, background: "#0C0D0F" }}
             >
               <div className="text-[13px] text-muted-foreground/60 font-medium">None</div>
             </div>
@@ -159,6 +170,7 @@ export const AnimationGalleryPanel: React.FC = () => {
             <AnimCard
               key={a.key}
               item={a}
+              previewDetails={previewDetails}
               isActive={activeKey === a.key}
               clipDurationMs={activeKey === a.key ? currentValues.duration : a.defaultDurationMs}
               clipStaggerMs={activeKey === a.key ? currentValues.stagger : a.defaultStaggerMs}

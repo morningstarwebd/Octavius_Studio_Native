@@ -20,6 +20,13 @@ export const LEGACY_CAPTION_ALIASES: Readonly<Record<string, string>> = {
   "slide-down": "slideDown",
   "jump": "bounce",
   "pop": "popUp",
+  // caption-words.tsx dropdown keys (TXT-002 canonical-writer migration):
+  // horizontal slide, zoom-in scale and pulse map to their gallery
+  // equivalents by labelled meaning, preserving entry semantics.
+  "translate-x": "slideLeft",
+  "scale-up-08": "zoomIn",
+  "scale-down-12": "popUp",
+  "pulse": "pulseGlow",
 };
 
 export function resolveCaptionEntry(legacyKey: string): string {

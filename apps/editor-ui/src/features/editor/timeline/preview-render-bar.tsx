@@ -133,7 +133,7 @@ const PreviewRenderBar = ({
 	const knownFrames = colored.reduce((acc, seg) => acc + seg.totalFrames, 0);
 
 	return (
-		<div className="relative shrink-0 bg-[#0E0E12]" style={{ height: ROW_HEIGHT, minWidth: 0, overflow: "hidden" }}>
+		<div className="relative shrink-0 bg-[#0C0D0F]" style={{ height: ROW_HEIGHT, minWidth: 0, overflow: "hidden" }}>
 			<div ref={containerRef} className="absolute inset-0">
 				<canvas
 					ref={canvasRef}

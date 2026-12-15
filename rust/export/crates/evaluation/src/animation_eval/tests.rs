@@ -496,3 +496,124 @@ fn config_default_is_no_animation_identity() {
     assert_eq!(config.template.kind, "none");
     assert_eq!(config.template.duration_ms, 200.0);
 }
+
+// ── TXT-024 (N6 implementation): shared gallery_route equivalence ──
+// Oracle replicated in-test from the two EXISTING resolvers:
+//   Producer A consumed gallery  <=> targeted || any phase name
+//   resolve_gallery_animation resolves (builder.rs TXT-022 predicate).
+//   Exception (keep Producer B) <=> any phase name resolves via
+//   resolve_gallery to Mode::Typewriter|FlipEntry|Flip (channel gaps).
+// Enumeration covers both resolver tables + corpus names + edge slots.
+
+fn txt024_expected_route(config: &AnimationConfig) -> GalleryRoute {
+    use crate::typography::animation::gallery::{resolve_gallery, Mode};
+    match &config.gallery {
+        None => GalleryRoute::TemplateFallback(None),
+        Some(g) => {
+            let a_resolves = [&g.in_name, &g.out_name, &g.loop_name]
+                .into_iter()
+                .any(|n| {
+                    n.as_deref()
+                        .map(|s| !s.is_empty() && resolve_gallery_animation(s).is_some())
+                        .unwrap_or(false)
+                });
+            let exception = [&g.in_name, &g.out_name, &g.loop_name]
+                .into_iter()
+                .any(|n| {
+                    n.as_deref()
+                        .and_then(resolve_gallery)
+                        .map(|m| matches!(m, Mode::Typewriter | Mode::FlipEntry | Mode::Flip))
+                        .unwrap_or(false)
+                });
+            if gallery_per_word_targeted(g) || a_resolves {
+                if exception {
+                    GalleryRoute::GalleryKeepDynamic
+                } else {
+                    GalleryRoute::GallerySkipDynamic
+                }
+            } else {
+                GalleryRoute::TemplateFallback(
+                    g.in_name.clone().filter(|s| !s.is_empty()),
+                )
+            }
+        }
+    }
+}
+
+fn txt024_config(details: serde_json::Value) -> AnimationConfig {
+    AnimationConfig::from_clip(&clip_with_details(details))
+}
+
+#[test]
+fn txt024_gallery_route_equivalence_enumeration() {
+    let names = [
+        // Producer-A table (styles.rs resolve_gallery_animation, 32 keys)
+        "fadeIn", "slideUp", "slideDown", "slideLeft", "slideRight", "popUp",
+        "popDown", "zoomIn", "zoomOut", "typewriter", "rotation", "flipEntry",
+        "spin", "flip", "fadeOut", "scaleIn", "scaleOut", "slideInRight",
+        "slideOutRight", "slideInLeft", "slideOutLeft", "slideInTop",
+        "slideOutTop", "slideInBottom", "slideOutBottom", "typeWriterIn",
+        "typeWriterOut", "popIn", "popOut", "rotateIn", "rotateOut", "flipIn",
+        "flipOut",
+        // Producer-B-only loop/shake names (A unresolved -> template fallback)
+        "pulseAnimationLoop", "waveAnimationLoop", "heartbeatAnimationLoop",
+        "shakeHorizontalIn", "shakeHorizontalOut", "shakeVerticalIn",
+        "shakeVerticalOut",
+        // Corpus/template names (A unresolved -> template fallback)
+        "none", "scalePop", "bounce", "pulseGlow", "wordReveal", "karaoke",
+        "typeIn", "slideUpImpact", "staggeredLineReveal", "softFocus",
+        // Edge values
+        "", "bogusName",
+    ];
+    for name in names {
+        for targeted in [false, true] {
+            let mut details = serde_json::json!({
+                "animations": {"in": {"name": name}, "out": null, "loop": null},
+                "animDurationMs": 400.0,
+            });
+            if targeted {
+                details
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("animatedWordIndices".into(), serde_json::json!([0]));
+            }
+            let config = txt024_config(details);
+            assert_eq!(
+                gallery_route(&config),
+                txt024_expected_route(&config),
+                "route mismatch for name={name:?} targeted={targeted}"
+            );
+        }
+    }
+}
+
+#[test]
+fn txt024_gallery_route_phase_slots() {
+    // Loop-slot-only resolvable name still counts as consumed.
+    let config = txt024_config(serde_json::json!({
+        "animations": {"in": null, "out": null, "loop": {"name": "spin"}},
+    }));
+    assert_eq!(gallery_route(&config), GalleryRoute::GallerySkipDynamic);
+
+    // Corpus in + resolvable loop: consumed via loop slot.
+    let config = txt024_config(serde_json::json!({
+        "animations": {"in": {"name": "softFocus"}, "out": null, "loop": {"name": "spin"}},
+    }));
+    assert_eq!(gallery_route(&config), GalleryRoute::GallerySkipDynamic);
+
+    // Typewriter in any slot triggers the keep-dynamic exception.
+    let config = txt024_config(serde_json::json!({
+        "animations": {"in": {"name": "typewriter"}, "out": {"name": "fadeIn"}, "loop": null},
+    }));
+    assert_eq!(gallery_route(&config), GalleryRoute::GalleryKeepDynamic);
+
+    // All-null animations object: template fallback with no entry override.
+    let config = txt024_config(serde_json::json!({
+        "animations": {"in": null, "out": null, "loop": null},
+    }));
+    assert_eq!(gallery_route(&config), GalleryRoute::TemplateFallback(None));
+
+    // No animations object at all: template fallback, no entry override.
+    let config = txt024_config(serde_json::json!({"animation": "softFocus"}));
+    assert_eq!(gallery_route(&config), GalleryRoute::TemplateFallback(None));
+}

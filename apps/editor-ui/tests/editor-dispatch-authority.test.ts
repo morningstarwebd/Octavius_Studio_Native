@@ -49,12 +49,6 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	"hooks/use-timeline-events.ts": 1, // facade bound at module level
 
 	// ── TIER B: audited remainder ───────────────────────────────────────
-	// LOAD_PROJECT: the Rust reducer DECLINES it by design ("full replace
-	// handled by the loader"), so mirroring one would be reported as a
-	// decline and would trigger the facade's reconcile — re-hydrating the
-	// freshly loaded project from the (still stale) native store. The native
-	// side is reached through the persistence hydrate instead.
-	"engine/legacy-state-adapter.ts": 1, // persistence round-trip's project replace
 	"ai/runtime/agent-tasks.ts": 1, // agent task-level undo/redo snapshot replay (web/off-shell path only)
 	"editor.tsx": 1, // boot-time project load (native hydrate owns the copy)
 	// The paste fallback is the LOCAL half of a hand-rolled native batch
@@ -90,7 +84,6 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	"engine/audio-range-clipboard.ts": 5,
 	"engine/audio-range-ops.ts": 2,
 	"engine/audio-track-ops.ts": 1,
-	"panels/audio-workspace/audio-browser.tsx": 1,
 	"timeline/items/clip-spectrogram.tsx": 1,
 };
 

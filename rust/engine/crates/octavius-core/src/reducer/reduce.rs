@@ -264,6 +264,7 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
             trim,
             name,
             appliedEffects,
+            assetId,
         } => update_clip(
             project,
             &clipId,
@@ -273,6 +274,7 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
             trim.as_ref(),
             name.as_deref(),
             appliedEffects.as_ref(),
+            assetId.as_deref(),
         ),
         // TS TRIM_CLIP: absolute display (+optional trim) replace.
         EditorCommand::TrimClip {
@@ -852,6 +854,20 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
             project.media_assets.insert(0, asset);
             true
         }
+        EditorCommand::UpdateMediaAssetSourceReview {
+            assetId,
+            sourceReview,
+        } => {
+            // Whole-object review checkpoint replace (Phase 2). Unknown
+            // asset is a no-op (false) — never invent an asset record.
+            match project.media_assets.iter_mut().find(|a| a.id == assetId) {
+                Some(asset) => {
+                    asset.source_review = sourceReview;
+                    true
+                }
+                None => false,
+            }
+        }
         EditorCommand::SetUploadModal { show } => {
             project.show_upload_modal = show;
             true
@@ -951,6 +967,34 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
         }
         EditorCommand::ClearMarkers => {
             project.timeline_markers.clear();
+            true
+        }
+        EditorCommand::AddSourceMarker { marker } => {
+            project.source_markers.push(marker);
+            true
+        }
+        EditorCommand::RemoveSourceMarker { id } => {
+            let before = project.source_markers.len();
+            project.source_markers.retain(|m| m.id != id);
+            before != project.source_markers.len()
+        }
+        EditorCommand::UpdateSourceMarker { id, updates } => {
+            if let Some(m) = project.source_markers.iter_mut().find(|m| m.id == id) {
+                if let (Some(current), Some(patch)) = (
+                    serde_json::to_value(&*m)
+                        .ok()
+                        .and_then(|v| v.as_object().cloned()),
+                    updates.as_object().cloned(),
+                ) {
+                    let mut next = current;
+                    for (k, v) in patch {
+                        next.insert(k, v);
+                    }
+                    if let Ok(updated) = serde_json::from_value(Value::Object(next)) {
+                        *m = updated;
+                    }
+                }
+            }
             true
         }
         EditorCommand::ApplySegmentCache {

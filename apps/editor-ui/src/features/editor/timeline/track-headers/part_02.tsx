@@ -225,7 +225,7 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, defaultLaneH
           <div key={group} className="relative">
             {/* Group separator - matches timeline.tsx */}
             {groupIndex > 0 && (
-              <div className="border-b border-border" style={{ height: 4 }} />
+              <div className="border-b border-[rgba(255,255,255,0.04)]" style={{ height: 4 }} />
             )}
             {/* Resize handle spans exactly this group's height */}
             {!isCollapsed && (
@@ -299,20 +299,20 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, defaultLaneH
                 <div
                   key={track.id}
                   className={cn(
-                    "flex items-center justify-between px-2.5 border-b border-[#2E2E37] bg-[#141419] cursor-pointer hover:bg-[#181820]",
+                    "flex items-center justify-start gap-2 px-2 border-b border-[rgba(255,255,255,0.04)] bg-transparent cursor-pointer hover:bg-[rgba(255,255,255,0.02)]",
                     track.locked && "opacity-50",
-                    selectedTrackId === track.id && "ring-1 ring-inset ring-[#A78BFA]/60 bg-[#191922]"
+                    selectedTrackId === track.id && "ring-1 ring-inset ring-[#8B78D6]/60 bg-[#191922]"
                   )}
                   style={{ height: getTrackHeight(group) }}
                   onClick={() => audioStore.setSelectedTrackId(track.id)}
                 >
                   <span className="text-[11px] font-semibold text-[#D4D4DC]">{label}</span>
 
-                  <div className="flex items-center gap-0.5">
+                  <div className="flex items-center gap-1">
                     <button
                       onClick={() => toggleHide(track.id, track.hidden)}
                       className={cn(
-                        "p-0.5 rounded transition-colors",
+                        "p-1 rounded transition-colors",
                         track.hidden
                           ? "text-red-400 hover:bg-white/10"
                           : "text-muted-foreground/50 hover:text-muted-foreground hover:bg-white/5"
@@ -324,7 +324,7 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, defaultLaneH
                     <button
                       onClick={() => toggleLock(track.id, track.locked)}
                       className={cn(
-                        "p-0.5 rounded transition-colors",
+                        "p-1 rounded transition-colors",
                         track.locked
                           ? "text-gray-400 hover:bg-white/10"
                           : "text-muted-foreground/50 hover:text-muted-foreground hover:bg-white/5"
@@ -337,10 +337,10 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, defaultLaneH
                       <button
                         onClick={() => toggleSolo(track.id, track.solo)}
                         className={cn(
-                          "p-0.5 rounded transition-colors text-[9px] font-bold w-4",
+                          "p-1 rounded transition-colors text-[9px] font-bold w-5",
                           track.solo
-                            ? "text-[#A78BFA] hover:bg-white/10"
-                            : "text-muted-foreground/50 hover:text-[#A78BFA] hover:bg-white/5"
+                            ? "text-[#8B78D6] hover:bg-white/10"
+                            : "text-muted-foreground/50 hover:text-[#8B78D6] hover:bg-white/5"
                         )}
                         title={track.solo ? "Unsolo track" : "Solo track"}
                       >
@@ -351,7 +351,7 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, defaultLaneH
                       <button
                         onClick={() => toggleMute(track.id, track.muted)}
                         className={cn(
-                          "p-0.5 rounded transition-colors text-[9px] font-medium",
+                          "p-1 rounded transition-colors text-[9px] font-medium",
                           track.muted
                             ? "text-red-400 hover:bg-white/10"
                             : "text-muted-foreground/50 hover:text-muted-foreground hover:bg-white/5"

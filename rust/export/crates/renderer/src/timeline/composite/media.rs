@@ -49,18 +49,42 @@ impl TimelineRenderer {
         //
         // ── Raster-space contract (Half preview) ──
         // `t.x/y` arrive in raster space (`apply_raster_scale`), but the
-        // decoded pixels (`src_w/h`) and the unitless factors (`scale_x/y`)
-        // stay in source space. The destination box is therefore the source
-        // box times the raster factor the layout box already carries — never
-        // the raw source box, which would paint a full-resolution image onto
-        // a half canvas (the 1/4-frame crop: only the top-left quarter fits).
-        // Sampling below still addresses the FULL source (`px_pivot` stays in
-        // source px); only placement and extents shrink. At Full the factor
-        // is exactly 1.0 and every line below reduces to the historical math.
+        // unitless factors (`scale_x/y`) stay unscaled. The destination box
+        // is therefore the SOURCE box (`media.width/height`, unscaled) times
+        // the raster factor the layout box already carries — never the raw
+        // source box, which would paint a full-resolution image onto a half
+        // canvas (the 1/4-frame crop: only the top-left quarter fits).
+        //
+        // PREV-001: the content box must come from the clip's media dims,
+        // NOT from the decoded frame's dims. Source-space providers return
+        // `src_w == media.width` (fit = 1.0, historical math bit-identical),
+        // but the live preview decoder fits frames INTO the raster decode
+        // box (`decode_edge == raster_w` in the runtime logs), so the
+        // decoded frame is already raster-sized — using it as the box
+        // applied the raster factor a second time and shrank the picture
+        // into the top-left corner during CPU-routed transitions. Sampling
+        // below stays in source space (`px_pivot` in source px) and is
+        // mapped onto decoded pixels by the fit factor at sample time.
+        // At Full the factor is exactly 1.0 and every line below reduces to
+        // the historical math.
         let raster_s = ner_evaluation::raster_scale::media_raster_factor(clip);
         let t = &clip.transform;
-        let src_box_w = src_w as f64;
-        let src_box_h = src_h as f64;
+        let src_box_w = clip
+            .media
+            .as_ref()
+            .map(|m| m.width)
+            .filter(|w| *w > 0.0)
+            .unwrap_or(src_w as f64);
+        let src_box_h = clip
+            .media
+            .as_ref()
+            .map(|m| m.height)
+            .filter(|h| *h > 0.0)
+            .unwrap_or(src_h as f64);
+        // Decoded pixels per source pixel, per axis (1.0 for source-space
+        // providers and legacy clips without media dims).
+        let fit_x = src_w as f64 / src_box_w;
+        let fit_y = src_h as f64 / src_box_h;
         let abs_sx = t.scale_x.abs().max(0.0001);
         let abs_sy = t.scale_y.abs().max(0.0001);
         if abs_sx < 1e-6 || abs_sy < 1e-6 {
@@ -158,6 +182,11 @@ impl TimelineRenderer {
                 let ry = -rel_x * sin + rel_y * cos;
                 let mut sx = rx * sample_inv_sx + sample_pivot_x;
                 let mut sy = ry * sample_inv_sy + sample_pivot_y;
+                // PREV-001: `sx/sy` are source-space; address the decoded
+                // (possibly raster-fitted) frame through the fit factor.
+                // Identity (fit = 1.0) for source-space providers.
+                sx *= fit_x;
+                sy *= fit_y;
                 if t.flip_x {
                     sx = src_w as f64 - 1.0 - sx;
                 }

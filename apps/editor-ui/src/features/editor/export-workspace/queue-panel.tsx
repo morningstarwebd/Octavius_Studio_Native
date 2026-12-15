@@ -36,14 +36,14 @@ function stats(job: ExportJobWire, meta: JobMeta | undefined, fallbackMs: number
 export function QueuePanel({ controller }: { controller: WorkspaceController }) {
   if (!controller.queueOpen) return null;
   return (
-    <div className="absolute bottom-[116px] right-5 z-20 flex max-h-[440px] w-[min(480px,calc(100%-40px))] flex-col overflow-hidden rounded-[4px] border border-[#3A3A44] bg-[#17171C] shadow-2xl">
+    <div className="absolute bottom-[116px] right-5 z-20 flex max-h-[440px] w-[min(480px,calc(100%-40px))] flex-col overflow-hidden rounded-[4px] border border-[#3A3A44] bg-[#17191E] shadow-2xl">
       <div className="flex h-11 shrink-0 items-center border-b border-[#303039] px-4">
         <span className="text-[13px] font-semibold text-[#F2F1F6]">Export Queue</span>
         <span className="ml-2 text-[11px] text-[#77757F]">{controller.jobs.length + controller.queuedJobs.length}</span>
         <button
           type="button"
           aria-label="Close queue"
-          className="ml-auto text-[#A5A3AE] hover:text-white"
+          className="ml-auto text-[#A1A6B0] hover:text-white"
           onClick={() => controller.setQueueOpen(false)}
         >
           <X className="h-4 w-4" />
@@ -87,7 +87,7 @@ export function QueuePanel({ controller }: { controller: WorkspaceController }) 
               <div key={job.id} className="border-b border-[#26262E] px-4 py-3 last:border-b-0">
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-[12px] text-[#E4E3EA]">{job.name}</span>
-                  <span className="shrink-0 text-[10px] text-[#A5A3AE]">{job.status}</span>
+                  <span className="shrink-0 text-[10px] text-[#A1A6B0]">{job.status}</span>
                   {!terminal ? (
                     <button
                       type="button"
@@ -99,7 +99,7 @@ export function QueuePanel({ controller }: { controller: WorkspaceController }) 
                   ) : null}
                 </div>
                 <div className="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-[#2C2C35]">
-                  <div className="h-full bg-[#A78BFA]" style={{ width: `${Math.min(100, s.percent)}%` }} />
+                  <div className="h-full bg-[#8B78D6]" style={{ width: `${Math.min(100, s.percent)}%` }} />
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-[#8E8C99]">
                   <span>Progress: <span className="text-[#DAD9E1]">{s.percent}%</span></span>

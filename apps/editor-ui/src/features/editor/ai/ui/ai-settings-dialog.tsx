@@ -463,7 +463,7 @@ export function AISettingsDialog({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange} modal>
 			<DialogContent
-				className="max-h-[90dvh] overflow-y-auto border-white/[0.06] bg-[#101014] shadow-2xl sm:max-w-md"
+				className="max-h-[90dvh] overflow-y-auto border-white/[0.06] bg-[#101114] shadow-2xl sm:max-w-md"
 				// Modal contract, stated explicitly (Radix defaults): an
 				// outside press closes the panel and never reaches the
 				// timeline/canvas behind it â€” the overlay owns the pointer
@@ -484,7 +484,7 @@ export function AISettingsDialog({
 
 				<div className="space-y-4">
 					<div className="space-y-1.5">
-						<Label className="text-[11px] font-medium text-[#9A9AA3]">
+						<Label className="text-[11px] font-medium text-[#A1A6B0]">
 							Provider
 						</Label>
 						<Select
@@ -516,7 +516,7 @@ export function AISettingsDialog({
 					</div>
 
 					<div className="space-y-1.5">
-						<Label className="text-[11px] font-medium text-[#9A9AA3]">
+						<Label className="text-[11px] font-medium text-[#A1A6B0]">
 							API Key
 							{preset.requiresApiKey && (
 								<span className="text-[#ff8a80]"> *</span>
@@ -524,7 +524,7 @@ export function AISettingsDialog({
 						</Label>
 						{vaultConnected && !changingKey ? (
 							<div className="flex items-center gap-2">
-								<div className="h-9 flex-1 rounded-md border border-white/[0.06] bg-[#18181F] px-3 text-[12px] leading-9 text-[#9A9AA3]">
+								<div className="h-9 flex-1 rounded-md border border-white/[0.06] bg-[#18181F] px-3 text-[12px] leading-9 text-[#A1A6B0]">
 									â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢{" "}
 									<span className="text-[#6F6F78]">
 										(in vault
@@ -537,7 +537,7 @@ export function AISettingsDialog({
 								<button
 									type="button"
 									onClick={() => setChangingKey(true)}
-									className="shrink-0 text-[11px] text-[#B9A3FF] hover:underline"
+									className="shrink-0 text-[11px] text-[#A99BDD] hover:underline"
 								>
 									Change key
 								</button>
@@ -571,19 +571,19 @@ export function AISettingsDialog({
 										href={preset.keyUrl}
 										target="_blank"
 										rel="noreferrer"
-										className="shrink-0 text-[11px] text-[#B9A3FF] hover:underline"
+										className="shrink-0 text-[11px] text-[#A99BDD] hover:underline"
 									>
 										Get key
 									</a>
 								)}
 							</div>
 						)}
-						<label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#9A9AA3]">
+						<label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#A1A6B0]">
 							<input
 								type="checkbox"
 								checked={remember}
 								onChange={(e) => setRemember(e.target.checked)}
-								className="h-3.5 w-3.5 accent-[#B9A3FF]"
+								className="h-3.5 w-3.5 accent-[#A99BDD]"
 							/>
 							Remember on this PC (OS-protected storage, survives restarts)
 						</label>
@@ -596,7 +596,7 @@ export function AISettingsDialog({
 					</div>
 
 					<div className="space-y-1.5">
-						<Label className="text-[11px] font-medium text-[#9A9AA3]">
+						<Label className="text-[11px] font-medium text-[#A1A6B0]">
 							Model
 						</Label>
 						{modelOptions.length > 0 ? (
@@ -682,7 +682,7 @@ export function AISettingsDialog({
 														onClick={() => confirmModel(m)}
 														className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:bg-white/[0.04] ${
 															selected
-																? "bg-white/[0.06] text-[#F4F2FA]"
+																? "bg-white/[0.06] text-[#F0F1F4]"
 																: highlighted
 																	? "bg-white/[0.04] text-[#EAEAEA]"
 																	: "text-[#C7C7CF]"
@@ -690,7 +690,7 @@ export function AISettingsDialog({
 													>
 														<span className="flex-1 truncate">{m}</span>
 														{selected && (
-															<span className="shrink-0 text-[10px] text-[#A5A1B5]">
+															<span className="shrink-0 text-[10px] text-[#A1A6B0]">
 																current
 															</span>
 														)}
@@ -704,7 +704,7 @@ export function AISettingsDialog({
 														type="button"
 														onClick={() => confirmModel(modelQuery.trim())}
 														disabled={!modelQuery.trim()}
-														className="text-[#B9A3FF] hover:underline disabled:opacity-50"
+														className="text-[#A99BDD] hover:underline disabled:opacity-50"
 													>
 														use â€œ{modelQuery.trim()}â€ anyway
 													</button>
@@ -731,7 +731,7 @@ export function AISettingsDialog({
 							type="button"
 							onClick={() => void discoverModels()}
 							disabled={discovering}
-							className="text-[11px] text-[#B9A3FF] hover:underline disabled:opacity-50"
+							className="text-[11px] text-[#A99BDD] hover:underline disabled:opacity-50"
 						>
 							{discovering ? "Discoveringâ€¦" : "Discover models"}
 						</button>
@@ -739,7 +739,7 @@ export function AISettingsDialog({
 
 					{isCustom ? (
 						<div className="space-y-1.5">
-							<Label className="text-[11px] font-medium text-[#9A9AA3]">
+							<Label className="text-[11px] font-medium text-[#A1A6B0]">
 								Base URL
 							</Label>
 							<Input
@@ -751,7 +751,7 @@ export function AISettingsDialog({
 						</div>
 					) : (
 						<div className="space-y-1.5">
-							<Label className="text-[11px] font-medium text-[#9A9AA3]">
+							<Label className="text-[11px] font-medium text-[#A1A6B0]">
 								Endpoint
 							</Label>
 							<div className="h-9 truncate rounded-md border border-white/[0.06] bg-[#18181F] px-3 text-[12px] leading-9 text-[#6F6F78]">
@@ -766,7 +766,7 @@ export function AISettingsDialog({
 				</div>
 
 				{probeResult ? (
-					<div className="rounded-md border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[11px] leading-5 text-[#9A9AA3]">
+					<div className="rounded-md border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[11px] leading-5 text-[#A1A6B0]">
 						<div className="font-medium text-[#EAEAEA]">
 							{probeResult.ok
 								? `Agent path ready (${probeResult.latencyMs ?? 0}ms)`
@@ -829,7 +829,7 @@ export function AISettingsDialog({
 						size="sm"
 						onClick={() => void onSave()}
 						disabled={vaultBusy}
-						className="bg-[#B9A3FF] text-[#14121F] text-[12px] hover:bg-[#C4B5FD]"
+						className="bg-[#A99BDD] text-[#14121F] text-[12px] hover:bg-[#B7A9E8]"
 					>
 						Save
 					</Button>

@@ -10,6 +10,60 @@ pub fn gallery_per_word_targeted(g: &GalleryAnimation) -> bool {
     !g.animated_word_indices.is_empty()
 }
 
+/// TXT-024 (N6): the ONE routing decision shared by Producer A (layout
+/// `anim_*`, typography_eval builder) and the Producer-B gate in
+/// clip_eval. Built only on the two existing resolvers — no new tables:
+/// `resolve_gallery_animation` (Producer A's table) decides consumption;
+/// `resolve_gallery` (Producer B's Mode table) decides the channel-gap
+/// exceptions. Equivalence is pinned by enumeration tests in tests.rs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GalleryRoute {
+    /// Producer A consumed the gallery config; Producer B would fold the
+    /// same animation a second time — clip_eval must skip it.
+    GallerySkipDynamic,
+    /// Producer A consumed the gallery config, but Producer B carries
+    /// channel-gap behaviour A cannot express (typewriter reveal cuts,
+    /// flip/flipEntry degraded fade + warning) — keep Producer B.
+    GalleryKeepDynamic,
+    /// Producer A fell through to the template evaluator (TXT-022);
+    /// `Some(entry)` is the in_name entry override when present.
+    TemplateFallback(Option<String>),
+}
+
+pub fn gallery_route(config: &AnimationConfig) -> GalleryRoute {
+    use crate::typography::animation::gallery::{resolve_gallery, Mode};
+
+    let Some(gallery) = &config.gallery else {
+        return GalleryRoute::TemplateFallback(None);
+    };
+    let resolvable = [&gallery.in_name, &gallery.out_name, &gallery.loop_name]
+        .into_iter()
+        .any(|n| {
+            n.as_deref()
+                .map(|s| !s.is_empty() && resolve_gallery_animation(s).is_some())
+                .unwrap_or(false)
+        });
+    let exception = [&gallery.in_name, &gallery.out_name, &gallery.loop_name]
+        .into_iter()
+        .any(|n| {
+            n.as_deref()
+                .and_then(resolve_gallery)
+                .map(|m| matches!(m, Mode::Typewriter | Mode::FlipEntry | Mode::Flip))
+                .unwrap_or(false)
+        });
+    if gallery_per_word_targeted(gallery) || resolvable {
+        if exception {
+            GalleryRoute::GalleryKeepDynamic
+        } else {
+            GalleryRoute::GallerySkipDynamic
+        }
+    } else {
+        GalleryRoute::TemplateFallback(
+            gallery.in_name.clone().filter(|s| !s.is_empty()),
+        )
+    }
+}
+
 /// Whether `word_index` is listed in `animatedWordIndices`.
 pub fn gallery_word_listed(g: &GalleryAnimation, word_index: u32) -> bool {
     g.animated_word_indices.contains(&(word_index as u64))

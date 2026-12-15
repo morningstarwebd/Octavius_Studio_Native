@@ -200,7 +200,7 @@ export function MediaResultCard({
         </Button>
         <Button
           size="sm"
-          className="h-7 bg-[#B9A3FF] text-[12px] text-[#14121F] hover:bg-[#C5AEFF] disabled:opacity-40"
+          className="h-7 bg-[#A99BDD] text-[12px] text-[#14121F] hover:bg-[#C5AEFF] disabled:opacity-40"
           onClick={handleImport}
           disabled={!canDownload || downloading}
           title={canDownload ? result.downloadUrl ?? result.sourceUrl ?? "" : "No downloadable file"}

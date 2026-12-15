@@ -1331,3 +1331,157 @@ fn multiple_effects_resolve_the_same_reusable_mask_asset() {
     assert_eq!(evaluated.effects[0].masks[0].mask_type, MaskShape::Rectangle);
     assert_eq!(evaluated.effects[1].masks[0].mask_type, MaskShape::Rectangle);
 }
+
+// ── TXT-024 (N6 implementation): single-producer gate at clip_eval ──
+// Producer A (layout anim_*) already consumed gallery-resolvable
+// configs; Producer B (evaluate_dynamic) must be skipped for those
+// shapes (GallerySkipDynamic) and retained for channel-gap exceptions
+// (typewriter reveal / flip degraded) and template-fallback shapes.
+// RED pre-fix: dynamic is Some(active) for consumed shapes.
+
+fn txt024_typo(details: serde_json::Value, time_ms: f64) -> EvaluatedTypography {
+    let mut clip = make_clip(details);
+    clip.clip_type = ClipType::Caption;
+    clip.display.to = 2000.0;
+    let ctx = ctx_at(time_ms);
+    let evaluated = evaluate_clip(&project(), &clip, &ctx, 0, true).expect("evaluate_clip");
+    evaluated.typography.expect("typography present")
+}
+
+fn txt024_applier(name: &str) -> serde_json::Value {
+    serde_json::json!({
+        "text": "Hello world",
+        "fontSize": 48.0,
+        "animations": {"in": {"name": name}, "out": null, "loop": null},
+        "animDurationMs": 400.0,
+        "perWordStaggerMs": 0.0,
+        "words": [
+            {"word": "Hello", "start": 0.0, "end": 2000.0},
+            {"word": "world", "start": 0.0, "end": 2000.0}
+        ]
+    })
+}
+
+#[test]
+fn txt024_gate_gallery_fadein_dynamic_none() {
+    let typo = txt024_typo(txt024_applier("fadeIn"), 100.0);
+    assert!(typo.words[0].anim_opacity < 1.0, "Producer A gallery fadeIn active");
+    assert!(
+        typo.dynamic.is_none(),
+        "Producer B must be skipped when layout consumed gallery (fadeIn)"
+    );
+}
+
+#[test]
+fn txt024_gate_perword_targeted_dynamic_none() {
+    let mut d = txt024_applier("fadeIn");
+    d.as_object_mut().unwrap().insert("animatedWordIndices".into(), serde_json::json!([0]));
+    let typo = txt024_typo(d, 50.0);
+    assert!(typo.words[0].anim_opacity < 1.0, "Producer A per-word listed animates");
+    assert_eq!(typo.words[1].anim_opacity, 1.0, "Producer A unlisted static");
+    assert!(typo.dynamic.is_none(), "Producer B skipped for per-word-targeted gallery");
+}
+
+#[test]
+fn txt024_gate_both_shape_resolvable_dynamic_none() {
+    let mut d = txt024_applier("fadeIn");
+    let obj = d.as_object_mut().unwrap();
+    obj.insert("animation".into(), serde_json::json!("softFocus"));
+    obj.insert("animationDuration".into(), serde_json::json!(400.0));
+    let typo = txt024_typo(d, 100.0);
+    assert!(typo.dynamic.is_none(), "both-shape resolvable: gallery consumed, B skipped");
+}
+
+#[test]
+fn txt024_gate_corpus_softfocus_single_effective_fold() {
+    // Template fallback (TXT-022): Producer A animates via template;
+    // Producer B may run but must be identity (execution != effective fold).
+    let typo = txt024_typo(txt024_applier("softFocus"), 100.0);
+    assert!(typo.words[0].anim_blur > 0.0, "N5 template softFocus intact (blur>0)");
+    if let Some(s) = &typo.dynamic {
+        assert_eq!(s.container_opacity, 1.0, "corpus dynamic identity opacity");
+        assert_eq!(s.container_scale, 1.0, "corpus dynamic identity scale");
+        assert!(s.words.iter().all(|w| w.visible && w.opacity == 1.0 && w.scale == 1.0));
+    }
+}
+
+#[test]
+fn txt024_gate_legacy_dynamic_none() {
+    let typo = txt024_typo(
+        serde_json::json!({
+            "text": "Hello world",
+            "fontSize": 48.0,
+            "animation": "softFocus",
+            "animationDuration": 400.0,
+            "perWordStaggerMs": 0.0,
+            "words": [
+                {"word": "Hello", "start": 0.0, "end": 2000.0},
+                {"word": "world", "start": 0.0, "end": 2000.0}
+            ]
+        }),
+        100.0,
+    );
+    assert!(typo.words[0].anim_blur > 0.0, "legacy template animates");
+    assert!(typo.dynamic.is_none(), "legacy shape: Producer B never engages");
+}
+
+#[test]
+fn txt024_gate_typewriter_dynamic_kept() {
+    // Exception: Producer A typewriter is a STATIC no-op; reveal cuts are
+    // Producer-B-only. Gate must retain B.
+    let typo = txt024_typo(txt024_applier("typewriter"), 100.0);
+    let s = typo.dynamic.as_ref().expect("typewriter keeps Producer B (reveal cuts)");
+    assert!(
+        s.words.iter().any(|w| !w.visible || w.reveal_x.is_some()),
+        "typewriter cuts present via retained Producer B"
+    );
+}
+
+#[test]
+fn txt024_gate_flip_dynamic_kept() {
+    // Exception: flip degraded fade + warning are Producer-B-only semantics.
+    let typo = txt024_typo(txt024_applier("flipEntry"), 100.0);
+    let s = typo.dynamic.as_ref().expect("flip keeps Producer B (degraded fade)");
+    assert!(
+        s.warnings.iter().any(|w| w.starts_with("gallery-3d")),
+        "flip degraded warning present via retained Producer B: {:?}",
+        s.warnings
+    );
+}
+
+fn txt024_render_alpha(typo: &EvaluatedTypography) -> u64 {
+    let (w, h) = (320u32, 180u32);
+    let mut canvas = vec![0u8; (w * h * 4) as usize];
+    let font_store = crate::text_renderer::FontStore::new();
+    crate::text_renderer::render_text(
+        &mut canvas,
+        w,
+        h,
+        typo,
+        1.0,
+        &font_store,
+        0,
+        true,
+        "txt024",
+    );
+    canvas.chunks_exact(4).map(|c| c[3] as u64).sum()
+}
+
+#[test]
+fn txt024_pixel_single_fold_fadein() {
+    // Pixel-level: gated output must equal single-producer (dynamic-cleared)
+    // render, and differ from settled (animation actually visible).
+    // Pre-fix: dynamic active in typo -> pixels differ -> RED.
+    let typo = txt024_typo(txt024_applier("fadeIn"), 100.0);
+    assert!(typo.dynamic.is_none(), "gate: dynamic skipped for gallery fadeIn");
+    let alpha_gated = txt024_render_alpha(&typo);
+
+    let mut cleared = txt024_typo(txt024_applier("fadeIn"), 100.0);
+    cleared.dynamic = None;
+    let alpha_single = txt024_render_alpha(&cleared);
+    assert_eq!(alpha_gated, alpha_single, "pixels equal single-producer render");
+
+    let settled = txt024_typo(txt024_applier("fadeIn"), 1500.0);
+    let alpha_settled = txt024_render_alpha(&settled);
+    assert!(alpha_gated > 0 && alpha_gated < alpha_settled, "mid-animation pixels visible and non-settled ({alpha_gated} vs {alpha_settled})");
+}

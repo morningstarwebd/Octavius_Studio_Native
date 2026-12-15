@@ -1,50 +1,12 @@
 // Part 1 of the split module (mechanical; logic unchanged).
 import type { Transform } from "../../engine/engine-core";
+import { applyOpacityToColor, resolveCanonicalBoxPadding } from "../../render/shared/caption-box-style";
+import { resolveSharedTextStyle } from "./text-style-defaults";
 
-
-// Apply per-layer opacity to a color string. Accepts #rgb, #rrggbb, rgb(...),
-// or rgba(...). Multiplies any existing alpha (like the native fold_layer_rgba)
-// so `rgba(0,0,0,0.75)` with layer opacity 0.5 → 0.375, not 0.5. hex/rgb have
-// no existing alpha so they become exactly `o`.
-export function applyOpacityToColor(color: string, opacity: number): string {
-	if (opacity === undefined || opacity === null) return color;
-	const o = Math.max(0, Math.min(1, Number(opacity)));
-	if (color.startsWith("#")) {
-		const hex = color.slice(1);
-		const expanded =
-			hex.length === 3
-				? hex
-						.split("")
-						.map((c) => c + c)
-						.join("")
-				: hex;
-		// #rrggbbaa (8-digit) already carries alpha — fold it.
-		if (expanded.length === 8) {
-			const r = parseInt(expanded.slice(0, 2), 16);
-			const g = parseInt(expanded.slice(2, 4), 16);
-			const b = parseInt(expanded.slice(4, 6), 16);
-			const aHex = parseInt(expanded.slice(6, 8), 16) / 255;
-			return `rgba(${r}, ${g}, ${b}, ${aHex * o})`;
-		}
-		if (expanded.length !== 6) return color;
-		const r = parseInt(expanded.slice(0, 2), 16);
-		const g = parseInt(expanded.slice(2, 4), 16);
-		const b = parseInt(expanded.slice(4, 6), 16);
-		return `rgba(${r}, ${g}, ${b}, ${o})`;
-	}
-	if (color.startsWith("rgb(")) {
-		return color.replace("rgb(", "rgba(").replace(")", `, ${o})`);
-	}
-	if (color.startsWith("rgba(")) {
-		const m = color.match(/rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)/);
-		if (m) {
-			const baseA = parseFloat(m[4]);
-			return `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${baseA * o})`;
-		}
-		return color.replace(/,[\s]*[0-9.]+\)$/, `, ${o})`);
-	}
-	return color;
-}
+// TXT-003: the opacity-folding helper lives in exactly one place
+// (render/shared/caption-box-style.ts, mirroring Rust fold_layer_rgba).
+// Re-exported here for existing internal importers.
+export { applyOpacityToColor };
 
 
 export interface MediaCrop {
@@ -178,9 +140,64 @@ export const calculateMediaStyles = (
 	} as React.CSSProperties;
 };
 
+/**
+ * TXT-032D (approved D1/D2, TXT-032C ruling): ALL eligible stroke layers in
+ * paint order for layered rendering — width-descending, stable for equal
+ * widths (authored relative order retained; last authored equal layer
+ * paints last/on top, matching the TXT-032B Rust painter). Eligibility
+ * mirrors the Rust IR: kind must be enabled, per-layer `enabled:false`
+ * excluded, width > 0. A genuine active border stroke
+ * (`borderWidth > 0`) joins as an extra layer under the same ordering
+ * (D2); the migration-neutralised carrier has width 0 and never
+ * reappears. Authored data is never mutated — this returns a sorted copy.
+ * Single-value reads (bar/dock slot) use first-eligible instead (D3).
+ */
+export interface StrokePaintLayer {
+	width: number;
+	color: string;
+}
+
+export const resolveStrokePaintLayers = (
+	details: IText["details"],
+): StrokePaintLayer[] => {
+	const fx = (details as any)?.effects?.stroke as
+		| { enabled?: boolean; layers?: Array<{ color?: string; width?: number; opacity?: number; enabled?: boolean }> }
+		| undefined;
+	const layers: StrokePaintLayer[] = [];
+	if (fx?.enabled) {
+		for (const l of fx.layers ?? []) {
+			if (l?.enabled === false) continue;
+			const width = Number(l?.width ?? 0);
+			if (!(width > 0)) continue;
+			layers.push({
+				width,
+				color: applyOpacityToColor(l?.color ?? "#000000", l?.opacity ?? 1),
+			});
+		}
+	}
+	const borderWidth = Number((details as any)?.borderWidth ?? 0);
+	if (borderWidth > 0) {
+		layers.push({
+			width: borderWidth,
+			color: String((details as any)?.borderColor || "#000000"),
+		});
+	}
+	// Array.prototype.sort is stable (ES2019): equal widths keep authored order.
+	return layers.sort((a, b) => b.width - a.width);
+};
+
 export const calculateTextStyles = (
 	details: IText["details"],
+	// TXT-017 (D3): rendering-domain hint from callers that know the clip
+	// type (mirrors Rust `is_caption`: Caption clips OR wordBehavior-bearing
+	// details). Caption glow is clamped (min(blur,14), ×0.4 second pass);
+	// plain-text glow is unclamped (×0.5). The domain distinction is
+	// intentional and preserved — only the resolver's previous
+	// one-formula-for-all behaviour is corrected.
+	isCaptionClip?: boolean,
 ): React.CSSProperties => {
+	const isCaption =
+		isCaptionClip ?? (details as any).wordBehavior !== undefined;
 	const gradient = details.textGradient as
 		| {
 				enabled?: boolean;
@@ -192,7 +209,14 @@ export const calculateTextStyles = (
 		  }
 		| undefined;
 	const glow = details.glow as
-		| { enabled?: boolean; color?: string; blur?: number; opacity?: number }
+		| {
+				enabled?: boolean;
+				color?: string;
+				blur?: number;
+				opacity?: number;
+				intensity?: number;
+				spread?: number;
+		  }
 		| undefined;
 	const boxShadow = details.boxShadow as
 		| { x: number; y: number; blur: number; color: string }
@@ -268,19 +292,29 @@ export const calculateTextStyles = (
 		for (const l of effects.glow.layers ?? []) {
 			if (l.enabled === false) continue;
 			const intensity = l.intensity ?? 1;
-			// Spread widens the shared radius before the ×0.5 second pass —
-			// mirrors the native GlowIR emission.
-			const r = l.blur * intensity + ((l as { spread?: number }).spread ?? 0);
+			const spread = (l as { spread?: number }).spread ?? 0;
+			// TXT-017 (D3): canonical per-domain radius. Spread widens the
+			// shared radius before the second pass — mirrors the native
+			// GlowIR emission (caption clamp14 ×0.4 / plain unclamped ×0.5).
+			const r = isCaption
+				? Math.min(l.blur ?? 18, 14) * intensity + spread
+				: (l.blur ?? 18) * intensity + spread;
 			const color = applyOpacityToColor(l.color ?? "#FFFFFF", l.opacity ?? 1);
 			shadowStack.push({ x: 0, y: 0, blur: r, color });
-			shadowStack.push({ x: 0, y: 0, blur: r * 0.5, color });
+			shadowStack.push({ x: 0, y: 0, blur: r * (isCaption ? 0.4 : 0.5), color });
 		}
 	} else if (glow?.enabled) {
+		// Legacy single glow: caption clamp+intensity+spread, plain raw
+		// blur only (mirrors Rust legacy GlowIR).
+		const rawBlur = glow.blur ?? 18;
+		const radius = isCaption
+			? Math.min(rawBlur, 14) * (glow.intensity ?? 1) + (glow.spread ?? 0)
+			: rawBlur;
 		shadowStack.push({
 			x: 0,
 			y: 0,
-			blur: glow.blur ?? 18,
-			color: applyOpacityToColor(glow.color ?? "#c4b5fd", glow.opacity ?? 1),
+			blur: radius,
+			color: applyOpacityToColor(glow.color ?? "#B7A9E8", glow.opacity ?? 1),
 		});
 	}
 	const textShadows = shadowStack.map(
@@ -292,8 +326,8 @@ export const calculateTextStyles = (
 	const gradientBackground =
 		gradient?.gradient ||
 		(gradient?.type === "radial"
-			? `radial-gradient(circle, ${gradient.colorA || "#ffffff"}, ${gradient.colorB || "#c4b5fd"})`
-			: `linear-gradient(${gradient?.angle ?? 90}deg, ${gradient?.colorA || "#ffffff"}, ${gradient?.colorB || "#c4b5fd"})`);
+			? `radial-gradient(circle, ${gradient.colorA || "#ffffff"}, ${gradient.colorB || "#B7A9E8"})`
+			: `linear-gradient(${gradient?.angle ?? 90}deg, ${gradient?.colorA || "#ffffff"}, ${gradient?.colorB || "#B7A9E8"})`);
 
 	// Resolve stroke (effects.stroke.layers first, then legacy borderWidth).
 	let strokeColor = "transparent";
@@ -330,8 +364,10 @@ export const calculateTextStyles = (
 		(details as any).boxOpacity !== undefined
 			? Number((details as any).boxOpacity)
 			: 0.8;
-	const boxPadX = ((details as any).boxPaddingX as number) ?? 16;
-	const boxPadY = ((details as any).boxPaddingY as number) ?? 8;
+	// TXT-016 (D4): canonical chain (box ?? container ?? scalar ?? 16/8) —
+	// container-only legacy clips now preview with their authored padding
+	// instead of defaults, matching Rust renderer resolution.
+	const { padX: boxPadX, padY: boxPadY } = resolveCanonicalBoxPadding(details as any);
 	const boxRadius = ((details as any).boxRadius as number) ?? 8;
 	const boxRadiusTL = ((details as any).boxRadiusTL as number) ?? boxRadius;
 	const boxRadiusTR = ((details as any).boxRadiusTR as number) ?? boxRadius;
@@ -377,10 +413,22 @@ export const calculateTextStyles = (
 					.join(" ")
 			: undefined;
 
+	// TXT-042: single shared default resolution (canonical > legacy > default).
+	const shared = resolveSharedTextStyle(details as any);
+
 	return {
 		position: "relative",
-		textDecoration: details.textDecoration || "none",
-		WebkitTextStroke: strokeWidth ? `${strokeWidth}px ${strokeColor}` : undefined,
+		textDecoration: shared.textDecoration,
+		// TXT-003: the outline was resolved above but never emitted, so an
+		// outline-only clip lost its outline in the player. CSS has a single
+		// text-stroke slot: stroke wins when both exist; outline is used
+		// when no stroke layer is enabled. (Degraded vs native, which paints
+		// every stroke/outline layer — see consumption.rs classification.)
+		WebkitTextStroke: strokeWidth
+			? `${strokeWidth}px ${strokeColor}`
+			: outlineWidth
+				? `${outlineWidth}px ${outlineColor}`
+				: undefined,
 		paintOrder: "stroke fill",
 		textShadow: gradientOn ? undefined : textShadows.join(", ") || undefined,
 		filter: gradientShadowFilter,
@@ -392,33 +440,33 @@ export const calculateTextStyles = (
 		border: useBoxBackground && boxBorderWidth > 0 ? `${boxBorderWidth}px solid ${boxBorderColor}` : undefined,
 		backdropFilter: boxBackdrop,
 		WebkitBackdropFilter: boxBackdrop,
-		fontFamily: (details.fontFamily as string) || "Inter",
-		fontWeight: details.fontWeight || "normal",
-		fontStyle: details.fontStyle || "normal",
-		lineHeight: details.lineHeight || "normal",
-		letterSpacing: details.letterSpacing || "normal",
-		wordSpacing: details.wordSpacing || "normal",
+		fontFamily: shared.fontFamily,
+		fontWeight: shared.fontWeight,
+		fontStyle: shared.fontStyle,
+		lineHeight: shared.lineHeight,
+		letterSpacing: shared.letterSpacing,
+		wordSpacing: shared.wordSpacing,
 		wordWrap: details.wordWrap || "break-word",
 		wordBreak: details.wordBreak || "normal",
-		textTransform: details.textTransform || "none",
-		fontSize: details.fontSize || "16px",
-		textAlign: details.textAlign || "left",
-		color: details.color || "#000000",
+		textTransform: shared.textTransform,
+		fontSize: shared.fontSize,
+		textAlign: shared.textAlign,
+		color: shared.color,
 		backgroundImage: boxBackgroundImage || (gradient?.enabled ? gradientBackground : undefined),
 		backgroundClip: gradient?.enabled ? "text" : undefined,
 		WebkitBackgroundClip: gradient?.enabled ? "text" : undefined,
 		WebkitTextFillColor: gradient?.enabled ? "transparent" : undefined,
-		direction: details.direction || "ltr",
-		writingMode: details.writingMode || "horizontal-tb",
+		direction: shared.direction,
+		writingMode: shared.writingMode,
 		maxWidth: details.maxWidth || details.width || 600,
 		width: useBoxBackground ? "fit-content" as const : undefined,
 		display: useBoxBackground ? "block" as const : undefined,
 		marginLeft:
-			useBoxBackground && (details.textAlign === "center" || details.textAlign === "right")
+			useBoxBackground && (shared.textAlign === "center" || shared.textAlign === "right")
 				? "auto"
 				: undefined,
 		marginRight:
-			useBoxBackground && (details.textAlign === "center" || details.textAlign === "left")
+			useBoxBackground && (shared.textAlign === "center" || shared.textAlign === "left")
 				? "auto"
 				: undefined,
 	} as React.CSSProperties;

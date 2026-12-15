@@ -1,0 +1,103 @@
+{
+  "version": 2,
+  "evaluator_version": 1,
+  "scene_revision": 1,
+  "id": "aligned_v_obj_stroke",
+  "name": "Phase1E Aligned Scene",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "duration_ms": 10000,
+  "start_frame": 0,
+  "end_frame": 299,
+  "total_frames": 300,
+  "background": {
+    "type": "color",
+    "value": "#102030"
+  },
+  "tracks": [
+    {
+      "id": "track-text",
+      "type": "video",
+      "group": "",
+      "name": "Text",
+      "order": 0,
+      "locked": false,
+      "muted": false,
+      "hidden": false,
+      "clip_ids": [
+        "clip-text"
+      ]
+    }
+  ],
+  "clips": [
+    {
+      "id": "clip-text",
+      "type": "text",
+      "track_id": "track-text",
+      "name": "Parity Text",
+      "display": {
+        "from": 0,
+        "to": 10000
+      },
+      "trim": {
+        "from": 0,
+        "to": 10000
+      },
+      "transform": {
+        "x": 0,
+        "y": 300,
+        "scale_x": 1,
+        "scale_y": 1,
+        "rotate": 0,
+        "opacity": 1,
+        "flip_x": false,
+        "flip_y": false,
+        "anchor_x": 0.5,
+        "anchor_y": 0.5
+      },
+      "details": {
+        "text": "Parity Text",
+        "fontFamily": "Inter",
+        "fontWeight": 700,
+        "fontStyle": "normal",
+        "fontSize": 72,
+        "lineHeight": 1.2,
+        "textAlign": "center",
+        "color": "#FFFFFF",
+        "effects": {
+          "stroke": {
+            "enabled": true,
+            "layers": [
+              {
+                "width": 2,
+                "color": "#000000",
+                "opacity": 1
+              }
+            ]
+          }
+        }
+      },
+      "applied_effects": [],
+      "keyframe_ids": [],
+      "source_fps": null,
+      "source_duration": null,
+      "is_merged": false,
+      "merged_clip_data": null
+    }
+  ],
+  "transitions": [],
+  "keyframes_by_clip": {},
+  "fonts": [
+    {
+      "name": "Inter",
+      "postScriptName": "Inter-Bold",
+      "url": null
+    }
+  ],
+  "global_grading": {
+    "enabled": false,
+    "params": {}
+  },
+  "master_volume": 1
+}

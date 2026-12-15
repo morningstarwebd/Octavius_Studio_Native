@@ -23,7 +23,7 @@ export function usePanelFullscreenAnimation(id: string) {
 	const isAnyFullscreen = fullscreenPanel !== null;
 	const isSelected = selectedPanel === id;
 	const isFloating = FLOATING_PANEL_IDS.has(id);
-	const isMonitor = id === "scene" || id === "source";
+	const isMonitor = id === "scene";
 
 	const wrapperRef = useRef<HTMLDivElement>(null);
 	const placeholderRef = useRef<HTMLDivElement>(null);

@@ -201,8 +201,8 @@ const KeyframeTimelineLane: React.FC<KeyframeTimelineLaneProps> = ({
                 y={0}
                 width={DIAMOND_SIZE / 1.414}
                 height={DIAMOND_SIZE / 1.414}
-                fill={isSelected ? "#A78BFA" : "rgba(255,255,255,0.42)"}
-                stroke={isSelected ? "#C4B2FF" : "rgba(255,255,255,0.18)"}
+                fill={isSelected ? "#8B78D6" : "rgba(255,255,255,0.42)"}
+                stroke={isSelected ? "#B7A9E8" : "rgba(255,255,255,0.18)"}
                 strokeWidth={0.6}
                 transform={`rotate(45, ${DIAMOND_SIZE / 2}, ${DIAMOND_SIZE / 2})`}
               />
@@ -226,7 +226,7 @@ const KeyframeTimelineLane: React.FC<KeyframeTimelineLaneProps> = ({
 
       {/* Selection indicator — subtle purple edge */}
       {isSelected && (
-        <div className="absolute left-0 top-0 bottom-0 w-px bg-[#A78BFA]/40" />
+        <div className="absolute left-0 top-0 bottom-0 w-px bg-[#8B78D6]/40" />
       )}
     </div>
   );

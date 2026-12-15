@@ -1,0 +1,11 @@
+{
+  "fixtures": [
+    {"id":"TYPO-F01","rms":19.21,"sigPercent":0.728,"tinyskiaMs":5.18,"tinyskiaP50":4.87,"tinyskiaP95":7.01,"stampMs":0.28,"stampP50":0.26,"stampP95":0.42},
+    {"id":"TYPO-F03","rms":31.93,"sigPercent":1.744,"tinyskiaMs":5.05,"tinyskiaP50":4.86,"tinyskiaP95":6.44,"stampMs":0.50,"stampP50":0.44,"stampP95":0.81},
+    {"id":"TYPO-F08-bundled","glyphs":11,"tinyskiaMs":5.28,"tinyskiaP50":5.17,"tinyskiaP95":7.03},
+    {"id":"TYPO-F09-bundled","glyphs":10,"tinyskiaMs":4.98,"tinyskiaP50":4.73,"tinyskiaP95":6.37},
+    {"id":"TYPO-F06","tinyskiaMs":6.49,"tinyskiaP50":6.46,"tinyskiaP95":8.97},
+    {"id":"TYPO-F07","tinyskiaMs":6.46,"tinyskiaP50":6.10,"tinyskiaP95":8.49},
+    {"id":"TYPO-F12-animated60","perFrameMs":0.89}
+  ]
+}

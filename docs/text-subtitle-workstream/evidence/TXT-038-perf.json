@@ -1,0 +1,350 @@
+{
+ "runs": [
+  {
+   "layers": 1,
+   "run": 1,
+   "wallToDockMs": 22419,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 825,
+   "domWordSubtree": 0,
+   "jsHeapUsed": 26615664,
+   "taskDuration": 1.912184,
+   "reflow": {
+    "median": 0,
+    "p95": 0,
+    "min": 0,
+    "max": 0
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": null,
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 16.7
+   }
+  },
+  {
+   "layers": 1,
+   "run": 2,
+   "wallToDockMs": 26698,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1048,
+   "domWordSubtree": 1,
+   "jsHeapUsed": 18193944,
+   "taskDuration": 6.050024,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.8
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 16.8
+   }
+  },
+  {
+   "layers": 1,
+   "run": 3,
+   "wallToDockMs": 27408,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1048,
+   "domWordSubtree": 1,
+   "jsHeapUsed": 31130584,
+   "taskDuration": 3.450714,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.2
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 16.7
+   }
+  },
+  {
+   "layers": 2,
+   "run": 1,
+   "wallToDockMs": 25588,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1073,
+   "domWordSubtree": 4,
+   "jsHeapUsed": 27747824,
+   "taskDuration": 2.155107,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 16.7
+   }
+  },
+  {
+   "layers": 2,
+   "run": 2,
+   "wallToDockMs": 21644,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1073,
+   "domWordSubtree": 4,
+   "jsHeapUsed": 27882284,
+   "taskDuration": 1.225929,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 16.8
+   }
+  },
+  {
+   "layers": 2,
+   "run": 3,
+   "wallToDockMs": 21658,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1073,
+   "domWordSubtree": 4,
+   "jsHeapUsed": 30161584,
+   "taskDuration": 1.228933,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 16.8
+   }
+  },
+  {
+   "layers": 3,
+   "run": 1,
+   "wallToDockMs": 21843,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1081,
+   "domWordSubtree": 5,
+   "jsHeapUsed": 18730208,
+   "taskDuration": 1.559229,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 16.8
+   }
+  },
+  {
+   "layers": 3,
+   "run": 2,
+   "wallToDockMs": 25438,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1081,
+   "domWordSubtree": 5,
+   "jsHeapUsed": 31631108,
+   "taskDuration": 3.974501,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.5
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 33.3
+   }
+  },
+  {
+   "layers": 3,
+   "run": 3,
+   "wallToDockMs": 23398,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1081,
+   "domWordSubtree": 5,
+   "jsHeapUsed": 17928096,
+   "taskDuration": 2.706355,
+   "reflow": {
+    "median": 0,
+    "p95": 0.3,
+    "min": 0,
+    "max": 0.6
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 183.3
+   }
+  },
+  {
+   "layers": 5,
+   "run": 1,
+   "wallToDockMs": 24470,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1097,
+   "domWordSubtree": 7,
+   "jsHeapUsed": 31753440,
+   "taskDuration": 4.380684,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 33.3
+   }
+  },
+  {
+   "layers": 5,
+   "run": 2,
+   "wallToDockMs": 22601,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1097,
+   "domWordSubtree": 7,
+   "jsHeapUsed": 28167516,
+   "taskDuration": 2.564224,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 50
+   }
+  },
+  {
+   "layers": 5,
+   "run": 3,
+   "wallToDockMs": 23104,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1097,
+   "domWordSubtree": 7,
+   "jsHeapUsed": 28171124,
+   "taskDuration": 3.420702,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   },
+   "interaction": {
+    "latencyMs": null,
+    "before": "17px",
+    "after": null,
+    "timeout": true
+   },
+   "animFrame": {
+    "median": 16.7,
+    "p95": 16.8
+   }
+  }
+ ],
+ "env": {
+  "buildId": "nWT_lcJBA7sdkj8EZ5D5-",
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.",
+  "cores": 8,
+  "viewport": [
+   1600,
+   1000
+  ]
+ },
+ "finishedAt": "2026-12-14T16:08:44.419Z"
+}

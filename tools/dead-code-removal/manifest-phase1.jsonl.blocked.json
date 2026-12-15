@@ -1,0 +1,70 @@
+[
+ {
+  "path": "apps/editor-ui/src/features/browser-agent/grouping.ts",
+  "top_target": "apps/editor-ui/src/features/browser-agent/grouping.ts",
+  "src_importers": [],
+  "test_importers": [
+   "apps/editor-ui/tests/browser-window-perception.test.ts:37"
+  ]
+ },
+ {
+  "path": "apps/editor-ui/src/features/editor/bridge/native-cache-client.ts",
+  "top_target": "apps/editor-ui/src/features/editor/bridge/native-cache-client.ts",
+  "src_importers": [],
+  "test_importers": [
+   "apps/editor-ui/tests/native-cache-contract.test.ts:28"
+  ]
+ },
+ {
+  "path": "apps/editor-ui/src/features/editor/bridge/native-drop-client.ts",
+  "top_target": "apps/editor-ui/src/features/editor/bridge/native-drop-client.ts",
+  "src_importers": [],
+  "test_importers": [
+   "apps/editor-ui/tests/native-drop-client-contract.test.ts:35"
+  ]
+ },
+ {
+  "path": "apps/editor-ui/src/features/editor/captions/word-identity.ts",
+  "top_target": "apps/editor-ui/src/features/editor/captions/word-identity.ts",
+  "src_importers": [],
+  "test_importers": [
+   "apps/editor-ui/tests/caption-migration-harness.test.ts:11",
+   "apps/editor-ui/tests/word-identity.test.ts:10"
+  ]
+ },
+ {
+  "path": "apps/editor-ui/src/features/editor/data/effect-capability-manifest.ts",
+  "top_target": "apps/editor-ui/src/features/editor/data/effect-capability-manifest.ts",
+  "src_importers": [],
+  "test_importers": [
+   "apps/editor-ui/tests/display-name-independence.test.ts:38",
+   "apps/editor-ui/tests/effect-capability-manifest.test.ts:38"
+  ]
+ },
+ {
+  "path": "apps/editor-ui/src/features/editor/engine/legacy-state-adapter.ts",
+  "top_target": "apps/editor-ui/src/features/editor/engine/legacy-state-adapter.ts",
+  "src_importers": [],
+  "test_importers": [
+   "apps/editor-ui/tests/legacy-adapter-masking-warn-u3.test.ts:20",
+   "apps/editor-ui/tests/legacy-adapter-snapshot-cost-u3.test.ts:5",
+   "apps/editor-ui/tests/legacy-state-adapter-u3.test.ts:3"
+  ]
+ },
+ {
+  "path": "apps/editor-ui/src/features/editor/panels/color-workspace/native-compare-capability.ts",
+  "top_target": "apps/editor-ui/src/features/editor/panels/color-workspace",
+  "src_importers": [],
+  "test_importers": [
+   "apps/editor-ui/tests/compare-view-native-capability.test.ts:24"
+  ]
+ },
+ {
+  "path": "apps/editor-ui/src/features/editor/panels/color-workspace/scopes/native-scopes-client.ts",
+  "top_target": "apps/editor-ui/src/features/editor/panels/color-workspace",
+  "src_importers": [],
+  "test_importers": [
+   "apps/editor-ui/tests/native-scopes-contract.test.ts:24"
+  ]
+ }
+]

@@ -1,0 +1,65 @@
+{
+ "target": {
+  "mode": "drive",
+  "seedFontSize": 80,
+  "typedFontSize": 96,
+  "seedColor": "#FF0000",
+  "targetHex6": "00FF00"
+ },
+ "steps": {
+  "discover": {
+   "error": "Error: eval fail: {\"exceptionId\":31,\"text\":\"Uncaught\",\"lineNumber\":6,\"columnNumber\":31,\"scriptId\":\"5\",\"stackTrace\":{\"callFrames\":[{\"functionName\":\"\",\"scriptId\":\"5\",\"url\":\"\",\"lineNumber\":8,\"columnNumber\":4}]},\"exception\":{\"type\":\"object\",\"subtype\":\"error\",\"className\":\"DOMException\",\"description\":\"SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\\n    at <anonymous>:9:5\",\"objectId\":\"-7834282207376731915.1.62\",\"preview\":{\"type\":\"object\",\"su"
+  },
+  "create_clip": {
+   "error": "TypeError: Cannot read properties of null (reading 'iw')"
+  },
+  "seed": {
+   "error": "Error: eval fail: {\"exceptionId\":32,\"text\":\"Uncaught\",\"lineNumber\":1,\"columnNumber\":27,\"scriptId\":\"7\",\"stackTrace\":{\"callFrames\":[{\"functionName\":\"\",\"scriptId\":\"7\",\"url\":\"\",\"lineNumber\":15,\"columnNumber\":6}]},\"exception\":{\"type\":\"object\",\"subtype\":\"error\",\"className\":\"DOMException\",\"description\":\"SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\\n    at <anonymous>:16:7\",\"objectId\":\"-7834282207376731915.1.64\",\"preview\":{\"type\":\"object\",\""
+  },
+  "selection_verified": {
+   "verified": false,
+   "dockWord": null,
+   "sizeInputValue": null,
+   "fillRow": {
+    "err": "no Fill span in dock area",
+    "spans": 0
+   },
+   "storage": {
+    "err": "SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document."
+   }
+  },
+  "size_plus_button": {
+   "err": "plus button not found",
+   "sz": null
+  },
+  "size_minus_button": {
+   "err": "minus button not found",
+   "sz": null
+  },
+  "size_numericfield_type": {
+   "err": "Font size input not found",
+   "sz": null
+  },
+  "fill_popover_hex_ok": {
+   "err": "Fill row not found",
+   "row": {
+    "err": "no Fill span in dock area",
+    "spans": 0
+   }
+  },
+  "monitor_capture": {
+   "preCaptureStorage": {
+    "err": "SecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document."
+   },
+   "clicked": null,
+   "rects": [],
+   "monitor": {
+    "surface": null,
+    "canvas": null,
+    "surfaceStateAttr": null,
+    "banner": null
+   }
+  }
+ },
+ "finishedAt": "2026-12-14T15:42:02.372Z"
+}

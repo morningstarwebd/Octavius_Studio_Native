@@ -1,0 +1,489 @@
+{
+  "started": "2026-12-15T06:36:37.877Z",
+  "clipId": "05d0188be4274c699a2ee",
+  "durationMs": 663071,
+  "summary": {
+    "paused_seek": {
+      "trials": 30,
+      "landed": 30,
+      "screenshot_changed": 30,
+      "presented_delta_nonzero": 0,
+      "land_ms": {
+        "n": 30,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      },
+      "screenshot_change_ms": {
+        "n": 30,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      },
+      "seek_invoke_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "playing_seek": {
+      "trials": 30,
+      "errors": 30,
+      "still_playing": 0,
+      "click_to_first_frame_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      },
+      "seek_invoke_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      },
+      "seek_invoke_far_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      },
+      "seek_invoke_near_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "console_entries": 25
+  },
+  "pausedTrials": [
+    {
+      "rep": 0,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 1,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 2,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 3,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 4,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 5,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 6,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 7,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 8,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 9,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 10,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 11,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 12,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 13,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 14,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 15,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 16,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 17,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 18,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 19,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 20,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 21,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 22,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 23,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 24,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 25,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 26,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 27,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 28,
+      "error": "no ruler canvas"
+    },
+    {
+      "rep": 29,
+      "error": "no ruler canvas"
+    }
+  ],
+  "playingTrials": [
+    {
+      "rep": 0,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 1,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 2,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 3,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 4,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 5,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 6,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 7,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 8,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 9,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 10,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 11,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 12,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 13,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 14,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 15,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 16,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 17,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 18,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 19,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 20,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 21,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 22,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 23,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 24,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 25,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 26,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 27,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 28,
+      "error": "play failed to start"
+    },
+    {
+      "rep": 29,
+      "error": "play failed to start"
+    }
+  ],
+  "consoleLog": [
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    },
+    {
+      "type": "error",
+      "args": [
+        "[octavius] native preview scrub failed; the monitor keeps its last frame",
+        "preview frame fetch failed: clip=05d0188be4274c699a2ee node=__node_1 src=http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a8"
+      ]
+    }
+  ]
+}

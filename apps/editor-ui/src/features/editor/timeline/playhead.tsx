@@ -308,8 +308,10 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 					void driveNativeAudio({ type: "play" });
 				} else {
 					// Paused drag: request the exact drop frame. No-op unless
-					// Native Preview is on and installed.
-					refreshNativePreviewNow();
+					// Native Preview is on and installed. PLAY-001: pass the
+					// committed drop position explicitly — the live playhead
+					// ref still lags until the seek response above lands.
+					refreshNativePreviewNow({ timeMs: finalMs });
 				}
 		} else if (wasInteracting) {
 			// Click (no drag) on the playhead — route to tool-aware action

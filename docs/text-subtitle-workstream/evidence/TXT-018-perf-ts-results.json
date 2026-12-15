@@ -1,0 +1,13 @@
+{
+  "campaign": "TXT-018",
+  "identity": "bd94dec79da9",
+  "command": "node --import tsx C:\\Users\\jishu\\AppData\\Local\\Temp\\opencode\\perf_txt018.mts",
+  "results": [
+    {"name": "calculateTextStyles full-effects", "n": 20000, "totalMs": 76.7, "perOpUs": 3.83},
+    {"name": "buildAnimPreviewTextStyle", "n": 20000, "totalMs": 219.2, "perOpUs": 10.96},
+    {"name": "retokenizeCaptionText 5000 words", "n": 20, "totalMs": 20.5, "perOpUs": 1023.64},
+    {"name": "retokenizeCaptionText 50000 words", "n": 20, "totalMs": 240.7, "perOpUs": 12033.36}
+  ],
+  "memory": {"rssMB": 250.2, "heapUsedMB": 95.3},
+  "note": "Lab microbenchmarks on this host (node+tsx harness RSS, not app memory). Linear scaling 5k->50k words (1.0ms -> 12.0ms)."
+}

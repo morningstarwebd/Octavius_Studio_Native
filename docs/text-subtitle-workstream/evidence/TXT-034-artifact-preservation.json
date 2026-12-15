@@ -1,0 +1,10 @@
+{
+  "purpose": "TXT-034 artifact preservation snapshot BEFORE any rebuild (Phase 1.2 protocol)",
+  "buildId": "6gawhnCjFjQtu2SaTzQio",
+  "buildIdSha256": "7712A4905BAB264981970C4E561450A37FAB4EC6080C44879B7D674BBE9069F8",
+  "outIndexSha256": "41E76FC1A26F4F219018785B9925FF09D489EF9F750D53FF3A26DB1FD7B02626",
+  "outFileCount": 732,
+  "nextExists": true,
+  "nextBuildManifestSha256": "D4D100E4F2F9BB0D80B69B1EECB08A717305A206F2B0EE62C2F64CA6D640DC2D",
+  "note": "Snapshot record only; no rebuild performed yet/by default. If a rebuild becomes necessary, .next+out must be copied to a preserved directory first and re-hashed."
+}

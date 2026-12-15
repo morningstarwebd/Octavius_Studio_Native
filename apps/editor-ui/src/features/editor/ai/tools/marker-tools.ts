@@ -1,6 +1,7 @@
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
-import { engineStore, addMarker, updateMarker, removeMarker, clearMarkers, setPlayhead, nanoid } from "@/features/editor/engine";
+import { engineStore, addMarker, updateMarker, removeMarker, clearMarkers, nanoid } from "@/features/editor/engine";
+import { seekToTimeMs } from "@/features/editor/player/native-seek";
 import { selectTimelineMarkers } from "@/features/editor/engine/selectors";
 import type { MarkerColor } from "@/features/editor/engine";
 import { requiresApproval } from "./approval-policy";
@@ -105,7 +106,7 @@ export function buildMarkerTools() {
           .filter((m) => m.timeMs > ph)
           .sort((a, b) => a.timeMs - b.timeMs)[0];
         if (!next) return { ok: false, error: "No marker after the playhead." };
-        void dispatchEditorCommand(setPlayhead(next.timeMs));
+        seekToTimeMs((cmd) => { void dispatchEditorCommand(cmd); }, next.timeMs);
         return { ok: true, verified: engineStore.getState().ui?.playheadTime === next.timeMs, markerId: next.id, timeMs: next.timeMs, label: next.label };
       },
     }),
@@ -121,7 +122,7 @@ export function buildMarkerTools() {
           .filter((m) => m.timeMs < ph)
           .sort((a, b) => b.timeMs - a.timeMs)[0];
         if (!prev) return { ok: false, error: "No marker before the playhead." };
-        void dispatchEditorCommand(setPlayhead(prev.timeMs));
+        seekToTimeMs((cmd) => { void dispatchEditorCommand(cmd); }, prev.timeMs);
         return { ok: true, verified: engineStore.getState().ui?.playheadTime === prev.timeMs, markerId: prev.id, timeMs: prev.timeMs, label: prev.label };
       },
     }),

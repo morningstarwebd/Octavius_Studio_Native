@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
 	clearPreviewAuthority,
+	fenceObsoleteGeneration,
 	PreviewContextKind,
 	evaluateFrame,
 	exitHistoricalPreviewContext,
@@ -156,6 +157,37 @@ test("detach invalidates authority and a fresh attach starts a new context", () 
 	setActiveBinding(liveBinding({ context_id: 11 }));
 	assert.equal(evaluateFrame(frame({ context_id: 10, sequence: 3 })), false);
 	assert.equal(evaluateFrame(frame({ context_id: 11 })), true);
+});
+
+test("transition fence rejects equal-generation obsolete frames until newer generation presents", () => {
+	setActiveBinding(liveBinding({ generation: 12 }));
+	const first = frame({ generation: 12, sequence: 1 });
+	assert.equal(evaluateFrame(first), true);
+	noteFramePresented(first);
+	// Pause/seek transition arms the fence at the observed generation.
+	fenceObsoleteGeneration();
+	assert.equal(
+		evaluateFrame(frame({ generation: 12, sequence: 2 })),
+		false,
+		"pre-transition frame arriving after pause/seek must be rejected",
+	);
+	const next = frame({ generation: 13, sequence: 3 });
+	assert.equal(evaluateFrame(next), true, "newer generation frame passes the fence");
+	noteFramePresented(next);
+	assert.equal(
+		evaluateFrame(frame({ generation: 13, sequence: 4 })),
+		true,
+		"consecutive equal-generation frames pass after fence clears",
+	);
+	assert.equal(evaluateFrame(frame({ generation: 12, sequence: 5 })), false);
+});
+
+test("equal-generation consecutive frames pass without a transition fence", () => {
+	setActiveBinding(liveBinding({ generation: 12 }));
+	const a = frame({ generation: 12, sequence: 1 });
+	assert.equal(evaluateFrame(a), true);
+	noteFramePresented(a);
+	assert.equal(evaluateFrame(frame({ generation: 12, sequence: 2 })), true);
 });
 
 test("liveness expires after a window with no successful presentation", async () => {

@@ -1,0 +1,37 @@
+{
+ "clipRect": {
+  "x": 584,
+  "y": 717,
+  "w": 79
+ },
+ "afterSelect": {
+  "dockWord": null,
+  "sizeInput": "163"
+ },
+ "storageAfterSelect": {
+  "type": "caption",
+  "text": "B1",
+  "fontSize": 105,
+  "color": "#FFFFFF"
+ },
+ "plus": {
+  "x": 1406.4000244140625,
+  "y": 372.8000183105469,
+  "w": 28
+ },
+ "storageAfterPlus": {
+  "type": "caption",
+  "text": "B1",
+  "fontSize": 105,
+  "color": "#FFFFFF"
+ },
+ "monitor": {
+  "canvas": {
+   "x": 148,
+   "y": 56,
+   "w": 638,
+   "h": 359
+  },
+  "timecode": null
+ }
+}

@@ -114,8 +114,10 @@ fn torture_text_full_pipeline() {
         }
     }
     // Enlarge the canvas so the torture text actually rasterizes on-screen.
-    snap["width"] = json!(256);
-    snap["height"] = json!(256);
+    let canvas_w: u32 = std::env::var("TYPO_CANVAS_W").ok().and_then(|v| v.parse().ok()).unwrap_or(256);
+    let canvas_h: u32 = std::env::var("TYPO_CANVAS_H").ok().and_then(|v| v.parse().ok()).unwrap_or(256);
+    snap["width"] = json!(canvas_w);
+    snap["height"] = json!(canvas_h);
     // The base fixture is schema version 1; the validator expects 2.
     snap["version"] = json!(2);
 
@@ -432,8 +434,10 @@ async fn torture_gpu_preview_export_parity() {
             c["transform"]["flip_x"] = json!(false);
         }
     }
-    snap["width"] = json!(256);
-    snap["height"] = json!(256);
+    let canvas_w: u32 = std::env::var("TYPO_CANVAS_W").ok().and_then(|v| v.parse().ok()).unwrap_or(256);
+    let canvas_h: u32 = std::env::var("TYPO_CANVAS_H").ok().and_then(|v| v.parse().ok()).unwrap_or(256);
+    snap["width"] = json!(canvas_w);
+    snap["height"] = json!(canvas_h);
     snap["version"] = json!(2);
 
     let export: ExportSnapshot = serde_json::from_value(snap).unwrap();
@@ -656,22 +660,34 @@ async fn torture_browser_preview_parity() {
     });
 
     // Same monster project the editor would preview (every property + transform).
-    let mut snap: serde_json::Value = serde_json::from_str(BASE_FIXTURE).unwrap();
-    let clips = snap.get_mut("clips").unwrap().as_array_mut().unwrap();
-    for c in clips.iter_mut() {
-        if c.get("id").and_then(|v| v.as_str()) == Some("clip-text") {
-            c["details"] = torture_details();
-            c["transform"]["rotate"] = json!(12.0);
-            c["transform"]["scale_x"] = json!(1.1);
-            c["transform"]["scale_y"] = json!(1.1);
-            c["transform"]["anchor_x"] = json!(0.5);
-            c["transform"]["anchor_y"] = json!(0.5);
-            c["transform"]["opacity"] = json!(0.92);
-            c["transform"]["flip_x"] = json!(false);
+    // Phase 1E: TYPO_SNAPSHOT env loads one aligned scene for editor+export parity.
+    let snapshot_override = std::env::var("TYPO_SNAPSHOT").ok();
+    let mut snap: serde_json::Value = match &snapshot_override {
+        Some(path) => {
+            let raw = std::fs::read_to_string(path).expect("TYPO_SNAPSHOT readable");
+            serde_json::from_str(&raw).expect("TYPO_SNAPSHOT parse")
         }
+        None => serde_json::from_str(BASE_FIXTURE).unwrap(),
+    };
+    if snapshot_override.is_none() {
+        let clips = snap.get_mut("clips").unwrap().as_array_mut().unwrap();
+        for c in clips.iter_mut() {
+            if c.get("id").and_then(|v| v.as_str()) == Some("clip-text") {
+                c["details"] = torture_details();
+                c["transform"]["rotate"] = json!(12.0);
+                c["transform"]["scale_x"] = json!(1.1);
+                c["transform"]["scale_y"] = json!(1.1);
+                c["transform"]["anchor_x"] = json!(0.5);
+                c["transform"]["anchor_y"] = json!(0.5);
+                c["transform"]["opacity"] = json!(0.92);
+                c["transform"]["flip_x"] = json!(false);
+            }
+        }
+        let canvas_w: u32 = std::env::var("TYPO_CANVAS_W").ok().and_then(|v| v.parse().ok()).unwrap_or(256);
+        let canvas_h: u32 = std::env::var("TYPO_CANVAS_H").ok().and_then(|v| v.parse().ok()).unwrap_or(256);
+        snap["width"] = json!(canvas_w);
+        snap["height"] = json!(canvas_h);
     }
-    snap["width"] = json!(256);
-    snap["height"] = json!(256);
     snap["version"] = json!(2);
 
     let export: ExportSnapshot = serde_json::from_value(snap).unwrap();
@@ -685,7 +701,44 @@ async fn torture_browser_preview_parity() {
             project_json.display()
         );
     }
+    let snapshot_fonts = export.fonts.clone();
     let project = ProjectState::from_snapshot(export).expect("valid snapshot");
+    // Phase 1O: build the painter store through the production font path
+    // (bundled faces + URL download/cache) and share it with the measurer
+    // and the render pipeline. Previously the pipeline kept an empty store,
+    // so non-Inter families fell back to bundled Inter (missing glyphs).
+    let used_families = ner_renderer::fonts::used_families_for(&project.clips);
+    let cache_dir = out_dir.join("font-cache");
+    // build_font_store uses a blocking HTTP client; run it off the tokio
+    // worker thread (dropping that client inside the runtime panics).
+    let build_fonts = snapshot_fonts.clone();
+    let build_used = used_families.clone();
+    let build_cache = cache_dir.clone();
+    let mut painter_store = std::thread::spawn(move || {
+        ner_renderer::fonts::build_font_store(&build_fonts, &build_used, &build_cache)
+    })
+    .join()
+    .expect("font store build thread must not panic");
+    if let Ok(dev_path) = std::env::var("TYPO_DEV_FONT") {
+        if let Ok(bytes) = std::fs::read(&dev_path) {
+            painter_store.load_font("Noto Sans Devanagari", 400, "regular", bytes);
+        }
+    }
+    println!(
+        "[BROWSER_PREVIEW] painter font_count={} used={:?} fonts={}",
+        painter_store.font_count(),
+        used_families,
+        snapshot_fonts.len()
+    );
+    let painter_store = std::sync::Arc::new(painter_store);
+    // Phase 1F: aligned-snapshot mode uses real font metrics (production
+    // runtime passes Some(font_store); heuristic measurer inflated gaps).
+    let measurer = if snapshot_override.is_some() {
+        Some(painter_store.clone()
+            as std::sync::Arc<dyn ner_evaluation::types::TextMeasurer + Send + Sync>)
+    } else {
+        None
+    };
     let ctx = FrameContext {
         frame_index: 0,
         time_ms: 50.0,
@@ -693,13 +746,14 @@ async fn torture_browser_preview_parity() {
         width: project.width,
         height: project.height,
         cancellation: ner_evaluation::types::CancellationToken::new(),
-        measurer: None,
+        measurer,
     };
     let engine = EvaluationEngine::new();
     let frame = engine.evaluate(&project, &ctx);
     let w = project.width;
     let h = project.height;
     let mut pipeline = ner_renderer::RenderPipeline::with_backend(w, h, None).await;
+    pipeline.set_font_store(painter_store.clone());
     let rendered = pipeline
         .render_frame(&frame, &std::collections::HashMap::new())
         .expect("render_frame");

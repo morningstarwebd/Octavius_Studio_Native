@@ -12,7 +12,7 @@ import { usePanelVisibility, PanelVisibilityProvider } from "./panel-visibility-
 import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { useEngineDispatch, useEngineSelector, EngineProvider } from "./engine/engine-provider";
 import { engineStore, createEmptyProject } from "./engine/engine-core";
-import { setGlobalGrading } from "./engine/commands";
+import { setGlobalGrading, setWorkspace } from "./engine/commands";
 import { acceptProjectName } from "./project-name-action";
 import { isNativeShell, reportBootReady } from "./bridge/native-event-bridge";
 import { isNativeAuthority } from "./bridge/native-authority";
@@ -41,10 +41,11 @@ import { validateProjectLumetri, saveProjectToStorage, loadProjectFromStorage, c
 import { normalizeSequenceSettingsOnLoad, formatLoadRepairs } from "./settings/load-sequence-repair";
 import { showEditorNotice } from "./editor-notice";
 import { FullscreenProvider, usePanelSelection } from "./layout/editor-context";
-import { GENIE_STYLE, useMinSizePx } from "./layout/genie-panel";
+import { GENIE_STYLE } from "./layout/genie-panel";
 import { ResizablePanelWrapper } from "./layout/resizable-panel-wrapper";
-import { LeftSidebar, RightSidebar, VideoScopesPanelWrapper, RotoscopePanelWrapper } from "./layout/sidebar-panels";
-import { CenterArea, SceneContainer } from "./layout/editor-areas";
+import { RightSidebar, VideoScopesPanelWrapper, RotoscopePanelWrapper } from "./layout/sidebar-panels";
+import { AudioLabPanelWrapper } from "./panels/audio-lab/AudioLabWrapper";
+import { MainWorkspace, SceneContainer } from "./layout/editor-areas";
 import type { SceneRef } from "./scene/scene.types";
 
 import Navbar from "./navbar";
@@ -52,11 +53,7 @@ import FloatingControl from "./control-item/floating-controls/floating-control";
 import CropModal from "./crop-modal/crop-modal";
 import RecoveryDialog from "./history/recovery-dialog";
 import HistoricalPreviewBanner from "./history/historical-preview-banner";
-import ControlItemHorizontal from "./control-item-horizontal";
 import DragOverlay from "./drag-overlay";
-import ColorWorkspace from "./panels/color-workspace";
-import AudioWorkspace from "./panels/audio-workspace";
-import AgentingWorkspace from "./panels/agenting-workspace";
 import { AIPanel } from "./ai/ui/ai-panel";
 import PointerMediaDragLayer from "./drag/pointer-media-drag-layer";
 
@@ -363,77 +360,25 @@ function EditorShell() {
 		})();
 	}, [setFonts]);
 
-	const workspace = useEngineSelector((s) => s.ui?.workspace ?? "edit");
+	const storedWorkspace = useEngineSelector((s) => s.ui?.workspace ?? "edit");
+
+	// Only the editing workspace is provided. A persisted or legacy
+	// non-edit workspace value normalises back to edit; the other
+	// workspace shells are not rendered.
+	useEffect(() => {
+		if (storedWorkspace !== "edit") dispatch(setWorkspace("edit"));
+	}, [storedWorkspace, dispatch]);
+
 	const globalGradingEnabled = useEngineSelector((s) => Boolean(s.globalGrading?.enabled));
-	const hasGradingParams = useEngineSelector(
-		(s) => Boolean(s.globalGrading?.params && Object.keys(s.globalGrading.params).length > 0)
-	);
 
 	useEffect(() => {
-		if (workspace === "edit" && globalGradingEnabled) {
+		if (globalGradingEnabled) {
 			dispatch(setGlobalGrading({ enabled: false }));
-		} else if (workspace === "color" && !globalGradingEnabled && hasGradingParams) {
-			dispatch(setGlobalGrading({ enabled: true }));
 		}
-	}, [workspace, globalGradingEnabled, hasGradingParams, dispatch]);
+	}, [globalGradingEnabled, dispatch]);
 
 	const setProjectName = (name: string) => { acceptProjectName(name, dispatch); };
 	const navbarProps = { projectName, user: null, setProjectName };
-	const leftMinSize = useMinSizePx(300);
-
-	if (workspace === "color" && isLargeScreen) {
-		return (
-			<WorkspaceProvider>
-				<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
-					<Navbar {...navbarProps} />
-					<div className="z-[1] flex-1 min-h-0 flex flex-col overflow-hidden">
-						<ColorWorkspace sceneRef={sceneRef} />
-					</div>
-					<FloatingControl />
-					<CropModal />
-					<RecoveryDialog />
-				</div>
-			</WorkspaceProvider>
-		);
-	}
-
-	if (workspace === "audio" && isLargeScreen) {
-		return (
-			<WorkspaceProvider>
-				<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
-					<Navbar {...navbarProps} />
-					<div className="z-[1] flex-1 min-h-0 flex flex-col">
-						<AudioWorkspace sceneRef={sceneRef} />
-					</div>
-					<FloatingControl />
-					<CropModal />
-					<RecoveryDialog />
-				</div>
-			</WorkspaceProvider>
-		);
-	}
-
-	if (workspace === "agenting" && isLargeScreen) {
-		return (
-			<WorkspaceProvider>
-				<style dangerouslySetInnerHTML={{ __html: GENIE_STYLE }} />
-				<PanelAnimationLayer />
-				<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
-					<Navbar {...navbarProps} />
-					<div className="z-0 flex-1 min-h-0 flex flex-col overflow-hidden pt-2 bg-background">
-						<AgentingWorkspace sceneRef={sceneRef} />
-					</div>
-					<FloatingControl />
-					<CropModal />
-					<RecoveryDialog />
-					<VideoScopesPanelWrapper />
-					<RotoscopePanelWrapper />
-					<DragOverlay />
-					<PointerMediaDragLayer />
-				</div>
-			</WorkspaceProvider>
-		);
-	}
 
 	if (isLargeScreen) {
 		return (
@@ -444,21 +389,13 @@ function EditorShell() {
 					<Navbar {...navbarProps} />
 					<div data-genie-layout-root className="flex flex-1 min-h-0 overflow-hidden z-0 pt-2 bg-background">
 						<ResizablePanelGroup direction="horizontal" className="flex-1" onLayout={() => window.dispatchEvent(new Event("editor-panel-layout"))}>
-							{(panelVisibility.sourceMonitor || panelVisibility.projectPanel) && (
-								<>
-									<ResizablePanel id="left-sidebar" order={1} defaultSize={25} minSize={leftMinSize}>
-										<LeftSidebar />
-									</ResizablePanel>
-									<ResizableHandle className="w-2" />
-								</>
-							)}
-							<ResizablePanel id="center-area" order={2} defaultSize={55} minSize={20}>
-								<CenterArea sceneRef={sceneRef} />
+							<ResizablePanel id="main-area" order={1} defaultSize={80} maxSize={100} minSize={40}>
+								<MainWorkspace sceneRef={sceneRef} />
 							</ResizablePanel>
 							{panelVisibility.effectControls && (
 								<>
 									<ResizableHandle className="w-2" />
-									<ResizablePanel id="effect-controls" order={3} defaultSize={20} minSize={10}>
+									<ResizablePanel id="effect-controls" order={2} defaultSize={20} maxSize={30} minSize={12}>
 										<RightSidebar />
 									</ResizablePanel>
 								</>
@@ -466,7 +403,7 @@ function EditorShell() {
 							{panelVisibility.aiChat && (
 								<>
 									<ResizableHandle className="w-2" />
-									<ResizablePanel id="ai-chat" order={4} defaultSize={24} minSize={15}>
+									<ResizablePanel id="ai-chat" order={3} defaultSize={24} minSize={15}>
 										<ResizablePanelWrapper id="aiChat" rounded>
 											<AIPanel />
 										</ResizablePanelWrapper>
@@ -475,11 +412,15 @@ function EditorShell() {
 							)}
 						</ResizablePanelGroup>
 					</div>
+					{/* User-directed removal: bottom horizontal bar panel deleted
+					    (redundant with right-side editors). Component files kept
+					    under control-item-horizontal/ for now (unmounted). */}
 					<FloatingControl />
 					<CropModal />
 					<RecoveryDialog />
 					<VideoScopesPanelWrapper />
 					<RotoscopePanelWrapper />
+					<AudioLabPanelWrapper />
 					<DragOverlay />
 					<PointerMediaDragLayer />
 				</div>
@@ -496,15 +437,13 @@ function EditorShell() {
 				<div data-genie-layout-root className="flex flex-1 min-h-0 flex-col overflow-hidden z-[1] pt-2 bg-background">
 					<SceneContainer sceneRef={sceneRef} />
 				</div>
-				<div className="border-t border-border/60 overflow-y-auto max-h-64 bg-card z-[1]">
-					<ControlItemHorizontal />
-				</div>
 				<FloatingControl />
 				<CropModal />
 				<RecoveryDialog />
 				<HistoricalPreviewBanner />
 				<VideoScopesPanelWrapper />
 				<RotoscopePanelWrapper />
+					<AudioLabPanelWrapper />
 				<DragOverlay />
 			</div>
 		</WorkspaceProvider>

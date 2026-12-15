@@ -1,0 +1,25 @@
+[package]
+name = "craft-media"
+description = "Bit-level I/O, clean-room ISO BMFF (MP4), QuickTime (MOV) and Matroska (MKV, WebM) and MXF demuxers and muxers, an MPEG-TS/PS demuxer and MPEG-TS muxer, and Ogg, AVI and Bink demuxers."
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+
+[features]
+default = ["isobmff"]
+bitstream = []
+isobmff = ["bitstream", "dep:thiserror"]
+matroska = []
+avi = []
+bink = []
+mxf = ["dep:chrono"]
+mpegts = []
+vmd = []
+ogg = []
+serde = ["dep:serde"]
+
+[dependencies]
+thiserror = { version = "2", optional = true }
+serde = { version = "1", optional = true }
+chrono = { version = "0.4.45", default-features = false, features = ["std"], optional = true }

@@ -5,8 +5,8 @@
  *
  * One canonical implementation per control, shared by the Inspector,
  * Keyframes, Curve, Effects, Media Browser, Timeline and every other surface.
- * Tokens: accent #A78BFA (active), surfaces #101014/#141419/#17171C/#202027,
- * borders #34343E/#2E2E37, Inter 10-11px for controls, tabular numerals.
+ * Tokens: accent #8B78D6 (active), surfaces #101114/#131519/#17191E/#202329,
+ * borders #30343B/#272B31, Inter 10-11px for controls, tabular numerals.
  *
  * Existing primitives are re-exported rather than duplicated:
  *   StudioNumericInput → NumericField
@@ -27,9 +27,9 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 /* ── StudioSlider ──────────────────────────────────────────────────────
  * The one slider. 3px track, 9px thumb, accent range. */
 export const STUDIO_SLIDER_CLASS =
-  "h-0.5 [&_[data-slot=slider-track]]:h-[3px] [&_[data-slot=slider-range]]:bg-[#A78BFA] " +
-  "[&_[data-slot=slider-thumb]]:size-[9px] [&_[data-slot=slider-thumb]]:border-[#A78BFA] " +
-  "[&_[data-slot=slider-thumb]]:bg-[#1B1430]";
+  "h-0.5 [&_[data-slot=slider-track]]:h-[3px] [&_[data-slot=slider-range]]:bg-[#8B78D6] " +
+  "[&_[data-slot=slider-thumb]]:size-[9px] [&_[data-slot=slider-thumb]]:border-[#8B78D6] " +
+  "[&_[data-slot=slider-thumb]]:bg-[#17191E]";
 
 export type StudioSliderProps = React.ComponentProps<typeof Slider>;
 
@@ -55,7 +55,7 @@ export const StudioTooltip: React.FC<{
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent
         side={side}
-        className="rounded-md border border-white/[0.08] bg-[#1E1E24] px-2 py-1 text-[10px] font-medium text-zinc-200 shadow-md"
+        className="rounded-[6px] border border-[#30343B] bg-[#1C1F24] px-2 py-1 text-[10px] font-medium text-zinc-200 shadow-md"
       >
         {label}
       </TooltipContent>
@@ -72,7 +72,7 @@ export const StudioDropdownContent: React.FC<
   <PopoverContent
     align={align}
     className={cn(
-      "z-[300] w-56 p-1 rounded-md border border-white/[0.08] bg-[#1E1E24] text-zinc-200 shadow-xl",
+      "z-[300] w-56 p-1 rounded-[7px] border border-[#30343B] bg-[#1C1F24] text-zinc-200 shadow-xl",
       className,
     )}
     {...props}
@@ -126,10 +126,10 @@ export const StudioIconButton: React.FC<
     aria-pressed={isActive}
     title={label}
     className={cn(
-      "flex flex-none items-center justify-center rounded-md transition-colors",
+      "flex flex-none items-center justify-center rounded-[6px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#7771A8]",
       size === "sm" ? "h-6 w-6" : "h-7 w-7",
       isActive
-        ? "bg-[rgba(167,139,250,0.14)] text-[#A78BFA]"
+        ? "bg-[#292438] text-[#B7A9E8] shadow-[inset_0_0_0_1px_#51466F]"
         : danger
           ? "text-muted-foreground/70 hover:bg-red-500/10 hover:text-red-400"
           : "text-muted-foreground/70 hover:bg-white/[0.05] hover:text-foreground",
@@ -260,7 +260,7 @@ export const StudioAssetRow: React.FC<{
     className={cn(
       "flex h-8 cursor-pointer items-center gap-2 border-l-2 px-3 text-[11px] transition-colors",
       selected
-        ? "border-[#A78BFA] bg-[rgba(167,139,250,0.10)]"
+        ? "border-[#8B78D6] bg-[#292438]"
         : "border-transparent hover:bg-white/[0.03]",
       className,
     )}

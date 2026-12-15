@@ -1,0 +1,7 @@
+{
+  "P2_blob_default_vs_paths": {"rms": 13.38, "sigPercent": 0.462},
+  "P3_blob_w700_vs_paths": {"rms": 3.47, "sigPercent": 0.166},
+  "P1_paths": {"ms": 3.68, "p50": 3.55, "p95": 5.10},
+  "P2_blob": {"ms": 3.15, "p50": 2.97, "p95": 4.52},
+  "P3_blob700": {"ms": 3.08, "p50": 2.98, "p95": 4.41}
+}

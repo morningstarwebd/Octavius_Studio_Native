@@ -7,7 +7,7 @@ import {
   Scissors, Copy, Clipboard, Trash2, Play, Film, 
   Clock, Link2, Layers, Unlink, Merge, FolderOpen,
   Eye, EyeOff, Lock, Unlock, Volume2, VolumeX,
-  Move, FastForward, Layers2, Plus, Check
+  Move, FastForward, Layers2, Plus, Check, AudioWaveform
 } from "lucide-react";
 
 export const LABEL_COLORS: Record<string, string> = {
@@ -19,7 +19,7 @@ export const LABEL_COLORS: Record<string, string> = {
   merged: "#FF6B9D",
   olive: "#A3B565",
   orange: "#F59E0B",
-  purple: "#A78BFA",
+  purple: "#8B78D6",
   red: "#EF4444",
   rose: "#FB7185",
   sky: "#38BDF8",
@@ -74,6 +74,7 @@ interface ClipContextMenuProps {
   // Phase 5: `onRender` / `onRestoreUnrendered` are gone with the WebM segment
   // cache — see the note at the menu item list below.
   onAutoCutSilence: () => void;
+  onCleanAudioLab?: () => void;
   onClipThisVideo?: () => void;
   onScaleToFrame: () => void;
   onFitToFrame: () => void;
@@ -126,6 +127,7 @@ export default function ClipContextMenu({
   onNest,
   onLabel,
   onAutoCutSilence,
+  onCleanAudioLab,
   onClipThisVideo,
   onScaleToFrame,
   onFitToFrame,
@@ -200,6 +202,7 @@ export default function ClipContextMenu({
     { label: "Render Previews In-to-Out", onClick: onRenderInToOut },
     { separator: true },
     { label: "Auto Cut Silence", icon: Scissors, onClick: onAutoCutSilence, disabled: clipType === "text" || clipType === "image" || clipType === "caption" },
+    { label: "Clean Audio in Audio Lab…", icon: AudioWaveform, onClick: onCleanAudioLab, disabled: clipType !== "audio" || !onCleanAudioLab, tooltip: clipType !== "audio" ? "Select an audio clip to clean it" : "Open Audio Lab with this clip loaded" },
     { label: "Clip this video", icon: Film, onClick: onClipThisVideo, disabled: clipType !== "video" || !onClipThisVideo },
     { label: "Rotoscope Subject...", icon: Scissors, onClick: onRotoscope, disabled: clipType !== "video" },
     { separator: true },
@@ -291,7 +294,7 @@ export default function ClipContextMenu({
           )}
         >
           <div className="flex items-center gap-2">
-            <span className="flex w-4 items-center">{item.checked !== undefined && item.checked && <Check className="h-3 w-3 text-[#A78BFA]" strokeWidth={2.2} aria-hidden />}</span>
+            <span className="flex w-4 items-center">{item.checked !== undefined && item.checked && <Check className="h-3 w-3 text-[#8B78D6]" strokeWidth={2.2} aria-hidden />}</span>
             {Icon && <Icon className="w-3 h-3 text-muted-foreground" />}
             <span className={item.checked ? "font-medium" : ""}>{item.label}</span>
           </div>

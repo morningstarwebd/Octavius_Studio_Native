@@ -43,7 +43,7 @@ export const TimelineTrackHeadersColumn: React.FC<TimelineTrackHeadersColumnProp
   const fallbackHeight = minSegmentHeight === 64 ? 64 : 36;
   return (
     <div
-      className="shrink-0 flex flex-col bg-[#101014] border-r border-[rgba(255,255,255,0.05)]"
+      className="shrink-0 flex flex-col bg-[#101114] border-r border-[rgba(255,255,255,0.05)]"
       style={{ width: TRACK_LABEL_WIDTH }}
     >
       {showRulers && !hideTimecode && <TimecodeDisplay />}

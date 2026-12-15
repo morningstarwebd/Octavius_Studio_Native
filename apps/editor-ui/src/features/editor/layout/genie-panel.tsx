@@ -49,14 +49,16 @@ export const GENIE_STYLE = `
 `;
 
 export type GeniePanelType =
-  | "sourceMonitor"
   | "projectPanel"
   | "effectControls"
   | "preview"
+  | "sourceMonitor"
+  | "audioMeters"
   | "keyframePanel"
   | "timeline"
   | "videoScopes"
-  | "rotoscopePanel";
+  | "rotoscopePanel"
+  | "audioLab";
 
 export function GeniePanel({
   panel,

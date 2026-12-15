@@ -1,0 +1,114 @@
+{
+  "started": "2026-12-15T18:44:28.375Z",
+  "navigateIssued": false,
+  "checks": {
+    "clipDragEdgeAutoscroll": {
+      "holdStartScrollLeft": 5921,
+      "holdSamples": [
+        6086,
+        6436,
+        6786,
+        7080,
+        7430,
+        7742,
+        8092,
+        8423,
+        8736,
+        9086
+      ],
+      "scrollGrowthDuringHold": 3000,
+      "autoscrolled": true,
+      "endScrollLeft": 9454
+    },
+    "playheadDragPaused": {
+      "beforeMs": 10000,
+      "afterMs": 11427,
+      "deltaMs": 1427,
+      "expectedDeltaMs": 477,
+      "withinTolerance": true,
+      "playingAfter": false
+    },
+    "wheelIndependence": {
+      "dScrollTop": 0,
+      "dScrollLeftOnVertical": 0,
+      "dScrollLeftOnHorizontal": 300,
+      "dScrollTopOnHorizontal": 0
+    },
+    "zoomDuringPlayback": {
+      "startedMs": 66,
+      "fractionBefore": 1.246,
+      "fractionAfter": 1.505,
+      "fractionDelta": 0.26,
+      "stillPlaying": true
+    },
+    "manualPauseResumeSeek": {
+      "wheelDelta": 600,
+      "pauseMs": 27,
+      "resumeMs": 150,
+      "scrollAfterWheel": 8487,
+      "scrollWhilePaused": 8487,
+      "scrollAfterResume1s": 8487,
+      "noJumpOnResume": true,
+      "seekLandedMs": 15798,
+      "scrollAfterSeek": 8856
+    }
+  },
+  "samples": [],
+  "boot": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "hasFocus": true,
+    "preview": {
+      "x": 382.7375183105469,
+      "y": 90.66875457763672,
+      "width": 569,
+      "height": 320.0625
+    }
+  },
+  "project": {
+    "name": "Stage1O Fixture",
+    "clips": [
+      "clip-v1"
+    ]
+  },
+  "zoomButtons": [
+    {
+      "title": "Zoom Out",
+      "x": 1077.5999755859375,
+      "y": 586,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "title": "Zoom In",
+      "x": 1165.5999755859375,
+      "y": 586,
+      "w": 24,
+      "h": 24
+    }
+  ],
+  "scrollerAfterZoomNorm": {
+    "scrollLeft": 5920.7998046875,
+    "scrollTop": 18.399999618530273,
+    "clientWidth": 714,
+    "clientHeight": 182,
+    "scrollWidth": 46132,
+    "scrollHeight": 200,
+    "rect": {
+      "x": 501.1000061035156,
+      "y": 651.7999877929688,
+      "w": 724.5,
+      "h": 192.1999969482422
+    },
+    "ppm": 0.38443333333333335
+  },
+  "clipElement": {
+    "x": -5419.7001953125,
+    "y": 633.4000244140625,
+    "w": 46132.02734375,
+    "h": 35,
+    "tag": "DIV",
+    "cls": "clip absolute text-white select-none bg-[#8B6FE8]/"
+  },
+  "doneAt": "2026-12-15T18:44:44.994Z"
+}

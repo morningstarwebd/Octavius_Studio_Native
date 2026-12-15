@@ -1316,3 +1316,413 @@ fn caption_and_text_same_details_resolve_same_font_identity() {
     );
     assert_eq!(tir.font.family, cir.font.family);
 }
+
+// ── TXT-013 (D1): per-layer enabled:false must never reach compositing ──
+// Kind-level enabled semantics are preserved (missing kind enabled = no
+// layers); a missing per-layer enabled property RETAINS the layer (TS
+// parity: previews skip only explicit false).
+
+#[test]
+fn txt013_kind_disabled_emits_no_layers() {
+    let clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "effects": {
+            "stroke": {"enabled": false, "layers": [{"color": "#ff0000", "width": 4.0, "enabled": true}]},
+            "outline": {"enabled": false, "layers": [{"color": "#ff0000", "width": 4.0, "enabled": true}]},
+            "shadow": {"enabled": false, "layers": [{"x": 1.0, "y": 2.0, "blur": 3.0, "color": "#000000", "enabled": true}]},
+            "glow": {"enabled": false, "layers": [{"color": "#ffffff", "blur": 10.0, "enabled": true}]}
+        }
+    }));
+    let ir = build_text_render_ir(&clip);
+    assert!(ir.stroke_layers.is_empty(), "disabled stroke kind must emit no layers");
+    assert!(ir.outline_layers.is_empty(), "disabled outline kind must emit no layers");
+    assert!(ir.glyph_shadow_layers.is_empty(), "disabled shadow kind must emit no layers");
+    assert!(ir.glow_layers.is_empty(), "disabled glow kind must emit no layers");
+}
+
+#[test]
+fn txt013_layer_enabled_and_missing_enabled_retained() {
+    let clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "effects": {
+            "stroke": {"enabled": true, "layers": [
+                {"color": "#ff0000", "width": 1.0, "enabled": true},
+                {"color": "#00ff00", "width": 3.0}
+            ]}
+        }
+    }));
+    let ir = build_text_render_ir(&clip);
+    let widths: Vec<f64> = ir.stroke_layers.iter().map(|s| s.width).collect();
+    assert_eq!(widths, vec![1.0, 3.0], "enabled and missing-enabled layers retained in order");
+}
+
+#[test]
+fn txt013_layer_explicitly_disabled_excluded() {
+    let clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "effects": {
+            "stroke": {"enabled": true, "layers": [
+                {"color": "#ff0000", "width": 1.0, "enabled": true},
+                {"color": "#00ff00", "width": 2.0, "enabled": false},
+                {"color": "#0000ff", "width": 4.0, "enabled": true}
+            ]}
+        }
+    }));
+    let ir = build_text_render_ir(&clip);
+    let widths: Vec<f64> = ir.stroke_layers.iter().map(|s| s.width).collect();
+    assert_eq!(widths, vec![1.0, 4.0], "explicitly disabled stroke layer must be excluded");
+}
+
+#[test]
+fn txt013_mixed_layers_only_eligible_in_order() {
+    let clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "effects": {
+            "stroke": {"enabled": true, "layers": [
+                {"color": "#ff0000", "width": 1.0, "enabled": true},
+                {"color": "#00ff00", "width": 2.0, "enabled": false},
+                {"color": "#0000ff", "width": 3.0},
+                {"color": "#ffff00", "width": 4.0, "enabled": true}
+            ]}
+        }
+    }));
+    let ir = build_text_render_ir(&clip);
+    let widths: Vec<f64> = ir.stroke_layers.iter().map(|s| s.width).collect();
+    assert_eq!(widths, vec![1.0, 3.0, 4.0]);
+}
+
+#[test]
+fn txt013_outline_disabled_layer_does_not_paint() {
+    let clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "effects": {
+            "outline": {"enabled": true, "layers": [
+                {"color": "#ff0000", "width": 5.0, "enabled": false},
+                {"color": "#00ff00", "width": 2.0, "enabled": true}
+            ]}
+        }
+    }));
+    let ir = build_text_render_ir(&clip);
+    let widths: Vec<f64> = ir.outline_layers.iter().map(|s| s.width).collect();
+    assert_eq!(widths, vec![2.0], "disabled outline layer must be excluded");
+}
+
+#[test]
+fn txt013_shadow_disabled_layer_does_not_paint() {
+    let clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "effects": {
+            "shadow": {"enabled": true, "layers": [
+                {"x": 9.0, "y": 9.0, "blur": 9.0, "color": "#ff0000", "enabled": false},
+                {"x": 2.0, "y": 2.0, "blur": 2.0, "color": "#000000", "enabled": true}
+            ]}
+        }
+    }));
+    let ir = build_text_render_ir(&clip);
+    assert_eq!(ir.glyph_shadow_layers.len(), 1, "disabled shadow layer must be excluded");
+    assert_eq!(ir.glyph_shadow_layers[0].x, 2.0);
+}
+
+#[test]
+fn txt013_glow_disabled_layer_does_not_paint() {
+    let clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "effects": {
+            "glow": {"enabled": true, "layers": [
+                {"color": "#ff0000", "blur": 30.0, "enabled": false},
+                {"color": "#00ff00", "blur": 10.0, "enabled": true}
+            ]}
+        }
+    }));
+    let ir = build_text_render_ir(&clip);
+    // Plain text: one eligible layer emits two entries (r, r*0.5).
+    assert_eq!(ir.glow_layers.len(), 2, "only the enabled glow layer may emit (x2 entries)");
+    assert_eq!(ir.glow_layers[0].radius, 10.0);
+    assert_eq!(ir.glow_layers[1].radius, 5.0);
+}
+
+#[test]
+fn txt013_all_layers_disabled_emits_none() {
+    let clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "effects": {
+            "stroke": {"enabled": true, "layers": [{"color": "#ff0000", "width": 4.0, "enabled": false}]},
+            "outline": {"enabled": true, "layers": [{"color": "#ff0000", "width": 4.0, "enabled": false}]},
+            "shadow": {"enabled": true, "layers": [{"x": 1.0, "y": 1.0, "blur": 1.0, "color": "#000000", "enabled": false}]},
+            "glow": {"enabled": true, "layers": [{"color": "#ffffff", "blur": 10.0, "enabled": false}]}
+        }
+    }));
+    let ir = build_text_render_ir(&clip);
+    assert!(ir.stroke_layers.is_empty());
+    assert!(ir.outline_layers.is_empty());
+    assert!(ir.glyph_shadow_layers.is_empty());
+    assert!(ir.glow_layers.is_empty());
+}
+
+#[test]
+fn txt013_legacy_glow_object_disabled_emits_none() {
+    let clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "glow": {"enabled": false, "color": "#ffffff", "blur": 20.0}
+    }));
+    let ir = build_text_render_ir(&clip);
+    assert!(ir.glow.is_none(), "legacy glow object with enabled:false must not emit");
+}
+
+#[test]
+fn txt013_per_word_first_enabled_layer_wins() {
+    let clip = clip_with(json!({
+        "text": "One Two", "color": "#ffffff",
+        "words": [
+            {"word": "One", "start": 0.0, "end": 500.0},
+            {"word": "Two", "start": 500.0, "end": 1000.0}
+        ],
+        "wordStrokes": {"0": [
+            {"color": "#ff0000", "width": 9.0, "enabled": false},
+            {"color": "#00ff00", "width": 3.0, "enabled": true}
+        ]}
+    }));
+    let words = crate::typography_eval::words::parse_word_data(&clip);
+    let w0 = &words[0];
+    assert_eq!(
+        w0.stroke.as_ref().map(|s| s.width),
+        Some(3.0),
+        "per-word stroke must skip the disabled first layer"
+    );
+}
+
+// ── TXT-015/TXT-016 (D4): canonical padding resolution ──
+// Pins the IR scalar `padding` as a DERIVED view of canonical quantity A
+// (resolved padX: boxPaddingX ?? containerPaddingX ?? padding ?? 16) and
+// BoxIR per-axis fields (raw snapshot boxPadding only) per supported shape.
+// Explicit 0 preserved; null/non-numeric counts as absent. See
+// TXT-015_D4_PADDING_AUDIT.md section 6 (approved definition).
+
+fn txt015_ir(pads: serde_json::Value) -> (f64, Option<f64>, Option<f64>) {
+    // Box visible so BoxIR carries the per-axis fields (builder leaves them
+    // None for an invisible box).
+    let mut details = serde_json::json!({
+        "text": "Hi", "color": "#ffffff",
+        "boxBackgroundEnabled": true, "boxColor": "#112233"
+    });
+    if let Some(o) = pads.as_object() {
+        for (k, v) in o {
+            details[k] = v.clone();
+        }
+    }
+    let ir = build_text_render_ir(&clip_with(details));
+    (ir.padding, ir.r#box.padding_x, ir.r#box.padding_y)
+}
+
+#[test]
+fn txt015_applied_default_scalar_derives_from_canonical_box() {
+    // Legacy applied shape (container 0/0 + box 16/8): the scalar now
+    // derives from canonical box (16), NOT the container 0. BoxIR raw
+    // fields unchanged.
+    let (scalar, px, py) = txt015_ir(json!({
+        "containerPaddingX": 0, "containerPaddingY": 0,
+        "boxPaddingX": 16, "boxPaddingY": 8
+    }));
+    assert_eq!(scalar, 16.0);
+    assert_eq!((px, py), (Some(16.0), Some(8.0)));
+}
+
+#[test]
+fn txt015_explicit_container_scalar_is_x_only() {
+    let (scalar, px, py) = txt015_ir(json!({
+        "containerPaddingX": 22, "containerPaddingY": 12,
+        "boxPaddingX": 22, "boxPaddingY": 12
+    }));
+    assert_eq!(scalar, 22.0);
+    assert_eq!((px, py), (Some(22.0), Some(12.0)));
+}
+
+#[test]
+fn txt015_box_only_scalar_reaches_box_x() {
+    let (scalar, px, py) = txt015_ir(json!({"boxPaddingX": 20, "boxPaddingY": 9}));
+    assert_eq!(scalar, 20.0);
+    assert_eq!((px, py), (Some(20.0), Some(9.0)));
+}
+
+#[test]
+fn txt015_container_only_scalar_set_box_fields_absent() {
+    let (scalar, px, py) = txt015_ir(json!({
+        "containerPaddingX": 22, "containerPaddingY": 12
+    }));
+    assert_eq!(scalar, 22.0);
+    assert_eq!((px, py), (None, None));
+}
+
+#[test]
+fn txt015_scalar_only_padding_key_wins_scalar() {
+    let (scalar, px, py) = txt015_ir(json!({"padding": 24}));
+    assert_eq!(scalar, 24.0);
+    assert_eq!((px, py), (None, None));
+}
+
+#[test]
+fn txt015_neither_shape_defaults_scalar_16_box_absent() {
+    // Canonical default: scalar derives from resolved padX default 16;
+    // raw BoxIR fields stay absent (snapshot contract field).
+    let (scalar, px, py) = txt015_ir(json!({}));
+    assert_eq!(scalar, 16.0);
+    assert_eq!((px, py), (None, None));
+}
+
+#[test]
+fn txt016_explicit_zero_preserved_on_both_axes() {
+    let (scalar, px, py) = txt015_ir(json!({"boxPaddingX": 0, "boxPaddingY": 0}));
+    assert_eq!(scalar, 0.0, "explicit box 0 must not fall through to default 16");
+    assert_eq!((px, py), (Some(0.0), Some(0.0)));
+    // Zero container also preserved when box keys are absent.
+    let (scalar2, px2, py2) = txt015_ir(json!({
+        "containerPaddingX": 0, "containerPaddingY": 0
+    }));
+    assert_eq!(scalar2, 0.0);
+    assert_eq!((px2, py2), (None, None));
+}
+
+#[test]
+fn txt016_null_counts_as_absent_falls_through() {
+    let (scalar, px, py) = txt015_ir(json!({
+        "boxPaddingX": null, "containerPaddingX": 22,
+        "boxPaddingY": null, "containerPaddingY": 12
+    }));
+    assert_eq!(scalar, 22.0);
+    assert_eq!((px, py), (None, None));
+}
+
+#[test]
+fn txt016_malformed_non_numeric_never_coerced() {
+    let (scalar, px, py) = txt015_ir(json!({
+        "boxPaddingX": "wide", "boxPaddingY": {}, "padding": 24
+    }));
+    assert_eq!(scalar, 24.0, "string boxPaddingX must be absent, scalar padding applies");
+    assert_eq!((px, py), (None, None));
+}
+
+#[test]
+fn txt016_mixed_canonical_legacy_box_wins_container_beats_scalar() {
+    let (scalar, ..) = txt015_ir(json!({
+        "boxPaddingX": 20, "containerPaddingX": 22, "padding": 24
+    }));
+    assert_eq!(scalar, 20.0);
+    let (scalar2, ..) = txt015_ir(json!({"containerPaddingX": 22, "padding": 24}));
+    assert_eq!(scalar2, 22.0);
+}
+
+// ── TXT-017 (D3): canonical glow radii per rendering domain ──
+// Caption: r = min(blur,14)*intensity + spread, passes r / r*0.4.
+// Plain text: r = blur*intensity + spread, passes r / r*0.5.
+// Fixtures F-G1 (blur30/int2/spread6/op0.7) and F-G2 (blur8/int1/spread0/op1)
+// from TXT-014 measurements. Rust formulas were already canonical; these
+// pin both domains against the TS resolver contract (glow-canonical.test.ts).
+
+fn txt017_glow_radii(layer: serde_json::Value, caption: bool) -> Vec<(f64, f64)> {
+    let mut clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "effects": {"glow": {"enabled": true, "layers": [layer]}}
+    }));
+    if caption {
+        clip.clip_type = ClipType::Caption;
+    }
+    let ir = build_text_render_ir(&clip);
+    ir.glow_layers
+        .iter()
+        .map(|g| (g.radius, g.amount))
+        .collect()
+}
+
+fn txt017_assert_radii(actual: &[(f64, f64)], expected: &[f64], amount: f64) {
+    assert_eq!(actual.len(), expected.len(), "glow entry count");
+    for ((radius, amt), exp) in actual.iter().zip(expected.iter()) {
+        assert!((radius - exp).abs() < 1e-9, "radius {radius} != {exp}");
+        assert!((amt - amount).abs() < 1e-9, "amount {amt} != {amount}");
+    }
+}
+
+#[test]
+fn txt017_fg1_caption_clamped_x04_plain_unclamped_x05() {
+    let fg1 = json!({"color": "#FF0000", "blur": 30.0, "intensity": 2.0, "spread": 6.0, "opacity": 0.7, "enabled": true});
+    txt017_assert_radii(&txt017_glow_radii(fg1.clone(), true), &[34.0, 13.6], 0.7);
+    txt017_assert_radii(&txt017_glow_radii(fg1, false), &[66.0, 33.0], 0.7);
+}
+
+#[test]
+fn txt017_fg2_caption_and_plain_secondary_factor() {
+    let fg2 = json!({"color": "#FF0000", "blur": 8.0, "intensity": 1.0, "spread": 0.0, "opacity": 1.0, "enabled": true});
+    txt017_assert_radii(&txt017_glow_radii(fg2.clone(), true), &[8.0, 3.2], 1.0);
+    txt017_assert_radii(&txt017_glow_radii(fg2, false), &[8.0, 4.0], 1.0);
+}
+
+#[test]
+fn txt017_word_behavior_counts_as_caption_domain() {
+    // Rust is_caption also fires on wordBehavior presence (plain clip type).
+    let mut clip = clip_with(json!({
+        "text": "Hi", "color": "#ffffff",
+        "wordBehavior": {"mode": "plain"},
+        "effects": {"glow": {"enabled": true, "layers": [
+            {"color": "#FF0000", "blur": 30.0, "intensity": 2.0, "spread": 6.0, "opacity": 0.7, "enabled": true}
+        ]}}
+    }));
+    clip.clip_type = ClipType::Text;
+    let ir = build_text_render_ir(&clip);
+    let radii: Vec<f64> = ir.glow_layers.iter().map(|g| g.radius).collect();
+    assert_eq!(radii.len(), 2);
+    assert!((radii[0] - 34.0).abs() < 1e-9 && (radii[1] - 13.6).abs() < 1e-9);
+}
+
+// ── TXT-020 (N4): auto-caption header representation ──
+// Pre-fix header wrote shorthand effects {glow:{radius},stroke:{width},
+// blur:{amount}} — invisible to read_effect_layers (kind gate) on the IR
+// side. The corrected writer emits canonical {enabled,layers}; these pin
+// IR emission of that exact writer output and characterize the shorthand.
+
+#[test]
+fn txt020_canonical_auto_caption_details_reach_ir() {
+    let mut clip = clip_with(json!({
+        "text": "Hi", "color": "#FFFFFF",
+        "wordBehavior": {"mode": "currentWord", "activeWordColor": "#A0D83E", "highlightBackground": "#A0D83E", "inactiveWordOpacity": 0.4},
+        "blur": 2.0,
+        "borderWidth": 0.0, "borderColor": "transparent",
+        "effects": {
+            "glow": {"enabled": true, "layers": [
+                {"color": "#A0D83E", "blur": 18.0, "intensity": 1.0, "spread": 0.0, "opacity": 1.0}
+            ]},
+            "stroke": {"enabled": true, "layers": [
+                {"color": "#000000", "width": 0.06, "opacity": 1.0}
+            ]}
+        }
+    }));
+    clip.clip_type = ClipType::Caption;
+    let ir = build_text_render_ir(&clip);
+    // Caption glow: min(18,14)*1+0 = 14, second pass x0.4 = 5.6.
+    txt017_assert_radii(
+        &ir.glow_layers.iter().map(|g| (g.radius, g.amount)).collect::<Vec<_>>(),
+        &[14.0, 5.6],
+        1.0,
+    );
+    assert_eq!(ir.stroke_layers.len(), 1);
+    assert!((ir.stroke_layers[0].width - 0.06).abs() < 1e-9);
+}
+
+#[test]
+fn txt020_shorthand_header_effects_emit_no_glow_in_ir_characterization() {
+    // Exact pre-fix header shape (header.tsx:312-316 + borderWidth:2).
+    let mut clip = clip_with(json!({
+        "text": "Hi", "color": "#FFFFFF",
+        "wordBehavior": {"mode": "currentWord"},
+        "borderWidth": 2.0, "borderColor": "#000000",
+        "effects": {
+            "glow": {"radius": 18.0, "color": "#A0D83E", "intensity": 1.0},
+            "stroke": {"width": 0.06, "color": "#000000"},
+            "blur": {"amount": 2.0}
+        }
+    }));
+    clip.clip_type = ClipType::Caption;
+    let ir = build_text_render_ir(&clip);
+    assert!(ir.glow_layers.is_empty(), "shorthand glow must not reach IR");
+    // Only the D13 legacy append (borderWidth) paints a stroke.
+    assert_eq!(ir.stroke_layers.len(), 1);
+    assert!((ir.stroke_layers[0].width - 2.0).abs() < 1e-9);
+}

@@ -1,0 +1,1082 @@
+{
+  "started": "2026-12-15T12:16:00.379Z",
+  "navigateIssued": false,
+  "trials": [
+    {
+      "rep": 0,
+      "freeMBStart": 1676,
+      "startedMs": 12,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 840.1704,
+      "clickEpochMs": 1797336961928,
+      "clickAt": "2026-12-15T12:16:01.928Z",
+      "clickToFirstPresentedMs": 63,
+      "landedMs": 63,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 100.80000000074506,
+        "queued_ms": 0,
+        "at_ms": 20953
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 65,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1508
+    },
+    {
+      "rep": 1,
+      "freeMBStart": 1519,
+      "startedMs": 58,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 872.8899,
+      "clickEpochMs": 1797336963659,
+      "clickAt": "2026-12-15T12:16:03.659Z",
+      "clickToFirstPresentedMs": 54,
+      "landedMs": 54,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 121.39999999850988,
+        "queued_ms": 0,
+        "at_ms": 22702
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 90,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1491
+    },
+    {
+      "rep": 2,
+      "freeMBStart": 1477,
+      "startedMs": 34,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 862.2486,
+      "clickEpochMs": 1797336965508,
+      "clickAt": "2026-12-15T12:16:05.508Z",
+      "clickToFirstPresentedMs": 43,
+      "landedMs": 43,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 64.5,
+        "queued_ms": 0,
+        "at_ms": 24486.699999999255
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 53,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1432
+    },
+    {
+      "rep": 3,
+      "freeMBStart": 1423,
+      "startedMs": 29,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 849.737,
+      "clickEpochMs": 1797336967181,
+      "clickAt": "2026-12-15T12:16:07.181Z",
+      "clickToFirstPresentedMs": 45,
+      "landedMs": 45,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 103.19999999925494,
+        "queued_ms": 0,
+        "at_ms": 26199.800000000745
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 68,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1459
+    },
+    {
+      "rep": 4,
+      "freeMBStart": 1465,
+      "startedMs": 82,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 881.3043,
+      "clickEpochMs": 1797336968892,
+      "clickAt": "2026-12-15T12:16:08.892Z",
+      "clickToFirstPresentedMs": 33,
+      "landedMs": 33,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 90.90000000223517,
+        "queued_ms": 0,
+        "at_ms": 27890.60000000149
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 56,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1432
+    },
+    {
+      "rep": 5,
+      "freeMBStart": 1431,
+      "startedMs": 27,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 850.3004,
+      "clickEpochMs": 1797336970528,
+      "clickAt": "2026-12-15T12:16:10.528Z",
+      "clickToFirstPresentedMs": 60,
+      "landedMs": 60,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 138,
+        "queued_ms": 0,
+        "at_ms": 29589
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 63,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1448
+    },
+    {
+      "rep": 6,
+      "freeMBStart": 1446,
+      "startedMs": 52,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 882.1383999999999,
+      "clickEpochMs": 1797336972303,
+      "clickAt": "2026-12-15T12:16:12.303Z",
+      "clickToFirstPresentedMs": 81,
+      "landedMs": 81,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 51.30000000074506,
+        "queued_ms": 0,
+        "at_ms": 31302.400000002235
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 54,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1469
+    },
+    {
+      "rep": 7,
+      "freeMBStart": 1495,
+      "startedMs": 18,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 853.7407999999999,
+      "clickEpochMs": 1797336973874,
+      "clickAt": "2026-12-15T12:16:13.874Z",
+      "clickToFirstPresentedMs": 46,
+      "landedMs": 46,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 107.5,
+        "queued_ms": 0,
+        "at_ms": 32894.5
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 55,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1438
+    },
+    {
+      "rep": 8,
+      "freeMBStart": 1450,
+      "startedMs": 30,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 823.1101,
+      "clickEpochMs": 1797336975530,
+      "clickAt": "2026-12-15T12:16:15.530Z",
+      "clickToFirstPresentedMs": 38,
+      "landedMs": 38,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 95.5,
+        "queued_ms": 0,
+        "at_ms": 34535.60000000149
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 73,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1484
+    },
+    {
+      "rep": 9,
+      "freeMBStart": 1541,
+      "startedMs": 56,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 876.0103,
+      "clickEpochMs": 1797336977225,
+      "clickAt": "2026-12-15T12:16:17.225Z",
+      "clickToFirstPresentedMs": 45,
+      "landedMs": 45,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 90.39999999850988,
+        "queued_ms": 0,
+        "at_ms": 36230.5
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 65,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1563
+    },
+    {
+      "rep": 10,
+      "freeMBStart": 1564,
+      "startedMs": 56,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 876.1341,
+      "clickEpochMs": 1797336978875,
+      "clickAt": "2026-12-15T12:16:18.875Z",
+      "clickToFirstPresentedMs": 41,
+      "landedMs": 41,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 104.09999999776483,
+        "queued_ms": 0,
+        "at_ms": 37893.699999999255
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 68,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1504
+    },
+    {
+      "rep": 11,
+      "freeMBStart": 1537,
+      "startedMs": 29,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 840.0701,
+      "clickEpochMs": 1797336980602,
+      "clickAt": "2026-12-15T12:16:20.602Z",
+      "clickToFirstPresentedMs": 46,
+      "landedMs": 46,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 82.09999999776483,
+        "queued_ms": 0,
+        "at_ms": 39599.5
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 52,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1552
+    },
+    {
+      "rep": 12,
+      "freeMBStart": 1559,
+      "startedMs": 36,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 832.5668000000001,
+      "clickEpochMs": 1797336982251,
+      "clickAt": "2026-12-15T12:16:22.251Z",
+      "clickToFirstPresentedMs": 41,
+      "landedMs": 41,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 100.80000000074506,
+        "queued_ms": 0,
+        "at_ms": 41265
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 63,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1588
+    },
+    {
+      "rep": 13,
+      "freeMBStart": 1588,
+      "startedMs": 27,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 840.4778,
+      "clickEpochMs": 1797336983891,
+      "clickAt": "2026-12-15T12:16:23.891Z",
+      "clickToFirstPresentedMs": 43,
+      "landedMs": 43,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 78.89999999850988,
+        "queued_ms": 0,
+        "at_ms": 42886.699999999255
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 45,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1562
+    },
+    {
+      "rep": 14,
+      "freeMBStart": 1568,
+      "startedMs": 28,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 819.0131,
+      "clickEpochMs": 1797336985457,
+      "clickAt": "2026-12-15T12:16:25.457Z",
+      "clickToFirstPresentedMs": 43,
+      "landedMs": 43,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 74.60000000149012,
+        "queued_ms": 0,
+        "at_ms": 44446.10000000149
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 80,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1580
+    },
+    {
+      "rep": 15,
+      "freeMBStart": 1537,
+      "startedMs": 63,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 892.889,
+      "clickEpochMs": 1797336987162,
+      "clickAt": "2026-12-15T12:16:27.162Z",
+      "clickToFirstPresentedMs": 32,
+      "landedMs": 32,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 94.30000000074506,
+        "queued_ms": 0,
+        "at_ms": 46161
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 61,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1544
+    },
+    {
+      "rep": 16,
+      "freeMBStart": 1550,
+      "startedMs": 58,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 867.9807000000001,
+      "clickEpochMs": 1797336988796,
+      "clickAt": "2026-12-15T12:16:28.796Z",
+      "clickToFirstPresentedMs": 37,
+      "landedMs": 37,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 81.40000000223517,
+        "queued_ms": 0,
+        "at_ms": 47786.60000000149
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 67,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1521
+    },
+    {
+      "rep": 17,
+      "freeMBStart": 1522,
+      "startedMs": 20,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 820.8211,
+      "clickEpochMs": 1797336990416,
+      "clickAt": "2026-12-15T12:16:30.416Z",
+      "clickToFirstPresentedMs": 54,
+      "landedMs": 54,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 127.19999999925494,
+        "queued_ms": 0,
+        "at_ms": 49463.5
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 65,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1486
+    },
+    {
+      "rep": 18,
+      "freeMBStart": 1485,
+      "startedMs": 49,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 893.0985999999999,
+      "clickEpochMs": 1797336992267,
+      "clickAt": "2026-12-15T12:16:32.267Z",
+      "clickToFirstPresentedMs": 67,
+      "landedMs": 67,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 56.30000000074506,
+        "queued_ms": 0,
+        "at_ms": 51258
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 58,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1501
+    },
+    {
+      "rep": 19,
+      "freeMBStart": 1490,
+      "startedMs": 29,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 816.2781,
+      "clickEpochMs": 1797336993830,
+      "clickAt": "2026-12-15T12:16:33.830Z",
+      "clickToFirstPresentedMs": 35,
+      "landedMs": 35,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 25.5,
+        "queued_ms": 0,
+        "at_ms": 52764
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 83,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1528
+    },
+    {
+      "rep": 20,
+      "freeMBStart": 1530,
+      "startedMs": 29,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 824.323,
+      "clickEpochMs": 1797336995403,
+      "clickAt": "2026-12-15T12:16:35.403Z",
+      "clickToFirstPresentedMs": 41,
+      "landedMs": 41,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 36,
+        "queued_ms": 0,
+        "at_ms": 54354.699999999255
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 46,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1514
+    },
+    {
+      "rep": 21,
+      "freeMBStart": 1515,
+      "startedMs": 16,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 809.5171,
+      "clickEpochMs": 1797336996921,
+      "clickAt": "2026-12-15T12:16:36.921Z",
+      "clickToFirstPresentedMs": 34,
+      "landedMs": 34,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 82.90000000223517,
+        "queued_ms": 0,
+        "at_ms": 55910.900000002235
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 63,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1483
+    },
+    {
+      "rep": 22,
+      "freeMBStart": 1465,
+      "startedMs": 101,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 923.9783,
+      "clickEpochMs": 1797336998636,
+      "clickAt": "2026-12-15T12:16:38.636Z",
+      "clickToFirstPresentedMs": 35,
+      "landedMs": 35,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 73.89999999850988,
+        "queued_ms": 0,
+        "at_ms": 57619.800000000745
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 59,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1407
+    },
+    {
+      "rep": 23,
+      "freeMBStart": 1397,
+      "startedMs": 48,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 868.5918,
+      "clickEpochMs": 1797337000303,
+      "clickAt": "2026-12-15T12:16:40.303Z",
+      "clickToFirstPresentedMs": 55,
+      "landedMs": 55,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 128.19999999925494,
+        "queued_ms": 0,
+        "at_ms": 59354.10000000149
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 82,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1457
+    },
+    {
+      "rep": 24,
+      "freeMBStart": 1469,
+      "startedMs": 25,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 834.6078,
+      "clickEpochMs": 1797337002049,
+      "clickAt": "2026-12-15T12:16:42.049Z",
+      "clickToFirstPresentedMs": 51,
+      "landedMs": 51,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 124,
+        "queued_ms": 0,
+        "at_ms": 61095.199999999255
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 63,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1455
+    },
+    {
+      "rep": 25,
+      "freeMBStart": 1450,
+      "startedMs": 22,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 842.8019,
+      "clickEpochMs": 1797337003841,
+      "clickAt": "2026-12-15T12:16:43.841Z",
+      "clickToFirstPresentedMs": 45,
+      "landedMs": 45,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 105.80000000074506,
+        "queued_ms": 0,
+        "at_ms": 62864
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 58,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1605
+    },
+    {
+      "rep": 26,
+      "freeMBStart": 1606,
+      "startedMs": 68,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 876.6242,
+      "clickEpochMs": 1797337005540,
+      "clickAt": "2026-12-15T12:16:45.540Z",
+      "clickToFirstPresentedMs": 41,
+      "landedMs": 41,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 93.40000000223517,
+        "queued_ms": 0,
+        "at_ms": 64549.900000002235
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 54,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1570
+    },
+    {
+      "rep": 27,
+      "freeMBStart": 1567,
+      "startedMs": 34,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 866.6074,
+      "clickEpochMs": 1797337007194,
+      "clickAt": "2026-12-15T12:16:47.194Z",
+      "clickToFirstPresentedMs": 56,
+      "landedMs": 56,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 116.60000000149012,
+        "queued_ms": 0,
+        "at_ms": 66234.80000000075
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 69,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1597
+    },
+    {
+      "rep": 28,
+      "freeMBStart": 1587,
+      "startedMs": 25,
+      "frac": 0.3,
+      "point": {
+        "x": 718.4500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 874.9155,
+      "clickEpochMs": 1797337008924,
+      "clickAt": "2026-12-15T12:16:48.924Z",
+      "clickToFirstPresentedMs": 59,
+      "landedMs": 59,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 115.5,
+        "queued_ms": 0,
+        "at_ms": 67961.80000000075
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 64,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1543
+    },
+    {
+      "rep": 29,
+      "freeMBStart": 1551,
+      "startedMs": 68,
+      "frac": 0.65,
+      "point": {
+        "x": 972.0250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 895.5015,
+      "clickEpochMs": 1797337010729,
+      "clickAt": "2026-12-15T12:16:50.729Z",
+      "clickToFirstPresentedMs": 47,
+      "landedMs": 47,
+      "playheadAfter": 10000,
+      "seekInvokeSample": {
+        "execution_ms": 91,
+        "queued_ms": 0,
+        "at_ms": 69736.40000000224
+      },
+      "playingAfter": false,
+      "capture": {
+        "ok": true,
+        "ms": 59,
+        "bytes": 1847,
+        "hash": "6cb3b569d65d747e"
+      },
+      "freeMBEnd": 1577
+    }
+  ],
+  "boot": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "n": 3,
+    "hasFocus": true,
+    "preview": {
+      "x": 382.7375183105469,
+      "y": 90.66875457763672,
+      "width": 569,
+      "height": 320.0625
+    },
+    "backing": [
+      2400,
+      1350
+    ]
+  },
+  "freeMBBoot": 1709,
+  "project": {
+    "name": "Phase1E Aligned",
+    "clips": [
+      "clip-text"
+    ]
+  },
+  "durationMs": 10000,
+  "focusAfterClick": true,
+  "doneAt": "2026-12-15T12:16:51.273Z"
+}

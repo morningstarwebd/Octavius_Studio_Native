@@ -83,17 +83,17 @@ export default function HistoryCompareTab({
   return (
     <div className="flex h-full flex-col bg-[#0E0E10] overflow-y-auto">
       {/* Version Pickers Header */}
-      <div className="border-b border-[#2A2A32] bg-[#141418] p-6">
+      <div className="border-b border-[#272B31] bg-[#141418] p-6">
         <div className="flex items-center gap-4 max-w-4xl">
           {/* Base Version */}
           <div className="flex-1">
-            <label className="text-xs font-medium text-[#8A8A96] mb-1.5 block">
+            <label className="text-xs font-medium text-[#A1A6B0] mb-1.5 block">
               Base (Comparing from)
             </label>
             <select
               value={baseId}
               onChange={(e) => setBaseId(e.target.value)}
-              className="w-full rounded-lg border border-[#2A2A32] bg-[#1A1A22] px-3 py-2 text-xs text-white outline-none focus:border-[#A78BFA]"
+              className="w-full rounded-lg border border-[#272B31] bg-[#17191E] px-3 py-2 text-xs text-white outline-none focus:border-[#8B78D6]"
             >
               <option value="CURRENT">Current In-Memory Project (Unsaved + HEAD)</option>
               {versions.map((v) => (
@@ -104,19 +104,19 @@ export default function HistoryCompareTab({
             </select>
           </div>
 
-          <div className="pt-5 text-[#A78BFA]">
+          <div className="pt-5 text-[#8B78D6]">
             <ArrowRight className="h-5 w-5" />
           </div>
 
           {/* Target Version */}
           <div className="flex-1">
-            <label className="text-xs font-medium text-[#8A8A96] mb-1.5 block">
+            <label className="text-xs font-medium text-[#A1A6B0] mb-1.5 block">
               Target (Comparing to)
             </label>
             <select
               value={targetId}
               onChange={(e) => setTargetId(e.target.value)}
-              className="w-full rounded-lg border border-[#2A2A32] bg-[#1A1A22] px-3 py-2 text-xs text-white outline-none focus:border-[#A78BFA]"
+              className="w-full rounded-lg border border-[#272B31] bg-[#17191E] px-3 py-2 text-xs text-white outline-none focus:border-[#8B78D6]"
             >
               {versions.map((v) => (
                 <option key={`target-${v.commit_id}`} value={v.commit_id}>
@@ -130,7 +130,7 @@ export default function HistoryCompareTab({
             <Button
               size="sm"
               onClick={() => onRestore(targetId)}
-              className="h-9 bg-[#A78BFA] hover:bg-[#B4A0FB] text-xs text-[#1B1430] font-semibold"
+              className="h-9 bg-[#8B78D6] hover:bg-[#9B89E5] text-xs text-[#171321] font-semibold"
             >
               <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
               Restore Target
@@ -142,7 +142,7 @@ export default function HistoryCompareTab({
       {/* Diff Content Body */}
       <div className="p-6 space-y-6 max-w-5xl">
         {loading ? (
-          <div className="flex h-48 items-center justify-center text-xs text-[#8A8A96]">
+          <div className="flex h-48 items-center justify-center text-xs text-[#A1A6B0]">
             Computing semantic project differences...
           </div>
         ) : diffReport ? (
@@ -150,28 +150,28 @@ export default function HistoryCompareTab({
             {/* Summary Metrics Bar */}
             <div className="grid grid-cols-4 gap-4">
               <div className="rounded-xl border border-[#25252D] bg-[#141418] p-4">
-                <span className="text-xs text-[#8A8A96] font-medium">Clips Added</span>
+                <span className="text-xs text-[#A1A6B0] font-medium">Clips Added</span>
                 <div className="text-xl font-bold text-emerald-400 mt-1">
                   +{diffReport.summary.clips_added}
                 </div>
               </div>
 
               <div className="rounded-xl border border-[#25252D] bg-[#141418] p-4">
-                <span className="text-xs text-[#8A8A96] font-medium">Clips Removed</span>
+                <span className="text-xs text-[#A1A6B0] font-medium">Clips Removed</span>
                 <div className="text-xl font-bold text-rose-400 mt-1">
                   -{diffReport.summary.clips_removed}
                 </div>
               </div>
 
               <div className="rounded-xl border border-[#25252D] bg-[#141418] p-4">
-                <span className="text-xs text-[#8A8A96] font-medium">Clips Modified</span>
+                <span className="text-xs text-[#A1A6B0] font-medium">Clips Modified</span>
                 <div className="text-xl font-bold text-amber-400 mt-1">
                   ~{diffReport.summary.clips_modified}
                 </div>
               </div>
 
               <div className="rounded-xl border border-[#25252D] bg-[#141418] p-4">
-                <span className="text-xs text-[#8A8A96] font-medium">Tracks Changed</span>
+                <span className="text-xs text-[#A1A6B0] font-medium">Tracks Changed</span>
                 <div className="text-xl font-bold text-blue-400 mt-1">
                   {diffReport.summary.tracks_changed}
                 </div>
@@ -185,7 +185,7 @@ export default function HistoryCompareTab({
                 className="flex w-full items-center justify-between p-4 text-left font-medium text-white hover:bg-white/5 transition-colors"
               >
                 <div className="flex items-center gap-2 text-sm">
-                  <Film className="h-4 w-4 text-[#A78BFA]" />
+                  <Film className="h-4 w-4 text-[#8B78D6]" />
                   <span>Timeline Clips ({diffReport.clip_diffs.length})</span>
                 </div>
                 {clipsExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
@@ -194,12 +194,12 @@ export default function HistoryCompareTab({
               {clipsExpanded && (
                 <div className="border-t border-[#25252D] p-4 space-y-2">
                   {diffReport.clip_diffs.length === 0 ? (
-                    <p className="text-xs text-[#757582]">No clip differences between these versions.</p>
+                    <p className="text-xs text-[#777E89]">No clip differences between these versions.</p>
                   ) : (
                     diffReport.clip_diffs.map((clip) => (
                       <div
                         key={clip.clip_id}
-                        className="flex items-center justify-between rounded-lg border border-[#22222A] bg-[#101014] p-3 text-xs"
+                        className="flex items-center justify-between rounded-lg border border-[#22222A] bg-[#101114] p-3 text-xs"
                       >
                         <div>
                           <div className="flex items-center gap-2">
@@ -253,15 +253,15 @@ export default function HistoryCompareTab({
               {tracksExpanded && (
                 <div className="border-t border-[#25252D] p-4 space-y-2">
                   {diffReport.track_diffs.length === 0 ? (
-                    <p className="text-xs text-[#757582]">No track configuration differences.</p>
+                    <p className="text-xs text-[#777E89]">No track configuration differences.</p>
                   ) : (
                     diffReport.track_diffs.map((t) => (
                       <div
                         key={t.track_id}
-                        className="flex items-center justify-between rounded-lg border border-[#22222A] bg-[#101014] p-3 text-xs"
+                        className="flex items-center justify-between rounded-lg border border-[#22222A] bg-[#101114] p-3 text-xs"
                       >
                         <span className="font-semibold text-white">{t.track_name}</span>
-                        <span className="text-[#8A8A96]">
+                        <span className="text-[#A1A6B0]">
                           {t.modified_properties.join(", ") || t.change_type}
                         </span>
                       </div>

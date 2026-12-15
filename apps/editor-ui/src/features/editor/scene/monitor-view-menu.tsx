@@ -31,7 +31,7 @@ const MonitorViewMenu: React.FC<{
       <button
         type="button"
         title="Monitor view options"
-        className="flex h-[30px] flex-none items-center gap-1.5 rounded-[7px] border border-white/[0.065] bg-[#15171D] px-2.5 text-[11px] font-medium text-white/55 transition-colors hover:bg-white/[0.05] hover:text-white/85 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(167,139,250,0.55)]"
+        className="flex h-[30px] flex-none items-center gap-1.5 rounded-[7px] border border-white/[0.065] bg-[#15171D] px-2.5 text-[11px] font-medium text-white/55 transition-colors hover:bg-white/[0.05] hover:text-white/85 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(139,120,214,0.55)]"
       >
         View
         <ChevronDown className="h-3 w-3 opacity-50" />

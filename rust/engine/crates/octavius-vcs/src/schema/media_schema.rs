@@ -239,4 +239,16 @@ pub static MEDIA_SCHEMA: &[PropertySchema] = &[
         transient: false,
         since_schema: 2,
     },
+    PropertySchema {
+        path: "media_asset.source_review",
+        value_type: ValueType::Opaque,
+        unit: Unit::Unitless,
+        temporal: None,
+        collection_kind: None,
+        merge_policy: MergePolicy::Structural,
+        support_level: SupportLevel::FullySupported,
+        identity: IdentityRule::None,
+        transient: false,
+        since_schema: 2,
+    },
 ];

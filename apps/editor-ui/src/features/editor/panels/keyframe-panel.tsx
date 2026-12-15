@@ -32,9 +32,7 @@ import { Diamond, ChevronLeft, ChevronRight, ChevronDown, Trash2, Plus, PanelBot
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import type { Clip } from "../engine/engine-core";
 import { selectActiveClip, selectFps, selectPlayheadTime, selectSelection } from "../engine/selectors";
-import { setPlayhead } from "../engine/commands";
-import { driveNativeTransport } from "../player/native-transport-driver";
-import { driveNativeAudio } from "../player/native-audio-driver";
+import { seekToTimeMs } from "../player/native-seek";
 import {
   useKeyframeStore,
   getKeyframesVersion,
@@ -175,9 +173,7 @@ const KeyframePanel: React.FC = () => {
 
   const handleSeek = useCallback(
     (timeMs: number) => {
-      dispatch(setPlayhead(timeMs));
-      void driveNativeTransport({ type: "seek", timeMs });
-      driveNativeAudio({ type: "seek", timeMs });
+      seekToTimeMs(dispatch, timeMs);
     },
     [dispatch]
   );
@@ -537,7 +533,7 @@ const KeyframePanel: React.FC = () => {
             <div className="flex flex-col items-center justify-center gap-1 py-3 @[760px]:gap-1.5 @[760px]:py-8 px-6 text-center">
               <Diamond className="hidden @[760px]:block w-3 h-3 text-white/15" strokeWidth={1.6} aria-hidden />
               <p className="text-[10px] @[760px]:text-[11px] leading-[1.5] tracking-[-0.01em] text-white/30 max-w-[220px]">
-                Enable keyframing on any property <span className="text-[#A78BFA]/70">â—‡</span> to see its lane here.
+                Enable keyframing on any property <span className="text-[#8B78D6]/70">â—‡</span> to see its lane here.
               </p>
             </div>
           )}
@@ -556,20 +552,20 @@ const KeyframePanel: React.FC = () => {
 const TRACK_LANE_COLORS: Record<string, string> = {
   video: "#8B6FE8",
   audio: "#54B989",
-  text: "#7c5cff",
+  text: "#6C6198",
   caption: "#a3a3a3",
-  image: "#7c5cff",
+  image: "#6C6198",
 };
 
 /** Clip body colors â€” EXACT copies of timeline.tsx getTypeColor (hex + alpha
  *  expanded from the Tailwind /NN opacity suffixes) so the keyframe panel's
  *  clip bar matches the timeline pixel-for-pixel. */
 const TRACK_CLIP_COLORS: Record<string, { bg: string; border: string }> = {
-  video: { bg: "rgba(139, 111, 232, 0.85)", border: "#A78BFA" },   // bg-[#8B6FE8]/85 border-[#A78BFA]
+  video: { bg: "rgba(139, 111, 232, 0.85)", border: "#8B78D6" },   // bg-[#8B6FE8]/85 border-[#8B78D6]
   audio: { bg: "rgba(84, 185, 137, 0.7)", border: "#6FD3A4" },     // bg-[#54B989]/70 border-[#6FD3A4]
-  text: { bg: "rgba(124, 92, 255, 0.7)", border: "#a18cff" },      // bg-[#7c5cff]/70 border-[#a18cff]
+  text: { bg: "rgba(124, 92, 255, 0.7)", border: "#a18cff" },      // bg-[#6C6198]/70 border-[#a18cff]
   caption: { bg: "rgba(163, 163, 163, 0.8)", border: "#d4d4d4" },  // bg-[#a3a3a3]/80 border-[#d4d4d4]
-  image: { bg: "rgba(124, 92, 255, 0.65)", border: "#cabeff" },    // bg-[#7c5cff]/65 border-[#cabeff]
+  image: { bg: "rgba(124, 92, 255, 0.65)", border: "#cabeff" },    // bg-[#6C6198]/65 border-[#cabeff]
 };
 const CLIP_BAR_DEFAULT = { bg: "rgba(53, 52, 55, 0.8)", border: "#4f4538" };
 
@@ -805,11 +801,11 @@ const TimeRuler: React.FC<{
           disabled={!hasSelection}
           title={hasSelection ? "Add keyframe at playhead" : "Select a property first"}
           aria-label="Add keyframe"
-          className="w-[15px] h-[15px] @[760px]:w-[16px] @[760px]:h-[16px] rounded-[4px] border flex items-center justify-center transition-colors disabled:opacity-25 disabled:pointer-events-none bg-[#1A1A1F] border-white/[0.07] text-white/60 hover:text-white hover:border-[#A78BFA]/30 hover:bg-[#A78BFA]/10 active:scale-[0.96]"
+          className="w-[15px] h-[15px] @[760px]:w-[16px] @[760px]:h-[16px] rounded-[4px] border flex items-center justify-center transition-colors disabled:opacity-25 disabled:pointer-events-none bg-[#1A1A1F] border-white/[0.07] text-white/60 hover:text-white hover:border-[#8B78D6]/30 hover:bg-[#8B78D6]/10 active:scale-[0.96]"
         >
           <span className="relative flex items-center justify-center">
             <Diamond className="w-[7px] h-[7px] @[760px]:w-[8px] @[760px]:h-[8px]" strokeWidth={1.9} />
-            <Plus className="w-[3.5px] h-[3.5px] @[760px]:w-[4px] @[760px]:h-[4px] absolute -right-[2px] -top-[2px] text-[#A78BFA]" strokeWidth={2.5} />
+            <Plus className="w-[3.5px] h-[3.5px] @[760px]:w-[4px] @[760px]:h-[4px] absolute -right-[2px] -top-[2px] text-[#8B78D6]" strokeWidth={2.5} />
           </span>
         </button>
         <button
@@ -826,7 +822,7 @@ const TimeRuler: React.FC<{
           disabled={!hasSelection}
           title={hasKFs ? "Add keyframe (already enabled)" : "Enable keyframing"}
           aria-label="Enable keyframing"
-          className="w-[15px] h-[15px] @[760px]:w-[16px] @[760px]:h-[16px] rounded-[4px] border flex items-center justify-center transition-colors disabled:opacity-25 disabled:pointer-events-none bg-[#1A1A1F] border-white/[0.07] text-white/45 hover:text-[#A78BFA] hover:border-[#A78BFA]/30 hover:bg-[#A78BFA]/10 active:scale-[0.96]"
+          className="w-[15px] h-[15px] @[760px]:w-[16px] @[760px]:h-[16px] rounded-[4px] border flex items-center justify-center transition-colors disabled:opacity-25 disabled:pointer-events-none bg-[#1A1A1F] border-white/[0.07] text-white/45 hover:text-[#8B78D6] hover:border-[#8B78D6]/30 hover:bg-[#8B78D6]/10 active:scale-[0.96]"
         >
           <Plus className="w-[8px] h-[8px] @[760px]:w-[9px] @[760px]:h-[9px]" strokeWidth={2} />
         </button>

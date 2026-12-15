@@ -25,6 +25,9 @@ fn dissolve_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
                 progress,
                 kind: "ocx-cross-dissolve".into(),
                 params: HashMap::new(),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -114,6 +117,9 @@ fn push_transition_graph(progress: f64, direction: f64, w: u32, h: u32) -> Rende
                 progress,
                 kind: "ocx-push".into(),
                 params: HashMap::from([("direction".into(), direction)]),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -220,6 +226,9 @@ fn slide_transition_graph(progress: f64, direction: f64, w: u32, h: u32) -> Rend
                 progress,
                 kind: "slide".into(),
                 params: HashMap::from([("direction".into(), direction)]),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -334,6 +343,9 @@ fn wipe_transition_graph(
                     ("direction".into(), direction),
                     ("softness".into(), softness),
                 ]),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -399,6 +411,9 @@ fn iris_circle_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
                 progress,
                 kind: "iris-round".into(),
                 params: HashMap::new(),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -464,6 +479,9 @@ fn clock_wipe_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
                 progress,
                 kind: "clockWipe".into(),
                 params: HashMap::new(),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -529,6 +547,9 @@ fn rectangle_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
                 progress,
                 kind: "rectangle".into(),
                 params: HashMap::new(),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -594,6 +615,9 @@ fn dip_to_black_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
                 progress,
                 kind: "ocx-dip-to-black".into(),
                 params: HashMap::new(),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -649,6 +673,9 @@ fn additive_dissolve_transition_graph(progress: f64, w: u32, h: u32) -> RenderGr
                 progress,
                 kind: "ocx-additive-dissolve".into(),
                 params: HashMap::new(),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),

@@ -174,6 +174,22 @@ export function getNativeTransport(): NativePlaybackTransport | null {
 }
 
 /**
+ * PLAY-001: record an APPLIED transport snapshot in the mirror.
+ *
+ * The mirror was previously written only by the tick-event listener, so
+ * between command responses it could still report the pre-seek `playing`
+ * state. The scrubber's paused-still gate reads this mirror; a stale
+ * `playing: true` silently dropped the paused refresh. Applied snapshots
+ * (command responses, adopted seeks) are at least as authoritative as tick
+ * events, so the driver notes them here BEFORE the scrubber is notified.
+ * Listener notification stays with the tick path + the driver's own apply
+ * fan-out — this only moves the cached snapshot.
+ */
+export function noteAppliedNativeTransport(transport: NativePlaybackTransport): void {
+	latest = transport;
+}
+
+/**
  * Observe the native transport. Fires immediately with the latest snapshot when
  * one already exists, so a subscriber that mounts mid-playback is not left
  * blank until the next tick.

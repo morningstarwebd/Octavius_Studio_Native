@@ -8,7 +8,6 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { usePanelSelection } from "../layout/editor-context";
 import { canHandleSurfaceShortcut } from "../hooks/surface-shortcut-guard";
 import { cn } from "@/lib/utils";
 import { X, Trash2, Check, ChevronDown } from "lucide-react";
@@ -33,6 +32,7 @@ import { zoomToPixelsPerMs } from "../engine/time-scale";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import { markerDeleteIntent } from "../timeline/timeline-delete-ownership";
 import { markerShortcutAction } from "./marker-shortcut-action";
+import { usePanelSelection } from "../layout/editor-context";
 
 // â”€â”€â”€ Premium Marker Colors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Designed for dark UI â€” high saturation, strong contrast, accessible on #0B0B0E
@@ -290,7 +290,7 @@ const MarkerEditorDialog: React.FC<{
       onClick={onClose}
     >
       <div
-        className="bg-[#1A1A22] border border-white/10 rounded-xl w-[340px] shadow-2xl overflow-hidden"
+        className="bg-[#17191E] border border-white/10 rounded-xl w-[340px] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         style={{
           boxShadow: `0 0 0 1px rgba(255,255,255,0.05), 0 8px 40px rgba(0,0,0,0.6)`,

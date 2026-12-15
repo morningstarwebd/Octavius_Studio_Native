@@ -34,11 +34,34 @@ export function buildTemplateDetailsPatch(
 	//   { enabled: boolean, layers: [{ ...props, opacity, enabled }] }
 	const effects: Record<string, unknown> = {};
 
+	// TXT-004: authored `layers` win over the single-object shorthand;
+	// opacities declared by the template are honoured (previously shadow/
+	// stroke opacity was forced to 1). Single-object templates expand to
+	// exactly one layer as before, so existing preset visuals are unchanged.
 	if (template.effects?.shadow) {
 		const s = template.effects.shadow;
 		effects.shadow = {
 			enabled: true,
-			layers: [{ x: s.x, y: s.y, blur: s.blur ?? 0, color: s.color, opacity: 1, enabled: true }],
+			layers:
+				s.layers && s.layers.length > 0
+					? s.layers.map((l) => ({
+							x: l.x,
+							y: l.y,
+							blur: l.blur ?? 0,
+							color: l.color,
+							opacity: l.opacity ?? 1,
+							enabled: true,
+						}))
+					: [
+							{
+								x: s.x,
+								y: s.y,
+								blur: s.blur ?? 0,
+								color: s.color,
+								opacity: s.opacity ?? 1,
+								enabled: true,
+							},
+						],
 		};
 	} else {
 		effects.shadow = { enabled: false, layers: [] };
@@ -48,27 +71,83 @@ export function buildTemplateDetailsPatch(
 		const g = template.effects.glow;
 		effects.glow = {
 			enabled: true,
-			layers: [{ color: g.color, blur: g.radius ?? 18, intensity: g.intensity ?? 1, spread: 0, opacity: g.opacity ?? 1, enabled: true }],
+			layers:
+				g.layers && g.layers.length > 0
+					? g.layers.map((l) => ({
+							color: l.color,
+							blur: l.blur ?? l.radius ?? 18,
+							intensity: l.intensity ?? 1,
+							spread: l.spread ?? 0,
+							opacity: l.opacity ?? 1,
+							enabled: true,
+						}))
+					: [
+							{
+								color: g.color,
+								blur: g.radius ?? 18,
+								intensity: g.intensity ?? 1,
+								spread: 0,
+								opacity: g.opacity ?? 1,
+								enabled: true,
+							},
+						],
 		};
 	} else {
 		effects.glow = { enabled: false, layers: [] };
 	}
 
+	// When width < 1, treat as fraction of font size (e.g. 0.05 * 120 = 6px).
+	const strokePxOf = (w: number) =>
+		w < 1 ? w * (template.typography.fontSize ?? 120) : w;
 	if (template.effects?.stroke) {
 		const st = template.effects.stroke;
-		// When width < 1, treat as fraction of font size (e.g. 0.05 * 120 = 6px).
-		const strokePx = st.width < 1
-			? st.width * (template.typography.fontSize ?? 120)
-			: st.width;
 		effects.stroke = {
 			enabled: true,
-			layers: [{ color: st.color, width: strokePx, opacity: 1, enabled: true }],
+			layers:
+				st.layers && st.layers.length > 0
+					? st.layers.map((l) => ({
+							color: l.color,
+							width: strokePxOf(l.width),
+							opacity: l.opacity ?? 1,
+							enabled: true,
+						}))
+					: [
+							{
+								color: st.color,
+								width: strokePxOf(st.width),
+								opacity: st.opacity ?? 1,
+								enabled: true,
+							},
+						],
 		};
 	} else {
 		effects.stroke = { enabled: false, layers: [] };
 	}
 
-	effects.outline = { enabled: false, layers: [] };
+	if (template.effects?.outline) {
+		const o = template.effects.outline;
+		effects.outline = {
+			enabled: true,
+			layers:
+				o.layers && o.layers.length > 0
+					? o.layers.map((l) => ({
+							color: l.color,
+							width: strokePxOf(l.width),
+							opacity: l.opacity ?? 1,
+							enabled: true,
+						}))
+					: [
+							{
+								color: o.color,
+								width: strokePxOf(o.width),
+								opacity: o.opacity ?? 1,
+								enabled: true,
+							},
+						],
+		};
+	} else {
+		effects.outline = { enabled: false, layers: [] };
+	}
 
 	// ── Power-word active typography ───────────────────────────────────────
 	// Expand `wordBehavior.activeTypography` into the existing per-word
@@ -158,24 +237,42 @@ export function buildTemplateDetailsPatch(
 		// Word behavior
 		wordBehavior: template.wordBehavior ?? { mode: "plain" },
 
-		// Animation
-		animation: template.animation.entry,
-		animationDuration: template.animation.durationMs ?? 200,
+		// Animation — canonical shape owned by the Animations sections and
+		// both renderers (TXT-002 retired the legacy flat
+		// `animation`/`animationDuration` writers; readers keep their
+		// legacy fallbacks for clips saved before this change).
+		animations:
+			template.animation.entry === "none"
+				? { in: null, out: null, loop: null }
+				: {
+						in: { name: template.animation.entry },
+						out: null,
+						loop: null,
+					},
+		animDurationMs: template.animation.durationMs ?? 200,
 		perWordStaggerMs: template.animation.perWordStaggerMs ?? 0,
 
 		// Layout
 		textAlign: template.layout?.align ?? "center",
 		borderRadius: template.layout?.borderRadius ?? 0,
-		containerPaddingX: template.layout?.containerPaddingX ?? 0,
-		containerPaddingY: template.layout?.containerPaddingY ?? 0,
+		// TXT-016 (D4): no containerPaddingX/Y written into applied clips —
+		// boxPaddingX/Y below are the single canonical representation
+		// (template layout.containerPadding* remains the authoring input).
 
 		// Box background — enable when the template defines a
 		// background color so the BackgroundSection and renderer
 		// pick it up correctly.
 		boxBackgroundEnabled: hasBackground,
 		boxColor: hasBackground ? template.colors.background : "transparent",
-		boxOpacity: 0.8,
+		// TXT-004: honour a declared boxOpacity; default stays 0.8 (the
+		// Rust builder's default) so existing templates render identically.
+		boxOpacity: template.layout?.boxOpacity ?? 0.8,
 		boxStyle: "solid",
+		// TXT-004: layout.maxWidth has a live reader (player styles);
+		// layout.lineGap has none yet and is deliberately not applied.
+		...(template.layout?.maxWidth !== undefined
+			? { maxWidth: template.layout.maxWidth }
+			: {}),
 		boxRadius: template.layout?.borderRadius ?? 8,
 		boxRadiusLinked: true,
 		boxRadiusTL: template.layout?.borderRadius ?? 8,

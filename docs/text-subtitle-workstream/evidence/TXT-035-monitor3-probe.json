@@ -1,0 +1,66 @@
+{
+ "clipId": "bfa0ba9d5d59446ca0476",
+ "attempts": [
+  {
+   "attempt": 1,
+   "seed": {
+    "ok": true
+   },
+   "afterReload": {
+    "type": "text",
+    "text": "New Text",
+    "fontSize": 80,
+    "color": "#ffffff",
+    "marker": null
+   },
+   "stuck": false
+  },
+  {
+   "attempt": 2,
+   "seed": {
+    "ok": true
+   },
+   "afterReload": {
+    "type": "caption",
+    "text": "B1",
+    "fontSize": 96,
+    "color": "#00ff00",
+    "marker": true
+   },
+   "stuck": true
+  }
+ ],
+ "stuck": {
+  "type": "caption",
+  "text": "B1",
+  "fontSize": 96,
+  "color": "#00ff00",
+  "marker": true
+ },
+ "parked": {
+  "x": 583.5,
+  "y": 682,
+  "rect": {
+   "x": 544,
+   "y": 700,
+   "w": 79
+  }
+ },
+ "monitor": {
+  "canvas": {
+   "x": 148,
+   "y": 56,
+   "w": 638,
+   "h": 359
+  },
+  "timecode": null
+ },
+ "storageAfter": {
+  "type": "caption",
+  "text": "B1",
+  "fontSize": 96,
+  "color": "#00ff00",
+  "marker": true
+ },
+ "finishedAt": "2026-12-14T15:51:17.300Z"
+}

@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "typography-bench"
+version = "0.1.0"
+edition = "2021"
+description = "Phase 0B isolated renderer qualification prototype. NOT production code. Offline crates only."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+rustybuzz = "=0.20.1"
+ttf-parser = "=0.25.1"
+tiny-skia = "=0.11.4"
+tiny-skia-path = "=0.11.4"
+ab_glyph = "=0.2.33"
+image = "=0.25.10"
+skia-safe = { version = "*", features = ["textlayout", "gl"] }
+wgpu = "=0.19.4"
+futures = "*"
+
+[profile.release]
+opt-level = 3

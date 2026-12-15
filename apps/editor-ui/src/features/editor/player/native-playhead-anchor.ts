@@ -147,7 +147,71 @@ export function deriveAnchorPlayheadMs(
 export function readNativePlayheadAt(nowMs: number): number | null {
 	if (stored === null) return null;
 	const { anchor, anchorReceivedAt } = stored;
-	return deriveAnchorPlayheadMs(anchor, anchorReceivedAt, nowMs);
+	const derived = deriveAnchorPlayheadMs(anchor, anchorReceivedAt, nowMs);
+	// Preview-stall clamp: extrapolation must not run unboundedly ahead of
+	// actually presented frames. While playing, cap the derived position at
+	// the last presented PTS plus a small allowance (two frame intervals,
+	// clamped). Healthy playback presents lead frames ahead of the derived
+	// position, so the cap does not bind; a stalled preview freezes the
+	// playhead near the last presented frame instead of drifting away.
+	if (!anchor.playing || presentedFrame === null) return derived;
+	const intervalMs = presentedFrame.timestampMs - presentedFrame.prevTimestampMs;
+	const allowanceMs =
+		intervalMs > 0 && intervalMs < 1000
+			? Math.min(120, Math.max(16, intervalMs * 2))
+			: 100;
+	return Math.min(derived, presentedFrame.timestampMs + allowanceMs);
+}
+
+/** Last actually presented frame PTS (ms), fed by the WebGPU canvas. */
+let presentedFrame: { timestampMs: number; prevTimestampMs: number } | null = null;
+
+/** Record a presented frame so the playhead reader can clamp to preview. */
+export function notePresentedFrame(timestampUs: number): void {
+	const timestampMs = timestampUs / 1000;
+	presentedFrame = {
+		timestampMs,
+		prevTimestampMs: presentedFrame ? presentedFrame.timestampMs : timestampMs,
+	};
+}
+
+/** Snapshot returned by {@link freezeAnchorAtCurrentPosition} for rollback. */
+export interface FrozenAnchorSnapshot {
+	anchor: NativePlaybackAnchor;
+	derivedMs: number;
+}
+
+/**
+ * Freeze the extrapolated playhead at its current derived position by
+ * adopting a paused anchor with the same sequence. Used at pause intent
+ * time so the visible playhead stops immediately instead of extrapolating
+ * until the authoritative pause response arrives. Returns the pre-freeze
+ * anchor plus derived position for rollback on intent failure.
+ */
+export function freezeAnchorAtCurrentPosition(): FrozenAnchorSnapshot | null {
+	if (!stored || !stored.anchor.playing) return null;
+	const derivedMs = deriveAnchorPlayheadMs(
+		stored.anchor,
+		stored.anchorReceivedAt,
+		performance.now(),
+	);
+	const prevAnchor = stored.anchor;
+	stored = {
+		anchor: { ...prevAnchor, anchor_playhead_ms: derivedMs, playing: false },
+		anchorReceivedAt: performance.now(),
+	};
+	for (const listener of [...listeners]) listener(stored.anchor);
+	return { anchor: prevAnchor, derivedMs };
+}
+
+/** Roll back a freeze: resume extrapolation from the frozen position. */
+export function restoreFrozenAnchor(snapshot: FrozenAnchorSnapshot | null): void {
+	if (!snapshot) return;
+	stored = {
+		anchor: { ...snapshot.anchor, anchor_playhead_ms: snapshot.derivedMs },
+		anchorReceivedAt: performance.now(),
+	};
+	for (const listener of [...listeners]) listener(stored.anchor);
 }
 
 export function readNativePlayheadMs(): number | null {
@@ -222,5 +286,6 @@ export function uninstallNativeAnchor(): void {
 	unlisten?.();
 	unlisten = null;
 	stored = null;
+	presentedFrame = null;
 	listeners.clear();
 }

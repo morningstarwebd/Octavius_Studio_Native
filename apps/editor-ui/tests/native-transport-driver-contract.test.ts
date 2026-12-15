@@ -55,6 +55,8 @@ import {
 	uninstallNativePreview,
 } from "../src/features/editor/player/native-preview";
 import { engineStore } from "../src/features/editor/engine/engine-core";
+import { setPlaying } from "../src/features/editor/engine/commands";
+import { stage5Telemetry } from "../src/features/editor/bridge/stage5-telemetry";
 import type { NativePlaybackTransport } from "../src/features/editor/player/native-transport";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1098,4 +1100,108 @@ test("FU1: refusal then valid play — preroll latches, promotion/seek/stale eve
 		uninstallNativeTransportDriver();
 		setNativePlayheadAuthority(false);
 	}
+});
+
+// ---------------------------------------------------------------------------
+// Local acknowledgement — play/pause flips local state at intent time
+// ---------------------------------------------------------------------------
+
+test("local ack: play intent flips store playing synchronously before invoke resolves", async () => {
+	uninstallNativeTransportDriver();
+	const host = recordingRefusalHost();
+	try {
+		host.setMode("armed");
+		installNativeTransportDriver();
+		host.completeListen();
+		await flush();
+		engineStore.dispatch(setPlaying(false), { skipHistory: true });
+
+		const pending = driveNativeTransport({ type: "play" });
+		assert.equal(
+			engineStore.getState().ui?.isPlaying,
+			true,
+			"local ack must flip synchronously at intent time",
+		);
+		await pending;
+		assert.equal(
+			engineStore.getState().ui?.isPlaying,
+			true,
+			"preroll paused snapshot must not clear optimistic playing",
+		);
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+		engineStore.dispatch(setPlaying(false), { skipHistory: true });
+	}
+});
+
+test("local ack rollback: refused play restores paused local state", async () => {
+	uninstallNativeTransportDriver();
+	const host = recordingRefusalHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen();
+		await flush();
+		engineStore.dispatch(setPlaying(false), { skipHistory: true });
+
+		const pending = driveNativeTransport({ type: "play" });
+		assert.equal(engineStore.getState().ui?.isPlaying, true, "optimistic ack applies first");
+		await pending;
+		assert.equal(
+			engineStore.getState().ui?.isPlaying,
+			false,
+			"refused play must roll back optimistic ack",
+		);
+		assert.equal(isNativeTransportPlayPending(), false);
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+		engineStore.dispatch(setPlaying(false), { skipHistory: true });
+	}
+});
+
+test("local ack rapid toggle: stale play failure cannot resurrect playing", async () => {
+	uninstallNativeTransportDriver();
+	const host = recordingRefusalHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen();
+		await flush();
+		engineStore.dispatch(setPlaying(false), { skipHistory: true });
+
+		const playPending = driveNativeTransport({ type: "play" });
+		assert.equal(engineStore.getState().ui?.isPlaying, true);
+		const pausePending = driveNativeTransport({ type: "pause" });
+		assert.equal(
+			engineStore.getState().ui?.isPlaying,
+			false,
+			"pause intent acknowledges synchronously",
+		);
+		await Promise.all([playPending, pausePending]);
+		assert.equal(
+			engineStore.getState().ui?.isPlaying,
+			false,
+			"stale refused play must not roll back over the newer pause",
+		);
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+		engineStore.dispatch(setPlaying(false), { skipHistory: true });
+	}
+});
+
+test("transport router records latency samples into stage5 telemetry", async () => {
+	stage5Telemetry.reset();
+	const { invoke } = recordingInvoke();
+	const router = createNativeTransportRouter(invoke);
+	const result = await router.play();
+	assert.deepEqual(result, SAMPLE);
+	const collected = await stage5Telemetry.collectNativeTelemetry();
+	assert.ok(
+		collected.command_latency_ms.samples >= 1,
+		"transport invoke must record a stage5 latency sample",
+	);
 });

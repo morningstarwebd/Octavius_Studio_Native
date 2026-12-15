@@ -1,0 +1,294 @@
+{
+  "trials": [
+    {
+      "rep": 0,
+      "landedMs": 18146.67175175781,
+      "maePostVsRef": 33.98,
+      "maePreVsRef": 34.84,
+      "consumedPts": 12862,
+      "ptsMinusLanded": -5284.7
+    },
+    {
+      "rep": 1,
+      "landedMs": 30060.707631054687,
+      "maePostVsRef": 28.23,
+      "maePreVsRef": 28.27,
+      "consumedPts": 29479,
+      "ptsMinusLanded": -581.7
+    },
+    {
+      "rep": 2,
+      "landedMs": 76330.51478964844,
+      "maePostVsRef": 40.02,
+      "maePreVsRef": 78.68,
+      "consumedPts": 77444,
+      "ptsMinusLanded": 1113.5
+    },
+    {
+      "rep": 3,
+      "landedMs": 86396.37286894531,
+      "maePostVsRef": 30.84,
+      "maePreVsRef": 36.54,
+      "consumedPts": 87120,
+      "ptsMinusLanded": 723.6
+    },
+    {
+      "rep": 4,
+      "landedMs": 110833.6990828125,
+      "maePostVsRef": 27.93,
+      "maePreVsRef": 38.8,
+      "consumedPts": 110176,
+      "ptsMinusLanded": -657.7
+    },
+    {
+      "rep": 5,
+      "landedMs": 68180.87156210937,
+      "maePostVsRef": 37.58,
+      "maePreVsRef": 41.3,
+      "consumedPts": 68168,
+      "ptsMinusLanded": -12.9
+    },
+    {
+      "rep": 6,
+      "landedMs": 77554.28924140625,
+      "maePostVsRef": 42.24,
+      "maePreVsRef": 61.95,
+      "consumedPts": 77633,
+      "ptsMinusLanded": 78.7
+    },
+    {
+      "rep": 7,
+      "landedMs": 89120.09762070312,
+      "maePostVsRef": 24.97,
+      "maePreVsRef": 36.24,
+      "consumedPts": 88888,
+      "ptsMinusLanded": -232.1
+    },
+    {
+      "rep": 8,
+      "landedMs": 99631.7679,
+      "maePostVsRef": 41.77,
+      "maePreVsRef": 55.18,
+      "consumedPts": 94911,
+      "ptsMinusLanded": -4720.8
+    },
+    {
+      "rep": 9,
+      "landedMs": 110703.8265828125,
+      "maePostVsRef": 28.04,
+      "maePreVsRef": 28.89,
+      "consumedPts": 110343,
+      "ptsMinusLanded": -360.8
+    },
+    {
+      "rep": 10,
+      "landedMs": 66932.53746210938,
+      "maePostVsRef": 39.25,
+      "maePreVsRef": 38.28,
+      "consumedPts": 66733,
+      "ptsMinusLanded": -199.5
+    },
+    {
+      "rep": 11,
+      "landedMs": 78974.55814140625,
+      "maePostVsRef": 42.55,
+      "maePreVsRef": 44.21,
+      "consumedPts": 78578,
+      "ptsMinusLanded": -396.6
+    },
+    {
+      "rep": 12,
+      "landedMs": 88801.41432070313,
+      "maePostVsRef": 28.12,
+      "maePreVsRef": 41.27,
+      "consumedPts": 88471,
+      "ptsMinusLanded": -330.4
+    },
+    {
+      "rep": 13,
+      "landedMs": 99290.78,
+      "maePostVsRef": 44.12,
+      "maePreVsRef": 44.73,
+      "consumedPts": 100450,
+      "ptsMinusLanded": 1159.2
+    },
+    {
+      "rep": 14,
+      "landedMs": 110594.1254828125,
+      "maePostVsRef": 28.01,
+      "maePreVsRef": 26.46,
+      "consumedPts": 110133,
+      "ptsMinusLanded": -461.1
+    },
+    {
+      "rep": 15,
+      "landedMs": 67013.05296210937,
+      "maePostVsRef": 36.24,
+      "maePreVsRef": 41.83,
+      "consumedPts": 67067,
+      "ptsMinusLanded": 53.9
+    },
+    {
+      "rep": 16,
+      "landedMs": 78072.96744140625,
+      "maePostVsRef": 61.88,
+      "maePreVsRef": 62.13,
+      "consumedPts": 79095,
+      "ptsMinusLanded": 1022.0
+    },
+    {
+      "rep": 17,
+      "landedMs": 88953.79672070312,
+      "maePostVsRef": 28.56,
+      "maePreVsRef": 36.29,
+      "consumedPts": 88400,
+      "ptsMinusLanded": -553.8
+    },
+    {
+      "rep": 18,
+      "landedMs": 101127.0323,
+      "maePostVsRef": 44.16,
+      "maePreVsRef": 54.53,
+      "consumedPts": 102669,
+      "ptsMinusLanded": 1542.0
+    },
+    {
+      "rep": 19,
+      "landedMs": 110154.8039828125,
+      "maePostVsRef": 28.2,
+      "maePreVsRef": 28.12,
+      "consumedPts": 110133,
+      "ptsMinusLanded": -21.8
+    },
+    {
+      "rep": 20,
+      "landedMs": 66676.67836210938,
+      "maePostVsRef": 37.69,
+      "maePreVsRef": 38.33,
+      "consumedPts": 66766,
+      "ptsMinusLanded": 89.3
+    },
+    {
+      "rep": 21,
+      "landedMs": 78114.83444140624,
+      "maePostVsRef": 41.95,
+      "maePreVsRef": 46.7,
+      "consumedPts": 78912,
+      "ptsMinusLanded": 797.2
+    },
+    {
+      "rep": 22,
+      "landedMs": 88544.09632070313,
+      "maePostVsRef": 26.76,
+      "maePreVsRef": 44.54,
+      "consumedPts": 88738,
+      "ptsMinusLanded": 193.9
+    },
+    {
+      "rep": 23,
+      "landedMs": 100576.9856,
+      "maePostVsRef": 44.14,
+      "maePreVsRef": 35.85,
+      "consumedPts": 101034,
+      "ptsMinusLanded": 457.0
+    },
+    {
+      "rep": 24,
+      "landedMs": 111383.3667828125,
+      "maePostVsRef": 27.97,
+      "maePreVsRef": 39.01,
+      "consumedPts": 110133,
+      "ptsMinusLanded": -1250.4
+    },
+    {
+      "rep": 25,
+      "landedMs": 67222.34496210938,
+      "maePostVsRef": 37.18,
+      "maePreVsRef": 41.64,
+      "consumedPts": 67417,
+      "ptsMinusLanded": 194.7
+    },
+    {
+      "rep": 26,
+      "landedMs": 78352.91644140625,
+      "maePostVsRef": 63.58,
+      "maePreVsRef": 61.0,
+      "consumedPts": 79546,
+      "ptsMinusLanded": 1193.1
+    },
+    {
+      "rep": 27,
+      "landedMs": 88481.34082070313,
+      "maePostVsRef": 25.59,
+      "maePreVsRef": 36.93,
+      "consumedPts": 88466,
+      "ptsMinusLanded": -15.3
+    },
+    {
+      "rep": 28,
+      "landedMs": 99278.7573,
+      "maePostVsRef": 44.44,
+      "maePreVsRef": 55.18,
+      "consumedPts": 100884,
+      "ptsMinusLanded": 1605.2
+    },
+    {
+      "rep": 29,
+      "landedMs": 110154.5938828125,
+      "maePostVsRef": 28.24,
+      "maePreVsRef": 29.08,
+      "consumedPts": 110133,
+      "ptsMinusLanded": -21.6
+    }
+  ],
+  "stats": {
+    "landedMs": {
+      "n": 30,
+      "p50": 148.0,
+      "p95": 244.0,
+      "max": 258.0
+    },
+    "corrMs": {
+      "n": 30,
+      "p50": 4922.5,
+      "p95": 6421.0,
+      "max": 10936.0
+    },
+    "invokeExec": {
+      "n": 30,
+      "p50": 2891.2,
+      "p95": 4443.7,
+      "max": 4937.0
+    },
+    "invokeQueued": {
+      "n": 30,
+      "p50": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "capturePostMs": {
+      "n": 0,
+      "p50": null,
+      "p95": null,
+      "max": null
+    },
+    "ptsMinusLanded": {
+      "n": 30,
+      "p50": -14.1,
+      "p95": 1542.0,
+      "max": 1605.2
+    },
+    "maePostVsRef": {
+      "n": 30,
+      "p50": 36.7,
+      "p95": 61.9,
+      "max": 63.6
+    }
+  },
+  "maePostWins": 25,
+  "errors": 0,
+  "corrNulls": 0,
+  "stillPlaying": 30,
+  "clamped": 0,
+  "minAdjacentLandedDiffMs": 9027.8
+}

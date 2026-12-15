@@ -195,18 +195,30 @@ pub fn parse_word_data(clip: &Clip) -> Vec<WordData> {
 
     // Per-word effect values arrive as LAYER ARRAYS from the subtitle panel
     // (Record<number, Layer[]>); the legacy object form is also accepted.
-    // Multi-layer per-word overrides render their first layer (matching the
-    // single-slot WordLayout fields).
+    // Multi-layer per-word overrides render their first eligible layer —
+    // layers with explicit `enabled: false` are skipped, a missing `enabled`
+    // retains the layer (TXT-013/D1, matching the single-slot WordLayout
+    // fields).
     #[allow(clippy::borrowed_box)]
     fn first_layer_obj(
         v: &serde_json::Value,
     ) -> Option<&serde_json::Map<String, serde_json::Value>> {
+        let explicitly_disabled =
+            |o: &serde_json::Map<String, serde_json::Value>| {
+                matches!(o.get("enabled").and_then(|e| e.as_bool()), Some(false))
+            };
         if let Some(o) = v.as_object() {
-            Some(o)
+            if explicitly_disabled(o) {
+                None
+            } else {
+                Some(o)
+            }
         } else {
-            v.as_array()
-                .and_then(|a| a.first())
-                .and_then(|e| e.as_object())
+            v.as_array().and_then(|a| {
+                a.iter()
+                    .filter_map(|e| e.as_object())
+                    .find(|o| !explicitly_disabled(o))
+            })
         }
     }
 

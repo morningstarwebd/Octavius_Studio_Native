@@ -45,10 +45,10 @@ export function FullscreenProvider({ children }: { children: ReactNode }) {
 }
 
 export const FLOATING_PANEL_IDS: ReadonlySet<string> = new Set([
+	"audiometers",
 	"sidepanel",
 	"timeline",
 	"scene",
-	"source",
 	"project",
 ]);
 

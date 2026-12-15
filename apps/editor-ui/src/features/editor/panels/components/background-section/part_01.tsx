@@ -18,6 +18,9 @@ import React, { useState, useEffect, useRef } from "react";
 export interface BackgroundSectionProps {
 	details: Record<string, any>;
 	onPropertyChange: (property: string | Record<string, unknown>, value?: any) => void;
+	/** TXT-016 (D4): word-selected mode — edits route to per-word pill
+	 *  padding (C, defaults 8/4) instead of clip-container padding (A, 16/8). */
+	wordMode?: boolean;
 }
 
 export interface ColorChipProps {

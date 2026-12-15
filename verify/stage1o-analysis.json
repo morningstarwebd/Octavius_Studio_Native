@@ -1,0 +1,44 @@
+{
+  "trials": [
+    {
+      "rep": 0,
+      "landedMs": 18214.010551757812,
+      "maePostVsRef": 32.75,
+      "maePreVsRef": 34.52,
+      "consumedPts": 19069,
+      "ptsMinusLanded": 855.0
+    },
+    {
+      "rep": 1,
+      "landedMs": 31571.27383105469,
+      "maePostVsRef": 28.04,
+      "maePreVsRef": 28.01,
+      "consumedPts": 29033,
+      "ptsMinusLanded": -2538.3
+    },
+    {
+      "rep": 2,
+      "landedMs": 75609.49462070313,
+      "maePostVsRef": 70.78,
+      "maePreVsRef": 82.46,
+      "consumedPts": 77811,
+      "ptsMinusLanded": 2201.5
+    },
+    {
+      "rep": 3,
+      "landedMs": 86811.6312,
+      "maePostVsRef": 31.68,
+      "maePreVsRef": 38.89,
+      "consumedPts": 86119,
+      "ptsMinusLanded": -692.6
+    },
+    {
+      "rep": 4,
+      "landedMs": 110545.2153828125,
+      "maePostVsRef": 28.67,
+      "maePreVsRef": 27.96,
+      "consumedPts": 107991,
+      "ptsMinusLanded": -2554.2
+    }
+  ]
+}

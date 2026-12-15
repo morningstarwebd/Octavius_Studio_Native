@@ -58,9 +58,9 @@ export function TabStrip<T extends string>({
             title={tab.title ?? tab.label}
             onClick={() => onChange(tab.id)}
             className={cn(
-              "relative h-full flex items-center gap-1.5 font-medium transition-colors whitespace-nowrap flex-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#A78BFA]/60",
+              "relative h-full flex items-center gap-1.5 font-medium transition-colors whitespace-nowrap flex-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#7771A8]",
               size === "compact" ? "px-2.5 text-[10px]" : "px-3 text-[11px]",
-              active ? "text-[#E7E8EF]" : "text-[#858A99] hover:text-[#C9CBD4]",
+              active ? "text-[#E6E8ED]" : "text-[#A1A6B0] hover:text-[#C9CBD4]",
             )}
           >
             {tab.icon}
@@ -68,7 +68,7 @@ export function TabStrip<T extends string>({
             {active && (
               <span
                 aria-hidden
-                className="absolute left-2 right-2 bottom-0 h-[2px] rounded-t-full bg-[#A78BFA]"
+                className="absolute left-2 right-2 bottom-0 h-[2px] rounded-t-full bg-[#8B78D6]"
               />
             )}
           </button>

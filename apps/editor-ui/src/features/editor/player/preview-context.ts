@@ -18,6 +18,7 @@ export const PreviewContextKind = {
   PausedStill: 2,
   CachedPreview: 3,
   HistoricalVcs: 4,
+  SourceLive: 5,
 } as const;
 
 export function isKnownContextKind(value: number): boolean {
@@ -25,9 +26,18 @@ export function isKnownContextKind(value: number): boolean {
     value === PreviewContextKind.Live ||
     value === PreviewContextKind.PausedStill ||
     value === PreviewContextKind.CachedPreview ||
-    value === PreviewContextKind.HistoricalVcs
+    value === PreviewContextKind.HistoricalVcs ||
+    value === PreviewContextKind.SourceLive
   );
 }
+
+/**
+ * Which monitor a binding/frame belongs to. Admission authority is kept
+ * per key, so the Source Monitor can never overwrite (or be overwritten
+ * by) the Program Monitor's active context. Default "program" preserves
+ * every pre-existing call site and behavior.
+ */
+export type MonitorBindingKey = "program" | "source";
 
 /** Returned by `octavius_preview_attach_stream`; the only authority channel. */
 export interface PreviewStreamBinding {
@@ -75,6 +85,9 @@ const LIVE_PRODUCERS: ReadonlySet<number> = new Set([
 const HISTORICAL_PRODUCERS: ReadonlySet<number> = new Set([
   PreviewContextKind.HistoricalVcs,
 ]);
+const SOURCE_PRODUCERS: ReadonlySet<number> = new Set([
+  PreviewContextKind.SourceLive,
+]);
 
 interface Observed {
   generation: number;
@@ -82,75 +95,117 @@ interface Observed {
   last_sequence: number;
 }
 
-let active: ActiveContext | null = null;
-let observed: Observed | null = null;
-/** Kept across a historical preview so Exit Preview can restore authority. */
-let liveBinding: PreviewStreamBinding | null = null;
-let liveObserved: Observed | null = null;
+interface BindingSlot {
+  active: ActiveContext | null;
+  observed: Observed | null;
+  /** Kept across a historical preview so Exit Preview can restore authority. */
+  liveBinding: PreviewStreamBinding | null;
+  liveObserved: Observed | null;
+  /**
+   * Transition fence: generation captured at a pause/seek intent. Frames at
+   * or below this generation are obsolete until a frame from a newer
+   * generation presents. Cleared by that presentation.
+   */
+  fenceGeneration: number | null;
+}
+
+function freshSlot(): BindingSlot {
+  return { active: null, observed: null, liveBinding: null, liveObserved: null, fenceGeneration: null };
+}
+
+const slots = new Map<MonitorBindingKey, BindingSlot>([
+  ["program", freshSlot()],
+]);
+
+function slotFor(key: MonitorBindingKey): BindingSlot {
+  let slot = slots.get(key);
+  if (!slot) {
+    slot = freshSlot();
+    slots.set(key, slot);
+  }
+  return slot;
+}
 
 /** Install the authority returned by a successful stream attachment. */
-export function setActiveBinding(binding: PreviewStreamBinding): void {
+export function setActiveBinding(
+  binding: PreviewStreamBinding,
+  key: MonitorBindingKey = "program",
+): void {
+  const slot = slotFor(key);
   if (binding.version !== ORPV_VERSION || !isKnownContextKind(binding.context_kind)) {
-    active = null;
-    observed = null;
+    slot.active = null;
+    slot.observed = null;
+    slot.fenceGeneration = null;
     return;
   }
-  active = {
+  slot.active = {
     kind: binding.context_kind,
     id: binding.context_id,
     binding,
-    allowedKinds: LIVE_PRODUCERS,
+    allowedKinds:
+      binding.context_kind === PreviewContextKind.SourceLive
+        ? SOURCE_PRODUCERS
+        : LIVE_PRODUCERS,
   };
   if (binding.context_kind === PreviewContextKind.Live) {
-    liveBinding = binding;
-    liveObserved = null;
+    slot.liveBinding = binding;
+    slot.liveObserved = null;
   }
-  observed = {
+  slot.observed = {
     generation: binding.generation,
     revision: binding.revision,
     last_sequence: 0,
   };
+  slot.fenceGeneration = null;
 }
 
 /** Switch authority to a historical VCS session (used by the next change). */
 export function setHistoricalPreviewContext(contextId: number): void {
+  // Historical preview is a Program Monitor concept: pinned to the program slot.
+  const slot = slotFor("program");
   // Preserve the live gate state so Exit cannot admit queued pre-history frames.
-  if (active?.binding) liveObserved = observed;
-  active = {
+  if (slot.active?.binding) slot.liveObserved = slot.observed;
+  slot.active = {
     kind: PreviewContextKind.HistoricalVcs,
     id: contextId,
     binding: null,
     allowedKinds: HISTORICAL_PRODUCERS,
   };
   // A fresh session starts its own generation/revision/sequence domains.
-  observed = { generation: 0, revision: 0, last_sequence: 0 };
+  slot.observed = { generation: 0, revision: 0, last_sequence: 0 };
+  slot.fenceGeneration = null;
 }
 
 /** Restore the live context after a historical preview exits. */
 /** Detach invalidates all frame authority until a new attach binding arrives. */
-export function clearPreviewAuthority(): void {
-  active = null;
-  observed = null;
-  liveBinding = null;
-  liveObserved = null;
+export function clearPreviewAuthority(key: MonitorBindingKey = "program"): void {
+  const slot = slotFor(key);
+  slot.active = null;
+  slot.observed = null;
+  slot.liveBinding = null;
+  slot.liveObserved = null;
+  slot.fenceGeneration = null;
 }
 
 export function exitHistoricalPreviewContext(): void {
-  if (liveBinding) {
+  const slot = slotFor("program");
+  if (slot.liveBinding) {
     // `setActiveBinding` resets liveObserved, so capture it first.
-    const saved = liveObserved;
-    setActiveBinding(liveBinding);
+    const saved = slot.liveObserved;
+    setActiveBinding(slot.liveBinding);
     // Restore the last admitted live sequence, not zero: queued frames from
     // before the preview are older than that sequence and stay rejected.
-    if (saved) observed = { ...saved };
+    if (saved) slot.observed = { ...saved };
   } else {
-    active = null;
-    observed = null;
+    slot.active = null;
+    slot.observed = null;
   }
 }
 
-export function activePreviewContext(): Readonly<ActiveContext> | null {
-  return active;
+export function activePreviewContext(
+  key: MonitorBindingKey = "program",
+): Readonly<ActiveContext> | null {
+  return slotFor(key).active;
 }
 
 /**
@@ -163,25 +218,50 @@ export function activePreviewContext(): Readonly<ActiveContext> | null {
  * if its sequence is newer; a frame from a newer revision is admitted only
  * once it also passes generation and sequence ordering.
  */
-export function evaluateFrame(identity: FrameIdentity): boolean {
+export function evaluateFrame(
+  identity: FrameIdentity,
+  key: MonitorBindingKey = "program",
+): boolean {
+  const slot = slotFor(key);
+  const active = slot.active;
+  const observed = slot.observed;
   if (!active || !observed) return false;
   if (!isKnownContextKind(identity.kind)) return false;
   if (!active.allowedKinds.has(identity.kind) || identity.context_id !== active.id) return false;
   if (identity.revision < observed.revision) return false;
   if (identity.generation < observed.generation) return false;
+  if (slot.fenceGeneration !== null && identity.generation <= slot.fenceGeneration) return false;
   if (identity.sequence <= observed.last_sequence) return false;
   return true;
 }
 
+/**
+ * Arm the transition fence at the currently observed generation. Called on
+ * pause/seek intents: frames rendered before the transition carry generation
+ * at or below the fence and must not present after it, even while the
+ * observed generation still equals theirs. The first presented frame from a
+ * newer generation clears the fence; consecutive frames within one
+ * generation keep passing while no fence is armed.
+ */
+export function fenceObsoleteGeneration(key: MonitorBindingKey = "program"): void {
+  const slot = slotFor(key);
+  slot.fenceGeneration = slot.observed?.generation ?? null;
+}
+
 /** Called only after a successful canvas upload. */
 /** Current admitted identity for identity-aware diagnostics and analysis. */
-export function getObservedPreviewIdentity(): {
+export function getObservedPreviewIdentity(
+  key: MonitorBindingKey = "program",
+): {
   contextId: number;
   kind: number;
   generation: number;
   revision: number;
   sequence: number;
 } | null {
+  const slot = slotFor(key);
+  const active = slot.active;
+  const observed = slot.observed;
   if (!active || !observed) return null;
   return {
     contextId: active.id,
@@ -192,9 +272,17 @@ export function getObservedPreviewIdentity(): {
   };
 }
 
-export function noteFramePresented(identity: FrameIdentity): void {
+export function noteFramePresented(
+  identity: FrameIdentity,
+  key: MonitorBindingKey = "program",
+): void {
+  const slot = slotFor(key);
+  const observed = slot.observed;
   if (!observed) return;
   observed.generation = Math.max(observed.generation, identity.generation);
   observed.revision = Math.max(observed.revision, identity.revision);
   observed.last_sequence = identity.sequence;
+  if (slot.fenceGeneration !== null && identity.generation > slot.fenceGeneration) {
+    slot.fenceGeneration = null;
+  }
 }

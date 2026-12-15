@@ -99,6 +99,33 @@ pub fn render_text(
         );
     }
 
+    // Skia typography backend (production default since adoption decision).
+    // Set NER_TEXT_BACKEND=legacy to fall back to the legacy painter below.
+    // Test builds keep the legacy default so legacy-path unit tests pin
+    // legacy behavior; explicit env values override in both modes.
+    #[cfg(feature = "skia-paint")]
+    {
+        static SKIA_ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let on = *SKIA_ON.get_or_init(|| {
+            match std::env::var("NER_TEXT_BACKEND").as_deref() {
+                Ok("legacy") | Ok("off") | Ok("0") => false,
+                Ok("skia") => true,
+                _ => !cfg!(test),
+            }
+        });
+        if on {
+            crate::text_renderer::skia_paint::render_words_skia(
+                canvas,
+                canvas_w,
+                canvas_h,
+                typography,
+                clip_opacity,
+                font_store,
+            );
+            return;
+        }
+    }
+
     // Line-continuous style-level decoration (DOM parity): group consecutive
     // visible words of the same line into runs and draw ONE line across each
     // run after the word pass. Only the STYLE-level decoration is consolidated
@@ -314,11 +341,13 @@ pub fn render_text(
         let synthetic_bold = weight >= 700 && matched.as_ref().map(|k| k.weight) < Some(700);
         let synthetic_italic = p.word.font_style == "italic"
             && matched.as_ref().map(|k| k.style.as_str()) != Some("italic");
-        let strokes: Vec<Stroke> = match p.word.word_stroke {
+        let mut strokes: Vec<Stroke> = match p.word.word_stroke {
             Some(s) => vec![s],
             None if !typography.stroke_layers.is_empty() => typography.stroke_layers.clone(),
             None => typography.stroke.into_iter().collect(),
         };
+        // TXT-032B Option A: widest-first paint order (see word_run.rs).
+        sort_strokes_for_paint(&mut strokes);
         let outlines: Vec<Stroke> = match p.word.outline {
             Some(o) => vec![o],
             None if !typography.outline_layers.is_empty() => typography.outline_layers.clone(),

@@ -12,10 +12,17 @@ export interface SavedWorkspace {
   panelVisibility: Partial<PanelVisibility>;
 }
 
-const PANEL_KEYS = new Set(["sourceMonitor", "projectPanel", "effectControls", "preview", "keyframePanel", "timeline", "videoScopes", "rotoscopePanel", "aiChat"]);
+const PANEL_KEYS = new Set(["projectPanel", "effectControls", "preview", "sourceMonitor", "audioMeters", "keyframePanel", "timeline", "videoScopes", "rotoscopePanel", "aiChat"]);
+// The Source Monitor panel returned in Phase 1: `sourceMonitor` is a live
+// panel key again (default visible). No legacy keys remain to strip.
+const LEGACY_PANEL_KEYS = new Set<string>();
 function isVisibility(v: unknown): v is Partial<PanelVisibility> {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
-  return Object.entries(v as Record<string, unknown>).every(([k, val]) => PANEL_KEYS.has(k) && typeof val === "boolean");
+  return Object.entries(v as Record<string, unknown>).every(([k, val]) => (PANEL_KEYS.has(k) || LEGACY_PANEL_KEYS.has(k)) && typeof val === "boolean");
+}
+function stripLegacyVisibility(v: Partial<PanelVisibility>): Partial<PanelVisibility> {
+  // No legacy keys left to strip; kept as the single read-side normalizer.
+  return v;
 }
 let storageError = false;
 export function clearStorageError(): void { storageError = false; }
@@ -31,7 +38,9 @@ export function listWorkspaces(): SavedWorkspace[] {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]");
     if (!Array.isArray(raw)) return [];
-    return raw.filter((w: any) => typeof w?.name === "string" && typeof w?.workspace === "string" && isVisibility(w.panelVisibility));
+    return raw
+      .filter((w: any) => typeof w?.name === "string" && typeof w?.workspace === "string" && isVisibility(w.panelVisibility))
+      .map((w: any) => ({ ...w, panelVisibility: stripLegacyVisibility(w.panelVisibility) }));
   } catch { return []; }
 }
 

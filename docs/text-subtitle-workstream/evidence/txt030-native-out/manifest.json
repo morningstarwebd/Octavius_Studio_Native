@@ -1,0 +1,105 @@
+{
+  "canvas": [
+    480,
+    270
+  ],
+  "fontNote": "engine default face; browser leg used Inter/Inter-Bold CSS",
+  "frames": [
+    {
+      "checksum": 12196184474773258849,
+      "file": "f1-migrated-t0.rgba",
+      "inkPx": 27,
+      "label": "f1-migrated",
+      "timeMs": 0.0,
+      "width": 480
+    },
+    {
+      "checksum": 12196184474773258849,
+      "file": "f1-migrated-t1000.rgba",
+      "inkPx": 27,
+      "label": "f1-migrated",
+      "timeMs": 1000.0,
+      "width": 480
+    },
+    {
+      "checksum": 12196184474773258849,
+      "file": "f1-migrated-t2500.rgba",
+      "inkPx": 27,
+      "label": "f1-migrated",
+      "timeMs": 2500.0,
+      "width": 480
+    },
+    {
+      "checksum": 12196184474773258849,
+      "file": "f1-migrated-t4900.rgba",
+      "inkPx": 27,
+      "label": "f1-migrated",
+      "timeMs": 4900.0,
+      "width": 480
+    },
+    {
+      "checksum": 15588186884983535040,
+      "file": "f1-migrated-t5500.rgba",
+      "inkPx": 0,
+      "label": "f1-migrated",
+      "timeMs": 5500.0,
+      "width": 480
+    },
+    {
+      "checksum": 15588186884983535040,
+      "file": "f1-softfocus-t0.rgba",
+      "inkPx": 0,
+      "label": "f1-softfocus",
+      "timeMs": 0.0,
+      "width": 480
+    },
+    {
+      "checksum": 542652344486011395,
+      "file": "f1-softfocus-t100.rgba",
+      "inkPx": 7,
+      "label": "f1-softfocus",
+      "timeMs": 100.0,
+      "width": 480
+    },
+    {
+      "checksum": 7493170586926289062,
+      "file": "f1-softfocus-t200.rgba",
+      "inkPx": 12,
+      "label": "f1-softfocus",
+      "timeMs": 200.0,
+      "width": 480
+    },
+    {
+      "checksum": 12196184474773258849,
+      "file": "f1-softfocus-t400.rgba",
+      "inkPx": 27,
+      "label": "f1-softfocus",
+      "timeMs": 400.0,
+      "width": 480
+    },
+    {
+      "checksum": 12196184474773258849,
+      "file": "f1-softfocus-t1000.rgba",
+      "inkPx": 27,
+      "label": "f1-softfocus",
+      "timeMs": 1000.0,
+      "width": 480
+    },
+    {
+      "checksum": 16275547654070502669,
+      "file": "typo-grid-t1000.rgba",
+      "inkPx": 54,
+      "label": "typo-grid",
+      "timeMs": 1000.0,
+      "width": 480
+    },
+    {
+      "checksum": 15588186884983535040,
+      "file": "control-empty-t1000.rgba",
+      "inkPx": 0,
+      "label": "control-empty",
+      "timeMs": 1000.0,
+      "width": 480
+    }
+  ]
+}

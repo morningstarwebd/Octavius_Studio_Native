@@ -73,8 +73,13 @@ export function createCaptionClip(args: CreateCaptionClipArgs): Clip {
 			activeColor: "#A0D83E",
 			activeFillColor: "transparent",
 			color: "#FFFFFF",
-			borderColor: "#000000",
-			borderWidth: 2,
+			// TXT-028: canonical stroke (was legacy borderWidth/borderColor).
+			effects: {
+				stroke: {
+					enabled: true,
+					layers: [{ color: "#000000", width: 2, opacity: 1 }],
+				},
+			},
 			...args.extraDetails,
 		},
 		appliedEffects: [],

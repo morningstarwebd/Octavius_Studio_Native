@@ -5,12 +5,11 @@ import { Label } from "@/components/ui/label";
 import useLayoutStore from "../../store/use-layout-store";
 import { useIsLargeScreen } from "@/hooks/use-media-query";
 import {
-  applyPreset,
+  CaptionTemplatePicker,
   groupCaptionItems
 } from "../floating-controls/caption-preset-picker";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectSelection } from "../../engine/selectors";
-import { PresetPicker } from "./preset-picker";
 import { resolveCaptionTemplateId, templates } from "../../data/caption-templates";
 
 interface PresetTextProps {
@@ -34,7 +33,6 @@ const PresetCaptionContent = ({
 }) => {
   const { setFloatingControl } = useLayoutStore();
   const [captionItemIds, setCaptionItemIds] = useState<string[]>([]);
-  const [captionsData, setCaptionsData] = useState<any[]>([]);
   const activeClip = useEngineSelector(selectActiveClip);
   const selection = useEngineSelector(selectSelection);
   const allClips = useEngineSelector((p: any) => p.clips || {});
@@ -57,17 +55,14 @@ const PresetCaptionContent = ({
 
       if (!sourceUrl) {
         setCaptionItemIds(selectedCaptions.map((c: any) => c.id));
-        setCaptionsData(selectedCaptions);
         return;
       }
 
       const currentGroupItems = groupedCaptions[sourceUrl];
       if (currentGroupItems && currentGroupItems.length > 0) {
         setCaptionItemIds(currentGroupItems.map((item: any) => item.id));
-        setCaptionsData(currentGroupItems);
       } else {
         setCaptionItemIds(selectedCaptions.map((c: any) => c.id));
-        setCaptionsData(selectedCaptions);
       }
       return;
     }
@@ -84,22 +79,17 @@ const PresetCaptionContent = ({
 
     if (!sourceUrl) {
       setCaptionItemIds([trackItem?.id].filter(Boolean));
-      setCaptionsData([trackItem]);
       return;
     }
 
     const currentGroupItems = groupedCaptions[sourceUrl];
     setCaptionItemIds((currentGroupItems ?? []).map((item: any) => item.id));
-    setCaptionsData(currentGroupItems ?? []);
   }, [activeClip, selection, allClips, trackItem]);
 
-  const handlePresetClick = (
-    preset: any,
-    captionItemIds: string[],
-    captionsData: any[]
-  ) => {
-    applyPreset(preset, captionItemIds, captionsData);
-  };
+  // TXT-004: presets apply through the shared template source
+  // (applyCaptionTemplate inside CaptionTemplatePicker). The former
+  // handlePresetClick routed through the legacy applyPreset surface fed
+  // by the empty STYLE_CAPTION_PRESETS array.
 
   // The trigger used to say "None" forever, even after a template was applied.
   // Read the persisted marker instead of guessing from the style.
@@ -129,10 +119,13 @@ const PresetCaptionContent = ({
           </Button>
         </div>
       ) : (
-        <PresetPicker
+        <CaptionTemplatePicker
           captionItemIds={captionItemIds}
-          captionsData={captionsData}
-          onPresetClick={handlePresetClick}
+          scopeLabel={
+            captionItemIds.length > 1
+              ? `Applies to all ${captionItemIds.length} selected captions.`
+              : null
+          }
         />
       )}
     </div>

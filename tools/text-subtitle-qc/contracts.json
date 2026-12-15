@@ -1,0 +1,1962 @@
+{
+  "program": "Text/Subtitles workstream (Workstream 2)",
+  "baselineHead": "1b45ba323787fa8beaf7aa337e97a1b06266a785",
+  "rules": {
+    "pythonRole": "External quality-control and tracking only. Python must never enter the product runtime (editor-ui TypeScript / Rust engine remain the implementation languages).",
+    "scope": "Text and subtitle/caption editing only. Timeline and IPC work are out of scope unless a slice contract explicitly allows them.",
+    "evidence": "Every slice records changed files, structural checks, tests run and exact results in ledger.jsonl; TRACK_REPORT.md is generated from the ledger, never hand-edited."
+  },
+  "slices": [
+    {
+      "id": "TXT-000",
+      "title": "Python QC harness, contracts and tracking ledger",
+      "priority": "P0",
+      "status": "done",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/**",
+        "rust/**",
+        "graft/**"
+      ],
+      "checks": [
+        "template_count_parity_known_divergence"
+      ],
+      "tests": [],
+      "acceptance": "Harness runs check/record/report; baseline structural failures are recorded honestly instead of hidden."
+    },
+    {
+      "id": "TXT-001",
+      "title": "Selection semantics: no silent all-caption edits, honest multi-select scope",
+      "priority": "P0",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/panels/subtitle-panel.tsx",
+        "apps/editor-ui/src/features/editor/panels/subtitle-edit-panel.tsx",
+        "apps/editor-ui/src/features/editor/panels/preset-gallery-panel.tsx",
+        "apps/editor-ui/src/features/editor/panels/animation-gallery-panel/**",
+        "apps/editor-ui/src/features/editor/panels/text-properties-panel.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/presets-section.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/animations-section/**",
+        "apps/editor-ui/src/features/editor/panels/utils/caption-targets.ts",
+        "apps/editor-ui/tests/caption-selection-targets.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/features/editor/timeline/**",
+        "apps/editor-ui/src/features/editor/engine/**",
+        "apps/editor-ui/src/features/editor/bridge/**",
+        "rust/**",
+        "apps/native-gpui/**",
+        "graft/**"
+      ],
+      "checks": [
+        "no_all_captions_fallback",
+        "caption_targets_helper_used",
+        "no_iteration_over_all_clips_in_caption_panels"
+      ],
+      "tests": [
+        "tests/caption-selection-targets.test.ts"
+      ],
+      "acceptance": "With no selection and no active caption, no panel targets any caption. With multiple captions selected, the panel states that displayed values come from the first selected caption and edits apply to all selected captions. Text-panel Presets and Animations broadcast to the same target set as sibling sections."
+    },
+    {
+      "id": "TXT-002",
+      "title": "One property authority: canonical writers only, dead components removed",
+      "priority": "P1",
+      "status": "implemented",
+      "allowed": [
+        "apps/editor-ui/src/features/editor/panels/**",
+        "apps/editor-ui/src/features/editor/control-item/**",
+        "apps/editor-ui/src/features/editor/data/caption-template-apply.ts",
+        "apps/editor-ui/src/lib/animation/alias.ts",
+        "apps/editor-ui/tests/text-canonical-writers.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/features/editor/timeline/**",
+        "rust/**",
+        "graft/**"
+      ],
+      "checks": [
+        "dead_component_audit_recorded",
+        "dead_subtitle_components_absent",
+        "template_apply_canonical_animation"
+      ],
+      "deadComponents": [
+        "apps/editor-ui/src/features/editor/control-item/common/subtitle-typography.tsx",
+        "apps/editor-ui/src/features/editor/control-item/common/subtitle-transform.tsx",
+        "apps/editor-ui/src/features/editor/control-item/common/subtitle-text-effects.tsx",
+        "apps/editor-ui/src/features/editor/control-item/common/subtitle-glow.tsx",
+        "apps/editor-ui/src/features/editor/control-item/common/subtitle-edit.tsx",
+        "apps/editor-ui/src/features/editor/control-item/common/subtitle-colors.tsx",
+        "apps/editor-ui/src/features/editor/control-item/common/subtitle-background-box.tsx",
+        "apps/editor-ui/src/features/editor/control-item/common/subtitle-animation.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/appearance-section.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/caption-settings-section.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/caption-colors-section.tsx"
+      ],
+      "tests": [
+        "tests/caption-text.test.ts",
+        "tests/caption-preset-plan.test.ts",
+        "tests/text-canonical-writers.test.ts"
+      ],
+      "acceptance": "No live writer emits legacy flat glow/shadow/stroke/background/animation shapes; the eight dead subtitle-* components and three dead panel sections are deleted; Rust legacy readers remain for old projects."
+    },
+    {
+      "id": "TXT-003",
+      "title": "Preview parity across panel preview, player preview and export interpretation",
+      "priority": "P1",
+      "status": "implemented",
+      "allowed": [
+        "apps/editor-ui/src/features/editor/panels/caption-preview.tsx",
+        "apps/editor-ui/src/features/editor/player/styles/**",
+        "apps/editor-ui/src/features/editor/render/shared/**",
+        "apps/editor-ui/src/features/editor/panels/utils/**",
+        "apps/editor-ui/tests/preview-style-parity.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "apps/editor-ui/src/features/editor/timeline/**",
+        "graft/**"
+      ],
+      "checks": [
+        "single_opacity_helper"
+      ],
+      "tests": [
+        "tests/caption-text.test.ts",
+        "tests/preview-style-parity.test.ts"
+      ],
+      "acceptance": "One box/text style resolver and one opacity helper serve panel preview and player; documented Degraded properties (gradient sampling, multi-stroke) are labelled, not silently different."
+    },
+    {
+      "id": "TXT-004",
+      "title": "Preset pipeline: layered template schema, lossless apply, one template source, no empty picker",
+      "priority": "P2",
+      "status": "implemented",
+      "allowed": [
+        "apps/editor-ui/src/features/editor/data/caption-template-types.ts",
+        "apps/editor-ui/src/features/editor/data/caption-template-apply.ts",
+        "apps/editor-ui/src/features/editor/data/caption-templates.ts",
+        "apps/editor-ui/src/features/editor/control-item/**",
+        "specs/canonical-text-schema/**",
+        "apps/editor-ui/tests/caption-template-layers.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "apps/editor-ui/src/features/editor/timeline/**",
+        "graft/**"
+      ],
+      "checks": [
+        "template_count_parity",
+        "no_empty_caption_preset_array",
+        "template_apply_canonical_animation"
+      ],
+      "tests": [
+        "tests/caption-preset-plan.test.ts",
+        "tests/text-template-contract.test.ts",
+        "tests/caption-template-layers.test.ts"
+      ],
+      "acceptance": "Templates can express multiple shadow/glow/stroke/outline layers, text gradient and box gradient/border; apply preserves every declared field; TS, spec JSON and Rust registry counts and IDs match; no empty preset array reaches users."
+    },
+    {
+      "id": "TXT-005",
+      "title": "Animation previews use the actual selected text and resolved style",
+      "priority": "P2",
+      "status": "implemented",
+      "allowed": [
+        "apps/editor-ui/src/features/editor/panels/components/animations-section/**",
+        "apps/editor-ui/src/features/editor/panels/animation-gallery-panel/**",
+        "apps/editor-ui/src/features/editor/panels/utils/animation-preview-style.ts",
+        "apps/editor-ui/tests/animation-preview-style.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "apps/editor-ui/src/features/editor/timeline/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/caption-text.test.ts",
+        "tests/animation-preview-style.test.ts"
+      ],
+      "acceptance": "Animation preview cards render the selected clip's words with its resolved font/colour/effects instead of hardcoded placeholder text."
+    },
+    {
+      "id": "TXT-006",
+      "title": "Batch 6: Rust golden gate executes (path fix, no silent skip) + spec values regenerated from one source",
+      "priority": "P2",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "rust/export/tests/tests/caption_template_suite_resolves.rs",
+        "specs/canonical-text-schema/caption-template-suite.json",
+        "apps/editor-ui/tests/bodoni-radiance-template.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/features/editor/timeline/**",
+        "rust/engine/**",
+        "apps/native-gpui/**",
+        "graft/**"
+      ],
+      "checks": [
+        "rust_golden_gate_executes",
+        "template_count_parity",
+        "template_spec_values_current"
+      ],
+      "tests": [],
+      "acceptance": "caption_template_suite_resolves actually executes against the checked-in spec (no SKIP): path resolves to <repo>/specs, missing snapshot is a hard failure, samples pass 100%. Spec details for all 31 templates equal current TS patch output (fontSize, canonical animations); golden samples regenerated by the Rust pipeline from those details in the same reviewed sequence. Compatibility policy: the snapshot is a test fixture, not project data — no existing project file changes."
+    },
+    {
+      "id": "TXT-007",
+      "title": "Qualification correction: horizontal-bar background default boxOpacity 1.0 -> Rust/panel default 0.8",
+      "priority": "P2",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/control-item/clip-compat.ts",
+        "apps/editor-ui/tests/text-canonical-writers.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "apps/editor-ui/src/features/editor/timeline/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/text-canonical-writers.test.ts"
+      ],
+      "acceptance": "textBackgroundPatch defaults boxOpacity to 0.8 when unset (matching BackgroundSection line 88 enable-value, Rust builder default, and TXT-003 preview defaults); an explicitly set boxOpacity is still preserved verbatim."
+    },
+    {
+      "id": "TXT-008",
+      "title": "Interaction finding: Text Tool stays active after placement and force-selects single clips (multi-select unavailable until Selection Tool switch)",
+      "priority": "P3",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/timeline/timeline-clip-interactions.ts",
+        "apps/editor-ui/src/features/editor/timeline/clip-selection.ts",
+        "apps/editor-ui/tests/clip-selection-modifier.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/clip-selection-modifier.test.ts"
+      ],
+      "acceptance": "Product decision recorded (auto-switch to Selection Tool after text placement vs allow shift/ctrl multi-select while Text Tool active), then implemented under this slice with before/after GUI evidence on a new build identity. Until then this is a recorded constraint, not a silent fix. Discovered during TXT-001-Q6 qualification (timeline-clip-interactions.ts:148-149)."
+    },
+    {
+      "id": "TXT-009",
+      "title": "Reachability: horizontal bar (BasicText/BasicCaption) menu not rendered in web build at tested desktop/tall viewports",
+      "priority": "P3",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/control-item-horizontal/**",
+        "apps/editor-ui/src/features/editor/control-item/**",
+        "apps/editor-ui/src/features/editor/editor.tsx",
+        "apps/editor-ui/tests/horizontal-bar-mount.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/horizontal-bar-mount.test.ts"
+      ],
+      "acceptance": "Determine why ActiveControlItem menu buttons (Preset/Styles/Animations/Stroke/Shadow) never enter the DOM in the web build after clip selection at 1600px desktop and tall viewports (trackItem/layout-store sync vs drawer gating vs desktop-only path), then either restore reachability with GUI evidence on a new build identity or document the bar as desktop/drawer-only with the TXT-002 writers qualified through that path. Discovered during TXT-002-Q2 qualification; distinct from TXT-008 tool-mode selection finding."
+    },
+    {
+      "id": "TXT-010",
+      "title": "Qualification defect: horizontal-bar layout sync clears multi-selection (setTrackItem(null) dispatches setSelection([]))",
+      "priority": "P2",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/store/use-layout-store.ts",
+        "apps/editor-ui/tests/layout-trackitem-selection.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/layout-trackitem-selection.test.ts"
+      ],
+      "acceptance": "Multi-selection survives the horizontal-bar layout sync: with 2+ clips selected (any tool), ui.selection is not cleared by setTrackItem(null); setTrackItem must not dispatch setSelection([]) for a null item (selection has one owner: interaction handlers via TXT-001 resolver). Discovered during TXT-008 qualification on identity da3f73f9d01f by dispatch logging: shift-click toggle correctly dispatched [clip0,clip1], then layout sync dispatched [] because activeClip is null under multi-selection (single-selection selector) -> part_02 effect setTrackItem(null) -> use-layout-store setSelection([]). TXT-009 desktop mounting activated this loop on desktop (previously small-screen drawer only); includes TXT-001 desktop multi-select regression risk."
+    },
+    {
+      "id": "TXT-012",
+      "title": "Baseline recovery and qualification intake (rebuild identity, observable golden gate, TXT-001 spot-check)",
+      "priority": "P2",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "graft/**",
+        "apps/editor-ui/src/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/caption-selection-targets.test.ts",
+        "tests/clip-selection-modifier.test.ts"
+      ],
+      "acceptance": "Valid observable baseline after disk cleanup: production build recovered and recorded as a new build identity (verify-build-id PASS), golden gate caption_template_suite_resolves re-run with complete observable output (executed >0, 0 failed, no SKIP, exit 0; historical TXT-006 result not substituted), TXT-001 multi-selection spot-checked on the resulting build (plain/shift/shift/toggle-off, banner, selected-only broadcast, no clear at null activeClip), ledger appended and report regenerated. No renderer code, fixture, formula or architecture changes."
+    },
+    {
+      "id": "TXT-013",
+      "title": "D1: Rust IR must honour per-layer enabled:false (disabled stroke/outline/shadow/glow layers must not paint)",
+      "priority": "P1",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "rust/export/crates/evaluation/src/text_render_ir/**",
+        "rust/export/crates/evaluation/src/typography_eval/words.rs",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/export/tests/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/src/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "Rust IR construction filters per-layer enabled:false for stroke, outline, glyph shadow and glow (and consistent legacy/per-word first-layer resolution), while preserving kind-level enabled semantics (missing kind enabled = no layers) and missing per-layer enabled = retained (TS parity). Disabled layers never reach compositing. No TS, formula, fixture, preset, animation, padding or architecture changes. Regression: focused Rust unit tests (8 agreed cases) red-first, golden gate still 62/62 observable."
+    },
+    {
+      "id": "TXT-014",
+      "title": "D3 glow evidence only: measured dock vs player/card glow falloff vs source-level predictions (no formula changes)",
+      "priority": "P1",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "Evidence-only D3 investigation at identity d2c7253117e1 baseline: glow formulas frozen (no code changes). One synthetic fixture family (blur above and below the 14 clamp, intensity/spread/opacity varied) rendered at fixed viewport/background through dock CaptionPreview and player-resolver animation cards in the browser; glow falloff measured from captured pixels (radius proxies, peak intensity, edge profile). Rust caption/plain-text IR radii recorded as source-level predictions, explicitly distinguished from measured output. Native preview/export pixels recorded NOT TESTED (no native session); no parity claimed from source alone. Discrepancy matrix D3 updated with measurements and capture references; ledger appended, report regenerated."
+    },
+    {
+      "id": "TXT-015",
+      "title": "D4 padding audit and canonical definition (ownership, resolvers, corpus quantification; no runtime behaviour change)",
+      "priority": "P1",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**",
+        "apps/editor-ui/tests/padding-canonical.test.ts",
+        "rust/export/crates/evaluation/src/text_render_ir/tests.rs"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/export/crates/evaluation/src/text_render_ir/builder.rs",
+        "rust/export/crates/evaluation/src/typography_eval/**",
+        "rust/export/crates/evaluation/src/word_resolve.rs",
+        "rust/export/crates/evaluation/src/canonical.rs",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/padding-canonical.test.ts"
+      ],
+      "acceptance": "Audit-first D4 slice at identity 2bf57799c11e: identify every padding quantity (clip container box, legacy scalar, per-word pill), its writers/readers and coordinate space across TS dock/player/cards, export adapter, Rust IR, renderer and canonical paths; quantify divergence on the 31-template/62-golden corpus; classify root cause (duplication vs defaults vs precedence vs scaling); define one canonical source of truth with per-shape compatibility and missing-value behaviour for a later implementation slice. Characterization tests pin CURRENT resolver behaviour for supported shapes (applied-default, explicit, box-only, container-only, scalar-only, neither) in TS and Rust IR. No runtime padding behaviour, glow, font, preset or layout changes."
+    },
+    {
+      "id": "TXT-016",
+      "title": "D4 implementation: canonical boxPaddingX/Y single source (approved chain, derived scalars, plain/C defaults, golden typography.padding correction)",
+      "priority": "P1",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/data/caption-template-apply.ts",
+        "apps/editor-ui/src/features/editor/render/shared/caption-box-style.ts",
+        "apps/editor-ui/src/features/editor/player/styles/part_01.ts",
+        "apps/editor-ui/src/features/editor/panels/caption-preview.tsx",
+        "apps/editor-ui/src/features/editor/panels/subtitle-edit-panel.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/background-section/part_01.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/background-section/part_02.tsx",
+        "apps/editor-ui/tests/padding-canonical.test.ts",
+        "rust/export/crates/evaluation/src/text_render_ir/builder.rs",
+        "rust/export/crates/evaluation/src/text_render_ir/tests.rs",
+        "rust/export/crates/evaluation/src/canonical.rs",
+        "rust/export/crates/evaluation/src/word_resolve.rs",
+        "rust/export/crates/evaluation/src/typography_eval/word_box.rs",
+        "rust/export/crates/evaluation/src/typography_eval/tests.rs",
+        "specs/canonical-text-schema/caption-template-suite.json",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/features/editor/data/caption-templates.ts",
+        "rust/export/crates/evaluation/src/text_render_ir/typography.rs",
+        "rust/export/crates/evaluation/src/text_render_ir/validation.rs",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/padding-canonical.test.ts"
+      ],
+      "acceptance": "Implements TXT-015 section 6 as approved: A canonical resolution X boxPaddingX ?? containerPaddingX ?? padding ?? 16, Y boxPaddingY ?? containerPaddingY ?? 8 (explicit 0 preserved; null/non-numeric treated as absent, never coerced); apply builder stops writing containerPaddingX/Y; TS player/dock/background readers share one resolved chain; Rust IR scalar + canonical typography derive from resolved padX; renderer (ii) clip-level uses the same chain and plain default becomes (16,8); per-word C resolves only from wordBackgrounds[i].boxPaddingX/Y with defaults (8,4), never inheriting A, and word-mode reset writes 8/4. Golden regeneration limited to documented typography.padding 0->16 on 52 samples (words[].padding and layout unchanged, diff-verified). No glow, font, animation, preset-design or unrelated layout changes."
+    },
+    {
+      "id": "TXT-017",
+      "title": "D3 glow correction: canonical per-domain glow formula in player resolver + scale-aware tile radii (TXT-014 fixtures)",
+      "priority": "P1",
+      "status": "implemented",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/player/styles/part_01.ts",
+        "apps/editor-ui/src/features/editor/panels/utils/animation-preview-style.ts",
+        "apps/editor-ui/src/features/editor/panels/animation-gallery-panel/part_01.tsx",
+        "apps/editor-ui/src/features/editor/panels/caption-preview.tsx",
+        "apps/editor-ui/tests/glow-canonical.test.ts",
+        "apps/editor-ui/tests/animation-preview-style.test.ts",
+        "rust/export/crates/evaluation/src/text_render_ir/tests.rs",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/features/editor/data/caption-templates.ts",
+        "apps/editor-ui/src/features/editor/data/caption-template-apply.ts",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/glow-canonical.test.ts"
+      ],
+      "acceptance": "Canonical glow by rendering domain (Rust IR already implements both; TS aligns): caption r=min(blur,14)*intensity+spread passes r/r*0.4; plain r=blur*intensity+spread passes r/r*0.5; legacy single glow caption clamp+intensity+spread, plain raw blur. Resolver determines domain from explicit caller hint (caption surfaces) falling back to wordBehavior presence, mirroring Rust builder is_caption. Animation-preview tiles scale shadow-stack radii by tileFont/clipFont (proportional appearance-preserving rule, not visibility chasing) so F-G1 caption glow paints at 13px. Per-layer enabled:false preserved. Regression: F-G1/F-G2 computed stacks caption+plain in TS, Rust IR radii caption+plain, tile-scaled radii; pixel recapture dock+cards. No font, padding, animation, preset or unrelated effect changes; goldens unchanged (Rust formulas already canonical)."
+    },
+    {
+      "id": "TXT-018",
+      "title": "Full-system verification campaign: source audit + functional/animation/font/visual/export/performance testing at one frozen identity (audit-only, no implementation changes)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/tests/txt018-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/glow-canonical.test.ts",
+        "tests/padding-canonical.test.ts",
+        "tests/animation-preview-style.test.ts"
+      ],
+      "acceptance": "TXT-018_PROTOCOL.md governs. One frozen identity for the whole campaign (implementation-source hashes proven identical to TXT-017 acceptance 850e3a72939a except this harness intake). Complete source audit of every text/subtitle component, resolver, adapter, renderer and native crate with inspected-file manifest; functional testing (selection, multi-selection, editing, presets, backgrounds, typography, effects, persistence); animation testing over time (all registered animations, timing/easing/stagger/keyframes/seek/playback) with frame evidence at defined timestamps; font testing (transport, identity, weight, fallback, shaping); visual testing (dock, player, preset gallery, animation gallery, native preview if runnable); export testing (timeline->IR->compositor->MP4, actual output inspected) or honest NOT TESTED with exact blocker; performance measurements (large captions, multiple clips, long timelines, latency, memory); regression (62 goldens unchanged, full relevant TS+Rust suites, production build, QC gate). Every requirement classified PASS/FAIL/PARTIAL/NOT TESTED/UNSUPPORTED per dimension (source/unit/contract/integration/browser/native/visual/export/performance kept separate). NO implementation, fixture, golden, preset or test-expectation changes. Deliverables: feature inventory, master discrepancy matrix, dependency map, functional+regression report, animation parity report, font/typography parity report, native+export comparison report, performance report, evidence index with SHA-256, prioritised correction backlog, final acceptance criteria. Defects documented with repro/root-cause/surfaces/severity/evidence/proposed correction/required tests; fixes await separate authorisation."
+    },
+    {
+      "id": "TXT-019",
+      "title": "N1 correction: horizontal-bar stroke/shadow patches preserve all effect layers (clip-compat data loss)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/control-item/clip-compat.ts",
+        "apps/editor-ui/tests/clip-compat-layers.test.ts",
+        "apps/editor-ui/tests/text-canonical-writers.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/features/editor/timeline/header.tsx",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/clip-compat-layers.test.ts",
+        "tests/text-canonical-writers.test.ts"
+      ],
+      "acceptance": "Red-first: multi-layer fixtures (stroke+shadow, enabled/disabled mixes, legacy single-object conversion) demonstrate layer loss in textStrokePatch/textShadowPatch before fix. Correction is preservation-first and minimal in clip-compat.ts only: patches edit a COPY of layers[0] (the bar-displayed layer) and retain every other layer object verbatim (order, per-layer enabled, extra fields); kind enabled derived from resulting first-layer activity (width>0 / shadow nonzero) with layers retained even when disabled; legacy/absent-kind conversion and shorthand paths behaviour-identical to pre-fix (N4 untouched); legacy neutralisers (borderWidth 0/transparent, boxShadow undefined) retained; input details never mutated. Existing width-0/shadow-off expectations in text-canonical-writers.test.ts updated ONLY where pre-existing layers now retained (approved semantics change, recorded). Persistence: JSON round-trip test (edited details serialize/reload with layers intact). Acceptance table TXT-018 backlog P1-1. No unrelated fixes; certification FAIL (N9) and native/export fidelity remain open and untouched."
+    },
+    {
+      "id": "TXT-020",
+      "title": "N4 correction: auto-caption header writes canonical layered effects (shorthand {radius}/{width}/{amount} mismatch)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/timeline/header.tsx",
+        "apps/editor-ui/src/features/editor/captions/auto-caption-effects.ts",
+        "apps/editor-ui/tests/header-shorthand.test.ts",
+        "rust/export/crates/evaluation/src/text_render_ir/tests.rs",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/features/editor/captions/caption-clip-factory.ts",
+        "rust/export/crates/evaluation/src/text_render_ir/builder.rs",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/header-shorthand.test.ts",
+        "tests/text-canonical-writers.test.ts"
+      ],
+      "acceptance": "Trace proven: header.tsx is the ONLY shorthand writer (grep); TS resolver (part_01.ts), dock, EffectsSection and Rust read_effect_layers all consume only canonical {enabled,layers} (kind gate: missing enabled => no layers); shorthand glow lost on every surface, stroke visible only via legacy borderWidth:2 masking (TS else-if + Rust D13 append). Canonical forms taken from existing consumers/writers (template-apply + EffectsSection + clip-compat): glow {enabled,layers[{color,blur,intensity,spread,opacity}]}, stroke {enabled,layers[{color,width,opacity}]}, blur amount -> details.blur scalar (template-apply:229-231 convention; inert on live consumers, preserved faithfully). Smallest correction: new captions/auto-caption-effects.ts exporting the canonical details fragment (authored numbers verbatim: glow blur18/#A0D83E/intensity1, stroke width0.06/#000, blur2) incl legacy neutralisers borderWidth0/borderColor transparent (canonical-writer pattern); header.tsx consumes it per caption (fresh object per clip) and drops its borderWidth:2/#000 overrides. Red-first: writer-contract test fails pre-fix (module absent/shape mismatch); consumer characterization pins shorthand invisibility; Rust txt020 pins IR emission of canonical fixture + shorthand emptiness. Visible consequence recorded: auto-caption stroke becomes authored 0.06 (invisible) in preview AND export consistently (was legacy 2px preview / 2px+export) — numeric faithfulness, intent question left visible for user (0.06vs2 NOT guessed). Saved shorthand clips in existing projects unchanged (reader behaviour untouched; migration out of scope, noted). N5/N9/factory/D13 untouched; certification FAIL preserved."
+    },
+    {
+      "id": "TXT-021",
+      "title": "N5 investigation: preset animation evaluator routing bypass (applier-shaped corpus animations static in Rust evaluation)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "rust/export/crates/evaluation/src/typography_eval/tests.rs",
+        "rust/export/crates/evaluation/src/animation_eval/tests.rs",
+        "apps/editor-ui/tests/txt021-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/export/crates/evaluation/src/typography_eval/builder.rs",
+        "rust/export/crates/evaluation/src/animation_eval/**",
+        "rust/export/crates/evaluation/src/word_animation.rs",
+        "apps/editor-ui/src/features/editor/data/caption-template-apply.ts",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "INVESTIGATION ONLY (separate implementation authorisation required after report): (1) affected-name inventory: every caption-template entry name (10 used + bounce/none) classified vs gallery alias table (animation_eval/styles.rs:33-71), template known set (word_animation.rs:364-391), TS frame switch and canvas tiles; (2) routing root cause proven by reads: config.rs gallery-Some precedence (animations object present) blocks template fallback at typography_eval/builder.rs:713-716, applier writes gallery shape only (caption-template-apply.ts:244-253, no legacy keys); (3) RED-FIRST reproduction: applier-shaped softFocus clip mid-animation layout asserts non-static (anim_opacity<1, anim_blur>0) FAILS pre-fix while legacy-shaped control passes and gallery-known fadeIn applier control passes — isolating routing as cause (not evaluator, not applier shape per se); (4) preview vs export path comparison (TS dock static / tiles wall-clock / Rust template / Rust gallery+dynamic fold — N6 noted, not fixed); (5) existing-test coverage inventory for the integrated applier->evaluation path; (6) proposed minimal correction options with trade-offs + required regression tests. NO evaluator/applier implementation changes in this slice; tests added are repro/characterization only and MUST remain red for the applier-corpus case at slice close (recorded as expected-fail evidence, not weakened). N6/N9/migration untouched."
+    },
+    {
+      "id": "TXT-022",
+      "title": "N5 implementation (Option A): gallery-resolvability fallback to template evaluator in typography_eval builder",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "rust/export/crates/evaluation/src/typography_eval/builder.rs",
+        "rust/export/crates/evaluation/src/typography_eval/tests.rs",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/export/crates/evaluation/src/animation_eval/**",
+        "rust/export/crates/evaluation/src/word_animation.rs",
+        "rust/export/crates/evaluation/src/typography/animation/gallery.rs",
+        "apps/editor-ui/src/features/editor/data/caption-template-apply.ts",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Safeguards first (from source, recorded before code): both-shape today = gallery wins whenever animations object exists (builder.rs:713-716 early return); gallery phases in(rel<=50%)/loop/out with per-phase resolve (pipeline.rs:20-54); gallery duration animDurationMs??280 clamp120 in/out, ??1200 loop (pipeline.rs:71-88); template duration animationDuration??200 unclamped (config.rs:102-105), zero/negative settles via progress guard (word_animation.rs:422-426,442-444). Option A seat = typography_eval/builder.rs evaluate_word_animation ONLY: gallery branch taken only when gallery_per_word_targeted(gallery) OR any of in/out/loop names resolve_gallery_animation().is_some(); otherwise fall through to existing template path with entry = non-empty animations.in.name ?? config.template.kind, duration = animDurationMs ?? config.template.duration_ms (already animationDuration??200), stagger = config.template.per_word_stagger_ms (shared perWordStaggerMs key). config.rs/animation_eval/word_animation/gallery(dynamic)/applier untouched (N6 fold interaction explicitly unchanged + flagged). Red-first duration matrix (missing/zero/negative/malformed-string/explicit animDurationMs vs animationDuration) + both-shape precedence pins (resolvable gallery wins incl blur==0 proof; unresolvable+legacy -> in_name template entry) + all-10-names mid-animation channel assertions written BEFORE fix; txt021 repro must go RED->PASS; settled values identical pre/post (golden 62/62 unchanged is the settled proof). Export regression: typography_e2e + phase0 green; dedicated auto-caption export frame NOT TESTED unless fixture supports (stated). No golden regen."
+    },
+    {
+      "id": "TXT-025",
+      "title": "N9 certification recovery: reproduce, provenance-trace, correct proven cause only (fixture drift + stale L2 dynamic assertion)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "rust/export/tests/tests/certification_export_test.rs",
+        "rust/export/tests/fixtures/certification/typography/**",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "specs/**",
+        "rust/export/crates/evaluation/src/**",
+        "apps/editor-ui/src/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Provenance first, no file changes until cause established: (a) reproduce failure (TXT-025 repro differs from TXT-018: now panics at :374 clip-title no-dynamic-state BEFORE hash verify — TXT-024 gate consequence); (b) manifest vs committed files: all 9 entries match committed bytes exactly (manifest internally consistent; snapshot blob unchanged since 2026-09-14, manifest final.mp4 entry hand-updated 2026-10-26 82784e148); verify mode hashes PRODUCED bytes (ev.snapshot_json from make_snapshot round-trip, :405-407,554-573) — mismatch is produced-vs-committed drift, direction: manifest=1e6077 (committed file), produced=0f01c8. Correction only proven causes: (1) test-logic L2/trace dyn_at assertions for clip-title updated to TXT-024 single-producer semantics (anim_opacity + dynamic None; typewriter dyn_at retained) — red-first = current :374 panic; (2) fixture-set regeneration via CERTIFICATION_WRITE=1 ONLY after full backup, accepted only if deep-diff attributes EVERY changed artifact (snapshot semantic diff enumerated; canonical-eval/trace dynamic-source changes; frame/mp4 pixel diffs confined to engine-semantics-changed content) — else restore backup and STOP. Golden spec 75EC58B5 untouched (hash-verified). Certify: verify-mode PASS + QC gate; dimensions reported independently (cert PASS = contract only). STOP if provenance ambiguous."
+    },
+    {
+      "id": "TXT-027",
+      "title": "Migration semantics decision specification: fractional stroke, per-word glow radius, D13 both-present, TXT-020 writer (no implementation)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "DECISION SPECIFICATION ONLY (no source/writer/fixture/golden changes; implementation OTHERWISE awaits separate authorisation after rulings): for each of D1 fractional stroke base, D2 per-word glow radius, D3 D13 both-present neutralisation, D4 TXT-020 writer 0.06px-vs-fraction: source evidence (fresh reads/greps this slice), competing interpretations with compatibility consequences per option, investigator recommendation, and an explicit approval record section marking each decision RULED (only where the user has already stated a ruling/default in-session) or PENDING USER RULING. Produce TXT-028 implementation test plan (red-first tests per format + preservation/idempotence/round-trip/global invariants) sized to the recommended rulings. Stop if any option lacks source grounding — record as undecidable-from-source rather than inventing semantics."
+    },
+    {
+      "id": "TXT-028",
+      "title": "Saved-shorthand migration implementation: load-time merge migration + writer corrections (D1-D4 rulings)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/layout/editor-storage.ts",
+        "apps/editor-ui/src/features/editor/layout/legacy-effects-migration.ts",
+        "apps/editor-ui/src/features/editor/captions/auto-caption-effects.ts",
+        "apps/editor-ui/src/features/editor/captions/caption-clip-factory.ts",
+        "apps/editor-ui/src/features/editor/ai/utils/transcribe.ts",
+        "apps/editor-ui/tests/legacy-migration.test.ts",
+        "apps/editor-ui/tests/header-shorthand.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/features/editor/player/**",
+        "apps/editor-ui/src/features/editor/data/caption-template-apply.ts",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/legacy-migration.test.ts",
+        "tests/header-shorthand.test.ts",
+        "tests/text-canonical-writers.test.ts",
+        "tests/clip-compat-layers.test.ts"
+      ],
+      "acceptance": "User rulings (TXT-027 approval record): D1 current-fontSize at migration for fractional saved stroke widths (documented compatibility interpretation); D2 preserve per-word glow radius unchanged (no conversion, pin test); D3 neutralise identified legacy D13 carrier (borderWidth 0 / borderColor transparent, established pattern) when canonical stroke present, canonical untouched, unrelated/unknown preserved; D4 TXT-020 writer generation-time conversion 0.06x32=1.92px. Source verification BEFORE code: panel stroke slider step 0.5 min0 (part_02:356-366) CAN author canonical sub-1 widths => fraction rule scoped to shorthand-sourced widths + TXT-020-signature canonical (width===0.06 with generatedCaptionFor metadata), panel-authored canonical <1 untouched. Load-time merge migration in new layout/legacy-effects-migration.ts (pure fn, clip-type aware for plain-domain glow normalisation), wired in editor-storage loadProjectFromStorage per clip; merge semantics (never replace whole effects; unknown fields/layer order/enabled preserved); marker __effectsMigratedV1 set only when changed (idempotence); boxShadow F4 preserved untouched (dual-role carrier ambiguity recorded); per-word/animation untouched. Writer fixes: auto-caption-effects width 1.92 (header-shorthand expectations updated, recorded); factory + transcribe emit canonical stroke layer, no legacy carriers. Red-first tests per TXT-027 plan groups 1-10 + globals (unknown-field sentinels, idempotence, JSON round-trip, load integration if harness allows). Golden/certification untouched (hash-verified); STOP if any approved mapping contradicts source."
+    },
+    {
+      "id": "TXT-029",
+      "title": "Browser rendering qualification: migrated-clip editing, preview, persistence, animations, typography/effects vs independent expected values",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/tests/txt029-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/legacy-migration.test.ts",
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Qualification only (no source/migration/native/export/golden changes; discrepancies documented, never adjusted to force PASS): CDP browser probes at frozen identity vs independently computed expected values for (A) migrated F1 clip editing through real UI controls (fontSize, fill color, horizontal-bar stroke) with storage+dock read-back; (B) canonical state + persistence/reopen x2 idempotence; (C) dock preview computed styles (glow stack, stroke slot, font scaling) + monitor attempt at in-clip playhead; (D) animations across timestamps (gallery card sampling + preset-applied corpus name read-back; TS-static expectation documented vs Rust template behaviour from TXT-022); (E) typography/effects grid fixture dock computed vs hand-computed expectations; (F) glow pixel measurement on dock capture (TXT-014 method). Screenshots + pixel measurements preserved with SHA-256. Regression: focused TS suites, tsc, golden untouched hash, QC gate. Dimensions reported independently; native/export-fidelity/performance stay NOT TESTED."
+    },
+    {
+      "id": "TXT-030",
+      "title": "Native qualification: native loading/rendering of migrated canonical state vs browser evidence at identical inputs",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "integration",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/tests/txt030-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/legacy-migration.test.ts",
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Qualification only (no migration/browser/native/export/golden changes; discrepancies documented B1-B5 carried forward, never adjusted to force PASS): freeze TXT-029 close identity eec0998eea9d (BUILD_ID pV_xUTIB_ZIUWzPg3GrrM, ledger 210). Legs: (A) native Rust preview-render pixels at defined timestamps for TXT-029-identical fixtures (render_monitor path via existing harnesses/fixtures; glow/stroke/shadow pixel-measured vs independently computed expectations); (B) native app session if buildable in-environment (explicit binary identity; migrated-project load, canonical state read-back, controls/persistence where supported, monitor capture at in-clip playhead, PrintWindow/CDP evidence labelled CDP-input not OS-pointer); (C) browser-vs-native comparison at identical project state/fonts/dimensions/timestamps with pixel diffs kept visible. Regression: focused TS, tsc, golden untouched hash, QC gate. Dimensions reported independently; export fidelity + performance stay NOT TESTED."
+    },
+    {
+      "id": "TXT-031",
+      "title": "Export fidelity qualification: actual MP4 exports of migrated/animated/grid fixtures, streams, decoded frames vs independent expectations",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "integration",
+        "runtime",
+        "visual",
+        "export"
+      ],
+      "allowed": [
+        "apps/editor-ui/tests/txt031-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/legacy-migration.test.ts",
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Qualification only (no migration/renderer/export-pipeline/golden changes; B1-B5 + N1-N4 carried forward; Tauri GUI behaviour never inferred from library renders): freeze TXT-030 close ee76aa89b293 (ledger 218). Run ACTUAL exports via canonical run_export_job (probe crate in allowed tools path, no pipeline edits) for F1-migrated, F1+softFocus, typography-grid fixtures at 640x360/30fps/5s + F1+audio variant; preserve MP4s, ffprobe JSON, decoded frames at defined timestamps, pixel measurements, hashes, logs, exact commands. Verify container/streams/duration, static glow/stroke/blur, animation ramp + settled frame, audio stream integrity where fixture has audio. Expected values independent (TXT-029 browser + TXT-030 library + CONTRACT.md stroke first-layer rule); N1 reported against contract, never force-matched. Certification fixtures untouched (hash-verified). Regression: focused TS, tsc, golden untouched, QC gate. Export dimension reported independently; performance NOT TESTED."
+    },
+    {
+      "id": "TXT-032A",
+      "title": "N1 cross-surface layer-order investigation: first-layer stroke contract trace browser/native/export (investigation only)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/tests/txt032a-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/legacy-migration.test.ts",
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Investigation only (NO implementation; no source/renderer/migration/golden/contract changes): freeze TXT-031 close 7f70070f0c9d (ledger 226). Trace stroke layers saved-state -> migration -> resolved layers -> IR -> renderer iteration -> compositing -> pixels for browser dock, native library, MP4 export. Establish intended contract (CONTRACT.md:46 first-layer + consumer source). Red-first reproductions per surface (TS resolver test in allowed tests path; Rust IR/pixel probe in allowed tools path reusing TXT-030/031 evidence where sufficient). Deliver root-cause report distinguishing proven cause from hypotheses, affected-surface matrix, minimal correction options + recommendation, regression plan. B1/B2/B3/B4/N2/N3/N4 carried forward untouched."
+    },
+    {
+      "id": "TXT-032B",
+      "title": "Option A implementation: shared Rust stroke painter composites descending width (widest first)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "integration",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "rust/export/crates/evaluation/src/text_renderer/**",
+        "rust/export/crates/evaluation/src/text_render_ir/**",
+        "apps/editor-ui/tests/txt032b-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "specs/**",
+        "graft/**",
+        "rust/export/crates/evaluation/src/word_resolve.rs",
+        "rust/export/crates/evaluation/src/clip_eval/**",
+        "rust/export/crates/evaluation/src/typography_eval/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt032a-stroke-layers.test.ts",
+        "tests/legacy-migration.test.ts",
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Implement approved Option A only: sort eligible stroke layers widest-first at painter selection (stable for equal widths = authored order retained, documented in code), preserve IR all-layers retention (TXT-013) and authored persisted data; no first/last-only selection; no golden/spec changes. Red-first painter tests: ascending, descending, equal-width (deterministic tie pin), single, disabled (IR-filtered upstream, existing TXT-013 gates), border-append interaction, multi distinct-width visibility. Gates: TXT-013 retention, TXT-022 animation, TXT-024 single-producer suites, full ner-evaluation relevant suites, golden unchanged hash, certification verify, QC zero regressions. Pixel qualification: TXT-030 probe asc+desc HD + TXT-031 export probe asc+desc decoded frames (blue>0 both orders post-fix). Browser/GUI/migration out of scope."
+    },
+    {
+      "id": "TXT-032C",
+      "title": "Browser multi-layer stroke parity investigation: single-slot cause, variant behaviour matrix, correction alternatives (investigation only)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/tests/txt032c-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt032a-stroke-layers.test.ts",
+        "tests/txt032c-stroke-variants.test.ts"
+      ],
+      "acceptance": "Investigation only (NO source/CSS/DOM/golden changes; TXT-032B untouched): freeze a6b09a4b9968 (ledger 244). Trace browser stroke persisted->resolved->React props->CSS->DOM (dock caption-preview + player styles + per-word/editing paths). Variant matrix asc/desc/equal/single/disabled/border/both-present: TS resolver tests (allowed tests path) + CDP dock computed-style probe on frozen build vs TXT-032B native/export semantics. Establish cause (CSS single slot) proven vs hypotheses; assess faithful multi-ring representation options within existing architecture (text-shadow rings, layered spans/SVG, canvas) incl selection/editing/persistence/template/animation impact. Deliver discrepancy matrix, root-cause report, ranked alternatives, regression plan, risk assessment. B1/B2/N2/N3/N4 carried forward."
+    },
+    {
+      "id": "TXT-032D",
+      "title": "Browser multi-layer stroke correction: layered-span rings (Option A parity) + TS resolver alignment D1-D3",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/panels/**",
+        "apps/editor-ui/src/features/editor/player/styles/**",
+        "apps/editor-ui/src/features/editor/control-item/clip-compat.ts",
+        "apps/editor-ui/tests/txt032d-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/src/features/editor/layout/legacy-effects-migration.ts",
+        "apps/editor-ui/src/features/editor/layout/editor-storage.ts"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt032d-stroke-resolver.test.ts",
+        "tests/txt032a-stroke-layers.test.ts",
+        "tests/txt032c-stroke-variants.test.ts",
+        "tests/clip-compat-layers.test.ts",
+        "tests/legacy-migration.test.ts",
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Implement APPROVED D1-D3 (TXT-032C approval record): shared resolver returns ALL eligible stroke layers sorted width-descending stable (equal widths authored order, last-authored on top D1); border layer included when borderWidth>0 sorted by width, neutralised legacy carrier (width 0 post-migration) never reactivated (D2); TS single-value reads aligned to first-eligible (clip-compat readStroke D3), Rust canonical slot untouched. Render-only layered spans (widest-first stroke copies, transparent fill, aria-hidden, pointer-events none) inside existing word wrappers in dock caption-preview + animation-preview cards; single-layer path unchanged; calculateTextStyles single-slot return unchanged. No data-model/persistence/template changes; TXT-032B painter immutable; golden unchanged no regeneration. Red-first tests asc/desc/equal/single/disabled-first/middle/all/border-only/both-present/kind-disabled. Gates: TS focused+tsc, golden hash, certification untouched, QC zero regressions; TXT-013/022/024 suites (Rust untouched, run ner-evaluation+golden as regression proof). Browser pixel: rebuilt production build CDP dock computed copies + screenshot blue/yellow both present asc+desc; selection click sanity. Performance before/after measurement recorded."
+    },
+    {
+      "id": "TXT-032E",
+      "title": "Final lifecycle qualification: independent visual inspection + multi-layer performance measurement + requirement reconciliation",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/tests/txt032e-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt032d-stroke-resolver.test.ts",
+        "tests/txt032c-stroke-variants.test.ts",
+        "tests/clip-compat-layers.test.ts"
+      ],
+      "acceptance": "Qualification only (NO source changes, no TXT-032B/D changes, no golden regen): freeze 0311537b6b40. WP1 independent visual inspection of raw artifacts (dock asc/desc/equal/single/disabled/both-present, animation cards captures, native HD frames, export decoded frames) with hashes/dims/pixel counts + additional controlled captures where insufficient. WP2 performance: 1/2/3/5-layer fixtures DOM nodes, initial render, update/re-render, animation frame times (median/p95), JS heap + Edge CPU delta; repeated runs median/p95, raw logs; component-level before/after (legacy single vs layered in same build) with app-level temporal before/after recorded NOT REPRODUCIBLE if pre-032D build artifact unavailable. WP3 requirement-by-requirement reconciliation PASS/FAIL/PARTIAL/NOT TESTED/UNSUPPORTED; B1/B2/N2/N3/N4 kept separate; NO workstream certification claim."
+    },
+    {
+      "id": "TXT-033",
+      "title": "Remaining backlog audit: B1/B2/N2/N3/N4/cards/performance evidence reconciliation, dependency map, execution plan (read-only)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/tests/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "READ-ONLY audit (no source/test/golden changes; no implementation slices started): freeze 0f55079575b8 (ledger 273). Per workstream B1 controls, B2 browser monitor, N2 timed colour, N3/N4 Tauri GUI, animation-card visual limits, app-level performance reproducibility: origin record, file:line trace, current status, existing tests, runtime/visual evidence, reproduction, proven-vs-hypothesis, severity, dependencies, proposed boundary, regression gates, product-decision flag. Deliverables: TXT-033_BACKLOG_AUDIT.md, TXT-033_DEPENDENCY_MAP.md, TXT-033_DISCREPANCY_MATRIX.md, TXT-033_EXECUTION_PLAN.md, evidence index w/ hashes, ledger+TRACK_REPORT. Distinguish PASS/FAIL/PARTIAL/NOT TESTED/UNSUPPORTED; no build merging; no component->app promotion."
+    },
+    {
+      "id": "TXT-026",
+      "title": "Saved-shorthand migration investigation: format inventory, consumer map, ambiguity analysis, strategy comparison (no implementation)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "INVESTIGATION ONLY (implementation requires separate authorisation): Stage 1 inventory every legacy shorthand format present in saved projects/fixtures/tests/goldens (header glow{radius}/stroke{width}/blur{amount}; factory borderWidth-only; legacy singles glow/boxShadow/border*; per-word single-object/array forms; legacy animation keys) with writer/reader provenance. Stage 2 consumer map per format x surface (TS resolver/dock/clip-compat/EffectsSection, Rust IR builder/typography_eval/canonical projection) classifying silent-ignore vs legacy-fallback vs canonical — incl clip-compat readStroke shorthand divergence (fx-object-no-layers -> width 0) vs resolver legacy else-if. Stage 3 ambiguity from schemas/consumers ONLY: established mappings (template-apply radius->blur :87-88 + test pin; stroke fraction strokePxOf :99-101 width<1 x fontSize; legacy singles defaults TXT-017; blur amount -> details.blur carrier template-apply:229-231) vs UNPROVEN (fraction base for saved clips after fontSize edits; shorthand stroke units in clip space pre-template-convention evidence). Stage 4 strategy comparison (load-time migration at editor-storage vs explicit upgrade vs compatibility resolver/normalizer at readers) scored on unknown-field preservation, layer order, enabled semantics, visual equivalence, round-trip stability, TS+Rust coverage. Stage 5 migration matrix (format x strategy x verdict migrate/preserve/ambiguous-stop) + red-first test plan. STOP if any mapping cannot be established from source — record as ambiguous, do not invent. No source/fixture/golden changes; certification + golden evidence preserved."
+    },
+    {
+      "id": "TXT-023",
+      "title": "N6 investigation: gallery double-fold producers, pre/post-TXT-022 routing exposure per clip shape",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "rust/export/crates/evaluation/src/typography/animation/gallery.rs",
+        "rust/export/crates/evaluation/src/typography_eval/tests.rs",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/export/crates/evaluation/src/typography_eval/builder.rs",
+        "rust/export/crates/evaluation/src/text_renderer/pipeline.rs",
+        "rust/export/crates/evaluation/src/clip_eval/typography.rs",
+        "rust/export/crates/evaluation/src/animation_eval/**",
+        "rust/export/crates/evaluation/src/word_animation.rs",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "INVESTIGATION ONLY (no implementation; separate authorisation after report): trace both producers — layout anim_* via evaluate_word_animation (typography_eval/builder.rs, TXT-022 resolvability routing) and dynamic via evaluate_dynamic (clip_eval/typography.rs:236-242 unconditional call; gallery.rs:392-584 guards) — into renderer fold (text_renderer/pipeline.rs:157-205). Establish per shape (gallery-resolvable / corpus-fallback / legacy / both-shape, incl per-word-targeted and typewriter/flip channel notes) x routing state (pre-TXT-022 gallery-branch-always vs current resolvability fallback): single-fold / double-fold / identity-fold / no-fold, SOURCE-proven from reads. Runtime producer execution proven by characterization tests in gallery.rs test module + existing typography_eval layout pins (txt021/txt022 must stay green — N5 regression check, no N5 modification): dynamic Some/None + container/per-word values per shape at mid-animation. Pixel-level impact explicitly NOT TESTED unless a runnable renderer harness measurement is produced (otherwise stated with proposed correction-slice test). Deliverables: TXT-023_N6_INVESTIGATION.md (fold matrix pre/post, root cause, proposed minimal correction + required tests), matrix addendum, evidence index, ledger. Golden untouched (settled samples must remain; run gate to prove). N9/migration untouched."
+    },
+    {
+      "id": "TXT-024",
+      "title": "N6 implementation: single-producer gate (clip_eval skips evaluate_dynamic when layout already consumed gallery; shared route helper)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "rust/export/crates/evaluation/src/animation_eval/pipeline.rs",
+        "rust/export/crates/evaluation/src/typography_eval/builder.rs",
+        "rust/export/crates/evaluation/src/clip_eval/typography.rs",
+        "rust/export/crates/evaluation/src/clip_eval/tests.rs",
+        "rust/export/crates/evaluation/src/typography_eval/tests.rs",
+        "rust/export/crates/evaluation/src/animation_eval/tests.rs",
+        "rust/export/crates/evaluation/src/text_renderer/tests/phase_h_effects.rs",
+        "rust/export/tests/tests/typography_e2e_test.rs",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/export/crates/evaluation/src/text_renderer/pipeline.rs",
+        "rust/export/crates/evaluation/src/typography/animation/gallery.rs",
+        "rust/export/crates/evaluation/src/word_animation.rs",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Safeguards executed in order before code (recorded): S1 Producer A consumption = builder.rs:723-741 (per-word-targeted OR any in/out/loop resolve_gallery_animation resolves); S2 helper equivalence — ONE route helper in animation_eval/pipeline.rs built ONLY on existing resolve_gallery_animation (A table, styles.rs:33-71) + resolve_gallery (B Mode table gallery.rs:183-205), equivalence test enumerates both tables (32 A-keys, 7 B-only loop/shake, 12 corpus, none/empty) x targeted on/off vs route outcomes replicated from the two resolvers directly; S3 exceptions from source: typewriter (A STATIC no-op styles.rs vs B reveal cuts gallery.rs:498-519) and flip/flipEntry (B degraded fade+warning, parity_verified:false gallery.rs:153-164 vs A 2D rotation) keep Producer B. Correction: gallery_route(config) -> {GallerySkipDynamic, GalleryKeepDynamic, TemplateFallback(Option<String>)}; builder.rs consumes it (behaviour-identical branch replacement); clip_eval/typography.rs skips evaluate_dynamic ONLY on GallerySkipDynamic. Renderer fold untouched (no dedup seat). Red-first: helper equivalence tests + per-shape single-fold tests at evaluate_typography level (dynamic None for consumed shapes post-fix: fadeIn whole, per-word targeted, both-shape resolvable; dynamic retained for typewriter/flip/corpus/legacy) + pixel harness test (evaluate+render mid-fadeIn: post-fix pixels == dynamic-cleared single-producer pixels; pre-fix differ). Execution-vs-effective-fold distinction preserved in assertions (corpus: B identity-Some may remain). N5 suites txt021/txt022 green untouched; golden 62/62 must not move (settled identity either way); STOP if helper equivalence fails or scope expansion needed. N9 untouched."
+    },
+    {
+      "id": "TXT-034",
+      "title": "B1 browser control qualification: font-size + fill actual CDP drive, persistence/reload read-back (TXT-033 Phase 1.1)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/tests/txt034-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/text-canonical-writers.test.ts",
+        "tests/legacy-migration.test.ts",
+        "tests/caption-selection-targets.test.ts",
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "QUALIFICATION ONLY (no source/refactor/golden/test-expectation changes; TXT-032 untouched; B2/N2/GUI out of scope): freeze c42b18b64508 (ledger 283), preserve build artifacts before any rebuild. Drive ACTUAL browser controls with accessibility-correct discovery: font size via aria-label Font size NumericField and/or icon-only +/- buttons (text-section.tsx:446-490), fill only after opening ColorRow popover (colors-section.tsx:168-177), dock selection verified before editing. Each edit traced control->canonical state (updateDetails fontSize/color)->persistence (acs_project_v1)->render (dock computed); reload project and independently read back stored values + rendered dock values; screenshots + interaction logs + hashes preserved. Stop and report (new investigation, no silent patch) if a genuine application defect is found. Gates: relevant TS suites + tsc + golden/certification hashes unchanged + QC gate zero regressions. PASS only for interactions actually driven; every dimension reported independently (source/unit/contract/runtime/visual), NOT TESTED where not driven."
+    },
+    {
+      "id": "TXT-035",
+      "title": "Native environment provisioning (libclang) + Tauri GUI qualification of Text & Subtitle (D3 authorised)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**",
+        "apps/desktop/src-tauri/target/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "apps/desktop/src-tauri/src/**",
+        "apps/desktop/src-tauri/Cargo.toml",
+        "rust/**",
+        "specs/**",
+        "graft/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "ENV PROVISIONING + QUALIFICATION ONLY (no engine/export/UI/Whisper source or feature changes, no build-config bypasses; TXT-032/TXT-034 closures intact): freeze 3407fb16bb50 (ledger 290). Recon proved VS2026 BuildTools+MSVC14.51 present (x86 VS root); provision genuine libclang user-scope (LIBCLANG_PATH env for build process only, no repo config edits) if absent. Preserve .next/out artifacts before any rebuild; verify embedded out/ frontend current (BUILD_ID + __effectsMigratedV1 marker) before launch. Build Tauri shell (debug), record binary identity/hash; launch with WebView2 CDP; qualify native GUI Text&Subtitle: load/migration, dock selection, font-size + fill drives (TXT-034 method adapted), persistence across app restart, monitor surface capture at timestamps. Screenshots/logs/hashes preserved. Rust library renders NOT counted as GUI evidence. If provisioning/build blocked, record exact blocker per-dimension NOT TESTED/BLOCKED and stop GUI leg honestly. B2 browser monitor, N2 re-litigation, cards/perf out of scope."
+    },
+    {
+      "id": "TXT-036",
+      "title": "B2 browser preview monitor architecture investigation (DOM-overlay-first proposal, no implementation)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "apps/desktop/src-tauri/**",
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/tests/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "INVESTIGATION ONLY (no compositor/renderer/UI implementation, no source changes; TXT-032/TXT-034/TXT-035 closures intact): freeze 5ea140288adc (ledger 298). Trace complete native preview path (TS invoke commands -> shell -> evaluate_scene -> ner-evaluation/ner-renderer -> ORPV2/PNG events -> WebGPU canvas) vs browser path (no-shell gate, retired stubs, dock-static only). Identify missing responsibilities R1-R7 (clock, scene evaluation, media decode/composition, TS timed word resolution, monitor-scale text layout, presentation lifecycle, skipped-source honesty) with exact file:line, inputs, ownership. Compare options A DOM-overlay / B Canvas2D / C WebGPU with recommendation, exact files/interfaces/deps/risks/tests for a separate implementation authorisation, and tolerance-based parity gates vs TXT-031/TXT-035 references (no pixel-identical claim). Runtime evidence carried from TXT-029 B2 + TXT-035 monitor legs, identified as carried not rerun."
+    },
+    {
+      "id": "TXT-037",
+      "title": "Animation-card visual qualification: layered stroke/glow legibility at tile scale (L1/L2/L3/L5 + glow)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/tests/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "QUALIFICATION ONLY (no redesign/renderer/source changes; TXT-032/034/035/036 closures intact): freeze c05a3457efa4 (ledger 305), preserve build artifacts before any rebuild (no rebuild planned; serve preserved production build BUILD_ID recorded). Browser CDP on production build: seed canonical B1 clips with 1/2/3/5 stroke layers (distinct widths/colors) + 2-layer glow variant; per variant record dock reference copies (computed), Animations-tab first-tile card copies (computed, tile rect+fontSize), animation sampling over 450ms, full screenshots. Offline pixel measurement per tile crop: per-layer colour pixel counts at real tile scale; DOM presence alone NOT counted as legibility. Compare card vs dock (and TXT-032D/E carried evidence identified as carried). Document where subpixel rendering makes a layer visually ineffective; propose separate correction if card design cannot display a feature, do not implement it. Dimensions reported independently; native/export fidelity NOT TESTED here."
+    },
+    {
+      "id": "TXT-038",
+      "title": "Application-level performance qualification: 1/2/3/5 stroke layers (nav/DOM/heap/task/interaction/frames, median+p95)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/tests/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "QUALIFICATION ONLY (no optimisation/renderer/source changes, no invented targets; TXT-032E component results compared only where equivalent, never equated): freeze b85e858b0a56 (ledger 312), preserve exact build artifacts before any rebuild (serve preserved production BUILD_ID recorded, no rebuild). Browser CDP app-level protocol per N=1,2,3,5 layers x3 runs (run1=warm-up flagged): navigation timing, wall-to-dock, DOM total/word-subtree, JS heap + task duration, Size+ interaction input-to-paint proxy, forced-reflow median/p95, Animations-tab rAF frame deltas median/p95 (120 frames) every run. Report median/p95/min/max/sample counts/variability/environment per metric; identify scaling concerns only from measured trends. Screenshots per fixture preserved. Dimensions independent; visual = screenshot presence only (legibility is TXT-037)."
+    },
+    {
+      "id": "TXT-039",
+      "title": "Comprehensive Text & Subtitle defect audit: live-update/content/formatting/positioning/layout/typography/selection/animation/persistence/parity (investigation only)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/tests/**",
+        "apps/desktop/src-tauri/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "INVESTIGATION ONLY (no source/cosmetic/renderer/golden changes; TXT-032..038 closures intact): freeze 1d554e056283 (ledger 319). Reproduce and trace through pipeline (interaction->canonical->subscriptions->persistence->evaluation/animation->layout/fonts->renderer->pixels/export) the minimum inventory: live-update stationary-playhead, text content add/delete/replace/reorder, formatting leakage (unapplied italic/bold/underline/outline/shadow/glow/decoration), positioning leakage, line-layout wrapping/breaks/clipping, typography defaults+font loading, selection isolation, animation correctness, persistence save/reload/undo/redo/reopen, cross-surface parity (dock/cards/browser monitor/native monitor/export). Controlled fixture matrix with expected vs actual, canonical+computed captures, screenshots/hashes. External research (3 provided URLs + Firecrawl if available) preserved with URLs/passages, validated against Octavius source. Deliverables: DEFECT_INVENTORY, REPRODUCTION_MATRIX, PIPELINE_TRACE, RENDERER_PARITY_MATRIX, EXTERNAL_RESEARCH, ROOT_CAUSE_ANALYSIS, CORRECTION_ROADMAP, EVIDENCE_INDEX. Each defect: ID/severity/repro/expected-vs-actual/file:line/root-cause-or-hypothesis/surfaces/evidence/proposed correction+regression tests/per-dimension status. Correctness contract: preview renders exactly authored state at current playhead immediately after edit."
+    },
+    {
+      "id": "TXT-040",
+      "title": "Defect prioritisation and correction architecture: dependency-ordered isolated fix slices from TXT-039 (investigation only)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/tests/**",
+        "apps/desktop/src-tauri/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "INVESTIGATION ONLY (no implementation): freeze 68882d2bf067 (ledger 326). Consolidate TXT-039 defects D039-01..08 into shared root causes; dependency-ordered correction slices each with scope/files/red-first tests/acceptance gates/surfaces/risks; sequencing rationale; explicit non-goals (no TXT-032 reopening, no compositor in correction slices except as noted). TXT-042 implementation campaign requires per-slice authorisation."
+    },
+    {
+      "id": "TXT-041",
+      "title": "Browser compositor architecture revision (TXT-036 proposal revised by TXT-039 defects; investigation only)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "apps/editor-ui/src/**",
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/tests/**",
+        "apps/desktop/src-tauri/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "INVESTIGATION ONLY (no compositor implementation): freeze 38708190b145 (ledger 333). Revise TXT-036 DOM-overlay-first design using TXT-039 defects: frozen R1-R7 plus R8 live-sync/revision, R9 shared layout at render width, R10 deterministic selection/fixture qualification, R11 origin/IPC environment, R12 font-ready gating. Exact interfaces (driver seam, pure resolution signature, revision semantics, surface states), file ownership, dependency order vs TXT-042/043/047 correction slices, parity gates incl 039 fixtures, risks. Implementation requires separate authorisation."
+    },
+    {
+      "id": "TXT-042",
+      "title": "Shared resolver foundation: one canonical TS text-style default resolution (Rust-mirrored), consumers wired, no layout/content/history changes",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/player/styles/**",
+        "apps/editor-ui/src/features/editor/panels/caption-preview.tsx",
+        "apps/editor-ui/tests/txt042-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/src/features/editor/panels/subtitle-edit-panel.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/**",
+        "apps/editor-ui/src/features/editor/captions/**",
+        "apps/editor-ui/src/features/editor/player/native-preview*.ts",
+        "apps/desktop/src-tauri/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt042-shared-resolver.test.ts",
+        "tests/preview-style-parity.test.ts",
+        "tests/txt032d-stroke-resolver.test.ts",
+        "tests/legacy-migration.test.ts"
+      ],
+      "acceptance": "Red-first characterization tests pin absent/explicit/legacy/conflicting/malformed resolution before implementation. Implement ONE shared TS resolver module for text-style defaults (aligned to Rust canonical defaults where Rust is authoritative), wire calculateTextStyles + dock container fallback through it; no other independent defaults for the same properties in scope files. Preserve canonical precedence (per-word > global > legacy > default), unknown fields, migration semantics; no behaviour change except proven divergences documented in TXT-040/TXT-039 (D039-05). Excludes TXT-043 layout, 044 content, 045 redo, 046 controls, 047 sync, 048 export, compositor. Gates: new+parity TS suites, tsc, golden hash unchanged (+golden suite), QC gate. Browser/native/export dimensions NOT TESTED unless actually driven."
+    },
+    {
+      "id": "TXT-043",
+      "title": "Dock layout correction: shared row-breaking at caption box width (no panel-width wrap)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/panels/caption-preview.tsx",
+        "apps/editor-ui/src/features/editor/render/shared/caption-layout.ts",
+        "apps/editor-ui/tests/txt043-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/src/features/editor/panels/subtitle-edit-panel.tsx",
+        "apps/editor-ui/src/features/editor/panels/utils/caption-text.ts",
+        "apps/editor-ui/src/features/editor/player/**",
+        "apps/editor-ui/src/features/editor/panels/components/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt043-layout-rows.test.ts",
+        "tests/txt042-shared-resolver.test.ts",
+        "tests/preview-style-parity.test.ts",
+        "tests/txt032d-stroke-resolver.test.ts"
+      ],
+      "acceptance": "Red-first pure row-breaking tests (authored breaks preserved, greedy wrap at box width via injected measurer, long-word intact, empty input). Implement shared breakWordsIntoRows in render/shared/caption-layout.ts; CaptionPreview uses it with canvas measurer at scaled font vs box width (details.width||600)*scale, rows nowrap; panel width no longer decides breaks. Zoom-to-fit preserved. No content/words derivation changes (TXT-044), no resolver default changes (TXT-042 done). Gates: new+042+parity+032d suites, tsc, browser dock re-qualification on rebuilt production build (039-C long-line now 1 row at box width in dock layout terms / fit-scaled, 039-D authored breaks unchanged, TXT-034-style size/fill spot check), golden unchanged, QC gate."
+    },
+    {
+      "id": "TXT-044",
+      "title": "Caption content fidelity: full-text words fallback + identity-matched retokenize timing + spacing preservation",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/panels/caption-preview.tsx",
+        "apps/editor-ui/src/features/editor/panels/utils/caption-text.ts",
+        "apps/editor-ui/src/features/editor/render/shared/caption-layout.ts",
+        "apps/editor-ui/tests/txt044-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/src/features/editor/panels/subtitle-edit-panel.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/**",
+        "apps/editor-ui/src/features/editor/player/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt044-content-fidelity.test.ts",
+        "tests/caption-text.test.ts",
+        "tests/txt043-layout-rows.test.ts"
+      ],
+      "acceptance": "Red-first: (1) deriveEffectiveWords fallback tokenizes FULL text incl authored breaks when words=[] (HELLO WORLD -> 2 words); (2) retokenize identity-matched timing: exact-match tokens keep timings on insert, replacements keep by-position fallback (existing caption-text.test.ts expectations preserved unchanged), NaN repaired finite; (3) spacesBefore recorded only for multi-space/leading (>1 or >0 leading), single-space output byte-identical shape to before. CaptionPreview consumes deriveEffectiveWords; breaker measurer accounts extra spaces. No redo/control/sync/layout-semantics changes beyond measurer accounting. Gates: txt044+caption-text+txt043 suites, tsc, browser spot-check (words=[] fixture renders both words; TXT-034 content edit unchanged), golden unchanged, QC gate."
+    },
+    {
+      "id": "TXT-045",
+      "title": "Undo/redo correction: redo stack and bindings restored (Ctrl+Shift+Z + Ctrl+Y)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/engine/**",
+        "apps/editor-ui/src/features/editor/hooks/**",
+        "apps/editor-ui/tests/txt045-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/src/features/editor/panels/**",
+        "apps/editor-ui/src/features/editor/player/**",
+        "apps/desktop/src-tauri/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt045-redo.test.ts"
+      ],
+      "acceptance": "Red-first engine/history tests: undo then redo restores exact prior state for property edits (size/text/fill fixtures); redo cleared on new edit; undo-at-start/redo-at-end are safe no-ops. Implement minimal fix at the localized layer (history stack or keyboard binding, whichever evidence indicts); preserve undo behaviour and all TXT-005..044 suites. Browser gate on rebuilt build: Ctrl+Z reverts, Ctrl+Shift+Z AND Ctrl+Y each restore (TXT-039 U2 inverted). No layout/content/control/sync changes."
+    },
+    {
+      "id": "TXT-046",
+      "title": "Control/default decoupling: single-property writes (face pick, Format toggles, Elegant preset preview==apply)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/panels/components/text-section.tsx",
+        "apps/editor-ui/src/features/editor/panels/components/format-section.tsx",
+        "apps/editor-ui/tests/txt046-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/src/features/editor/panels/caption-preview.tsx",
+        "apps/editor-ui/src/features/editor/panels/subtitle-edit-panel.tsx",
+        "apps/editor-ui/src/features/editor/player/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt046-control-decoupling.test.ts",
+        "tests/text-canonical-writers.test.ts",
+        "tests/header-shorthand.test.ts"
+      ],
+      "acceptance": "Red-first: (1) Format Bold/Italic toggle writes ONLY the changed property (pure diff helper exported + unit-tested incl both-on/both-off/single-change); (2) weight-face regular pick writes fontWeight only (no fontStyle:normal clearing italic); italic face keeps weight+style pair by design; (3) Elegant preset apply matches its preview (italic). Source-scan assertions for (2)(3) + helper tests for (1). No other control behaviour changes; panel tab breakage from concurrent session noted as environment limitation for browser gate (store-level/unit proof primary). Gates: txt046+canonical-writers+header suites, tsc, QC gate."
+    },
+    {
+      "id": "TXT-047",
+      "title": "Native synchronization: revision-keyed preview freshness (dispatch->shell snapshot->dedup) + deterministic B1 monitor fixture",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "apps/editor-ui/src/features/editor/bridge/**",
+        "apps/editor-ui/src/features/editor/player/native-preview*.ts",
+        "apps/editor-ui/src/features/editor/engine/**",
+        "apps/desktop/src-tauri/src/**",
+        "apps/editor-ui/tests/txt047-*.test.ts",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/engine/**",
+        "rust/export/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/src/features/editor/panels/**",
+        "apps/editor-ui/src/features/editor/player/styles/**"
+      ],
+      "checks": [],
+      "tests": [
+        "tests/txt047-native-sync.test.ts"
+      ],
+      "acceptance": "Red-first investigation of dispatch->facade->shell snapshot->revision mirror->scrub dedup chain; fix the localized freshness defect (expected: dedup/revision keying) with unit tests. Preserve native authority model (Rust owns project/history in shell; TS local stacks mirror only). GUI qualification on rebuilt isolated shell: deterministic B1 fixture selected BY ID via store (not pixel clicks), stationary UI/store edit at parked playhead, monitor frame updates without playhead move (pixel evidence green/96 vs before), restart persistence spot-check. If GUI leg blocked by concurrent-session panel breakage, record exact blocker per-dimension. No TXT-032..046 reopening; golden unchanged."
+    },
+    {
+      "id": "TXT-048",
+      "title": "Export fixtures and parity qualification: TXT-039 fixtures through run_export_job (long-line/empty-words/absent-style)",
+      "priority": "P1",
+      "status": "in_progress",
+      "dimensions": [
+        "source",
+        "unit",
+        "contract",
+        "runtime",
+        "visual"
+      ],
+      "allowed": [
+        "tools/text-subtitle-qc/txt031-export-probe/**",
+        "tools/text-subtitle-qc/**",
+        "docs/text-subtitle-workstream/**"
+      ],
+      "forbidden": [
+        "rust/**",
+        "specs/**",
+        "graft/**",
+        "apps/editor-ui/src/**",
+        "apps/desktop/src-tauri/**"
+      ],
+      "checks": [],
+      "tests": [],
+      "acceptance": "Extend txt031 export probe (harness only) with TXT-039 fixtures: long-line (8 words @80, no breaks), empty-words (text HELLO WORLD words=[]), absent-style (no fontStyle/fontWeight/family/align keys). Run canonical run_export_job (640x360@30/5000ms), decode frames via ffmpeg, assert per fixture: words present (not first-token-only), line count at export box width, computed style defaults (no phantom italic; color/align per Rust resolution). Compare vs dock expectations from TXT-039/TXT-043/044 (post-fix) and pre-fix dock behaviour where divergent. No renderer/pipeline changes; divergence filed as defect, not patched. Golden unchanged."
+    }
+  ],
+  "runtimeChecklists": {
+    "TXT-001": [
+      "No selection + no active caption: Subtitle tab shows empty state; no edit can target any caption",
+      "One caption selected: edits apply only to that caption",
+      "Multiple captions selected: scope banner visible; an edit changes all selected and no unselected caption",
+      "Preset gallery with multi-selection: applies to selected only, with banner",
+      "Animation gallery with multi-selection: applies to selected only, with banner",
+      "Text panel multi-select: Presets and Animations broadcast to the same target set as sibling sections"
+    ],
+    "TXT-002": [
+      "Pre-consolidation project (legacy backgroundColor/borderWidth/boxShadow/animation keys) opens with identical displayed values",
+      "Horizontal-bar background/stroke/shadow edits write canonical keys and render identically in player and export",
+      "Multi-layer shadow/glow/stroke authored in dock panel survive horizontal-bar edits to a different effect kind",
+      "Applying a caption preset writes no legacy flat animation/glow/stroke keys"
+    ],
+    "TXT-003": [
+      "Identical fixture caption in mini-preview, player and exported frame: box opacity, padding, radius match",
+      "Caption glow (clamped) and text glow (unclamped) each match export; shadow opacity defaults match",
+      "Outline-only clip shows its outline in the player",
+      "Per-word colours/effects/backgrounds render the same in mini-preview and player"
+    ],
+    "TXT-004": [
+      "Floating caption preset picker lists all 31 templates (not only None)",
+      "Applying a preset updates gallery highlight, panel sliders and player identically",
+      "Preset application preserves project load compatibility (saved file reopens with same look)",
+      "bodoni-radiance present in gallery, spec snapshot and Rust registry with equal values"
+    ],
+    "TXT-005": [
+      "Animation cards play the selected clip's actual words (not placeholder text)",
+      "Card preview font/colour/gradient/effects match the clip's resolved style",
+      "Duration/stagger/impact sliders visibly change preview timing"
+    ],
+    "TXT-006": [
+      "Rust suite gate logs a non-zero executed sample total with zero failures and no SKIP line",
+      "Removing/renaming the spec snapshot fails the gate loudly instead of skipping"
+    ],
+    "TXT-007": [
+      "Enable background from the horizontal bar on a clip with no boxOpacity: box renders at 80% opacity, matching the dock Background panel",
+      "Clip with explicit boxOpacity 0.5 keeps 50% after a horizontal-bar background colour change"
+    ],
+    "TXT-009": [
+      "Horizontal bar menu buttons (Preset/Styles/Animations/Stroke/Shadow) are present in the DOM and clickable after selecting a text/caption clip in the web build at desktop viewport",
+      "Opening Stroke from the bar and changing width persists canonical effects.stroke with legacy neutralisers"
+    ],
+    "TXT-010": [
+      "Modifier-click adds a second clip under Text Tool and under Select Tool; multi-selection persists (no layout-sync clear)",
+      "Modifier-click toggles one clip off without clearing the remaining selection",
+      "Property broadcast applies to all selected clips only"
+    ],
+    "TXT-012": [
+      "Build identity valid: verify-build-id PASS with recorded BUILD_ID on current source",
+      "Golden gate observable: caption_template_suite_resolves executed >0, 0 failed, no SKIP, exit 0, complete output captured",
+      "TXT-001 spot-check: plain/shift/shift/toggle-off multi-selection persists, banner shown, shared-property broadcast selected-only, selection not cleared at null activeClip",
+      "Desktop physical-pointer limitation stated explicitly if OS pointer inaccessible"
+    ],
+    "TXT-013": [
+      "Layer explicitly disabled is absent from TextRenderIR vectors (stroke/outline/shadow/glow)",
+      "Layer with missing enabled property is retained (compatibility default)",
+      "Kind disabled emits no layers; mixed lists emit only eligible layers in order",
+      "Golden gate unchanged: 62/62 observable pass (presets carry no disabled layers)"
+    ],
+    "TXT-014": [
+      "Same synthetic glow fixture captured on dock CaptionPreview and player-resolver cards at fixed viewport/background/scale",
+      "Pixel-measured falloff (threshold distances, peak) reported per surface and compared to source-level predictions",
+      "Native preview/export pixels recorded NOT TESTED; predicted vs measured clearly distinguished",
+      "No glow formula, preset, fixture or renderer code changed"
+    ],
+    "TXT-015": [
+      "Audit identifies each padding quantity, writer/reader ownership and coordinate space (no unification by assertion)",
+      "Corpus quantification: resolver outputs simulated over all 31 spec templates and 62 goldens",
+      "Canonical definition proposed per shape incl. missing-value defaults and golden impact, for later approval",
+      "Characterization tests pass pinning current TS + Rust IR padding behaviour; no runtime behaviour changed"
+    ],
+    "TXT-016": [
+      "Canonical chain box ?? container ?? (scalar X) ?? 16/8 on every A surface; explicit 0 preserved; null/malformed treated as absent",
+      "Apply builder writes boxPaddingX/Y only (no containerPaddingX/Y duplication)",
+      "IR scalar + canonical typography derive from resolved padX; plain-text default (16,8) Rust and TS",
+      "Per-word C isolated: wordBackgrounds boxPadding only, defaults (8,4), word-mode reset writes 8/4",
+      "Golden diff limited to typography.padding 0->16 (52 samples) + spec details container-key removal; words/layout unchanged",
+      "No glow, font, animation, preset-design or unrelated layout changes"
+    ],
+    "TXT-017": [
+      "Caption glow stack clamp14 x0.4 and plain glow stack unclamped x0.5 in player resolver (F-G1/F-G2 computed values)",
+      "Tile shadow radii scale proportionally with tile/clip font ratio; F-G1 visible at 13px in pixels",
+      "Per-layer enabled:false layers excluded in both domains",
+      "Rust IR caption/plain radii regression-tested; goldens unchanged 62/62",
+      "No font, padding, animation, preset or glow-formula invention beyond canonical domains"
+    ],
+    "TXT-018": [
+      "Frozen identity for whole campaign; implementation-source hashes identical to TXT-017 acceptance (850e3a72939a) except harness intake; verify-build-id PASS at intake and close",
+      "Source audit: inspected-file manifest covers every text/subtitle TS component, resolver, adapter, renderer and relevant Rust crate; no filename-based assumptions",
+      "Functional browser tests: selection/multi-selection/editing/presets/backgrounds/typography/effects/persistence exercised in integrated app with DOM+persistence read-back evidence",
+      "Animation: every registered animation probed over time (frame evidence at defined timestamps, timing/easing/stagger/seek); gallery tiles vs dock/player compared",
+      "Fonts: transport chain traced end-to-end (TS->IR->native consumption); font-file identity, weight, fallback, shaping classified per dimension; name-string match never claimed as parity",
+      "Visual: dock/player/animation-gallery captures at campaign identity with SHA-256 + pixel methodology; preset gallery (canvas tiles, D12); native preview attempted or recorded NOT TESTED with exact blocker",
+      "Export: real pipeline to MP4 attempted; actual output file probed (metadata + decoded frames) if produced, else NOT TESTED with exact blocker; process exit alone never PASS",
+      "Performance: reproducible measurements for large captions, many clips, long timelines, layout/IR latency and memory, with commands and numbers",
+      "Regression: golden gate 62/62 with UNCHANGED fixtures (provenance diff), full relevant TS + Rust suites with logs/exit codes/counts, production build exit 0, QC gate PASS",
+      "Every requirement classified PASS/FAIL/PARTIAL/NOT TESTED/UNSUPPORTED per dimension; discrepancies documented with repro, proven vs hypothesised root cause, surfaces, severity, proposed correction, required tests; NO implementation changes"
+    ],
+    "TXT-019": [
+      "Red-first: multi-layer stroke/shadow fixtures fail pre-fix (layers[1..] deleted), pass post-fix",
+      "Edit first layer (width/color/shadow fields): layers[0] updated on a copy; all other layers verbatim incl disabled state and extra fields",
+      "Width-0 / shadow-zero: kind disabled but pre-existing layers retained; legacy-absent conversion unchanged",
+      "Input details never mutated by patches (patch purity reusing same fixture across calls)",
+      "Persistence: edited details JSON round-trip preserves layers exactly",
+      "Existing text-canonical-writers expectations updated only for retained-layers semantics; golden 62/62 unchanged; N4/N5/N9 untouched"
+    ],
+    "TXT-020": [
+      "Writer contract RED pre-fix: auto-caption details fragment is canonical {enabled,layers} glow+stroke, details.blur=2, borderWidth 0/borderColor transparent neutralisers",
+      "Consumer characterization: pre-fix shorthand fixture emits no glow in TS resolver and no glow_layers in Rust IR (defect repro, reader behaviour pinned unchanged)",
+      "Preview evaluation: canonical fragment through calculateTextStyles (caption domain) yields clamp14 glow stack 14/5.6 #A0D83E + 0.06px stroke slot",
+      "Persistence: fragment JSON round-trip intact; saved shorthand clips behaviour unchanged (no reader change, no migration)",
+      "Header assembly: fresh fragment per caption; borderWidth:2/#000 overrides removed; factory/D13/N5/N9 untouched; golden 62/62 unchanged"
+    ],
+    "TXT-021": [
+      "Affected-name inventory: all 12 template entry names classified across gallery alias / template evaluator / TS switch / canvas tiles",
+      "Routing root cause from source reads (config precedence builder.rs:713-716; applier shape caption-template-apply.ts:244-253)",
+      "RED repro: applier-shaped softFocus mid-animation static (anim_opacity==1, anim_blur==0) while legacy-shaped control animates and gallery fadeIn applier control animates",
+      "Preview vs export path comparison documented (dock/tiles/template/gallery/dynamic surfaces)",
+      "Existing integrated-path test coverage inventoried; proposed minimal correction + required tests written; NO evaluator/applier implementation changes; repro test remains expected-RED at close"
+    ],
+    "TXT-022": [
+      "Both-shape precedence established from source before implementation (gallery wins today builder.rs:713-716; preserved when gallery name resolves in any phase)",
+      "Duration fallback red-first: missing/zero/malformed/negative/explicit animDurationMs and animationDuration each pinned; established defaults unchanged (template 200ms; no silent reinterpretation)",
+      "All 10 corpus-used names: explicit mid-animation expected channel values, applier-shaped; txt021 softFocus repro RED->PASS",
+      "Gallery controls unchanged (fadeIn applier + legacy controls green); per-word-targeted gallery stays gallery even when unresolvable",
+      "Settled frames unchanged (post-animation values identical); golden 62/62 PASS unchanged fixtures",
+      "N6 double-fold, N9, migration, TS surfaces untouched; export regression (typography_e2e/phase0) green; native/browser fidelity honestly NOT TESTED"
+    ],
+    "TXT-023": [
+      "Fold matrix SOURCE-proven per shape (gallery-resolvable/corpus-fallback/legacy/both-shape incl per-word-targeted) x routing state (pre/post TXT-022)",
+      "Runtime producer execution characterized (dynamic Some/None + values per shape mid-animation; layout anim_* pins stay green = N5 intact)",
+      "Pixel impact explicitly NOT TESTED or measured with stated harness; no promotion from source/runtime to pixel",
+      "Proposed minimal correction + required regression tests written; NO implementation changes; golden 62/62 untouched"
+    ],
+    "TXT-024": [
+      "Safeguards 1-3 recorded before code: Producer-A consumption predicate, helper equivalence over both resolver tables, typewriter/flip exceptions from source",
+      "Red-first: helper equivalence enumeration + per-shape single-fold tests at evaluate_typography level + pixel with/without-Producer-B measurement (pre-fix differ, post-fix equal)",
+      "Post-fix: gallery-consumed shapes dynamic=None (single fold); typewriter/flip/corpus/legacy dynamic behaviour retained; execution-vs-effective-fold distinction in assertions",
+      "N5 txt021/txt022 green untouched; golden 62/62 unchanged; renderer fold untouched; N9 untouched; STOP on equivalence failure or scope expansion"
+    ],
+    "TXT-025": [
+      "Reproduction from preserved evidence (current failure mode differs from TXT-018: L2 dynamic panic precedes hash verify)",
+      "Provenance: manifest-vs-committed consistency, produced-vs-committed drift attribution per artifact, git history of fixture+manifest",
+      "Correction limited to proven causes (L2/trace test logic for TXT-024 gate; fixture regen only with full backup + attributed deep diff, else restore+STOP)",
+      "Golden spec 75EC58B5 hash-verified untouched; certification PASS = contract dimension only; all other dimensions retain honest states"
+    ],
+    "TXT-026": [
+      "Stage 1 inventory: every shorthand/legacy format in saved projects, fixtures, tests, goldens with writer provenance",
+      "Stage 2 consumer map: silent-ignore vs legacy-fallback vs canonical per format x surface (TS + Rust)",
+      "Stage 3 ambiguity verdicts from schema/consumer evidence only; unproven mappings recorded as STOP items, never invented",
+      "Stage 4 strategy comparison (load migration vs explicit upgrade vs compatibility resolver) on preservation/round-trip/coverage criteria",
+      "Stage 5 migration matrix + red-first test plan delivered; NO source/fixture/golden changes; certification evidence preserved"
+    ],
+    "TXT-027": [
+      "Four decisions formalised with fresh source evidence: fractional stroke base, per-word glow radius, D13 both-present, TXT-020 writer",
+      "Each decision: competing interpretations + compatibility consequences + investigator recommendation (no invented semantics)",
+      "Approval record distinguishes user-stated defaults from PENDING rulings; nothing marked RULED without explicit user approval in-session",
+      "TXT-028 implementation test plan (red-first per format + preservation/idempotence/round-trip invariants) sized to recommendations",
+      "No source/writer/fixture/golden changes; stops for separate implementation authorisation"
+    ],
+    "TXT-028": [
+      "Red-first: migration fixtures per format fail pre-fix (canonical outputs absent), pass post-fix; writer pins updated to ruled semantics",
+      "D1: shorthand width<1 converts x current fontSize; canonical panel-authored <1 untouched; TXT-020-signature (0.06+generatedCaptionFor) converts",
+      "D2: per-word glow radius deep-unchanged; D3: both-present legacy neutralised (0/transparent), canonical verbatim; F4 boxShadow preserved",
+      "Globals: unknown sentinels preserved, layer order/enabled preserved, idempotent (marker only when changed), JSON round-trip stable",
+      "Golden 62/62 + certification untouched (hash-verified); writers emit canonical only; N9/files untouched"
+    ],
+    "TXT-029": [
+      "Migrated-clip editing via real UI controls (fontSize/color/bar-stroke) with storage+dock read-back vs independent expectations",
+      "Persistence/reopen x2 idempotence (marker prevents re-migration; semantic identity)",
+      "Dock computed styles + monitor attempt; animation timestamps sampling; typography/effects grid vs hand-computed values",
+      "Pixel measurements on captures (glow profile) preserved with SHA-256; discrepancies documented not adjusted",
+      "No source/migration/native/export/golden changes; golden+certification hash-verified untouched"
+    ],
+    "TXT-030": [
+      "Native load of migrated project: canonical glow/stroke/blur/legacy-neutralisation read back, not assumed",
+      "Native controls exercised where supported (fontSize/fill/stroke); untested controls stay NOT DRIVEN (B1 carried forward)",
+      "Native monitor/preview pixels at defined timestamps vs TXT-029 browser dock values at identical inputs",
+      "Persistence across native reopen; B2/B5 carried forward as explicit comparison targets, not resolved by native leg",
+      "No migration/browser/native/export/golden changes; golden+certification hash-verified untouched"
+    ],
+    "TXT-031": [
+      "Actual run_export_job exports preserved (MP4 + ffprobe + logs + hashes); process exit evidence recorded",
+      "Decoded frames at defined timestamps: static identical in-window, softFocus ramp + settled==static (within encode tolerance)",
+      "Glow/stroke/blur pixels vs independent expectations; N1 vs CONTRACT.md first-layer rule reported, not force-matched",
+      "Audio stream present+integral in audio fixture; video-only fixtures honestly stream-verified",
+      "No migration/renderer/export/golden changes; golden+certification hash-verified untouched"
+    ],
+    "TXT-032A": [
+      "Layer-order trace with file:line for saved state, TS dock resolver, Rust word-resolve, IR builder, painter loop",
+      "Red-first repro per surface: TS first-layer vs Rust IR all-layers vs pixel blue=0 (existing TXT-030/031 measures cited + fresh probe if needed)",
+      "Root cause proven vs hypotheses labelled; affected-surface matrix browser/native/export",
+      "Minimal correction options (no implementation) + regression plan; golden/cert untouched hash-verified"
+    ],
+    "TXT-032B": [
+      "Red-first painter tests fail pre-fix (ascending blue=0), pass post-fix (both rings, asc+desc)",
+      "Equal-width tie deterministic (stable authored order, last authored visible, repeat-identical bytes)",
+      "Native HD + export decoded-frame pixels: distinct-width layers visible both authored orders",
+      "TXT-013/TXT-022/TXT-024 + golden + certification gates green, golden hash unchanged, no regeneration"
+    ],
+    "TXT-032C": [
+      "Browser trace file:line persisted->resolver->props->CSS->DOM for dock + player + per-word paths",
+      "Variant matrix asc/desc/equal/single/disabled/border/both-present (unit resolver + CDP dock computed where driven)",
+      "Cause proven (CSS single -webkit-text-stroke slot) vs hypotheses labelled; alternatives ranked with architecture impact",
+      "No source/CSS/DOM/golden changes; baseline a6b09a4b9968 preserved, golden+cert hash-verified"
+    ],
+    "TXT-032D": [
+      "Resolver: all eligible layers width-descending (asc/desc/equal-tie/single/disabled/border/both-present pinned)",
+      "Dock layered spans: copies widest-first, aria-hidden+pointer-events none, wrapper handlers/animation intact",
+      "CDP rebuilt build: dock copies computed + asc/desc screenshots blue+yellow both >0px",
+      "D3 readStroke first-eligible; Rust slot untouched (git diff confined to allowed paths)"
+    ],
+    "TXT-032E": [
+      "Visual: every required case inspected from raw artifacts with SHA-256 + dimensions + pixel counts recorded",
+      "Performance: 1/2/3/5-layer fixtures, repeated runs median/p95, DOM/heap/frame-time/CPU evidence, raw logs preserved",
+      "Reconciliation: requirement-by-requirement PASS/FAIL/PARTIAL/NOT TESTED, B1/B2/N2/N3/N4 separate, no certification overclaim"
+    ],
+    "TXT-033": [
+      "Each workstream: origin, file:line trace, tests, evidence, repro, proven-vs-hypothesis, severity, dependencies, boundary, gates, decision flag",
+      "Dependency map + execution order distinguishing investigation/decision/implementation/qualification",
+      "No source/test/golden changes; evidence hashes verified; baseline 0f55079575b8 preserved"
+    ],
+    "TXT-034": [
+      "Font size driven via aria-label Font size / icon buttons with dock selection verified; storage+dock read-back after reload",
+      "Fill driven only after opening popover; hex change traced to canonical color, persisted and re-read after reload",
+      "Screenshots/logs/hashes preserved; build artifacts snapshot before any rebuild; no source/golden/TXT-032 changes"
+    ],
+    "TXT-035": [
+      "libclang provisioned/verified (path+version recorded); VS/MSVC verified; no Whisper feature/config changes",
+      "Embedded frontend freshness verified (BUILD_ID + migration marker) before launch; artifacts preserved before any rebuild",
+      "Tauri shell built (binary hash recorded) and launched; WebView2 CDP drives native dock Size/Fill with storage+persistence-across-restart read-back; monitor capture at timestamp; screenshots/logs/hashes",
+      "Library-render evidence kept separate from GUI evidence; blocked legs reported BLOCKED/NOT TESTED, never PASS"
+    ],
+    "TXT-036": [
+      "Native chain traced invoke->shell->evaluate_scene->renderer->events->canvas with file:line",
+      "Browser gaps R1-R7 verified against source (no-shell gate, retired stubs, no TS timed evaluator, blob media asymmetry)",
+      "Options A/B/C compared; phased proposal with exact files/interfaces/tests/parity gates; NO implementation started"
+    ],
+    "TXT-037": [
+      "L1/L2/L3/L5 + glow variants: dock copies vs card copies recorded with tile rect/fontSize",
+      "Animation sampling varied/not per variant; screenshots preserved with hashes",
+      "Tile-crop pixel counts per layer colour; legibility verdict per layer (subpixel = ineffective, measured not asserted)"
+    ],
+    "TXT-038": [
+      "1/2/3/5 layers x3 runs on preserved build; run1 warm-up flagged, samples raw preserved",
+      "Nav/DOM/heap/task/interaction/reflow/anim-frame metrics per run with median/p95 variability",
+      "TXT-032E comparison only for equivalent measures; no optimisation, no post-hoc targets"
+    ],
+    "TXT-039": [
+      "Stationary-playhead live edits (content/size/fill/italic) polled without reload/move; before/after screenshots",
+      "Leakage fixtures: absent properties computed defaults vs explicit controls (italic/weight/decoration/align/position)",
+      "Content add/delete/replace exact-match storage+dock; line-layout y-count vs authored; selection isolation; undo/redo attempt; animation play sampling",
+      "Native monitor + export legs attempted or honestly NOT TESTED with reason; every defect traced to first divergence point"
+    ],
+    "TXT-040": [
+      "Root-cause grouping maps every D039 defect to shared cause or standalone",
+      "Each proposed slice: files, red-first tests, gates, dependencies, rollback/non-goals",
+      "No implementation started; carried evidence identified as carried"
+    ],
+    "TXT-041": [
+      "R1-R7 revised + R8-R12 added, each traced to 039 defect or TXT-036 evidence",
+      "Interfaces/ownership/phasing updated; dependencies on TXT-042/043/047 explicit",
+      "No implementation started; proposal labelled candidate not accepted design"
+    ],
+    "TXT-042": [
+      "Red-first: absent/explicit/legacy/conflicting/malformed table pinned before resolver extraction",
+      "Single shared resolver consumed by calculateTextStyles + dock container; no duplicate default chains in scope",
+      "Parity suites + tsc + golden unchanged; TXT-032D resolver behaviour preserved"
+    ],
+    "TXT-043": [
+      "Pure row-break tests red-first (stub measurer): authored/greedy/long-word/empty",
+      "Dock uses shared breaker with canvas measurer; flexWrap nowrap; fitScale intact",
+      "Browser re-qualification on rebuilt build: long-line + authored-break fixtures vs TXT-039 baselines"
+    ],
+    "TXT-044": [
+      "Red-first: fallback full-tokenize, identity timing on insert, by-position preserved on replace, spacesBefore recording",
+      "No regression: existing caption-text.test.ts passes unmodified",
+      "Browser spot-check on rebuilt build: words=[] HELLO WORLD renders both words in dock"
+    ],
+    "TXT-045": [
+      "Engine-level undo->redo round-trip tests red-first (size/text/fill, clear-on-edit, boundaries)",
+      "Browser: Ctrl+Z revert, Ctrl+Shift+Z restore, Ctrl+Y restore on rebuilt build",
+      "No collateral history regression (existing undo suites pass)"
+    ],
+    "TXT-046": [
+      "Red-first: toggle diff helper + source assertions fail before fix",
+      "Single-property writes in Format toggles and weight-face pick; Elegant preview==apply",
+      "Existing writer/header suites pass; no collateral control changes"
+    ],
+    "TXT-047": [
+      "Chain traced: facade forward, revision mirror, scrub dedup keying (which paths attach revision)",
+      "Red-first dedup/freshness unit tests; minimal localized fix",
+      "GUI: deterministic-selection B1 fixture, stationary edit, monitor pixel update evidence (or exact blocker recorded)"
+    ],
+    "TXT-048": [
+      "Probe extended with 3 TXT-039 fixtures; canonical export run exit 0 with MP4s+manifest",
+      "Frame decode + pixel/line assertions per fixture vs dock post-fix expectations",
+      "Divergences filed with evidence; no renderer changes"
+    ]
+  }
+}

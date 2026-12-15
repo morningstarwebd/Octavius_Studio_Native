@@ -1,0 +1,89 @@
+{
+  "generatedFromSlice": "TXT-002",
+  "components": {
+    "apps/editor-ui/src/features/editor/control-item/common/subtitle-typography.tsx": {
+      "exists": true,
+      "exports": [
+        "SubtitleTypography"
+      ],
+      "references": [],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/control-item/common/subtitle-transform.tsx": {
+      "exists": true,
+      "exports": [],
+      "references": [],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/control-item/common/subtitle-text-effects.tsx": {
+      "exists": true,
+      "exports": [],
+      "references": [],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/control-item/common/subtitle-glow.tsx": {
+      "exists": true,
+      "exports": [
+        "SubtitleGlow"
+      ],
+      "references": [],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/control-item/common/subtitle-edit.tsx": {
+      "exists": true,
+      "exports": [],
+      "references": [],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/control-item/common/subtitle-colors.tsx": {
+      "exists": true,
+      "exports": [],
+      "references": [],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/control-item/common/subtitle-background-box.tsx": {
+      "exists": true,
+      "exports": [
+        "SubtitleBackgroundBox"
+      ],
+      "references": [],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/control-item/common/subtitle-animation.tsx": {
+      "exists": true,
+      "exports": [],
+      "references": [
+        {
+          "ref": "apps/editor-ui/src/lib/animation/alias.ts:12",
+          "kind": "comment_only",
+          "snippet": "*  control-item/common/subtitle-animation.tsx ANIMATION_TYPES. */"
+        }
+      ],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/panels/components/appearance-section.tsx": {
+      "exists": true,
+      "exports": [
+        "AppearanceSection"
+      ],
+      "references": [],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/panels/components/caption-settings-section.tsx": {
+      "exists": true,
+      "exports": [
+        "CaptionSettingsSection"
+      ],
+      "references": [],
+      "verdict": "unreferenced"
+    },
+    "apps/editor-ui/src/features/editor/panels/components/caption-colors-section.tsx": {
+      "exists": true,
+      "exports": [
+        "CaptionColorsSection"
+      ],
+      "references": [],
+      "verdict": "unreferenced"
+    }
+  }
+}

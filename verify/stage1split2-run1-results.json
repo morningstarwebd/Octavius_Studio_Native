@@ -1,0 +1,110 @@
+{
+  "started": "2026-12-15T20:45:23.384Z",
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T20:45:24.650Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      },
+      "transport": {
+        "sequence": 20,
+        "playing": false,
+        "playhead_ms": 0,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "after-playhead-seek",
+      "at": "2026-12-15T20:45:26.209Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      },
+      "transport": {
+        "sequence": 24,
+        "playing": false,
+        "playhead_ms": 46673.77712673611,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "after-keyC-split",
+      "at": "2026-12-15T20:45:27.264Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      },
+      "transport": {
+        "sequence": 24,
+        "playing": false,
+        "playhead_ms": 46673.77712673611,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "after-undo",
+      "at": "2026-12-15T20:45:28.280Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      },
+      "transport": {
+        "sequence": 25,
+        "playing": false,
+        "playhead_ms": 46673.77712673611,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    }
+  ],
+  "ruler": {
+    "x": 501.1000061035156,
+    "y": 620.7999877929688,
+    "w": 724.5,
+    "h": 28,
+    "scrollLeft": 1012.7999877929688,
+    "ppm": 0.01875
+  },
+  "seekClick": {
+    "x": 801,
+    "y": 635
+  },
+  "doneAt": "2026-12-15T20:45:28.294Z"
+}

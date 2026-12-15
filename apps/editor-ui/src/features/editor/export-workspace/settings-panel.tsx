@@ -18,8 +18,8 @@ const TABS: readonly Tab[] = ["Video", "Audio", "Color", "Advanced"];
 export function SettingsPanel({ controller }: { controller: WorkspaceController }) {
   const [tab, setTab] = useState<Tab>("Video");
   return (
-    <section className="flex h-full min-w-0 flex-1 flex-col bg-[#101014]">
-      <div className="flex h-12 shrink-0 items-stretch border-b border-[#2A2A32] px-5">
+    <section className="flex h-full min-w-0 flex-1 flex-col bg-[#101114]">
+      <div className="flex h-12 shrink-0 items-stretch border-b border-[#272B31] px-5">
         {TABS.map((item) => {
           const active = item === tab;
           return (
@@ -29,12 +29,12 @@ export function SettingsPanel({ controller }: { controller: WorkspaceController 
               role="tab"
               aria-selected={active}
               className={`relative mr-7 px-0.5 text-[13px] transition-colors ${
-                active ? "font-medium text-[#F2F1F6]" : "text-[#A5A3AE] hover:text-[#DAD9E1]"
+                active ? "font-medium text-[#F2F1F6]" : "text-[#A1A6B0] hover:text-[#DAD9E1]"
               }`}
               onClick={() => setTab(item)}
             >
               {item}
-              {active ? <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#A78BFA]" /> : null}
+              {active ? <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#8B78D6]" /> : null}
             </button>
           );
         })}

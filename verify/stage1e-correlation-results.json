@@ -1,0 +1,1969 @@
+{
+  "started": "2026-12-15T05:21:19.602Z",
+  "clipId": "05d0188be4274c699a2ee",
+  "summary": {
+    "rebuild": {
+      "trials": 30,
+      "byClass": {
+        "DELIVERED_PROMOTED": 30
+      },
+      "delivered_promotion_ms": {
+        "n": 30,
+        "p50": 143,
+        "p95": 598,
+        "p99": 765,
+        "max": 765
+      },
+      "delivered_first_frame_ms": {
+        "n": 30,
+        "p50": 603,
+        "p95": 2666,
+        "p99": 5314,
+        "max": 5314
+      }
+    },
+    "seek_paused_ruler": {
+      "trials": 30,
+      "errors": 30,
+      "click_to_first_frame_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    "seek_playing_ruler": {
+      "trials": 15,
+      "errors": 0,
+      "click_to_first_frame_ms": {
+        "n": 15,
+        "p50": 1720,
+        "p95": 4164,
+        "p99": 4164,
+        "max": 4164
+      },
+      "still_playing": 15
+    },
+    "console_entries": 21
+  },
+  "rebuildTrials": [
+    {
+      "rep": 0,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 63009.265937945056,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 461
+      },
+      "seqBefore": 461,
+      "seqAfter": 466,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 63009.265937945056,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 9523.899999999441,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 0,
+        "pause": 0,
+        "seek": 0,
+        "total": 1
+      },
+      "s5After": {
+        "play": 1,
+        "pause": 0,
+        "seek": 2,
+        "total": 6
+      },
+      "promoMs": 90,
+      "firstFrameMs": 29,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 1,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 63009.265937945056,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 474
+      },
+      "seqBefore": 474,
+      "seqAfter": 475,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": true,
+        "storedPlayhead": 8.6261,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 11097.700000000186,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 2,
+        "pause": 1,
+        "seek": 4,
+        "total": 12
+      },
+      "s5After": {
+        "play": 3,
+        "pause": 1,
+        "seek": 4,
+        "total": 13
+      },
+      "promoMs": 234,
+      "firstFrameMs": 645,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 2,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 10499.999000000002,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 495
+      },
+      "seqBefore": 495,
+      "seqAfter": 496,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 10499.999000000002,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 25482,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 6,
+        "pause": 3,
+        "seek": 10,
+        "total": 30
+      },
+      "s5After": {
+        "play": 7,
+        "pause": 3,
+        "seek": 10,
+        "total": 31
+      },
+      "promoMs": 195,
+      "firstFrameMs": 358,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 3,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 17165.1860111527,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 516
+      },
+      "seqBefore": 516,
+      "seqAfter": 521,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 14999.999000000002,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 38027.09999999963,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 10,
+        "pause": 5,
+        "seek": 16,
+        "total": 48
+      },
+      "s5After": {
+        "play": 11,
+        "pause": 5,
+        "seek": 18,
+        "total": 53
+      },
+      "promoMs": 115,
+      "firstFrameMs": 603,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 4,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 17215.0545111527,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 529
+      },
+      "seqBefore": 529,
+      "seqAfter": 534,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 17215.0545111527,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 46477.09999999963,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 12,
+        "pause": 6,
+        "seek": 20,
+        "total": 59
+      },
+      "s5After": {
+        "play": 13,
+        "pause": 6,
+        "seek": 22,
+        "total": 64
+      },
+      "promoMs": 122,
+      "firstFrameMs": 108,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 5,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 22353.333,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 550
+      },
+      "seqBefore": 550,
+      "seqAfter": 551,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 22353.333,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 58607.799999999814,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 16,
+        "pause": 8,
+        "seek": 26,
+        "total": 77
+      },
+      "s5After": {
+        "play": 17,
+        "pause": 8,
+        "seek": 26,
+        "total": 78
+      },
+      "promoMs": 223,
+      "firstFrameMs": 129,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 6,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 26466.667,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 567
+      },
+      "seqBefore": 567,
+      "seqAfter": 568,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 26466.667,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 69929.59999999963,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 20,
+        "pause": 10,
+        "seek": 30,
+        "total": 91
+      },
+      "s5After": {
+        "play": 21,
+        "pause": 10,
+        "seek": 30,
+        "total": 92
+      },
+      "promoMs": 246,
+      "firstFrameMs": 628,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 7,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 1266.6660000000002,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 576
+      },
+      "seqBefore": 576,
+      "seqAfter": 577,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": true,
+        "storedPlayhead": 21.6019,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 76673,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 22,
+        "pause": 11,
+        "seek": 32,
+        "total": 98
+      },
+      "s5After": {
+        "play": 23,
+        "pause": 11,
+        "seek": 32,
+        "total": 99
+      },
+      "promoMs": 242,
+      "firstFrameMs": 639,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 8,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 28760.17109605576,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 585
+      },
+      "seqBefore": 585,
+      "seqAfter": 590,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 28760.17109605576,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 83980.70000000019,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 24,
+        "pause": 12,
+        "seek": 34,
+        "total": 105
+      },
+      "s5After": {
+        "play": 25,
+        "pause": 12,
+        "seek": 36,
+        "total": 110
+      },
+      "promoMs": 16,
+      "firstFrameMs": 1081,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 9,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 34466.667,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 610
+      },
+      "seqBefore": 610,
+      "seqAfter": 611,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 34466.667,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 101488.79999999981,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 28,
+        "pause": 14,
+        "seek": 42,
+        "total": 127
+      },
+      "s5After": {
+        "play": 29,
+        "pause": 14,
+        "seek": 42,
+        "total": 128
+      },
+      "promoMs": 110,
+      "firstFrameMs": 88,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 10,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 34466.667,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 619
+      },
+      "seqBefore": 619,
+      "seqAfter": 620,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 34535.61636786854,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 103302.09999999963,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 30,
+        "pause": 15,
+        "seek": 44,
+        "total": 134
+      },
+      "s5After": {
+        "play": 31,
+        "pause": 15,
+        "seek": 44,
+        "total": 135
+      },
+      "promoMs": 121,
+      "firstFrameMs": 72,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 11,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 34535.61636786854,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 628
+      },
+      "seqBefore": 628,
+      "seqAfter": 629,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 34535.61636786854,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 105030.29999999981,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 32,
+        "pause": 16,
+        "seek": 46,
+        "total": 141
+      },
+      "s5After": {
+        "play": 33,
+        "pause": 16,
+        "seek": 46,
+        "total": 142
+      },
+      "promoMs": 21,
+      "firstFrameMs": 133,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 12,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 40317.307507840305,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 661
+      },
+      "seqBefore": 661,
+      "seqAfter": 666,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 38366.666,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 129077.20000000019,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 38,
+        "pause": 19,
+        "seek": 56,
+        "total": 170
+      },
+      "s5After": {
+        "play": 39,
+        "pause": 19,
+        "seek": 58,
+        "total": 175
+      },
+      "promoMs": 43,
+      "firstFrameMs": 37,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 13,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 46286.667,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 680
+      },
+      "seqBefore": 680,
+      "seqAfter": 685,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 46286.667,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 151417.09999999963,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 41,
+        "pause": 21,
+        "seek": 62,
+        "total": 187
+      },
+      "s5After": {
+        "play": 42,
+        "pause": 21,
+        "seek": 64,
+        "total": 192
+      },
+      "promoMs": 124,
+      "firstFrameMs": 685,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 14,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 46026.547461873866,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 693
+      },
+      "seqBefore": 693,
+      "seqAfter": 694,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 46026.547461873866,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 158422.2000000002,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 43,
+        "pause": 22,
+        "seek": 66,
+        "total": 198
+      },
+      "s5After": {
+        "play": 44,
+        "pause": 22,
+        "seek": 66,
+        "total": 199
+      },
+      "promoMs": 206,
+      "firstFrameMs": 97,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 15,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 50899.998999999996,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 710
+      },
+      "seqBefore": 710,
+      "seqAfter": 711,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 50899.998999999996,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 176103.59999999963,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 47,
+        "pause": 24,
+        "seek": 70,
+        "total": 212
+      },
+      "s5After": {
+        "play": 48,
+        "pause": 24,
+        "seek": 70,
+        "total": 213
+      },
+      "promoMs": 408,
+      "firstFrameMs": 2589,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 16,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 2786.667,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 719
+      },
+      "seqBefore": 719,
+      "seqAfter": 724,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 2786.667,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 189507.7000000002,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 49,
+        "pause": 25,
+        "seek": 72,
+        "total": 219
+      },
+      "s5After": {
+        "play": 50,
+        "pause": 25,
+        "seek": 74,
+        "total": 224
+      },
+      "promoMs": 43,
+      "firstFrameMs": 24,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 17,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 52321.192365861876,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 726
+      },
+      "seqBefore": 726,
+      "seqAfter": 731,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 52321.192365861876,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 193508.89999999944,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 50,
+        "pause": 26,
+        "seek": 74,
+        "total": 225
+      },
+      "s5After": {
+        "play": 51,
+        "pause": 26,
+        "seek": 76,
+        "total": 230
+      },
+      "promoMs": 42,
+      "firstFrameMs": 1506,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 18,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 53699.998999999996,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 751
+      },
+      "seqBefore": 751,
+      "seqAfter": 752,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 53699.998999999996,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 212388.2000000002,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 54,
+        "pause": 28,
+        "seek": 82,
+        "total": 247
+      },
+      "s5After": {
+        "play": 55,
+        "pause": 28,
+        "seek": 82,
+        "total": 248
+      },
+      "promoMs": 143,
+      "firstFrameMs": 405,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 19,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 51665.14276586188,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 760
+      },
+      "seqBefore": 760,
+      "seqAfter": 765,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 1033.335,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 217652.89999999944,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 56,
+        "pause": 29,
+        "seek": 84,
+        "total": 254
+      },
+      "s5After": {
+        "play": 57,
+        "pause": 29,
+        "seek": 86,
+        "total": 259
+      },
+      "promoMs": 80,
+      "firstFrameMs": 2161,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 20,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 53113.50556586262,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 773
+      },
+      "seqBefore": 773,
+      "seqAfter": 778,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 53113.50556586262,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 226975,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 58,
+        "pause": 30,
+        "seek": 88,
+        "total": 265
+      },
+      "s5After": {
+        "play": 59,
+        "pause": 30,
+        "seek": 90,
+        "total": 270
+      },
+      "promoMs": 68,
+      "firstFrameMs": 1522,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 21,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 52826.5216658615,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 786
+      },
+      "seqBefore": 786,
+      "seqAfter": 791,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 52826.5216658615,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 237523.59999999963,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 60,
+        "pause": 31,
+        "seek": 92,
+        "total": 276
+      },
+      "s5After": {
+        "play": 61,
+        "pause": 31,
+        "seek": 94,
+        "total": 281
+      },
+      "promoMs": 165,
+      "firstFrameMs": 453,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 22,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 54866.666,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 811
+      },
+      "seqBefore": 811,
+      "seqAfter": 816,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 54866.666,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 262894.0999999996,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 64,
+        "pause": 33,
+        "seek": 100,
+        "total": 298
+      },
+      "s5After": {
+        "play": 65,
+        "pause": 33,
+        "seek": 102,
+        "total": 303
+      },
+      "promoMs": 120,
+      "firstFrameMs": 1687,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 23,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 62033.33500000001,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 836
+      },
+      "seqBefore": 836,
+      "seqAfter": 837,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": true,
+        "storedPlayhead": 8.8048,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 287093.7000000002,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 68,
+        "pause": 35,
+        "seek": 108,
+        "total": 320
+      },
+      "s5After": {
+        "play": 69,
+        "pause": 35,
+        "seek": 108,
+        "total": 321
+      },
+      "promoMs": 298,
+      "firstFrameMs": 783,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 24,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 63208.25274873883,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 845
+      },
+      "seqBefore": 845,
+      "seqAfter": 846,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 63208.25274873883,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 294911.0999999996,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 70,
+        "pause": 36,
+        "seek": 110,
+        "total": 327
+      },
+      "s5After": {
+        "play": 71,
+        "pause": 36,
+        "seek": 110,
+        "total": 328
+      },
+      "promoMs": 295,
+      "firstFrameMs": 452,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 25,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 63500.98784873883,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 854
+      },
+      "seqBefore": 854,
+      "seqAfter": 859,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": true,
+        "storedPlayhead": 63174.61224873883,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 305972,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 72,
+        "pause": 37,
+        "seek": 112,
+        "total": 334
+      },
+      "s5After": {
+        "play": 73,
+        "pause": 37,
+        "seek": 114,
+        "total": 339
+      },
+      "promoMs": 411,
+      "firstFrameMs": 1516,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 26,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 69000,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 867
+      },
+      "seqBefore": 867,
+      "seqAfter": 872,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": true,
+        "storedPlayhead": 68870.74094159884,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 312307.5,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 74,
+        "pause": 38,
+        "seek": 116,
+        "total": 345
+      },
+      "s5After": {
+        "play": 75,
+        "pause": 38,
+        "seek": 118,
+        "total": 350
+      },
+      "promoMs": 298,
+      "firstFrameMs": 562,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 27,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 69865.86414159884,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 880
+      },
+      "seqBefore": 880,
+      "seqAfter": 885,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 69865.86414159884,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 320101.5999999996,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 76,
+        "pause": 39,
+        "seek": 120,
+        "total": 356
+      },
+      "s5After": {
+        "play": 77,
+        "pause": 39,
+        "seek": 122,
+        "total": 361
+      },
+      "promoMs": 195,
+      "firstFrameMs": 2666,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 28,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 75466.666,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 893
+      },
+      "seqBefore": 893,
+      "seqAfter": 898,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": false,
+        "storedPlayhead": 75466.666,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 331782.7999999998,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 78,
+        "pause": 40,
+        "seek": 124,
+        "total": 367
+      },
+      "s5After": {
+        "play": 79,
+        "pause": 40,
+        "seek": 126,
+        "total": 372
+      },
+      "promoMs": 598,
+      "firstFrameMs": 2044,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 29,
+      "contaminatedSetup": false,
+      "statesAgree": true,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "feBefore": {
+        "storedPlaying": false,
+        "storedPlayhead": 80193.22023016193,
+        "clips": 1
+      },
+      "rustBefore": {
+        "playing": false,
+        "sequence": 906
+      },
+      "seqBefore": 906,
+      "seqAfter": 911,
+      "rustAfterPlaying": true,
+      "feAfter": {
+        "storedPlaying": true,
+        "storedPlayhead": 80193.22023016193,
+        "clips": 1
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 342701.39999999944,
+          "hasFocus": true,
+          "activeTag": "BODY"
+        }
+      ],
+      "s5Before": {
+        "play": 80,
+        "pause": 41,
+        "seek": 128,
+        "total": 378
+      },
+      "s5After": {
+        "play": 81,
+        "pause": 41,
+        "seek": 130,
+        "total": 383
+      },
+      "promoMs": 765,
+      "firstFrameMs": 5314,
+      "classification": "DELIVERED_PROMOTED"
+    }
+  ],
+  "pausedSeekTrials": [
+    {
+      "rep": 0,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 1,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 2,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 3,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 4,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 5,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 6,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 7,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 8,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 9,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 10,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 11,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 12,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 13,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 14,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 15,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 16,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 17,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 18,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 19,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 20,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 21,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 22,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 23,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 24,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 25,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 26,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 27,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 28,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    },
+    {
+      "rep": 29,
+      "clickToFirstFrameMs": null,
+      "playheadAfter": 85962.23145072037,
+      "playingAfter": false
+    }
+  ],
+  "playingSeekTrials": [
+    {
+      "rep": 0,
+      "clickToFirstFrameMs": 175,
+      "playingAfter": true,
+      "playheadAfter": 87084.68135072038,
+      "rulerFound": true
+    },
+    {
+      "rep": 1,
+      "clickToFirstFrameMs": 1414,
+      "playingAfter": true,
+      "playheadAfter": 90273.60525072037,
+      "rulerFound": true
+    },
+    {
+      "rep": 2,
+      "clickToFirstFrameMs": 347,
+      "playingAfter": true,
+      "playheadAfter": 93294.34010475375,
+      "rulerFound": true
+    },
+    {
+      "rep": 3,
+      "clickToFirstFrameMs": 3813,
+      "playingAfter": true,
+      "playheadAfter": 107529.21862531219,
+      "rulerFound": true
+    },
+    {
+      "rep": 4,
+      "clickToFirstFrameMs": 4164,
+      "playingAfter": true,
+      "playheadAfter": 115207.9115757304,
+      "rulerFound": true
+    },
+    {
+      "rep": 5,
+      "clickToFirstFrameMs": 2813,
+      "playingAfter": true,
+      "playheadAfter": 9019.4862,
+      "rulerFound": true
+    },
+    {
+      "rep": 6,
+      "clickToFirstFrameMs": 3707,
+      "playingAfter": true,
+      "playheadAfter": 120900.21789628884,
+      "rulerFound": true
+    },
+    {
+      "rep": 7,
+      "clickToFirstFrameMs": 2923,
+      "playingAfter": true,
+      "playheadAfter": 9311.6291,
+      "rulerFound": true
+    },
+    {
+      "rep": 8,
+      "clickToFirstFrameMs": 4062,
+      "playingAfter": true,
+      "playheadAfter": 121584.53499628884,
+      "rulerFound": true
+    },
+    {
+      "rep": 9,
+      "clickToFirstFrameMs": 875,
+      "playingAfter": true,
+      "playheadAfter": 2762.8783000000003,
+      "rulerFound": true
+    },
+    {
+      "rep": 10,
+      "clickToFirstFrameMs": 526,
+      "playingAfter": true,
+      "playheadAfter": 119291.7390003674,
+      "rulerFound": true
+    },
+    {
+      "rep": 11,
+      "clickToFirstFrameMs": 1428,
+      "playingAfter": true,
+      "playheadAfter": 4418.069399999999,
+      "rulerFound": true
+    },
+    {
+      "rep": 12,
+      "clickToFirstFrameMs": 325,
+      "playingAfter": true,
+      "playheadAfter": 1747.3877000000002,
+      "rulerFound": true
+    },
+    {
+      "rep": 13,
+      "clickToFirstFrameMs": 4065,
+      "playingAfter": true,
+      "playheadAfter": 9711.0022,
+      "rulerFound": true
+    },
+    {
+      "rep": 14,
+      "clickToFirstFrameMs": 1720,
+      "playingAfter": true,
+      "playheadAfter": 4621.6681,
+      "rulerFound": true
+    }
+  ],
+  "consoleLog": [
+    {
+      "type": "warning",
+      "args": [
+        "[VideoDebug] ✅ Debug logging ACTIVE — filter console by [VideoDebug]"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[VideoDebug] Frame skip detection: gap >33ms = skip, >50ms = large skip"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[6181bb24] 0.141s session-start {\"level\":\"BASIC\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\"}"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "\n=== DIAGNOSTIC INSTRUMENTATION ACTIVE ===\nSession: 6181bb24 | Level: BASIC\n\nTo capture a Chrome Performance profile:\n  1. Open DevTools → Performance tab\n  2. Check 'Screenshots' and 'Memory'\n  3. Cl"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "[Vercel Web Analytics] Failed to load script from /_vercel/insights/script.js. Be sure to enable Web Analytics for your project and deploy again. See https://vercel.com/docs/analytics/quickstart for m"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "Object"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "div.selecto-selection.rCS1bfbaid"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "Object"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "div.selecto-selection.rCS1bfbaid"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2215809878. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "[Vercel Web Analytics] Failed to load script from /_vercel/insights/script.js. Be sure to enable Web Analytics for your project and deploy again. See https://vercel.com/docs/analytics/quickstart for m"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[VideoDebug] ✅ Debug logging ACTIVE — filter console by [VideoDebug]"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[VideoDebug] Frame skip detection: gap >33ms = skip, >50ms = large skip"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[8417457e] 0.390s session-start {\"level\":\"BASIC\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\"}"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "\n=== DIAGNOSTIC INSTRUMENTATION ACTIVE ===\nSession: 8417457e | Level: BASIC\n\nTo capture a Chrome Performance profile:\n  1. Open DevTools → Performance tab\n  2. Check 'Screenshots' and 'Memory'\n  3. Cl"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "Object"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "div.selecto-selection.rCS1bfbaid"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "Object"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "div.selecto-selection.rCS1bfbaid"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 234058136. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 234058136. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    }
+  ]
+}

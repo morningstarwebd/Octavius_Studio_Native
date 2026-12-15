@@ -1,0 +1,45 @@
+{
+  "canvas": [
+    640,
+    360
+  ],
+  "fps": 30.0,
+  "results": [
+    {
+      "audioWarnings": [],
+      "bytes": 6233,
+      "durationMs": 25751,
+      "fixture": "f1-migrated",
+      "frameCount": 150,
+      "output": "f1-migrated.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 10578,
+      "durationMs": 11819,
+      "fixture": "f1-softfocus",
+      "frameCount": 150,
+      "output": "f1-softfocus.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 7588,
+      "durationMs": 12051,
+      "fixture": "typo-grid",
+      "frameCount": 150,
+      "output": "typo-grid.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 130201,
+      "durationMs": 12429,
+      "fixture": "f1-audio",
+      "frameCount": 150,
+      "output": "f1-audio.mp4",
+      "status": "ok"
+    }
+  ]
+}

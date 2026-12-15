@@ -19,7 +19,7 @@ import { useExportWorkspace } from "@/features/editor/export-workspace/use-expor
 export default function ExportPage() {
   const controller = useExportWorkspace();
   return (
-    <main className="flex h-screen w-screen flex-col overflow-hidden bg-[#101014] text-[#E6E6EC]">
+    <main className="flex h-screen w-screen flex-col overflow-hidden bg-[#101114] text-[#E6E8ED]">
       <ExportHeader native={controller.native} />
       <div className="flex min-h-0 flex-1">
         <PresetsPanel controller={controller} />

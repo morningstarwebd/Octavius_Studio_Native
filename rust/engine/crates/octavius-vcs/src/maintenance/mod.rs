@@ -113,6 +113,7 @@ mod tests {
             storage_mode: None,
             content_hash: None,
             size_bytes: None,
+            source_review: None,
         });
 
         let res = VcsOperations::save_version(&repo, &p, Some("v1".into()), None, None).unwrap();

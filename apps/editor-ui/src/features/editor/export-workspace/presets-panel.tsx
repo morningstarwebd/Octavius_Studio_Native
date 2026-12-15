@@ -38,12 +38,12 @@ const ICONS: Record<string, LucideIcon> = {
 export function PresetsPanel({ controller }: { controller: WorkspaceController }) {
   const [savedOpen, setSavedOpen] = useState(false);
   return (
-    <aside className="flex h-full min-w-0 shrink-0 basis-[20%] flex-col border-r border-[#2A2A32] bg-[#101014]">
+    <aside className="flex h-full min-w-0 shrink-0 basis-[20%] flex-col border-r border-[#272B31] bg-[#101114]">
       <div className="flex-1 overflow-y-auto px-6 pt-7">
         <h2 className="text-[25px] font-semibold leading-tight tracking-[-0.03em] text-[#F2F1F6]">
           Export
         </h2>
-        <p className="mt-1 text-[14px] text-[#A5A3AE]">
+        <p className="mt-1 text-[14px] text-[#A1A6B0]">
           Render your timeline to a media file.
         </p>
 
@@ -61,15 +61,15 @@ export function PresetsPanel({ controller }: { controller: WorkspaceController }
                 aria-pressed={active}
                 className={`relative flex h-[44px] items-center gap-3 rounded-[4px] px-3 text-left text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                   active
-                    ? "bg-[#292932] text-[#F4F3F8]"
+                    ? "bg-[#252930] text-[#F4F3F8]"
                     : "text-[#C9C8D2] hover:bg-[#1D1D24]"
                 }`}
                 onClick={() => controller.choosePreset(preset.id)}
               >
                 {active ? (
-                  <span className="absolute left-0 top-2 h-[calc(100%-16px)] w-[2px] rounded-full bg-[#A78BFA]" />
+                  <span className="absolute left-0 top-2 h-[calc(100%-16px)] w-[2px] rounded-full bg-[#8B78D6]" />
                 ) : null}
-                <Icon className="h-4 w-4 shrink-0 text-[#A5A3AE]" />
+                <Icon className="h-4 w-4 shrink-0 text-[#A1A6B0]" />
                 <span className="truncate">{preset.label}</span>
               </button>
             );
@@ -83,10 +83,10 @@ export function PresetsPanel({ controller }: { controller: WorkspaceController }
             className="flex h-11 w-full items-center gap-3 rounded-[4px] px-3 text-[13px] text-[#C9C8D2] hover:bg-[#1D1D24]"
             onClick={() => setSavedOpen(!savedOpen)}
           >
-            <Layers3 className="h-4 w-4 shrink-0 text-[#A5A3AE]" />
+            <Layers3 className="h-4 w-4 shrink-0 text-[#A1A6B0]" />
             <span className="flex-1 text-left">Saved Presets</span>
             <ChevronRight
-              className={`h-4 w-4 text-[#A5A3AE] transition-transform ${savedOpen ? "rotate-90" : ""}`}
+              className={`h-4 w-4 text-[#A1A6B0] transition-transform ${savedOpen ? "rotate-90" : ""}`}
             />
           </button>
           {savedOpen ? (
@@ -113,7 +113,7 @@ export function PresetsPanel({ controller }: { controller: WorkspaceController }
         </div>
       </div>
 
-      <div className="border-t border-[#2A2A32] p-6 pt-4">
+      <div className="border-t border-[#272B31] p-6 pt-4">
         <button
           type="button"
           className="flex h-10 w-full items-center justify-center gap-2 rounded-[4px] border border-[#3A3A44] bg-[#1A1A20] text-[12px] font-medium text-[#DAD9E1] hover:bg-[#24242C]"

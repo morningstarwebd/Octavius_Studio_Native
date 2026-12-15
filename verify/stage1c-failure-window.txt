@@ -1,0 +1,76 @@
+2026-12-15T04:36:20.452865Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=526.49ms seq=284 gen=394 audio_parked=true
+2026-12-15T04:36:20.470433Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T04:36:20.770599Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=526.49ms seq=285 gen=396 audio_parked=true
+2026-12-15T04:36:20.774895Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=397
+2026-12-15T04:36:20.895123Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=7->8 changed=["clips"]
+2026-12-15T04:36:20.927575Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=287 gen=399 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T04:36:20.956219Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(15)
+2026-12-15T04:36:20.968265Z  INFO native_preview: [NATIVE-PREVIEW][TICK] transport -> render -> publish transport_seq=287 frame=15 playhead_ms=500.0 playing=true tick_interval_ms=523 render_us=6379 outcome="published"
+2026-12-15T04:36:21.326447Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=398.96ms seq=288 gen=400 audio_parked=true
+2026-12-15T04:36:21.335174Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T04:36:21.661422Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=398.96ms seq=289 gen=402 audio_parked=true
+2026-12-15T04:36:21.666729Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=403
+2026-12-15T04:36:21.789459Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=8->9 changed=["clips"]
+2026-12-15T04:36:21.808221Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=291 gen=405 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T04:36:21.808366Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(11)
+2026-12-15T04:36:22.008289Z  INFO native_preview: [NATIVE-PREVIEW][TICK] transport -> render -> publish transport_seq=291 frame=5 playhead_ms=166.66666666666666 playing=true tick_interval_ms=43 render_us=21850 outcome="published"
+2026-12-15T04:36:22.112487Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=304.12ms seq=292 gen=406 audio_parked=true
+2026-12-15T04:36:22.125102Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T04:36:22.401410Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=304.12ms seq=293 gen=408 audio_parked=true
+2026-12-15T04:36:22.407531Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=409
+2026-12-15T04:36:22.519827Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=9->10 changed=["clips"]
+2026-12-15T04:36:22.555531Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=295 gen=411 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T04:36:22.556917Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(9)
+2026-12-15T04:36:23.020634Z  INFO native_preview: [NATIVE-PREVIEW][TICK] transport -> render -> publish transport_seq=295 frame=13 playhead_ms=466.6666666666667 playing=true tick_interval_ms=41 render_us=4943 outcome="published"
+2026-12-15T04:36:23.142689Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=586.78ms seq=296 gen=412 audio_parked=true
+2026-12-15T04:36:23.152577Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T04:36:23.463575Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=586.78ms seq=297 gen=414 audio_parked=true
+2026-12-15T04:36:23.468990Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=415
+2026-12-15T04:36:23.588527Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=10->11 changed=["clips"]
+2026-12-15T04:36:23.619458Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=0.00ms seq=299 gen=417 audio_active=true audio_playing=true audio_playhead=0.0ms
+2026-12-15T04:36:23.670792Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(17)
+2026-12-15T04:36:23.933535Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=314.13ms seq=300 gen=418 audio_parked=true
+2026-12-15T04:36:23.939455Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T04:36:24.194387Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=314.13ms seq=301 gen=419 audio_parked=true
+2026-12-15T04:36:24.201006Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=420
+2026-12-15T04:36:24.326251Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=11->12 changed=["clips"]
+2026-12-15T04:36:24.347659Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=0.00ms seq=303 gen=421 audio_parked=true
+2026-12-15T04:36:26.448624Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] SET_TOOL via=dispatch applied rev=12->13 changed=["ui"]
+2026-12-15T04:36:26.486572Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] ADD_TRACK via=dispatch applied rev=13->14 changed=["tracks", "sequences"]
+2026-12-15T04:36:26.507967Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] ADD_CLIP via=dispatch applied rev=14->15 changed=["clips", "tracks", "sequences"]
+2026-12-15T04:36:26.518124Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] SET_SELECTION via=dispatch applied rev=15->15 changed=["ui"]
+2026-12-15T04:36:32.526963Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=0.00ms seq=304 gen=425 audio_parked=true
+2026-12-15T04:36:32.780770Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=0.00ms seq=305 gen=426 audio_parked=true
+2026-12-15T04:36:32.807402Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=427
+2026-12-15T04:36:32.933630Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=15->16 changed=["clips"]
+2026-12-15T04:36:36.930468Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=16->17 changed=["clips"]
+2026-12-15T04:36:39.418363Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=17->18 changed=["clips"]
+2026-12-15T04:36:41.009735Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=0.00ms seq=307 gen=434 audio_parked=true
+2026-12-15T04:36:41.252631Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=0.00ms seq=308 gen=435 audio_parked=true
+2026-12-15T04:36:41.262049Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=436
+2026-12-15T04:36:41.382123Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=18->19 changed=["clips"]
+2026-12-15T04:36:44.894467Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=19->20 changed=["clips"]
+2026-12-15T04:36:44.918000Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=20->21 changed=["clips"]
+2026-12-15T04:36:49.518968Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=0.00ms seq=310 gen=441 audio_parked=true
+2026-12-15T04:36:49.738119Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=0.00ms seq=311 gen=442 audio_parked=true
+2026-12-15T04:36:49.753051Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=443
+2026-12-15T04:36:49.865735Z  INFO native_preview: [NATIVE-PREVIEW][DISPATCH] UPDATE_CLIP via=dispatch applied rev=21->22 changed=["clips"]
+2026-12-15T04:37:50.138158Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5505.89ms seq=485 gen=680 audio_parked=true
+2026-12-15T04:37:50.150612Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T04:37:50.426037Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5505.89ms seq=486 gen=682 audio_parked=true
+2026-12-15T04:37:50.584325Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=5000ms landed=5000ms playing=false was_playing=false audio_parked=true gen=683
+2026-12-15T04:37:50.634143Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5000.00ms seq=488 gen=684 audio_active=true audio_playing=true audio_playhead=5000.0ms
+2026-12-15T04:37:50.634379Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(165)
+2026-12-15T04:37:50.938711Z  INFO native_preview: [NATIVE-PREVIEW][TICK] transport -> render -> publish transport_seq=488 frame=155 playhead_ms=5166.666666666667 playing=true tick_interval_ms=106 render_us=0 outcome="held-underrun"
+2026-12-15T04:37:51.432551Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5798.41ms seq=489 gen=685 audio_parked=true
+2026-12-15T04:37:51.471974Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T04:37:51.828973Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5798.41ms seq=490 gen=687 audio_parked=true
+2026-12-15T04:37:51.950371Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=5000ms landed=5000ms playing=false was_playing=false audio_parked=true gen=688
+2026-12-15T04:37:51.973837Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] play playhead=5000.00ms seq=492 gen=689 audio_active=true audio_playing=true audio_playhead=5000.0ms
+2026-12-15T04:37:51.973882Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker RUNNING (live path open) cfg_enabled=true transport_playing=true preroll_render=false desired=Some(173)
+2026-12-15T04:37:51.975480Z  INFO native_preview: [NATIVE-PREVIEW][TICK] transport -> render -> publish transport_seq=492 frame=173 playhead_ms=5766.666666666667 playing=true tick_interval_ms=517 render_us=0 outcome="published-cache"
+2026-12-15T04:37:52.549901Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5575.99ms seq=493 gen=690 audio_parked=true
+2026-12-15T04:37:52.587020Z  INFO native_preview: [NATIVE-PREVIEW][TICK] worker parked (run gate closed) cfg_enabled=true transport_playing=false preroll_render=false
+2026-12-15T04:37:52.870578Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5575.99ms seq=494 gen=691 audio_parked=true
+2026-12-15T04:37:53.015985Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1c requested=5000ms landed=5000ms playing=false was_playing=false audio_parked=true gen=692
+2026-12-15T04:37:53.146637Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] pause playhead=5000.00ms seq=496 gen=693 audio_parked=true

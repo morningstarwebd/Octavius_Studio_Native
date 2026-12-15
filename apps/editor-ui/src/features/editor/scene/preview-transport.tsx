@@ -220,13 +220,13 @@ const PreviewTransport: React.FC<{
 	};
 
 	const iconBtn =
-		"flex items-center justify-center rounded-md text-[var(--pc-text-secondary)] transition-colors hover:bg-white/[0.05] hover:text-[var(--pc-text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(167,139,250,0.55)]";
+		"flex items-center justify-center rounded-md text-[var(--pc-text-secondary)] transition-colors hover:bg-white/[0.05] hover:text-[var(--pc-text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(139,120,214,0.55)]";
 
 	return (
 		<div
 			className="flex-none"
 			style={{
-				background: "#101014",
+				background: "#101114",
 				borderTop: "1px solid rgba(255,255,255,0.06)",
 			}}
 		>
@@ -291,7 +291,7 @@ const PreviewTransport: React.FC<{
 							aria-label={playPending && !isPlaying ? "Buffering playback — press to cancel start" : isPlaying ? "Pause" : "Play"}
 							className="flex h-8 w-8 flex-none items-center justify-center rounded-[7px] text-[var(--pc-text-primary)] transition-colors hover:bg-white/[0.07] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(167,139,250,0.55)]"
 							style={{
-								background: isPlaying ? "rgba(167,139,250,0.14)" : "var(--pc-surface-1)",
+								background: isPlaying ? "rgba(139,120,214,0.14)" : "var(--pc-surface-1)",
 							}}
 						>
 							{isPlaying ? (

@@ -11,7 +11,9 @@
 
 import { useEffect, useRef } from "react";
 import { engineStore } from "../engine/engine-core";
+import { selectZoom } from "../engine/selectors";
 import { zoomToPixelsPerMs } from "../engine/time-scale";
+import { createFollowController, type FollowController } from "./timeline-follow";
 import { timelineScrollSync } from "./scroll-sync";
 
 interface ScrollSyncParams {
@@ -31,6 +33,15 @@ export function useTimelineScrollSync({
 }: ScrollSyncParams) {
   const scrollLeftRef = useRef(0);
   const prevZoomRef = useRef(zoom);
+  // TLPB-001: playback-follow decisions live in timeline-follow.ts. The
+  // controller survives effect re-subscription via this ref; both the zoom
+  // anchor and follow paging record their writes as programmatic so the
+  // scroll listener can tell manual navigation (which suspends follow)
+  // from writes the timeline itself made.
+  const followControllerRef = useRef<FollowController | null>(null);
+  if (followControllerRef.current === null) {
+    followControllerRef.current = createFollowController();
+  }
 
   // 1. Anchor scroll to playhead when zoom changes
   useEffect(() => {
@@ -50,30 +61,39 @@ export function useTimelineScrollSync({
 
     tlRef.scrollLeft = newScrollLeft;
     timelineScrollSync.set(tlRef.scrollLeft);
+    followControllerRef.current?.noteProgrammaticWrite(tlRef.scrollLeft);
     prevZoomRef.current = zoom;
   }, [zoom, timelineRef]);
 
-  // 2. Auto-scroll to follow playhead during playback
+  // 2. Auto-scroll to follow playhead during playback (TLPB-001).
+  // Decisions are delegated to the follow controller: no scroll on the
+  // first tick after Play, no override of manual navigation, paging only
+  // on a genuine progression crossing. Zoom resolves through selectZoom —
+  // the same authority the renderer uses — with no private fallback.
   useEffect(() => {
+    const controller = followControllerRef.current;
+    if (!controller) return;
+    let lastEvalAt: number | null = null;
     const unsub = engineStore.subscribe((state) => {
       const tlRef = timelineRef.current;
       if (!tlRef) return;
 
-      const isPlaying = state.ui?.isPlaying ?? false;
-      if (!isPlaying) return;
+      const now = performance.now();
+      const elapsedMs = lastEvalAt === null ? 0 : now - lastEvalAt;
+      lastEvalAt = now;
 
-      const timeMs = state.ui?.playheadTime ?? 0;
-      const z = state.ui?.zoom ?? 0.1;
-      const ppm = zoomToPixelsPerMs(z > 0 ? z : 0.1);
-      const playheadPx = timeMs * ppm;
-
-      const visibleLeft = tlRef.scrollLeft;
-      const visibleWidth = tlRef.clientWidth;
-      const triggerLeft = visibleLeft + visibleWidth * 0.75;
-
-      if (playheadPx > triggerLeft) {
-        const newScrollLeft = Math.max(0, playheadPx - visibleWidth * 0.25);
-        tlRef.scrollLeft = newScrollLeft;
+      const ppm = zoomToPixelsPerMs(selectZoom(state));
+      const target = controller.evaluate({
+        playing: state.ui?.isPlaying ?? false,
+        playheadPx: (state.ui?.playheadTime ?? 0) * ppm,
+        pixelsPerMs: ppm,
+        playbackRate: state.ui?.playbackRate ?? 1,
+        elapsedMs,
+        viewport: tlRef,
+      });
+      if (target !== null) {
+        tlRef.scrollLeft = target;
+        controller.noteProgrammaticWrite(tlRef.scrollLeft);
         timelineScrollSync.set(tlRef.scrollLeft);
       }
     });
@@ -124,6 +144,9 @@ export function useTimelineScrollSync({
     const onNativeScroll = () => {
       scrollLeftRef.current = el.scrollLeft;
       timelineScrollSync.set(el.scrollLeft);
+      // TLPB-001: a scroll position the follow controller did not write is
+      // manual navigation (wheel, scrollbar, hand-pan) and suspends follow.
+      followControllerRef.current?.handleScrollEvent(el.scrollLeft);
     };
     el.addEventListener("scroll", onNativeScroll, { passive: true });
     return () => {

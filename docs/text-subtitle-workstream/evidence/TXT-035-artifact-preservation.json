@@ -1,0 +1,7 @@
+{
+  "purpose": "TXT-035 artifact preservation BEFORE any rebuild",
+  "buildId": "6gawhnCjFjQtu2SaTzQio",
+  "outIndexSha256": "41E76FC1A26F4F219018785B9925FF09D489EF9F750D53FF3A26DB1FD7B02626",
+  "outFileCount": 732,
+  "note": "No rebuild planned; embedded out/ verified current + migration marker in TXT-035 recon. Preserve by copy before any future rebuild."
+}

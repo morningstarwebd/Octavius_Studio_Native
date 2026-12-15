@@ -36,8 +36,9 @@ fn test_canonical_registry_registers_media_adapter() {
         "media_asset.asset_ref", "media_asset.decode_strategy", "media_asset.native_path",
         "media_asset.source_url", "media_asset.storage_mode", "media_asset.content_hash",
         "media_asset.size_bytes", "media_asset.probe", "media_asset.provenance",
+        "media_asset.source_review",
     ]);
-    assert_eq!(MEDIA_SCHEMA.len(), 17);
+    assert_eq!(MEDIA_SCHEMA.len(), 18);
 }
 
 #[test]
@@ -216,6 +217,46 @@ fn test_merge_probe_and_provenance_presence_semantics() {
             assert_eq!(prov.source_url.as_deref(), Some("https://stock.example/v/1"));
         }
         MergeResult::Conflicted { conflicts, .. } => panic!("independent provenance edits must merge cleanly: {:?}", conflicts),
+    }
+}
+
+#[test]
+fn test_merge_source_review_presence_semantics() {
+    use octavius_core::model::SourceReview;
+    // Base carries an existing review (both-sides-add from None is a
+    // concurrent-addition conflict by presence semantics, like provenance).
+    let mut base = fixture();
+    asset_mut(&mut base, "asset-interview-raw").source_review =
+        Some(SourceReview { in_ms: Some(500.0), ..Default::default() });
+    // Independent sub-key edits inside source_review merge cleanly.
+    let mut ours = base.clone();
+    asset_mut(&mut ours, "asset-interview-raw").source_review =
+        Some(SourceReview { in_ms: Some(1000.0), out_ms: Some(2000.0), ..Default::default() });
+    let mut theirs = base.clone();
+    asset_mut(&mut theirs, "asset-interview-raw").source_review =
+        Some(SourceReview { in_ms: Some(500.0), last_position_ms: Some(500.0), ..Default::default() });
+    match octavius_vcs::merge::three_way_merge(&base, &ours, &theirs) {
+        MergeResult::Clean { merged_project } => {
+            let review = asset(&merged_project, "asset-interview-raw").source_review.as_ref().unwrap();
+            assert_eq!(review.in_ms, Some(1000.0));
+            assert_eq!(review.out_ms, Some(2000.0));
+            assert_eq!(review.last_position_ms, Some(500.0));
+        }
+        MergeResult::Conflicted { conflicts, .. } => panic!("independent source_review sub-key edits must merge cleanly: {:?}", conflicts),
+    }
+    // Divergent edits at a shared sub-key conflict at that sub-key.
+    let mut ours = base.clone();
+    asset_mut(&mut ours, "asset-interview-raw").source_review =
+        Some(SourceReview { in_ms: Some(1000.0), last_position_ms: Some(500.0), ..Default::default() });
+    let mut theirs = base.clone();
+    asset_mut(&mut theirs, "asset-interview-raw").source_review =
+        Some(SourceReview { in_ms: Some(2000.0), last_position_ms: Some(500.0), ..Default::default() });
+    match octavius_vcs::merge::three_way_merge(&base, &ours, &theirs) {
+        MergeResult::Conflicted { conflicts, .. } => {
+            assert!(conflicts.iter().any(|c| c.path == "media_asset.source_review.inMs"),
+                "divergent source_review sub-key must conflict at media_asset.source_review.inMs: {:?}", conflicts.iter().map(|c| &c.path).collect::<Vec<_>>());
+        }
+        MergeResult::Clean { .. } => panic!("divergent source_review sub-key must not merge cleanly"),
     }
 }
 

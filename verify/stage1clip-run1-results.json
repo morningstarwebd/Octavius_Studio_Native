@@ -1,0 +1,176 @@
+{
+  "started": "2026-12-15T18:48:33.551Z",
+  "navigateIssued": false,
+  "checks": {
+    "linkedDrag": {
+      "drag": {
+        "startX": 621.1000061035156,
+        "startY": 669.2999877929688,
+        "dx": 150,
+        "dy": 0
+      },
+      "clipADelta": 0,
+      "clipAADelta": 0,
+      "linkedTogether": true,
+      "after": [
+        {
+          "name": "ClipA",
+          "x": 501.1000061035156,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        },
+        {
+          "name": "ClipB",
+          "x": 1501.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 999.9999694824219,
+          "contentRight": 1999.9999694824219
+        },
+        {
+          "name": "ClipC",
+          "x": 3501.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3000.0000915527344,
+          "contentRight": 4000.0000915527344
+        },
+        {
+          "name": "ClipAA",
+          "x": 501.1000061035156,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        }
+      ]
+    },
+    "undo": {
+      "clipAX": 0,
+      "baselineX": 0,
+      "returned": true
+    },
+    "redo": {
+      "clipAX": 0,
+      "movedAgain": false
+    },
+    "snapToEdge": {
+      "dxApplied": -1004,
+      "clipCLeft": 2000,
+      "clipBRight": 2000,
+      "gapPx": 0,
+      "snapped": true
+    },
+    "escapeCancel": {
+      "beforeX": 1000,
+      "afterX": 1000,
+      "restored": true
+    },
+    "crossTrack": {
+      "beforeY": 652,
+      "afterY": 652,
+      "audioLaneY": 692,
+      "movedDown": 0
+    },
+    "overwrite": {
+      "clipBBeforeX": 1000,
+      "clipCBeforeX": 2000,
+      "clipBAfterX": 1000,
+      "clipBAfterRight": 2000,
+      "clipCAfterX": 2000,
+      "clipCAfterRight": 3000,
+      "finalRects": [
+        {
+          "name": "ClipA",
+          "x": -398.8999938964844,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        },
+        {
+          "name": "ClipB",
+          "x": 601.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000.0000305175781,
+          "contentRight": 2000.0000305175781
+        },
+        {
+          "name": "ClipC",
+          "x": 1601.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1999.9999694824219,
+          "contentRight": 2999.999969482422
+        },
+        {
+          "name": "ClipAA",
+          "x": -398.8999938964844,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        }
+      ]
+    }
+  },
+  "scrollerBoot": {
+    "x": 501.1000061035156,
+    "y": 651.7999877929688,
+    "w": 724.5,
+    "h": 192.1999969482422,
+    "scrollLeft": 0,
+    "scrollWidth": 4000,
+    "clientWidth": 714
+  },
+  "baselineRects": [
+    {
+      "name": "ClipA",
+      "x": 501.1000061035156,
+      "y": 651.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0,
+      "contentRight": 1000
+    },
+    {
+      "name": "ClipB",
+      "x": 1501.0999755859375,
+      "y": 651.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 999.9999694824219,
+      "contentRight": 1999.9999694824219
+    },
+    {
+      "name": "ClipC",
+      "x": 3501.10009765625,
+      "y": 651.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 3000.0000915527344,
+      "contentRight": 4000.0000915527344
+    },
+    {
+      "name": "ClipAA",
+      "x": 501.1000061035156,
+      "y": 691.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0,
+      "contentRight": 1000
+    }
+  ],
+  "doneAt": "2026-12-15T18:49:10.822Z"
+}

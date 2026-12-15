@@ -35,7 +35,7 @@ export function AudioParameterMeter({
     <div className="flex flex-col gap-0.5 min-w-[150px]">
       {(label || text) && (
         <div className="flex items-center justify-between gap-2 px-0.5">
-          <span className="text-[8px] text-[#858A99]">
+          <span className="text-[8px] text-[#A1A6B0]">
             {label}
           </span>
           <span className="text-[9px] font-mono text-[#D6D6DE]" style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -64,8 +64,8 @@ export function AudioParameterMeter({
                   ? "bg-[#F59E0B]"
                   : "bg-[#F59E0B]/15"
                 : active
-                  ? "bg-[#A78BFA]"
-                  : "bg-[#A78BFA]/12";
+                  ? "bg-[#8B78D6]"
+                  : "bg-[#8B78D6]/12";
           return <div key={i} className={`flex-1 rounded-[1.5px] ${color} transition-colors duration-75`} />;
         })}
       </div>

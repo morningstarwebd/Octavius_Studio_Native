@@ -1,0 +1,690 @@
+{
+  "trials": [
+    {
+      "rep": 0,
+      "landedMs": 66712.66026210938,
+      "maePostVsRef": 37.6,
+      "maePreVsRef": 38.5,
+      "consumedPts": 66700,
+      "ptsMinusLanded": -12.7,
+      "clickToEntryMs": 381.1,
+      "rustTotalUsMax": 2614,
+      "rustHoldUsMax": 2611,
+      "rustGateWaitUsMax": 4,
+      "rustAudioSessionUsMax": 67,
+      "rustAudioTotalUsMax": 68,
+      "rustPairGens": [
+        39,
+        40
+      ],
+      "entryToLastCompleteMs": 85.8,
+      "entryToCorrMs": -149.1
+    },
+    {
+      "rep": 1,
+      "landedMs": 77767.62624140625,
+      "maePostVsRef": 64.09,
+      "maePreVsRef": 46.47,
+      "consumedPts": 80697,
+      "ptsMinusLanded": 2929.4,
+      "clickToEntryMs": 2673.1,
+      "rustTotalUsMax": 1974,
+      "rustHoldUsMax": 1972,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 41,
+      "rustAudioTotalUsMax": 42,
+      "rustPairGens": [
+        45,
+        46
+      ],
+      "entryToLastCompleteMs": 10.2,
+      "entryToCorrMs": 1596.9
+    },
+    {
+      "rep": 2,
+      "landedMs": 88980.52282070313,
+      "maePostVsRef": 28.5,
+      "maePreVsRef": 45.52,
+      "consumedPts": 88400,
+      "ptsMinusLanded": -580.5,
+      "clickToEntryMs": 2252.1,
+      "rustTotalUsMax": 4055,
+      "rustHoldUsMax": 4049,
+      "rustGateWaitUsMax": 4,
+      "rustAudioSessionUsMax": 125,
+      "rustAudioTotalUsMax": 128,
+      "rustPairGens": [
+        51,
+        52
+      ],
+      "entryToLastCompleteMs": 540.0,
+      "entryToCorrMs": 2406.9
+    },
+    {
+      "rep": 3,
+      "landedMs": 100125.8039,
+      "maePostVsRef": 44.88,
+      "maePreVsRef": 45.24,
+      "consumedPts": 99866,
+      "ptsMinusLanded": -259.8,
+      "clickToEntryMs": 1752.8,
+      "rustTotalUsMax": 2859,
+      "rustHoldUsMax": 2853,
+      "rustGateWaitUsMax": 5,
+      "rustAudioSessionUsMax": 76,
+      "rustAudioTotalUsMax": 77,
+      "rustPairGens": [
+        57,
+        58
+      ],
+      "entryToLastCompleteMs": 165.6,
+      "entryToCorrMs": 2991.2
+    },
+    {
+      "rep": 4,
+      "landedMs": 111104.9792828125,
+      "maePostVsRef": 28.75,
+      "maePreVsRef": 38.81,
+      "consumedPts": 111628,
+      "ptsMinusLanded": 523.0,
+      "clickToEntryMs": 2215.3,
+      "rustTotalUsMax": 1715,
+      "rustHoldUsMax": 1713,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 44,
+      "rustAudioTotalUsMax": 45,
+      "rustPairGens": [
+        63,
+        64
+      ],
+      "entryToLastCompleteMs": 25.1,
+      "entryToCorrMs": 2907.7
+    },
+    {
+      "rep": 5,
+      "landedMs": 68188.28826210937,
+      "maePostVsRef": 37.66,
+      "maePreVsRef": 36.76,
+      "consumedPts": 68651,
+      "ptsMinusLanded": 462.7,
+      "clickToEntryMs": 1435.4,
+      "rustTotalUsMax": 2261,
+      "rustHoldUsMax": 2258,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 67,
+      "rustAudioTotalUsMax": 70,
+      "rustPairGens": [
+        69,
+        70
+      ],
+      "entryToLastCompleteMs": 9.4,
+      "entryToCorrMs": 2246.6
+    },
+    {
+      "rep": 6,
+      "landedMs": 78015.88994140625,
+      "maePostVsRef": 41.68,
+      "maePreVsRef": 62.33,
+      "consumedPts": 77600,
+      "ptsMinusLanded": -415.9,
+      "clickToEntryMs": 2817.6,
+      "rustTotalUsMax": 1759,
+      "rustHoldUsMax": 1757,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 31,
+      "rustAudioTotalUsMax": 32,
+      "rustPairGens": [
+        75,
+        76
+      ],
+      "entryToLastCompleteMs": 818.0,
+      "entryToCorrMs": 3152.4
+    },
+    {
+      "rep": 7,
+      "landedMs": 89168.59132070313,
+      "maePostVsRef": 28.34,
+      "maePreVsRef": 36.51,
+      "consumedPts": 88400,
+      "ptsMinusLanded": -768.6,
+      "clickToEntryMs": 1567.5,
+      "rustTotalUsMax": 6208,
+      "rustHoldUsMax": 6205,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 141,
+      "rustAudioTotalUsMax": 142,
+      "rustPairGens": [
+        81,
+        82
+      ],
+      "entryToLastCompleteMs": 1076.4,
+      "entryToCorrMs": 3004.5
+    },
+    {
+      "rep": 8,
+      "landedMs": 99372.6822,
+      "maePostVsRef": 46.1,
+      "maePreVsRef": 55.26,
+      "consumedPts": 97063,
+      "ptsMinusLanded": -2309.7,
+      "clickToEntryMs": 2485.0,
+      "rustTotalUsMax": 1008,
+      "rustHoldUsMax": 1006,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 42,
+      "rustAudioTotalUsMax": 43,
+      "rustPairGens": [
+        87,
+        88
+      ],
+      "entryToLastCompleteMs": 587.1,
+      "entryToCorrMs": 1918.0
+    },
+    {
+      "rep": 9,
+      "landedMs": 110236.8019828125,
+      "maePostVsRef": 28.18,
+      "maePreVsRef": 31.41,
+      "consumedPts": 110193,
+      "ptsMinusLanded": -43.8,
+      "clickToEntryMs": 2041.9,
+      "rustTotalUsMax": 1052,
+      "rustHoldUsMax": 1051,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 68,
+      "rustAudioTotalUsMax": 69,
+      "rustPairGens": [
+        93,
+        94
+      ],
+      "entryToLastCompleteMs": 34.6,
+      "entryToCorrMs": 3911.1
+    },
+    {
+      "rep": 10,
+      "landedMs": 66848.84456210937,
+      "maePostVsRef": 39.8,
+      "maePreVsRef": 38.48,
+      "consumedPts": 66733,
+      "ptsMinusLanded": -115.8,
+      "clickToEntryMs": 1687.0,
+      "rustTotalUsMax": 970,
+      "rustHoldUsMax": 967,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 40,
+      "rustAudioTotalUsMax": 41,
+      "rustPairGens": [
+        99,
+        100
+      ],
+      "entryToLastCompleteMs": 9.0,
+      "entryToCorrMs": 2263.0
+    },
+    {
+      "rep": 11,
+      "landedMs": 77568.65444140625,
+      "maePostVsRef": 39.27,
+      "maePreVsRef": 45.27,
+      "consumedPts": 77600,
+      "ptsMinusLanded": 31.3,
+      "clickToEntryMs": 1880.8,
+      "rustTotalUsMax": 4572,
+      "rustHoldUsMax": 4568,
+      "rustGateWaitUsMax": 3,
+      "rustAudioSessionUsMax": 121,
+      "rustAudioTotalUsMax": 125,
+      "rustPairGens": [
+        105,
+        106
+      ],
+      "entryToLastCompleteMs": 12.4,
+      "entryToCorrMs": 1870.2
+    },
+    {
+      "rep": 12,
+      "landedMs": 89456.14672070312,
+      "maePostVsRef": 29.74,
+      "maePreVsRef": 42.46,
+      "consumedPts": 88400,
+      "ptsMinusLanded": -1056.1,
+      "clickToEntryMs": 1876.5,
+      "rustTotalUsMax": 1961,
+      "rustHoldUsMax": 1959,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 40,
+      "rustAudioTotalUsMax": 41,
+      "rustPairGens": [
+        111,
+        112
+      ],
+      "entryToLastCompleteMs": 6.8,
+      "entryToCorrMs": 1795.5
+    },
+    {
+      "rep": 13,
+      "landedMs": 100126.1246,
+      "maePostVsRef": 44.25,
+      "maePreVsRef": 44.9,
+      "consumedPts": 100667,
+      "ptsMinusLanded": 540.9,
+      "clickToEntryMs": 1776.0,
+      "rustTotalUsMax": 1035,
+      "rustHoldUsMax": 1034,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 80,
+      "rustAudioTotalUsMax": 81,
+      "rustPairGens": [
+        117,
+        118
+      ],
+      "entryToLastCompleteMs": 12.3,
+      "entryToCorrMs": 1531.0
+    },
+    {
+      "rep": 14,
+      "landedMs": 110152.4597828125,
+      "maePostVsRef": 32.82,
+      "maePreVsRef": 28.99,
+      "consumedPts": 110133,
+      "ptsMinusLanded": -19.5,
+      "clickToEntryMs": 2085.6,
+      "rustTotalUsMax": 1974,
+      "rustHoldUsMax": 1971,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 54,
+      "rustAudioTotalUsMax": 55,
+      "rustPairGens": [
+        123,
+        124
+      ],
+      "entryToLastCompleteMs": 8.6,
+      "entryToCorrMs": 1438.4
+    },
+    {
+      "rep": 15,
+      "landedMs": 66683.55306210938,
+      "maePostVsRef": 39.07,
+      "maePreVsRef": 41.96,
+      "consumedPts": 66700,
+      "ptsMinusLanded": 16.4,
+      "clickToEntryMs": 2267.9,
+      "rustTotalUsMax": 1393,
+      "rustHoldUsMax": 1391,
+      "rustGateWaitUsMax": 3,
+      "rustAudioSessionUsMax": 29,
+      "rustAudioTotalUsMax": 29,
+      "rustPairGens": [
+        129,
+        130
+      ],
+      "entryToLastCompleteMs": 7.0,
+      "entryToCorrMs": 113.1
+    },
+    {
+      "rep": 16,
+      "landedMs": 77545.10674140626,
+      "maePostVsRef": 63.24,
+      "maePreVsRef": 61.6,
+      "consumedPts": 80180,
+      "ptsMinusLanded": 2634.9,
+      "clickToEntryMs": 2406.1,
+      "rustTotalUsMax": 4476,
+      "rustHoldUsMax": 4471,
+      "rustGateWaitUsMax": 3,
+      "rustAudioSessionUsMax": 37,
+      "rustAudioTotalUsMax": 38,
+      "rustPairGens": [
+        135,
+        136
+      ],
+      "entryToLastCompleteMs": 11.9,
+      "entryToCorrMs": 1895.9
+    },
+    {
+      "rep": 17,
+      "landedMs": 88624.94282070313,
+      "maePostVsRef": 37.12,
+      "maePreVsRef": 36.46,
+      "consumedPts": 88400,
+      "ptsMinusLanded": -224.9,
+      "clickToEntryMs": 777.3,
+      "rustTotalUsMax": 4981,
+      "rustHoldUsMax": 4978,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 36,
+      "rustAudioTotalUsMax": 37,
+      "rustPairGens": [
+        141,
+        142
+      ],
+      "entryToLastCompleteMs": 8.6,
+      "entryToCorrMs": 1970.7
+    },
+    {
+      "rep": 18,
+      "landedMs": 99297.7407,
+      "maePostVsRef": 41.38,
+      "maePreVsRef": 54.15,
+      "consumedPts": 95762,
+      "ptsMinusLanded": -3535.7,
+      "clickToEntryMs": 1855.1,
+      "rustTotalUsMax": 1206,
+      "rustHoldUsMax": 1203,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 46,
+      "rustAudioTotalUsMax": 47,
+      "rustPairGens": [
+        147,
+        148
+      ],
+      "entryToLastCompleteMs": 11.6,
+      "entryToCorrMs": 1867.9
+    },
+    {
+      "rep": 19,
+      "landedMs": 110144.1862828125,
+      "maePostVsRef": 28.25,
+      "maePreVsRef": 33.9,
+      "consumedPts": 110376,
+      "ptsMinusLanded": 231.8,
+      "clickToEntryMs": 1542.7,
+      "rustTotalUsMax": 1561,
+      "rustHoldUsMax": 1560,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 85,
+      "rustAudioTotalUsMax": 87,
+      "rustPairGens": [
+        153,
+        154
+      ],
+      "entryToLastCompleteMs": 7.6,
+      "entryToCorrMs": 3476.3
+    },
+    {
+      "rep": 20,
+      "landedMs": 66892.70846210938,
+      "maePostVsRef": 37.17,
+      "maePreVsRef": 38.43,
+      "consumedPts": 66733,
+      "ptsMinusLanded": -159.7,
+      "clickToEntryMs": 1569.8,
+      "rustTotalUsMax": 6884,
+      "rustHoldUsMax": 6882,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 79,
+      "rustAudioTotalUsMax": 82,
+      "rustPairGens": [
+        159,
+        160
+      ],
+      "entryToLastCompleteMs": 407.1,
+      "entryToCorrMs": 2236.2
+    },
+    {
+      "rep": 21,
+      "landedMs": 78342.30794140625,
+      "maePostVsRef": 41.61,
+      "maePreVsRef": 46.3,
+      "consumedPts": 78478,
+      "ptsMinusLanded": 135.7,
+      "clickToEntryMs": 2689.8,
+      "rustTotalUsMax": 2417,
+      "rustHoldUsMax": 2412,
+      "rustGateWaitUsMax": 3,
+      "rustAudioSessionUsMax": 35,
+      "rustAudioTotalUsMax": 36,
+      "rustPairGens": [
+        165,
+        166
+      ],
+      "entryToLastCompleteMs": 16.2,
+      "entryToCorrMs": 2061.2
+    },
+    {
+      "rep": 22,
+      "landedMs": 88519.42052070312,
+      "maePostVsRef": 31.42,
+      "maePreVsRef": 44.64,
+      "consumedPts": 88400,
+      "ptsMinusLanded": -119.4,
+      "clickToEntryMs": 794.2,
+      "rustTotalUsMax": 1477,
+      "rustHoldUsMax": 1476,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 64,
+      "rustAudioTotalUsMax": 66,
+      "rustPairGens": [
+        171,
+        172
+      ],
+      "entryToLastCompleteMs": 5.9,
+      "entryToCorrMs": 1415.8
+    },
+    {
+      "rep": 23,
+      "landedMs": 99616.1317,
+      "maePostVsRef": 44.01,
+      "maePreVsRef": 44.61,
+      "consumedPts": 100850,
+      "ptsMinusLanded": 1233.9,
+      "clickToEntryMs": 2233.5,
+      "rustTotalUsMax": 2725,
+      "rustHoldUsMax": 2722,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 268,
+      "rustAudioTotalUsMax": 273,
+      "rustPairGens": [
+        177,
+        178
+      ],
+      "entryToLastCompleteMs": 9.6,
+      "entryToCorrMs": 1268.5
+    },
+    {
+      "rep": 24,
+      "landedMs": 111251.8520828125,
+      "maePostVsRef": 32.82,
+      "maePreVsRef": 26.48,
+      "consumedPts": 110166,
+      "ptsMinusLanded": -1085.9,
+      "clickToEntryMs": 1832.3,
+      "rustTotalUsMax": 3127,
+      "rustHoldUsMax": 3125,
+      "rustGateWaitUsMax": 2,
+      "rustAudioSessionUsMax": 71,
+      "rustAudioTotalUsMax": 73,
+      "rustPairGens": [
+        183,
+        184
+      ],
+      "entryToLastCompleteMs": 10.1,
+      "entryToCorrMs": 1966.7
+    },
+    {
+      "rep": 25,
+      "landedMs": 66678.69576210938,
+      "maePostVsRef": 39.74,
+      "maePreVsRef": 41.94,
+      "consumedPts": 66666,
+      "ptsMinusLanded": -12.7,
+      "clickToEntryMs": 2683.9,
+      "rustTotalUsMax": 1222,
+      "rustHoldUsMax": 1220,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 69,
+      "rustAudioTotalUsMax": 70,
+      "rustPairGens": [
+        189,
+        190
+      ],
+      "entryToLastCompleteMs": 8.2,
+      "entryToCorrMs": 2385.1
+    },
+    {
+      "rep": 26,
+      "landedMs": 78620.08024140625,
+      "maePostVsRef": 41.47,
+      "maePreVsRef": 61.04,
+      "consumedPts": 77610,
+      "ptsMinusLanded": -1010.1,
+      "clickToEntryMs": 2252.9,
+      "rustTotalUsMax": 965,
+      "rustHoldUsMax": 964,
+      "rustGateWaitUsMax": 4,
+      "rustAudioSessionUsMax": 39,
+      "rustAudioTotalUsMax": 40,
+      "rustPairGens": [
+        195,
+        196
+      ],
+      "entryToLastCompleteMs": 8.7,
+      "entryToCorrMs": 2017.1
+    },
+    {
+      "rep": 27,
+      "landedMs": 88447.34152070312,
+      "maePostVsRef": 43.8,
+      "maePreVsRef": 36.3,
+      "consumedPts": 88400,
+      "ptsMinusLanded": -47.3,
+      "clickToEntryMs": 2417.9,
+      "rustTotalUsMax": 3569,
+      "rustHoldUsMax": 3566,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 364,
+      "rustAudioTotalUsMax": 372,
+      "rustPairGens": [
+        201,
+        202
+      ],
+      "entryToLastCompleteMs": 21.8,
+      "entryToCorrMs": 1877.1
+    },
+    {
+      "rep": 28,
+      "landedMs": 100159.2522,
+      "maePostVsRef": 47.67,
+      "maePreVsRef": 53.46,
+      "consumedPts": 97480,
+      "ptsMinusLanded": -2679.3,
+      "clickToEntryMs": 2378.4,
+      "rustTotalUsMax": 4216,
+      "rustHoldUsMax": 4212,
+      "rustGateWaitUsMax": 3,
+      "rustAudioSessionUsMax": 182,
+      "rustAudioTotalUsMax": 189,
+      "rustPairGens": [
+        207,
+        208
+      ],
+      "entryToLastCompleteMs": 16.9,
+      "entryToCorrMs": 1042.6
+    },
+    {
+      "rep": 29,
+      "landedMs": 110142.5048828125,
+      "maePostVsRef": 28.6,
+      "maePreVsRef": 28.87,
+      "consumedPts": null,
+      "ptsMinusLanded": null,
+      "clickToEntryMs": 519.6,
+      "rustTotalUsMax": 1216,
+      "rustHoldUsMax": 1216,
+      "rustGateWaitUsMax": 1,
+      "rustAudioSessionUsMax": 49,
+      "rustAudioTotalUsMax": 51,
+      "rustPairGens": [
+        215,
+        216
+      ],
+      "entryToLastCompleteMs": 5.6
+    }
+  ],
+  "stats": {
+    "landedMs": {
+      "n": 30,
+      "p50": 211.5,
+      "p95": 256.0,
+      "max": 268.0
+    },
+    "corrMs": {
+      "n": 29,
+      "p50": 3950.0,
+      "p95": 5953.0,
+      "max": 5970.0
+    },
+    "invokeExec": {
+      "n": 30,
+      "p50": 2564.8,
+      "p95": 3657.5,
+      "max": 3883.0
+    },
+    "clickToEntryMs": {
+      "n": 30,
+      "p50": 1961.3,
+      "p95": 2689.8,
+      "max": 2817.6
+    },
+    "entryToCorrMs": {
+      "n": 29,
+      "p50": 1966.7,
+      "p95": 3476.3,
+      "max": 3911.1
+    },
+    "rustTotalUsMax": {
+      "n": 30,
+      "p50": 1974.0,
+      "p95": 6208.0,
+      "max": 6884.0
+    },
+    "rustHoldUsMax": {
+      "n": 30,
+      "p50": 1971.5,
+      "p95": 6205.0,
+      "max": 6882.0
+    },
+    "rustGateWaitUsMax": {
+      "n": 30,
+      "p50": 2.0,
+      "p95": 4.0,
+      "max": 5.0
+    },
+    "rustAudioSessionUsMax": {
+      "n": 30,
+      "p50": 65.5,
+      "p95": 268.0,
+      "max": 364.0
+    },
+    "rustAudioTotalUsMax": {
+      "n": 30,
+      "p50": 67.0,
+      "p95": 273.0,
+      "max": 372.0
+    },
+    "ptsMinusLanded": {
+      "n": 29,
+      "p50": -47.3,
+      "p95": 2634.9,
+      "max": 2929.4
+    },
+    "maePostVsRef": {
+      "n": 30,
+      "p50": 39.2,
+      "p95": 63.2,
+      "max": 64.1
+    },
+    "capturePostMs": {
+      "n": 30,
+      "p50": 410.5,
+      "p95": 578.0,
+      "max": 672.0
+    }
+  },
+  "maePostWins": 22,
+  "errors": 0,
+  "corrNulls": 1,
+  "stillPlaying": 29,
+  "clamped": 0,
+  "logEntries": 105,
+  "logCompletions": 105
+}

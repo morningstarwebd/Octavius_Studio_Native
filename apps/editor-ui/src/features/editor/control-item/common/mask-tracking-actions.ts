@@ -3,7 +3,8 @@
  * Writes six affine channels into the keyframe engine (`mask.{maskId}.{a|b|c|d|tx|ty}`).
  */
 import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
-import { setPlayhead, setKeyframeTracks, removeKeyframeTracks } from "../../engine/commands";
+import { setKeyframeTracks, removeKeyframeTracks } from "../../engine/commands";
+import { seekToTimeMs } from "../../player/native-seek";
 import { nanoid } from "../../engine/engine-core";
 import type { Keyframe, KeyframeTrack } from "../../engine/keyframe-engine";
 import { getClipLocalTimeMs } from "../../engine/clip-time";
@@ -100,7 +101,8 @@ export function seekToMaskKeyframe(
 			? [...times].reverse().find((t) => t < now - 1e-6)
 			: times.find((t) => t > now + 1e-6);
 	if (target === undefined) return false;
-	void dispatchEditorCommand(setPlayhead(timing.displayFrom + target));
+	// PLAY-001A: authoritative seek pathway (store + native seeks).
+	seekToTimeMs((cmd) => { void dispatchEditorCommand(cmd); }, timing.displayFrom + target);
 	return true;
 }
 

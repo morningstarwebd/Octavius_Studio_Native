@@ -1,0 +1,12 @@
+[package]
+name = "txt030-native-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+octavius-core = { path = "../../../rust/engine/crates/octavius-core" }
+octavius-playback = { path = "../../../rust/engine/crates/octavius-playback" }
+ner-evaluation = { path = "../../../rust/export/crates/evaluation" }
+serde_json = "1"

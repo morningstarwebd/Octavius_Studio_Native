@@ -1,0 +1,467 @@
+{
+ "discovery": {
+  "count": 12,
+  "sample": [
+   {
+    "fs": 13,
+    "x": 1435.84375,
+    "y": 325
+   },
+   {
+    "fs": 13,
+    "x": 1435.84375,
+    "y": 398
+   },
+   {
+    "fs": 13,
+    "x": 1435.84375,
+    "y": 591
+   },
+   {
+    "fs": 13,
+    "x": 1435.84375,
+    "y": 724
+   },
+   {
+    "fs": 13,
+    "x": 1435.84375,
+    "y": 857
+   }
+  ]
+ },
+ "sampled": [
+  {
+   "index": 0,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 60)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, -34.5512)",
+     "opacity": "0.424147",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, -60)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, -60)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, -60)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 3,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 4,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 5,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(0.8, 0, 0, 0.8, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.8, 0, 0, 0.8, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.974855, 0, 0, 0.974855, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.8, 0, 0, 0.8, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.8, 0, 0, 0.8, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 6,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.85, 0, 0, 0.85, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 7,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(0.85, 0, 0, 0.85, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.85, 0, 0, 0.85, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.85, 0, 0, 0.85, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.85, 0, 0, 0.85, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.85, 0, 0, 0.85, 0, 0)",
+     "opacity": "0",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 8,
+   "label": null,
+   "frames": [
+    {
+     "transform": "none",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": "inset(0px 0% 0px 0px)"
+    },
+    {
+     "transform": "none",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": "inset(0px 0% 0px 0px)"
+    },
+    {
+     "transform": "none",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": "inset(0px 0% 0px 0px)"
+    },
+    {
+     "transform": "none",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": "inset(0px 0% 0px 0px)"
+    },
+    {
+     "transform": "none",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": "inset(0px 18.0086% 0px 0px)"
+    }
+   ]
+  },
+  {
+   "index": 9,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(-0.352299, 0.935887, -0.935887, -0.352299, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(-0.910366, 0.413804, -0.413804, -0.910366, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(-0.725951, -0.687747, 0.687747, -0.725951, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(0.88051, -0.474027, 0.474027, 0.88051, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(-0.435985, 0.899954, -0.899954, -0.435985, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 10,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix3d(-0.435985, 0, -0.899954, 0.00149992, 0, 1, 0, 0, 0.899954, 0, -0.435985, 0.000726642, 0, 0, 0, 1)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix3d(-0.943616, 0, -0.331041, 0.000551736, 0, 1, 0, 0, 0.331041, 0, -0.943616, 0.00157269, 0, 0, 0, 1)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix3d(-0.647535, 0, 0.762036, -0.00127006, 0, 1, 0, 0, -0.762036, 0, -0.647535, 0.00107922, 0, 0, 0, 1)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix3d(0.929545, 0, 0.368709, -0.000614514, 0, 1, 0, 0, -0.368709, 0, 0.929545, -0.00154924, 0, 0, 0, 1)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix3d(-0.561564, 0, -0.827434, 0.00137906, 0, 1, 0, 0, 0.827434, 0, -0.561564, 0.000935939, 0, 0, 0, 1)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  },
+  {
+   "index": 11,
+   "label": null,
+   "frames": [
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, -7.27591e-08, 7.27591e-08, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    },
+    {
+     "transform": "matrix(1, 0, 0, 1, 0, 0)",
+     "opacity": "1",
+     "filter": null,
+     "clipPath": null
+    }
+   ]
+  }
+ ],
+ "sampledAt": "2026-12-14T02:45:34.849Z"
+}

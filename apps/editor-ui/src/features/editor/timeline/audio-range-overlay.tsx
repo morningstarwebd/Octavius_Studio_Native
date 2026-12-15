@@ -81,21 +81,21 @@ export function AudioRangeOverlay({
       style={{ left: x, top, width: w, height }}
       data-audio-range={sel.clipId}
     >
-      <div className="absolute inset-0 bg-[#A78BFA]/15 border-y border-[#A78BFA]/60" />
-      <div className="absolute inset-0 border-x border-[#A78BFA]/80" />
+      <div className="absolute inset-0 bg-[#8B78D6]/15 border-y border-[#8B78D6]/60" />
+      <div className="absolute inset-0 border-x border-[#8B78D6]/80" />
       {/* Edge handles (interactive) */}
       <div
-        className="absolute left-0 top-0 bottom-0 w-[6px] cursor-ew-resize pointer-events-auto bg-[#A78BFA]/70 hover:bg-[#C4B5FD]"
+        className="absolute left-0 top-0 bottom-0 w-[6px] cursor-ew-resize pointer-events-auto bg-[#8B78D6]/70 hover:bg-[#B7A9E8]"
         onPointerDown={adjustEdge(sel.clipId, "start")}
         title="Drag to adjust selection start"
       />
       <div
-        className="absolute right-0 top-0 bottom-0 w-[6px] cursor-ew-resize pointer-events-auto bg-[#A78BFA]/70 hover:bg-[#C4B5FD]"
+        className="absolute right-0 top-0 bottom-0 w-[6px] cursor-ew-resize pointer-events-auto bg-[#8B78D6]/70 hover:bg-[#B7A9E8]"
         onPointerDown={adjustEdge(sel.clipId, "end")}
         title="Drag to adjust selection end"
       />
       {w > 88 && (
-        <div className="absolute left-1/2 -translate-x-1/2 top-0.5 px-1 rounded bg-[#0B0B0E]/80 border border-[#A78BFA]/40 text-[8px] font-mono text-[#C4B5FD] whitespace-nowrap">
+        <div className="absolute left-1/2 -translate-x-1/2 top-0.5 px-1 rounded bg-[#0B0B0E]/80 border border-[#8B78D6]/40 text-[8px] font-mono text-[#B7A9E8] whitespace-nowrap">
           {secs.toFixed(3)}s
         </div>
       )}

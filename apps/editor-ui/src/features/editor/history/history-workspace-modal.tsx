@@ -173,7 +173,7 @@ export default function HistoryWorkspaceModal({
       map.set(vcsState.current_branch.id, {
         id: vcsState.current_branch.id,
         name: vcsState.current_branch.name,
-        color: vcsState.current_branch.color || "#A78BFA",
+        color: vcsState.current_branch.color || "#8B78D6",
         isHead: true,
       });
     }
@@ -359,9 +359,9 @@ export default function HistoryWorkspaceModal({
   const svgWidth = Math.max(680, START_X + sortedNodes.length * SPACING_X + 60);
 
   return (
-    <div className="fixed inset-0 z-[500] pointer-events-auto flex items-center justify-center bg-black/85 backdrop-blur-md animate-in fade-in duration-200 p-4">
+    <div className="fixed inset-0 z-[500] pointer-events-auto flex items-center justify-center bg-black/85 animate-in fade-in duration-200 p-4">
       <div
-        className={`relative pointer-events-auto flex flex-col rounded-2xl border border-[#A78BFA]/40 bg-[#121118] text-[#E0E0E6] shadow-[0_0_50px_rgba(135,57,245,0.18)] overflow-hidden transition-colors duration-300 ${
+        className={`relative pointer-events-auto flex flex-col rounded-[7px] border border-[#51466F] bg-[#17191E] text-[#E6E8ED] shadow-2xl overflow-hidden transition-colors duration-300 ${
           isMaximized
             ? "h-[96vh] w-[98vw] max-w-none"
             : "h-[680px] max-h-[92vh] w-[1140px] max-w-[94vw]"
@@ -370,9 +370,9 @@ export default function HistoryWorkspaceModal({
         {/* ========================================================================= */}
         {/* TOP HEADER                                                               */}
         {/* ========================================================================= */}
-        <div className="flex h-16 items-center justify-between border-b border-[#252132] px-6 bg-[#16141F]">
+        <div className="flex h-16 items-center justify-between border-b border-[#272B31] px-6 bg-[#17191E]">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#A78BFA] text-[#1B1430]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#8B78D6] text-[#171321]">
               <GitBranch className="h-5 w-5" />
             </div>
             <div>
@@ -415,15 +415,15 @@ export default function HistoryWorkspaceModal({
         {/* ========================================================================= */}
         {/* NAVIGATION & ACTION TOOLBAR STRIP                                         */}
         {/* ========================================================================= */}
-        <div className="flex h-12 items-center justify-between border-b border-[#252132] px-6 bg-[#14121B]">
+        <div className="flex h-12 items-center justify-between border-b border-[#272B31] px-6 bg-[#131519]">
           {/* Navigation Tabs */}
           <div className="flex items-center gap-2">
             <button
               onClick={() => setActiveTab("history")}
               className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 activeTab === "history"
-                  ? "bg-[#A78BFA] text-[#1B1430] shadow-sm shadow-[#A78BFA]/30"
-                  : "bg-[#1E1B28] text-gray-400 hover:text-white border border-[#2D283E]"
+                  ? "bg-[#292438] text-[#E6E8ED] shadow-[inset_0_0_0_1px_#51466F]"
+                  : "bg-[#1C1F24] text-gray-400 hover:text-white border border-[#30343B]"
               }`}
             >
               <Clock className="h-3.5 w-3.5" />
@@ -434,8 +434,8 @@ export default function HistoryWorkspaceModal({
               onClick={() => setActiveTab("branches")}
               className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 activeTab === "branches"
-                  ? "bg-[#A78BFA] text-[#1B1430] shadow-sm shadow-[#A78BFA]/30"
-                  : "bg-[#1E1B28] text-gray-400 hover:text-white border border-[#2D283E]"
+                  ? "bg-[#292438] text-[#E6E8ED] shadow-[inset_0_0_0_1px_#51466F]"
+                  : "bg-[#1C1F24] text-gray-400 hover:text-white border border-[#30343B]"
               }`}
             >
               <GitBranch className="h-3.5 w-3.5" />
@@ -446,8 +446,8 @@ export default function HistoryWorkspaceModal({
               onClick={() => setActiveTab("compare")}
               className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 activeTab === "compare"
-                  ? "bg-[#A78BFA] text-[#1B1430] shadow-sm shadow-[#A78BFA]/30"
-                  : "bg-[#1E1B28] text-gray-400 hover:text-white border border-[#2D283E]"
+                  ? "bg-[#292438] text-[#E6E8ED] shadow-[inset_0_0_0_1px_#51466F]"
+                  : "bg-[#1C1F24] text-gray-400 hover:text-white border border-[#30343B]"
               }`}
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -458,8 +458,8 @@ export default function HistoryWorkspaceModal({
               onClick={() => setActiveTab("milestones")}
               className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 activeTab === "milestones"
-                  ? "bg-[#A78BFA] text-[#1B1430] shadow-sm shadow-[#A78BFA]/30"
-                  : "bg-[#1E1B28] text-gray-400 hover:text-white border border-[#2D283E]"
+                  ? "bg-[#292438] text-[#E6E8ED] shadow-[inset_0_0_0_1px_#51466F]"
+                  : "bg-[#1C1F24] text-gray-400 hover:text-white border border-[#30343B]"
               }`}
             >
               <Bookmark className="h-3.5 w-3.5" />
@@ -472,7 +472,7 @@ export default function HistoryWorkspaceModal({
             <Button
               size="sm"
                onClick={() => openOverlay("save")}
-              className="h-8 bg-[#A78BFA] hover:bg-[#B4A0FB] text-[#1B1430] text-xs font-semibold px-3.5 rounded-lg flex items-center gap-1.5 shadow-sm shadow-[#A78BFA]/30"
+              className="h-8 bg-[#8B78D6] hover:bg-[#9B89E5] text-[#171321] text-xs font-semibold px-3.5 rounded-lg flex items-center gap-1.5 shadow-sm"
             >
               <Bookmark className="h-3.5 w-3.5" />
               Save Version
@@ -482,7 +482,7 @@ export default function HistoryWorkspaceModal({
               variant="outline"
               size="sm"
               onClick={() => openOverlay("branch")}
-              className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5"
+              className="h-8 border-[#30343B] bg-[#1C1F24] text-xs font-semibold text-gray-300 hover:bg-[#292438] hover:text-white rounded-lg flex items-center gap-1.5"
             >
               <GitBranch className="h-3.5 w-3.5" />
               New Branch
@@ -496,15 +496,15 @@ export default function HistoryWorkspaceModal({
                     ? setBranchDropdownOpen(false)
                     : openOverlay("dropdown")
                 }
-                className="h-8 flex items-center gap-2 border border-[#2D283E] bg-[#1E1B28] px-3 rounded-lg text-xs font-semibold text-gray-200 hover:bg-[#282436] transition-colors"
+                className="h-8 flex items-center gap-2 border border-[#30343B] bg-[#1C1F24] px-3 rounded-lg text-xs font-semibold text-gray-200 hover:bg-[#292438] transition-colors"
               >
-                <GitBranch className="h-3.5 w-3.5 text-[#A78BFA]" />
+                <GitBranch className="h-3.5 w-3.5 text-[#8B78D6]" />
                 <span>{vcsState?.current_branch.name || "Main"}</span>
                 <ChevronDown className="h-3 w-3 text-gray-400 ml-0.5" />
               </button>
 
               {branchDropdownOpen && (
-                <div className="absolute right-0 top-10 z-50 w-48 rounded-xl border border-[#2D283E] bg-[#181622] p-1.5 shadow-xl">
+                <div className="absolute right-0 top-10 z-50 w-48 rounded-xl border border-[#30343B] bg-[#181622] p-1.5 shadow-xl">
                   <div className="px-2.5 py-1 text-[11px] font-medium text-gray-400">
                     Switch Active Branch
                   </div>
@@ -553,7 +553,7 @@ export default function HistoryWorkspaceModal({
             {/* Top Row: Horizontal Commit DAG (65%) + Inspector Card (35%) */}
             <div className="flex h-[310px] gap-3.5">
               {/* Left Column: Horizontal DAG Visual Canvas */}
-              <div className="relative flex-1 rounded-2xl border border-[#282436] bg-[#15131E] p-4 flex flex-col justify-between overflow-hidden">
+              <div className="relative flex-1 rounded-[7px] border border-[#272B31] bg-[#1C1F24] p-4 flex flex-col justify-between overflow-hidden">
                 {/* Lane indicators */}
                 <div className="flex items-center gap-4 text-xs font-medium text-gray-300">
                   <div className="flex items-center gap-2">
@@ -571,7 +571,7 @@ export default function HistoryWorkspaceModal({
                 {/* SVG Commit Graph or Empty State */}
                 {sortedNodes.length === 0 ? (
                   <div className="flex flex-1 flex-col items-center justify-center text-center p-6 text-gray-400">
-                    <GitBranch className="h-8 w-8 text-[#A78BFA] mb-2 opacity-80" />
+                    <GitBranch className="h-8 w-8 text-[#8B78D6] mb-2 opacity-80" />
                     <p className="text-sm font-semibold text-white">No versions saved yet</p>
                     <p className="text-xs text-gray-500 mt-1 max-w-xs">
                       Click &ldquo;Save Version&rdquo; above or press Ctrl+S to create your first permanent milestone.
@@ -625,7 +625,7 @@ export default function HistoryWorkspaceModal({
                               y1={fromCoord.y}
                               x2={toCoord.x}
                               y2={toCoord.y}
-                              stroke="#A78BFA"
+                              stroke="#8B78D6"
                               strokeWidth="2.5"
                             />
                           );
@@ -638,7 +638,7 @@ export default function HistoryWorkspaceModal({
                             key={`edge-${idx}`}
                             d={d}
                             fill="none"
-                            stroke={toCoord.y > fromCoord.y ? "#08B8E9" : "#A78BFA"}
+                            stroke={toCoord.y > fromCoord.y ? "#08B8E9" : "#8B78D6"}
                             strokeWidth="2.5"
                           />
                         );
@@ -667,8 +667,8 @@ export default function HistoryWorkspaceModal({
                                   width="84"
                                   height="40"
                                   rx="8"
-                                  fill="rgba(135, 57, 245, 0.25)"
-                                  stroke="#A78BFA"
+                                  fill="rgba(139,120,214, 0.25)"
+                                  stroke="#8B78D6"
                                   strokeWidth="1.2"
                                 />
                                 <text
@@ -684,7 +684,7 @@ export default function HistoryWorkspaceModal({
                                 <text
                                   x={coord.x}
                                   y={44}
-                                  fill="#C4B5FD"
+                                  fill="#B7A9E8"
                                   fontSize="9"
                                   textAnchor="middle"
                                 >
@@ -702,7 +702,7 @@ export default function HistoryWorkspaceModal({
                                   width="52"
                                   height="18"
                                   rx="9"
-                                  fill="#A78BFA"
+                                  fill="#8B78D6"
                                 />
                                 <text
                                   x={coord.x}
@@ -795,13 +795,13 @@ export default function HistoryWorkspaceModal({
               </div>
 
               {/* Right Column: Selected Version Inspector Card (35%) */}
-              <div className="w-[380px] rounded-2xl border border-[#2B273C] bg-[#181622] p-4 flex flex-col justify-between">
+              <div className="w-[380px] rounded-[7px] border border-[#272B31] bg-[#1C1F24] p-4 flex flex-col justify-between">
                 <div>
                   <div className="flex gap-3.5 mb-3">
                     {/* Thumbnail Frame */}
                     <div className="relative h-[90px] w-[110px] rounded-xl border border-[#342F48] bg-black/60 overflow-hidden flex-shrink-0 flex items-center justify-center">
                       <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-t from-black/80 via-black/20 to-transparent p-1 text-center">
-                        <Sparkles className="h-4 w-4 text-[#A78BFA] mb-1" />
+                        <Sparkles className="h-4 w-4 text-[#8B78D6] mb-1" />
                         <span className="text-[10px] font-bold text-white tracking-wider">
                           No thumbnail
                         </span>
@@ -841,7 +841,7 @@ export default function HistoryWorkspaceModal({
 
                   {/* 7 Change Category Badges */}
                   <div className="grid grid-cols-3 gap-1.5 text-[11px] font-medium text-gray-300">
-                    <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
+                    <div className="flex items-center gap-1.5 rounded-lg border border-[#292438] bg-[#131519] px-2 py-1">
                       <Film className="h-3 w-3 text-cyan-400" />
                       <span>
                         Clips{" "}
@@ -849,34 +849,34 @@ export default function HistoryWorkspaceModal({
                           (selectedVersion?.diff_summary?.clips_added ?? 0)}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
-                      <Wand2 className="h-3 w-3 text-purple-400" />
+                    <div className="flex items-center gap-1.5 rounded-lg border border-[#292438] bg-[#131519] px-2 py-1">
+                      <Wand2 className="h-3 w-3 text-[#9B89E5]" />
                       <span>
                         Effects {selectedVersion?.diff_summary?.effects_changed ?? 0}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
+                    <div className="flex items-center gap-1.5 rounded-lg border border-[#292438] bg-[#131519] px-2 py-1">
                       <Diamond className="h-3 w-3 text-amber-400" />
                       <span>
                         Keyframes {selectedVersion?.diff_summary?.keyframes_changed ?? 0}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
+                    <div className="flex items-center gap-1.5 rounded-lg border border-[#292438] bg-[#131519] px-2 py-1">
                       <MessageSquare className="h-3 w-3 text-emerald-400" />
                       <span>
                         Captions {selectedVersion?.diff_summary?.captions_changed ?? 0}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
+                    <div className="flex items-center gap-1.5 rounded-lg border border-[#292438] bg-[#131519] px-2 py-1">
                       <Volume2 className="h-3 w-3 text-pink-400" />
                       {/* DiffSummary has no audio counter — honest unknown. */}
                       <span>Audio —</span>
                     </div>
-                    <div className="flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
+                    <div className="flex items-center gap-1.5 rounded-lg border border-[#292438] bg-[#131519] px-2 py-1">
                       <PenTool className="h-3 w-3 text-indigo-400" />
                       <span>Masks —</span>
                     </div>
-                    <div className="col-span-3 flex items-center gap-1.5 rounded-lg border border-[#2B273C] bg-[#14121B] px-2 py-1">
+                    <div className="col-span-3 flex items-center gap-1.5 rounded-lg border border-[#292438] bg-[#131519] px-2 py-1">
                       <Folder className="h-3 w-3 text-blue-400" />
                       <span>Media —</span>
                     </div>
@@ -894,7 +894,7 @@ export default function HistoryWorkspaceModal({
                         : "Historical preview is not available yet"
                     }
                     onClick={() => handlePreview(selectedVersion?.commit_id || "")}
-                    className="flex-1 h-9 bg-[#A78BFA] hover:bg-[#B4A0FB] text-[#1B1430] text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shadow-sm shadow-[#A78BFA]/30 disabled:opacity-50"
+                    className="flex-1 h-9 bg-[#8B78D6] hover:bg-[#9B89E5] text-[#171321] text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50"
                   >
                     <Play className="h-3.5 w-3.5 fill-white" />
                     Preview
@@ -914,7 +914,7 @@ export default function HistoryWorkspaceModal({
             </div>
 
             {/* Bottom Row: Version List Rows */}
-            <div className="rounded-2xl border border-[#272336] bg-[#15131C] p-2 flex flex-col gap-1.5 flex-1 overflow-y-auto">
+            <div className="rounded-[7px] border border-[#272B31] bg-[#17191E] p-2 flex flex-col gap-1.5 flex-1 overflow-y-auto">
               {versionsList.length === 0 ? (
                 <div className="flex flex-1 items-center justify-center text-xs text-gray-500 py-6">
                   No saved versions in this project yet.
@@ -934,13 +934,13 @@ export default function HistoryWorkspaceModal({
                       onClick={() => setSelectedCommitId(ver.commit_id)}
                       className={`flex items-center justify-between rounded-xl p-2.5 cursor-pointer transition-colors ${
                         isSelected
-                          ? "border border-[#A78BFA] bg-[#1E192D] shadow-sm shadow-[#A78BFA]/10"
-                          : "border border-transparent hover:border-[#2D283E] hover:bg-[#1A1822]"
+                          ? "border border-[#51466F] bg-[#292438] shadow-sm"
+                          : "border border-transparent hover:border-[#30343B] hover:bg-[#1A1822]"
                       }`}
                     >
                       <div className="flex items-center gap-3">
                         <div className="h-10 w-10 rounded-lg border border-[#3A344E] bg-black/60 overflow-hidden flex items-center justify-center flex-shrink-0">
-                          <Sparkles className="h-4 w-4 text-[#A78BFA]" />
+                          <Sparkles className="h-4 w-4 text-[#8B78D6]" />
                         </div>
                         <div>
                           <div className="flex items-center gap-2">
@@ -968,7 +968,7 @@ export default function HistoryWorkspaceModal({
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <span className="flex items-center gap-1 rounded-full border border-[#A78BFA]/40 bg-[#A78BFA]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#C4B5FD]">
+                        <span className="flex items-center gap-1 rounded-full border border-[#8B78D6]/40 bg-[#8B78D6]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#B7A9E8]">
                           <GitBranch className="h-3 w-3" />
                           {branchesList.find((b) => b.id === ver.branch_id)?.name || ver.branch_id || "—"}
                         </span>
@@ -1001,7 +1001,7 @@ export default function HistoryWorkspaceModal({
                   size="sm"
                   disabled={!selectedVersion}
                   onClick={() => handleRestore(selectedVersion?.commit_id || "")}
-                  className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                  className="h-8 border-[#30343B] bg-[#1C1F24] text-xs font-semibold text-gray-300 hover:bg-[#292438] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5 text-gray-400" />
                   Restore
@@ -1012,7 +1012,7 @@ export default function HistoryWorkspaceModal({
                   size="sm"
                   disabled={!selectedVersion}
                   onClick={() => void handleCherryPick()}
-                  className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                  className="h-8 border-[#30343B] bg-[#1C1F24] text-xs font-semibold text-gray-300 hover:bg-[#292438] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <GitBranch className="h-3.5 w-3.5 text-gray-400" />
                   Cherry-pick
@@ -1022,9 +1022,9 @@ export default function HistoryWorkspaceModal({
                   variant="outline"
                   size="sm"
                   onClick={() => openOverlay("branch")}
-                  className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5"
+                  className="h-8 border-[#30343B] bg-[#1C1F24] text-xs font-semibold text-gray-300 hover:bg-[#292438] hover:text-white rounded-lg flex items-center gap-1.5"
                 >
-                  <GitBranch className="h-3.5 w-3.5 text-[#A78BFA]" />
+                  <GitBranch className="h-3.5 w-3.5 text-[#8B78D6]" />
                   Create Branch
                 </Button>
 
@@ -1033,7 +1033,7 @@ export default function HistoryWorkspaceModal({
                   size="sm"
                   disabled={!selectedVersion}
                   onClick={() => openOverlay("milestone")}
-                  className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                  className="h-8 border-[#30343B] bg-[#1C1F24] text-xs font-semibold text-gray-300 hover:bg-[#292438] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Bookmark className="h-3.5 w-3.5 text-amber-400" />
                   Create Milestone
@@ -1044,7 +1044,7 @@ export default function HistoryWorkspaceModal({
                   size="sm"
                   disabled={!selectedVersion}
                   onClick={handleRollback}
-                  className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                  className="h-8 border-[#30343B] bg-[#1C1F24] text-xs font-semibold text-gray-300 hover:bg-[#292438] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5 text-gray-400" />
                   Rollback
@@ -1088,7 +1088,7 @@ export default function HistoryWorkspaceModal({
               <Button
                 size="sm"
                 onClick={() => openOverlay("branch")}
-                className="bg-[#A78BFA] text-[#1B1430] hover:bg-[#B4A0FB] text-xs font-semibold"
+                className="bg-[#8B78D6] text-[#171321] hover:bg-[#9B89E5] text-xs font-semibold"
               >
                 <Plus className="h-3.5 w-3.5 mr-1.5" />
                 New Branch
@@ -1099,7 +1099,7 @@ export default function HistoryWorkspaceModal({
               {branchesList.map((b) => (
                 <div
                   key={b.id}
-                  className="flex items-center justify-between p-4 rounded-xl border border-[#2D283E] bg-[#181622]"
+                  className="flex items-center justify-between p-4 rounded-xl border border-[#30343B] bg-[#181622]"
                 >
                   <div className="flex items-center gap-3">
                     <span
@@ -1110,7 +1110,7 @@ export default function HistoryWorkspaceModal({
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-white">{b.name}</span>
                         {b.id === vcsState?.current_branch.id && (
-                          <span className="rounded-full bg-[#A78BFA]/20 text-[#C4B5FD] border border-[#A78BFA]/40 px-2 py-0.5 text-[10px] font-semibold">
+                          <span className="rounded-full bg-[#8B78D6]/20 text-[#B7A9E8] border border-[#8B78D6]/40 px-2 py-0.5 text-[10px] font-semibold">
                             ACTIVE HEAD
                           </span>
                         )}
@@ -1128,7 +1128,7 @@ export default function HistoryWorkspaceModal({
                         variant="outline"
                         size="sm"
                         onClick={() => handleSwitchBranch(b.id)}
-                        className="border-[#2D283E] bg-[#1E1B28] text-xs hover:bg-[#252234]"
+                        className="border-[#30343B] bg-[#1C1F24] text-xs hover:bg-[#252234]"
                       >
                         Switch To Branch
                       </Button>
@@ -1137,7 +1137,7 @@ export default function HistoryWorkspaceModal({
                         variant="outline"
                         size="sm"
                         onClick={() => openOverlay("combine")}
-                        className="border-[#2D283E] bg-[#1E1B28] text-xs"
+                        className="border-[#30343B] bg-[#1C1F24] text-xs"
                       >
                         <GitMerge className="h-3.5 w-3.5 mr-1.5 text-cyan-400" />
                         Combine Branches
@@ -1162,7 +1162,7 @@ export default function HistoryWorkspaceModal({
               <Button
                 size="sm"
                 onClick={() => openOverlay("milestone")}
-                className="bg-[#A78BFA] text-[#1B1430] hover:bg-[#B4A0FB] text-xs font-semibold"
+                className="bg-[#8B78D6] text-[#171321] hover:bg-[#9B89E5] text-xs font-semibold"
               >
                 <Plus className="h-3.5 w-3.5 mr-1.5" />
                 Create Milestone
@@ -1170,7 +1170,7 @@ export default function HistoryWorkspaceModal({
             </div>
 
             {milestonesList.length === 0 ? (
-              <div className="rounded-xl border border-[#2D283E] bg-[#181622] p-8 text-center text-gray-400">
+              <div className="rounded-xl border border-[#30343B] bg-[#181622] p-8 text-center text-gray-400">
                 <Bookmark className="h-8 w-8 text-amber-400/80 mx-auto mb-2" />
                 <p className="text-sm font-semibold text-white">No milestones created yet</p>
                 <p className="text-xs text-gray-500 mt-1">
@@ -1182,7 +1182,7 @@ export default function HistoryWorkspaceModal({
                 {milestonesList.map((m) => (
                   <div
                     key={m.name}
-                    className="flex items-center justify-between p-4 rounded-xl border border-[#2D283E] bg-[#181622]"
+                    className="flex items-center justify-between p-4 rounded-xl border border-[#30343B] bg-[#181622]"
                   >
                     <div className="flex items-center gap-3">
                       <Bookmark className="h-5 w-5 text-amber-400" />
@@ -1202,7 +1202,7 @@ export default function HistoryWorkspaceModal({
                       variant="outline"
                       size="sm"
                       onClick={() => handleRestore(m.commitId)}
-                      className="border-[#2D283E] bg-[#1E1B28] text-xs hover:bg-[#252234]"
+                      className="border-[#30343B] bg-[#1C1F24] text-xs hover:bg-[#252234]"
                     >
                       Restore Checkpoint
                     </Button>
@@ -1216,7 +1216,7 @@ export default function HistoryWorkspaceModal({
         {/* Milestone Prompt Dialog */}
         {milestonePromptOpen && (
           <div className="fixed inset-0 z-[650] pointer-events-auto flex items-center justify-center bg-black/80 backdrop-blur-sm">
-            <div className="relative pointer-events-auto w-full max-w-sm rounded-2xl border border-[#2D283E] bg-[#161420] p-5 text-white shadow-2xl">
+            <div className="relative pointer-events-auto w-full max-w-sm rounded-[7px] border border-[#272B31] bg-[#1C1F24] p-5 text-white shadow-2xl">
               <h3 className="text-sm font-bold text-white mb-1">Create Protected Milestone</h3>
               <p className="text-xs text-gray-400 mb-4">
                 Tag selected version with a permanent named reference
@@ -1227,14 +1227,14 @@ export default function HistoryWorkspaceModal({
                 onChange={(e) => setMilestoneName(e.target.value)}
                 placeholder="e.g. client-review-1, final-delivery"
                 autoFocus
-                className="w-full rounded-xl border border-[#2D283E] bg-[#1C1A26] px-3 py-2 text-sm text-white mb-4 focus:border-[#A78BFA] focus:outline-none"
+                className="w-full rounded-xl border border-[#30343B] bg-[#1C1F24] px-3 py-2 text-sm text-white mb-4 focus:border-[#8B78D6] focus:outline-none"
               />
               <div className="flex justify-end gap-2">
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => setMilestonePromptOpen(false)}
-                  className="border-[#2D283E] bg-[#1C1A26] text-xs"
+                  className="border-[#30343B] bg-[#1C1F24] text-xs"
                 >
                   Cancel
                 </Button>
@@ -1242,7 +1242,7 @@ export default function HistoryWorkspaceModal({
                   size="sm"
                   onClick={handleCreateMilestone}
                   disabled={!milestoneName.trim()}
-                  className="bg-[#A78BFA] text-[#1B1430] hover:bg-[#B4A0FB] text-xs font-semibold"
+                  className="bg-[#8B78D6] text-[#171321] hover:bg-[#9B89E5] text-xs font-semibold"
                 >
                   Create
                 </Button>

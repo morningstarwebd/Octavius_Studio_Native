@@ -407,6 +407,7 @@ pub fn commit_import(store: &mut Store, prepared: PreparedMediaImport) -> Result
         storage_mode: Some(storage_mode.clone()),
         content_hash: hash.clone().filter(|h| !h.trim().is_empty()),
         size_bytes: Some(size_bytes),
+        source_review: None,
     };
 
     if !store.dispatch(add_media_asset(asset.clone())) {

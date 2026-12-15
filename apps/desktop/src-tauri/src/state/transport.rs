@@ -128,7 +128,12 @@ impl AppState {
         // forced-start fallback fires. With preview disabled the old
         // synchronous behavior is kept verbatim — the transport contract the
         // IPC tests pin only changes where preroll is meaningfully engaged.
-        if !self.preview.lock().enabled {
+        // Stage 1B remediation: a FRESH snapshot (current revision, complete
+        // media set) means the render worker can serve the start frame
+        // immediately, so preroll frame-readiness adds only latency. Take
+        // the synchronous prepared path in that case; preroll arms only
+        // when the snapshot is missing, stale, or incomplete.
+        if !self.preview.lock().enabled || self.preview_snapshot.is_fresh() {
             return Ok(self.transport_play_prepared(upper));
         }
         // The engine sits where the user parked; `play()` would restart from
@@ -221,6 +226,11 @@ impl AppState {
         {
             if let Some(session) = self.audio_session.lock().as_mut() {
                 session.play_at(t.playhead_ms);
+            }
+            // Phase 1b exclusivity: Program play pauses any Source
+            // Monitor audition so exactly one session is audible.
+            if let Some(src) = self.source_audio_session.lock().as_mut() {
+                src.pause();
             }
             let mut a = self.audio.lock();
             a.seek(t.playhead_ms);

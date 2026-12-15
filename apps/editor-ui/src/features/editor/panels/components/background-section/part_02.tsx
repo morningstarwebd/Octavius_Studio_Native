@@ -10,6 +10,7 @@ import {
 import React, { useState, useEffect, useRef } from "react";
 import { SliderInputRow } from "../slider-input-row";
 import { SectionShell } from "@/components/ui/section-renderer";
+import { resolveCanonicalBoxPadding } from "../../../render/shared/caption-box-style";
 
 
 /**
@@ -29,6 +30,7 @@ import { SectionShell } from "@/components/ui/section-renderer";
 export const BackgroundSection: React.FC<BackgroundSectionProps> = ({
 	details,
 	onPropertyChange,
+	wordMode = false,
 }) => {
 	const [linkRadius, setLinkRadius] = useState<boolean>(
 		details.boxRadiusLinked !== false,
@@ -43,8 +45,9 @@ export const BackgroundSection: React.FC<BackgroundSectionProps> = ({
 	const fillType: FillType = (details.boxStyle as FillType) ?? "solid";
 	const bgColor = (details.boxColor as string) ?? "#000000";
 	const bgOpacity = (details.boxOpacity as number) ?? 0.8;
-	const bgPadX = (details.boxPaddingX as number) ?? 16;
-	const bgPadY = (details.boxPaddingY as number) ?? 8;
+	// TXT-016 (D4): display resolves through the same canonical chain as
+	// the renderers (in word mode `details` is the resolved overlay).
+	const { padX: bgPadX, padY: bgPadY } = resolveCanonicalBoxPadding(details);
 	const bgRadius = (details.boxRadius as number) ?? 8;
 	const bgRadiusTL = (details.boxRadiusTL as number) ?? bgRadius;
 	const bgRadiusTR = (details.boxRadiusTR as number) ?? bgRadius;
@@ -63,7 +66,7 @@ export const BackgroundSection: React.FC<BackgroundSectionProps> = ({
 			opacity: 0.5,
 		};
 	const bgGradientColorA = (details.boxGradientColorA as string) ?? "#ffffff";
-	const bgGradientColorB = (details.boxGradientColorB as string) ?? "#c4b5fd";
+	const bgGradientColorB = (details.boxGradientColorB as string) ?? "#B7A9E8";
 	const bgGradientAngle = (details.boxGradientAngle as number) ?? 90;
 	const bgGradientType = (details.boxGradientType as string) ?? "linear";
 
@@ -113,7 +116,7 @@ export const BackgroundSection: React.FC<BackgroundSectionProps> = ({
 										// already falls back to these values.
 										onPropertyChange("boxGradientType", details.boxGradientType ?? "linear");
 										onPropertyChange("boxGradientColorA", details.boxGradientColorA ?? "#ffffff");
-										onPropertyChange("boxGradientColorB", details.boxGradientColorB ?? "#c4b5fd");
+										onPropertyChange("boxGradientColorB", details.boxGradientColorB ?? "#B7A9E8");
 										onPropertyChange("boxGradientAngle", details.boxGradientAngle ?? 90);
 									}
 								}}
@@ -429,8 +432,10 @@ export const BackgroundSection: React.FC<BackgroundSectionProps> = ({
 									boxRadiusLinked: true,
 									boxColor: "#000000",
 									boxOpacity: 0.8,
-									boxPaddingX: 16,
-									boxPaddingY: 8,
+									// TXT-016 (D4): word-mode reset targets per-word
+									// pill padding (C defaults 8/4), never A values.
+									boxPaddingX: wordMode ? 8 : 16,
+									boxPaddingY: wordMode ? 4 : 8,
 									boxRadius: 8,
 									boxRadiusTL: 8,
 									boxRadiusTR: 8,

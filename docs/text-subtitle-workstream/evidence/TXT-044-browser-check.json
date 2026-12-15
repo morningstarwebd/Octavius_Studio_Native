@@ -1,0 +1,34 @@
+{
+ "emptyWords": {
+  "attempt": 2,
+  "cur": {
+   "text": "HELLO WORLD",
+   "words": []
+  },
+  "dock": {
+   "texts": [
+    "HELLO",
+    "WORLD"
+   ],
+   "linesByY": 2,
+   "rowCount": 2
+  }
+ },
+ "emptyWordsBreaks": {
+  "attempt": 1,
+  "cur": {
+   "text": "AAA BBB\nCCC DDD",
+   "words": []
+  },
+  "dock": {
+   "texts": [
+    "AAA",
+    "BBB",
+    "CCC",
+    "DDD"
+   ],
+   "linesByY": 2,
+   "rowCount": 2
+  }
+ }
+}

@@ -68,7 +68,7 @@ const DisplayModeControl: React.FC<{
 							border: "none",
 							borderLeft:
 								id === "fit" ? "none" : "1px solid rgba(255,255,255,0.06)",
-							background: active ? "rgba(167,139,250,0.16)" : "transparent",
+							background: active ? "rgba(139,120,214,0.16)" : "transparent",
 							color: active
 								? "rgba(233,213,255,0.95)"
 								: "rgba(255,255,255,0.55)",

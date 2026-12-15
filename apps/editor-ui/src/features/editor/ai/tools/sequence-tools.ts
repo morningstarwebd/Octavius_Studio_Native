@@ -43,7 +43,7 @@ export function buildSequenceTools() {
 
     set_background: tool({
       description:
-        "Set the canvas background. type 'color' + value as a hex color (e.g. '#101014'), or type 'image' + value as a media fileName from the project.",
+        "Set the canvas background. type 'color' + value as a hex color (e.g. '#101114'), or type 'image' + value as a media fileName from the project.",
       inputSchema: zodSchema(
         z.object({
           type: z.enum(["color", "image"]),

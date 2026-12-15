@@ -38,6 +38,8 @@ export interface Project {
   viewTimeline: boolean;
   // ── Markers ─────────────────────────────────────────────────────────────────
   timelineMarkers: TimelineMarker[];
+  /** Asset-scoped Source Monitor markers (Phase 2). Absent ⇒ []. */
+  sourceMarkers?: SourceMarker[];
   // ── Global Color Grading ──────────────────────────────────────────────────
   globalGrading: GlobalGradingState;
   /**
@@ -115,6 +117,17 @@ export interface MediaAsset {
   contentHash?: string;
   /** Byte size recorded at import/materialization (change detection only). */
   sizeBytes?: number;
+  // ── Source Monitor review checkpoint (Phase 2, additive) ──
+  sourceReview?: SourceReview;
+}
+
+/** Per-asset Source Monitor review checkpoint. Absent = never reviewed. */
+export interface SourceReview {
+  lastPositionMs?: number;
+  inMs?: number;
+  outMs?: number;
+  lastOpenedAtMs?: number;
+  reviewCount?: number;
 }
 
 export interface FontData {
@@ -357,9 +370,21 @@ export interface TimelineMarker {
   endTimeMs?: number;
   label: string;
   color: MarkerColor;
-  type: "sequence" | "clip";
+  type: "sequence" | "clip" | "chapter";
   clipId?: string;
   notes?: string;
+}
+
+/** Asset-scoped Source Monitor marker (Phase 2). Distinct from TimelineMarker. */
+export interface SourceMarker {
+  id: string;
+  assetId: string;
+  positionMs: number;
+  endMs?: number;
+  name?: string;
+  comment?: string;
+  color: MarkerColor;
+  createdAtMs: number;
 }
 
 export interface UIState {

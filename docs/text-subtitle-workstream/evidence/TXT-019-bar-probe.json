@@ -1,0 +1,224 @@
+{
+ "steps": [
+  {
+   "name": "seed attempt 1",
+   "data": {
+    "ok": true
+   }
+  },
+  {
+   "name": "readback 1",
+   "data": {
+    "type": "text",
+    "text": "New Text"
+   }
+  },
+  {
+   "name": "seed attempt 2",
+   "data": {
+    "ok": true
+   }
+  },
+  {
+   "name": "readback 2",
+   "data": {
+    "type": "caption",
+    "text": "I",
+    "stroke": {
+     "enabled": true,
+     "layers": [
+      {
+       "color": "#111111",
+       "width": 2,
+       "opacity": 0.9
+      },
+      {
+       "color": "#222222",
+       "width": 5,
+       "opacity": 0.5,
+       "enabled": true
+      },
+      {
+       "color": "#333333",
+       "width": 9,
+       "opacity": 0.25,
+       "enabled": false
+      }
+     ]
+    },
+    "shadow": {
+     "enabled": true,
+     "layers": [
+      {
+       "x": 1,
+       "y": 2,
+       "blur": 3,
+       "color": "#444444",
+       "opacity": 0.8
+      },
+      {
+       "x": -4,
+       "y": 5,
+       "blur": 6,
+       "color": "#555555",
+       "opacity": 0.4,
+       "enabled": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "seeded",
+   "data": true
+  },
+  {
+   "name": "clip rects",
+   "data": [
+    {
+     "x": 613,
+     "y": 771.90625,
+     "w": 50,
+     "y0": 754.40625
+    }
+   ]
+  },
+  {
+   "name": "stroke tab click",
+   "data": {
+    "x": 398.6015625,
+    "y": 976.5,
+    "w": 67.578125,
+    "h": 32
+   }
+  },
+  {
+   "name": "bottom bar inputs",
+   "data": [
+    {
+     "type": "text",
+     "value": "#111111",
+     "placeholder": "",
+     "aria": "",
+     "x": 1510,
+     "y": 865
+    },
+    {
+     "type": "text",
+     "value": "2",
+     "placeholder": "",
+     "aria": "",
+     "x": 1510,
+     "y": 905
+    }
+   ]
+  },
+  {
+   "name": "bar width edit attempt",
+   "data": {
+    "before": "2",
+    "afterSet": "7",
+    "type": "text"
+   }
+  },
+  {
+   "name": "storage after bar edit",
+   "data": {
+    "type": "caption",
+    "text": "I",
+    "stroke": {
+     "enabled": true,
+     "layers": [
+      {
+       "color": "#111111",
+       "width": 7,
+       "opacity": 0.9
+      },
+      {
+       "color": "#222222",
+       "width": 5,
+       "opacity": 0.5,
+       "enabled": true
+      },
+      {
+       "color": "#333333",
+       "width": 9,
+       "opacity": 0.25,
+       "enabled": false
+      }
+     ]
+    },
+    "shadow": {
+     "enabled": true,
+     "layers": [
+      {
+       "x": 1,
+       "y": 2,
+       "blur": 3,
+       "color": "#444444",
+       "opacity": 0.8
+      },
+      {
+       "x": -4,
+       "y": 5,
+       "blur": 6,
+       "color": "#555555",
+       "opacity": 0.4,
+       "enabled": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "storage after reopen",
+   "data": {
+    "type": "caption",
+    "text": "I",
+    "stroke": {
+     "enabled": true,
+     "layers": [
+      {
+       "color": "#111111",
+       "width": 7,
+       "opacity": 0.9
+      },
+      {
+       "color": "#222222",
+       "width": 5,
+       "opacity": 0.5,
+       "enabled": true
+      },
+      {
+       "color": "#333333",
+       "width": 9,
+       "opacity": 0.25,
+       "enabled": false
+      }
+     ]
+    },
+    "shadow": {
+     "enabled": true,
+     "layers": [
+      {
+       "x": 1,
+       "y": 2,
+       "blur": 3,
+       "color": "#444444",
+       "opacity": 0.8
+      },
+      {
+       "x": -4,
+       "y": 5,
+       "blur": 6,
+       "color": "#555555",
+       "opacity": 0.4,
+       "enabled": false
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "finishedAt": "2026-12-14T10:19:06.366Z"
+}

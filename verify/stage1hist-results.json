@@ -1,0 +1,185 @@
+{
+  "started": "2026-12-15T19:57:23.448Z",
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T19:57:25.215Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "rects": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 501,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1501,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 501,
+          "y": 728,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        }
+      }
+    },
+    {
+      "label": "after-cross-drag-B",
+      "at": "2026-12-15T19:58:31.889Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "rects": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -399,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 601,
+          "y": 652,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -399,
+          "y": 728,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        }
+      }
+    },
+    {
+      "label": "after-keyboard-undo",
+      "at": "2026-12-15T19:58:32.969Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "rects": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -399,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 601,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -399,
+          "y": 728,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        }
+      }
+    },
+    {
+      "label": "after-direct-undo",
+      "at": "2026-12-15T19:58:34.002Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "rects": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -399,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 601,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -399,
+          "y": 728,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        }
+      }
+    },
+    {
+      "label": "after-direct-redo",
+      "at": "2026-12-15T19:58:35.034Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "rects": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -399,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 601,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -399,
+          "y": 728,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        }
+      }
+    }
+  ],
+  "directUndoResult": true,
+  "projectAfterDirectUndo": {
+    "clips": {
+      "clip-a": "track-v1@0",
+      "clip-aa": "track-a1@0",
+      "clip-b": "track-v1@20000",
+      "clip-c": "track-v1@60000"
+    }
+  },
+  "directRedoResult": true
+}

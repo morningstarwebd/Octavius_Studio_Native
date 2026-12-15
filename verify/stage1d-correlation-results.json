@@ -1,0 +1,2546 @@
+{
+  "started": "2026-12-15T04:53:43.119Z",
+  "clipId": "05d0188be4274c699a2ee",
+  "summary": {
+    "rebuild": {
+      "trials": 30,
+      "byClass": {
+        "DELIVERED_PROMOTED": 26,
+        "DELIVERED_NOT_PROMOTED": 4
+      },
+      "delivered_promotion_ms": {
+        "n": 26,
+        "p50": 50,
+        "p95": 120,
+        "p99": 135,
+        "max": 135
+      },
+      "delivered_first_frame_ms": {
+        "n": 26,
+        "p50": 80,
+        "p95": 148,
+        "p99": 268,
+        "max": 268
+      }
+    },
+    "seek_paused": {
+      "trials": 30,
+      "invoke_ms": {
+        "n": 30,
+        "p50": 14,
+        "p95": 69,
+        "p99": 126,
+        "max": 126
+      },
+      "first_frame_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      },
+      "landed_ok": 30
+    },
+    "seek_playing": {
+      "trials": 15,
+      "invoke_ms": {
+        "n": 15,
+        "p50": 315,
+        "p95": 697,
+        "p99": 697,
+        "max": 697
+      },
+      "still_playing": 15
+    },
+    "console_entries": 222
+  },
+  "rebuildTrials": [
+    {
+      "rep": 0,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 16626,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 5,
+      "seqAfter": 6,
+      "playSamplesBefore": 0,
+      "playSamplesAfter": 1,
+      "promoMs": 42,
+      "firstFrameMs": 63,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 1,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 17454.600000000093,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 9,
+      "seqAfter": 10,
+      "playSamplesBefore": 1,
+      "playSamplesAfter": 2,
+      "promoMs": 86,
+      "firstFrameMs": 89,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 2,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 18618.899999999907,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 13,
+      "seqAfter": 14,
+      "playSamplesBefore": 2,
+      "playSamplesAfter": 3,
+      "promoMs": 95,
+      "firstFrameMs": 60,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 3,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 19527.899999999907,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 17,
+      "seqAfter": 18,
+      "playSamplesBefore": 3,
+      "playSamplesAfter": 4,
+      "promoMs": 41,
+      "firstFrameMs": 268,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 4,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 21481,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 21,
+      "seqAfter": 22,
+      "playSamplesBefore": 4,
+      "playSamplesAfter": 5,
+      "promoMs": 120,
+      "firstFrameMs": 101,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 5,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 22533.700000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 25,
+      "seqAfter": 26,
+      "playSamplesBefore": 5,
+      "playSamplesAfter": 5,
+      "promoMs": null,
+      "firstFrameMs": null,
+      "classification": "DELIVERED_NOT_PROMOTED"
+    },
+    {
+      "rep": 6,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 27098.700000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 29,
+      "seqAfter": 30,
+      "playSamplesBefore": 5,
+      "playSamplesAfter": 6,
+      "promoMs": 41,
+      "firstFrameMs": 75,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 7,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 27890.80000000028,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 33,
+      "seqAfter": 34,
+      "playSamplesBefore": 6,
+      "playSamplesAfter": 6,
+      "promoMs": null,
+      "firstFrameMs": null,
+      "classification": "DELIVERED_NOT_PROMOTED"
+    },
+    {
+      "rep": 8,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 32459.30000000028,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 37,
+      "seqAfter": 38,
+      "playSamplesBefore": 6,
+      "playSamplesAfter": 7,
+      "promoMs": 62,
+      "firstFrameMs": 69,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 9,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 33380,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 41,
+      "seqAfter": 42,
+      "playSamplesBefore": 7,
+      "playSamplesAfter": 8,
+      "promoMs": 60,
+      "firstFrameMs": 68,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 10,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 34234.60000000009,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 45,
+      "seqAfter": 46,
+      "playSamplesBefore": 8,
+      "playSamplesAfter": 9,
+      "promoMs": 50,
+      "firstFrameMs": 82,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 11,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 35138.10000000009,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 49,
+      "seqAfter": 50,
+      "playSamplesBefore": 9,
+      "playSamplesAfter": 10,
+      "promoMs": 51,
+      "firstFrameMs": 89,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 12,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 36101.700000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 53,
+      "seqAfter": 54,
+      "playSamplesBefore": 10,
+      "playSamplesAfter": 11,
+      "promoMs": 135,
+      "firstFrameMs": 80,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 13,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 37083.60000000009,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 57,
+      "seqAfter": 58,
+      "playSamplesBefore": 11,
+      "playSamplesAfter": 11,
+      "promoMs": null,
+      "firstFrameMs": null,
+      "classification": "DELIVERED_NOT_PROMOTED"
+    },
+    {
+      "rep": 14,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 41628.700000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 61,
+      "seqAfter": 62,
+      "playSamplesBefore": 11,
+      "playSamplesAfter": 12,
+      "promoMs": 40,
+      "firstFrameMs": 48,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 15,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 42449.700000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 65,
+      "seqAfter": 66,
+      "playSamplesBefore": 12,
+      "playSamplesAfter": 13,
+      "promoMs": 41,
+      "firstFrameMs": 117,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 16,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 43305.5,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 69,
+      "seqAfter": 70,
+      "playSamplesBefore": 13,
+      "playSamplesAfter": 14,
+      "promoMs": 76,
+      "firstFrameMs": 59,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 17,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 44178.700000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 73,
+      "seqAfter": 74,
+      "playSamplesBefore": 14,
+      "playSamplesAfter": 15,
+      "promoMs": 38,
+      "firstFrameMs": 84,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 18,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 45151.700000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 77,
+      "seqAfter": 78,
+      "playSamplesBefore": 15,
+      "playSamplesAfter": 16,
+      "promoMs": 37,
+      "firstFrameMs": 148,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 19,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 46117.60000000009,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 81,
+      "seqAfter": 82,
+      "playSamplesBefore": 16,
+      "playSamplesAfter": 17,
+      "promoMs": 35,
+      "firstFrameMs": 80,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 20,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 46946.60000000009,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 85,
+      "seqAfter": 86,
+      "playSamplesBefore": 17,
+      "playSamplesAfter": 18,
+      "promoMs": 36,
+      "firstFrameMs": 116,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 21,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 47834.5,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 89,
+      "seqAfter": 90,
+      "playSamplesBefore": 18,
+      "playSamplesAfter": 19,
+      "promoMs": 63,
+      "firstFrameMs": 82,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 22,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 48672.200000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 93,
+      "seqAfter": 94,
+      "playSamplesBefore": 19,
+      "playSamplesAfter": 20,
+      "promoMs": 31,
+      "firstFrameMs": 74,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 23,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 49434.700000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 97,
+      "seqAfter": 98,
+      "playSamplesBefore": 20,
+      "playSamplesAfter": 21,
+      "promoMs": 35,
+      "firstFrameMs": 54,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 24,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 50186.200000000186,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 101,
+      "seqAfter": 102,
+      "playSamplesBefore": 21,
+      "playSamplesAfter": 22,
+      "promoMs": 43,
+      "firstFrameMs": 46,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 25,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 50922.60000000009,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 105,
+      "seqAfter": 106,
+      "playSamplesBefore": 22,
+      "playSamplesAfter": 22,
+      "promoMs": null,
+      "firstFrameMs": null,
+      "classification": "DELIVERED_NOT_PROMOTED"
+    },
+    {
+      "rep": 26,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 55471.60000000009,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 109,
+      "seqAfter": 110,
+      "playSamplesBefore": 22,
+      "playSamplesAfter": 23,
+      "promoMs": 117,
+      "firstFrameMs": 80,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 27,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 56598,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 113,
+      "seqAfter": 114,
+      "playSamplesBefore": 23,
+      "playSamplesAfter": 24,
+      "promoMs": 51,
+      "firstFrameMs": 54,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 28,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 57437.30000000028,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 117,
+      "seqAfter": 118,
+      "playSamplesBefore": 24,
+      "playSamplesAfter": 25,
+      "promoMs": 59,
+      "firstFrameMs": 148,
+      "classification": "DELIVERED_PROMOTED"
+    },
+    {
+      "rep": 29,
+      "focus": {
+        "hasFocus": true,
+        "activeTag": "BODY"
+      },
+      "keyReceived": true,
+      "keys": [
+        {
+          "code": "Space",
+          "at": 58465.60000000009,
+          "hasFocus": true,
+          "activeTag": "BODY",
+          "activeCanvas": false
+        }
+      ],
+      "invokeIssued": true,
+      "seqBefore": 121,
+      "seqAfter": 122,
+      "playSamplesBefore": 25,
+      "playSamplesAfter": 26,
+      "promoMs": 62,
+      "firstFrameMs": 30,
+      "classification": "DELIVERED_PROMOTED"
+    }
+  ],
+  "seekTrials": [
+    {
+      "rep": 0,
+      "target": 1000,
+      "invokeMs": 18,
+      "landed": 1000,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 1,
+      "target": 1100,
+      "invokeMs": 4,
+      "landed": 1100,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 2,
+      "target": 1200,
+      "invokeMs": 11,
+      "landed": 1200,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 3,
+      "target": 1300,
+      "invokeMs": 7,
+      "landed": 1300,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 4,
+      "target": 1400,
+      "invokeMs": 14,
+      "landed": 1400,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 5,
+      "target": 1500,
+      "invokeMs": 5,
+      "landed": 1500,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 6,
+      "target": 1600,
+      "invokeMs": 19,
+      "landed": 1600,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 7,
+      "target": 1700,
+      "invokeMs": 8,
+      "landed": 1700,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 8,
+      "target": 1800,
+      "invokeMs": 7,
+      "landed": 1800,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 9,
+      "target": 1900,
+      "invokeMs": 5,
+      "landed": 1900,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 10,
+      "target": 2000,
+      "invokeMs": 31,
+      "landed": 2000,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 11,
+      "target": 2100,
+      "invokeMs": 5,
+      "landed": 2100,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 12,
+      "target": 2200,
+      "invokeMs": 4,
+      "landed": 2200,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 13,
+      "target": 2300,
+      "invokeMs": 6,
+      "landed": 2300,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 14,
+      "target": 2400,
+      "invokeMs": 6,
+      "landed": 2400,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 15,
+      "target": 2500,
+      "invokeMs": 16,
+      "landed": 2500,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 16,
+      "target": 2600,
+      "invokeMs": 3,
+      "landed": 2600,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 17,
+      "target": 2700,
+      "invokeMs": 40,
+      "landed": 2700,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 18,
+      "target": 2800,
+      "invokeMs": 18,
+      "landed": 2800,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 19,
+      "target": 2900,
+      "invokeMs": 23,
+      "landed": 2900,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 20,
+      "target": 3000,
+      "invokeMs": 5,
+      "landed": 3000,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 21,
+      "target": 3100,
+      "invokeMs": 28,
+      "landed": 3100,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 22,
+      "target": 3200,
+      "invokeMs": 34,
+      "landed": 3200,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 23,
+      "target": 3300,
+      "invokeMs": 5,
+      "landed": 3300,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 24,
+      "target": 3400,
+      "invokeMs": 40,
+      "landed": 3400,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 25,
+      "target": 3500,
+      "invokeMs": 62,
+      "landed": 3500,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 26,
+      "target": 3600,
+      "invokeMs": 126,
+      "landed": 3600,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 27,
+      "target": 3700,
+      "invokeMs": 14,
+      "landed": 3700,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 28,
+      "target": 3800,
+      "invokeMs": 48,
+      "landed": 3800,
+      "firstFrameMs": null
+    },
+    {
+      "rep": 29,
+      "target": 3900,
+      "invokeMs": 69,
+      "landed": 3900,
+      "firstFrameMs": null
+    }
+  ],
+  "seekPlayTrials": [
+    {
+      "rep": 0,
+      "target": 2000,
+      "invokeMs": 564,
+      "landed": 2000,
+      "playingAfter": true,
+      "playheadAfter": 3881.5068
+    },
+    {
+      "rep": 1,
+      "target": 2200,
+      "invokeMs": 315,
+      "landed": 2200,
+      "playingAfter": true,
+      "playheadAfter": 2995.8581
+    },
+    {
+      "rep": 2,
+      "target": 2400,
+      "invokeMs": 550,
+      "landed": 2400,
+      "playingAfter": true,
+      "playheadAfter": 3097.4763000000003
+    },
+    {
+      "rep": 3,
+      "target": 2600,
+      "invokeMs": 562,
+      "landed": 2600,
+      "playingAfter": true,
+      "playheadAfter": 3974.6436
+    },
+    {
+      "rep": 4,
+      "target": 2800,
+      "invokeMs": 367,
+      "landed": 2800,
+      "playingAfter": true,
+      "playheadAfter": 3589.5785
+    },
+    {
+      "rep": 5,
+      "target": 3000,
+      "invokeMs": 177,
+      "landed": 3000,
+      "playingAfter": true,
+      "playheadAfter": 3250.6808
+    },
+    {
+      "rep": 6,
+      "target": 3200,
+      "invokeMs": 505,
+      "landed": 3200,
+      "playingAfter": true,
+      "playheadAfter": 3594.3865
+    },
+    {
+      "rep": 7,
+      "target": 3400,
+      "invokeMs": 262,
+      "landed": 3400,
+      "playingAfter": true,
+      "playheadAfter": 3739.3592
+    },
+    {
+      "rep": 8,
+      "target": 3600,
+      "invokeMs": 191,
+      "landed": 3600,
+      "playingAfter": true,
+      "playheadAfter": 3797.9696
+    },
+    {
+      "rep": 9,
+      "target": 3800,
+      "invokeMs": 182,
+      "landed": 3800,
+      "playingAfter": true,
+      "playheadAfter": 3912.2468
+    },
+    {
+      "rep": 10,
+      "target": 4000,
+      "invokeMs": 187,
+      "landed": 4000,
+      "playingAfter": true,
+      "playheadAfter": 4195.1916
+    },
+    {
+      "rep": 11,
+      "target": 4200,
+      "invokeMs": 203,
+      "landed": 4200,
+      "playingAfter": true,
+      "playheadAfter": 4436.6247
+    },
+    {
+      "rep": 12,
+      "target": 4400,
+      "invokeMs": 133,
+      "landed": 4400,
+      "playingAfter": true,
+      "playheadAfter": 4586.3358
+    },
+    {
+      "rep": 13,
+      "target": 4600,
+      "invokeMs": 578,
+      "landed": 4600,
+      "playingAfter": true,
+      "playheadAfter": 5246.0406
+    },
+    {
+      "rep": 14,
+      "target": 4800,
+      "invokeMs": 697,
+      "landed": 4800,
+      "playingAfter": true,
+      "playheadAfter": 6904.9814
+    }
+  ],
+  "consoleLog": [
+    {
+      "type": "warning",
+      "args": [
+        "[VideoDebug] ✅ Debug logging ACTIVE — filter console by [VideoDebug]"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[VideoDebug] Frame skip detection: gap >33ms = skip, >50ms = large skip"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[c559a357] 0.150s session-start {\"level\":\"BASIC\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\"}"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "\n=== DIAGNOSTIC INSTRUMENTATION ACTIVE ===\nSession: c559a357 | Level: BASIC\n\nTo capture a Chrome Performance profile:\n  1. Open DevTools → Performance tab\n  2. Check 'Screenshots' and 'Memory'\n  3. Cl"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "[Vercel Web Analytics] Failed to load script from /_vercel/insights/script.js. Be sure to enable Web Analytics for your project and deploy again. See https://vercel.com/docs/analytics/quickstart for m"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "Object"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "div.selecto-selection.rCS1bfbaid"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "Object"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "div.selecto-selection.rCS1bfbaid"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1663487258. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "log:error",
+      "args": [
+        "Failed to load resource: the server responded with a status of 404 (File not found)"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127"
+      ]
+    },
+    {
+      "type": "log:error",
+      "args": [
+        "WebSocket connection to 'ws://127.0.0.1:9876/' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "Required size for texture data layout (784) exceeds the linear data size (256) with offset (0).\n - While encoding [CommandEncoder (unlabeled)].CopyTextureToBuffer([Texture (unlabeled 4x4 px, TextureFormat::RGBA8Unorm)], [Buffer (unlabeled)], [Extent3D width:4, height:4, depthOrArrayLayers:1]).\n - Wh"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "[Invalid CommandBuffer] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer]])\n"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "Required size for texture data layout (784) exceeds the linear data size (256) with offset (0).\n - While encoding [CommandEncoder (unlabeled)].CopyTextureToBuffer([Texture (unlabeled 4x4 px, TextureFormat::RGBA8Unorm)], [Buffer (unlabeled)], [Extent3D width:4, height:4, depthOrArrayLayers:1]).\n - Wh"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "[Invalid CommandBuffer] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer]])\n"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "IPC custom protocol failed, Tauri will now use the postMessage interface instead",
+        "TypeError: Failed to fetch\n    at Object.sendIpcMessage (<anonymous>:83:7)\n    at Object.<anonymous> (<anonymous>:177:38)\n    at action (<anonymous>:336:38)\n    at <anonymous>:345:11\n    at new Promis"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1500242546. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1452054475. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3868124838. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3117665551. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2457519466. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 951040154. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1249748775. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2163047149. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2304744642. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[VideoDebug] ✅ Debug logging ACTIVE — filter console by [VideoDebug]"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[VideoDebug] Frame skip detection: gap >33ms = skip, >50ms = large skip"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[ae968304] 0.065s session-start {\"level\":\"BASIC\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\"}"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "\n=== DIAGNOSTIC INSTRUMENTATION ACTIVE ===\nSession: ae968304 | Level: BASIC\n\nTo capture a Chrome Performance profile:\n  1. Open DevTools → Performance tab\n  2. Check 'Screenshots' and 'Memory'\n  3. Cl"
+      ]
+    },
+    {
+      "type": "log:error",
+      "args": [
+        "Failed to load resource: the server responded with a status of 404 (File not found)"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "[Vercel Web Analytics] Failed to load script from /_vercel/insights/script.js. Be sure to enable Web Analytics for your project and deploy again. See https://vercel.com/docs/analytics/quickstart for m"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "Object"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "div.selecto-selection.rCS1bfbaid"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "Object"
+      ]
+    },
+    {
+      "type": "log",
+      "args": [
+        "div.selecto-selection.rCS1bfbaid"
+      ]
+    },
+    {
+      "type": "log:error",
+      "args": [
+        "WebSocket connection to 'ws://127.0.0.1:9876/' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "Required size for texture data layout (784) exceeds the linear data size (256) with offset (0).\n - While encoding [CommandEncoder (unlabeled)].CopyTextureToBuffer([Texture (unlabeled 4x4 px, TextureFormat::RGBA8Unorm)], [Buffer (unlabeled)], [Extent3D width:4, height:4, depthOrArrayLayers:1]).\n - Wh"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "[Invalid CommandBuffer] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer]])\n"
+      ]
+    },
+    {
+      "type": "log:warning",
+      "args": [
+        "Required size for texture data layout (784) exceeds the linear data size (256) with offset (0).\n - While encoding [CommandEncoder (unlabeled)].CopyTextureToBuffer([Texture (unlabeled 4x4 px, TextureFormat::RGBA8Unorm)], [Buffer (unlabeled)], [Extent3D width:4, height:4, depthOrArrayLayers:1]).\n - Wh"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 492458993. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1438365039. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 269600213. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2938839251. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1714562073. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2248175991. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2265157381. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1836720920. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3135524013. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2522535394. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2800321266. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 446397640. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 419644758. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 740948956. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2948584987. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3522903904. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 829922687. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3754922598. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3817979534. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 785453678. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 4035552158. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2432729627. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 976272836. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 649900684. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 4028725359. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 283064920. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1679473618. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 280289982. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2862635664. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 179670156. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1131764905. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3900428821. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 866923471. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2728840575. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1723806966. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2176017280. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2043247290. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3273773774. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1423533310. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3457836329. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3547966341. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 112688741. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 4209540619. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1380301009. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 1635130923. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 285754541. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3927985861. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3127090576. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2466685264. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 745943835. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2630591224. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2655893544. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2814604043. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 333180065. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 131767734. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3016240593. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 4290012814. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 427192983. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 635314785. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 3195124697. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "[TAURI] Couldn't find callback id 2370822497. This might happen when the app is reloaded while Rust is running an asynchronous operation."
+      ]
+    }
+  ]
+}

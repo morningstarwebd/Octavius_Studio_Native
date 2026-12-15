@@ -16,9 +16,10 @@ import type { PanelVisibility } from "../panel-visibility-context";
 type AnimatedPanel = Exclude<keyof PanelVisibility, "aiChat">;
 
 const ANIMATED_PANELS: readonly AnimatedPanel[] = [
-  "sourceMonitor",
   "projectPanel",
   "preview",
+  "sourceMonitor",
+  "audioMeters",
   "effectControls",
   "keyframePanel",
   "timeline",

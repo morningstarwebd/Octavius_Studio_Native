@@ -1,0 +1,14 @@
+{
+  "exePath": "D:\\octavius-tauri-target-035\\debug\\octavius-tauri-shell.exe",
+  "isolatedTargetDir": "D:\\\\octavius-tauri-target-035",
+  "sizeBytes": 141670400,
+  "sha256": "F5C48A69426F32AD17A094B279D687924CEDEC2BF15AC7CF6BB23103770A3BBB",
+  "buildExit": 0,
+  "buildStdout": "evidence/TXT-035-build3-stdout.log",
+  "buildStderr": "evidence/TXT-035-build3-stderr.log",
+  "finishedLine": "Finished dev profile in 41m 31s",
+  "command": "cargo build (in apps/desktop/src-tauri) via Temp txt035-build.ps1: VsDevCmd env import + LIBCLANG_PATH=<Temp>/libclang-pkg/clang/native + CARGO_TARGET_DIR=D:\\\\octavius-tauri-target-035",
+  "profile": "debug (dev, unoptimized)",
+  "sharedTargetExe": "D:\\\\octavius-tauri-target\\\\debug\\\\octavius-tauri-shell.exe untouched/locked by concurrent session; first shared-target attempt compiled all crates, failed only at final link remove (os error 5)",
+  "frontendDist": "apps/editor-ui/out (verified current: BUILD_ID 6gawhnCjFjQtu2SaTzQio + __effectsMigratedV1 marker chunk present; no frontend rebuild)"
+}

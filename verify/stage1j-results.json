@@ -1,0 +1,179 @@
+{
+  "started": "2026-12-15T11:25:06.042Z",
+  "clipId": "05d0188be4274c699a2ee",
+  "durationMs": 663071,
+  "summary": {
+    "trials": 30,
+    "errors": 30,
+    "started_ok": 0,
+    "still_playing_after_seek": 0,
+    "click_to_first_frame_ms": {
+      "n": 0,
+      "p50": null,
+      "p95": null,
+      "p99": null,
+      "max": null
+    },
+    "seek_invoke_ms": {
+      "n": 0,
+      "p50": null,
+      "p95": null,
+      "p99": null,
+      "max": null
+    },
+    "invoke_samples_captured": 0,
+    "screenshot_changed": 0
+  },
+  "trials": [
+    {
+      "rep": 0,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 1,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 2,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 3,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 4,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 5,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 6,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 7,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 8,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 9,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 10,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 11,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 12,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 13,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 14,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 15,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 16,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 17,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 18,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 19,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 20,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 21,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 22,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 23,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 24,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 25,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 26,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 27,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 28,
+      "error": "play failed to start",
+      "prePausedOk": true
+    },
+    {
+      "rep": 29,
+      "error": "play failed to start",
+      "prePausedOk": true
+    }
+  ]
+}

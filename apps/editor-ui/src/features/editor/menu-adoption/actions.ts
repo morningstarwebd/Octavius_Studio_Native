@@ -61,10 +61,10 @@ export function markCommands(ctx: AdoptionContext, mode: "clip" | "selection"): 
   return [setMarkIn(from), setMarkOut(to)];
 }
 
-// NOTE: Lift is intentionally NOT implemented. The ripple planner bakes
-// displacement into split fragments and does not partition keyframes, so a
-// "delete without ripple" built on it would move retained material and lose
-// keyframes. The menu row is disabled with that reason (catalog.ts).
+// NOTE: Lift is intentionally NOT implemented and has no menu row. The ripple
+// planner bakes displacement into split fragments and does not partition
+// keyframes, so a "delete without ripple" built on it would move retained
+// material and lose keyframes. Use Extract / Ripple Delete instead.
 
 /** Sequence > Extract: ripple delete the range through the engine planner. */
 export function extractCommands(ctx: AdoptionContext): EditorCommand[] {
@@ -113,7 +113,7 @@ export interface MarkerDraft {
   timeMs: number;
   label: string;
   color: "color1" | "color2" | "color3" | "color4";
-  type: "sequence" | "clip";
+  type: "sequence" | "clip" | "chapter";
   endTimeMs?: number;
 }
 
@@ -123,7 +123,7 @@ export function markerDraft(ctx: AdoptionContext, kind: "range" | "chapter", id:
     if (!range) return null;
     return { id, timeMs: range.from, endTimeMs: range.to, label, color: "color3", type: "sequence" };
   }
-  return { id, timeMs: ctx.playheadMs, label, color: "color2", type: "sequence" };
+  return { id, timeMs: ctx.playheadMs, label, color: "color4", type: "chapter" };
 }
 
 /** Scale / Fit / Fill frame: cover, contain and centre-cropped cover. */
@@ -180,13 +180,24 @@ export function subclipCommand(ctx: AdoptionContext, clip: ClipRef, id: string, 
   const trim = source.trim as { from: number; to: number } | undefined;
   if (!trim || !Number.isFinite(trim.from)) return null; // fail closed: never invent a source range
   const delta = range.from - clip.from;
+  const subDur = range.to - range.from;
+  // Premiere subclips live in the Project panel; Octavius has no bin-subclip
+  // asset, so place the new clip in the first free slot at/after the source
+  // clip's end on the same track instead of overlapping the timeline start.
+  let subStart = clip.to;
+  const siblings = Object.values(ctx.clips)
+    .filter((c) => c.trackId === clip.trackId && c.type !== "transition" && c.id !== clip.id)
+    .sort((a, b) => a.from - b.from);
+  for (const sib of siblings) {
+    if (subStart < sib.to && subStart + subDur > sib.from) subStart = sib.to;
+  }
   const next = {
     ...source,
     id,
     name,
     linkGroupId: undefined,
     isMerged: false,
-    display: { from: 0, to: range.to - range.from },
+    display: { from: subStart, to: subStart + subDur },
     trim: { from: trim.from + delta, to: trim.from + delta + (range.to - range.from) },
   } as unknown as Parameters<typeof addClip>[0];
   return addClip(next, clip.trackId);

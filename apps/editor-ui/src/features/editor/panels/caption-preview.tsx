@@ -1,13 +1,20 @@
 ﻿"use client";
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { calculateTextStyles } from "../player/styles";
+import { calculateTextStyles, resolveStrokePaintLayers, resolveSharedTextStyle } from "../player/styles";
 import { normalizeEffectLayers } from "./utils/per-word-effects";
+import { deriveEffectiveWords } from "./utils/caption-text";
 import {
+	breakWordsIntoRows,
 	justifyContentForAlign,
 	resolveLineAlignment,
 } from "../render/shared/caption-layout";
-import { buildCaptionBoxStyle } from "../render/shared/caption-box-style";
+import {
+	buildCaptionBoxStyle,
+	applyOpacityToColor,
+	resolveCanonicalBoxPadding,
+	resolvePerWordBoxPadding,
+} from "../render/shared/caption-box-style";
 
 interface WordData {
 	word: string;
@@ -15,6 +22,7 @@ interface WordData {
 	end: number;
 	is_power?: boolean;
 	is_keyword?: boolean;
+	spacesBefore?: number;
 }
 
 export interface Selection {
@@ -30,23 +38,10 @@ interface CaptionPreviewProps {
 	onSelectionChange: (selection: Selection) => void;
 }
 
-function hexToRgba(color: string, opacity: number): string {
-	if (!color) return "transparent";
-	const o = Math.max(0, Math.min(1, Number(opacity)));
-	if (color.startsWith("#")) {
-		const hex = color.slice(1);
-		const expanded =
-			hex.length === 3
-				? hex.split("").map((c) => c + c).join("")
-				: hex;
-		if (expanded.length !== 6) return color;
-		const r = parseInt(expanded.slice(0, 2), 16);
-		const g = parseInt(expanded.slice(2, 4), 16);
-		const b = parseInt(expanded.slice(4, 6), 16);
-		return `rgba(${r}, ${g}, ${b}, ${o})`;
-	}
-	return color;
-}
+// TXT-003: colour-opacity folding uses the single shared helper
+// (applyOpacityToColor in render/shared/caption-box-style.ts) so this
+// preview folds rgba()/8-digit-hex alphas exactly like the player and the
+// Rust renderer, instead of silently ignoring opacity for those formats.
 
 export default function CaptionPreview({
 	details,
@@ -61,7 +56,9 @@ export default function CaptionPreview({
 	const words = (details.words as WordData[]) ?? [];
 	const lineBreaks = (details.lineBreaks as number[]) ?? [];
 	const captionContainerWidth = (details.width as number) ?? 800;
-	const fontSize = (details.fontSize as number) ?? 64;
+	// TXT-042: shared canonical resolution (fontSize fallback 64 owned there).
+	const sharedStyle = resolveSharedTextStyle(details);
+	const fontSize = sharedStyle.fontSize;
 	const lineHeightStr = String(details.lineHeight ?? "1.2");
 	const lineHeight =
 		lineHeightStr === "normal"
@@ -91,7 +88,7 @@ export default function CaptionPreview({
 	const scaledFontSize = Math.round(fontSize * scale);
 	const scaledLineHeight = Math.round(scaledFontSize * lineHeight);
 
-	const textStyle = calculateTextStyles(details);
+	const textStyle = calculateTextStyles(details, true);
 
 	const perWordColors =
 		(details.wordColors as Record<number, string> | undefined) ?? {};
@@ -144,33 +141,40 @@ export default function CaptionPreview({
 	// looked "long in Y, left-shifted, radius 2" while adding a space (which
 	// populated words) switched to the correct flex path. Unify by deriving a
 	// single synthetic word from text when words is empty.
-	const effectiveWords: WordData[] = (() => {
-		if (words.length > 0) return words;
-		const t = (text || "").trim();
-		if (!t) return [];
-		// Split on whitespace to support "caption " -> ["caption"] (trimmed) but
-		// still ensures we enter the wordRows path so box Y/padding/curvature
-		// match the multi-word case and the main preview.
-		const first = t.split(/\s+/)[0];
-		if (!first) return [];
-		return [{ word: first, start: 0, end: 1000 }];
-	})();
+	// TXT-044: empty words[] derives ALL tokens (with authored breaks)
+	// from text via the shared retokenizer — never the first token only.
+	const derivedWords = deriveEffectiveWords(text, words);
+	const effectiveWords = words.length > 0 ? words : derivedWords.words;
+	const effectiveLineBreaks = lineBreaks.length > 0 ? lineBreaks : derivedWords.lineBreaks;
+	// TXT-043: rows are broken at the caption BOX width (shared
+	// breaker), never at panel width. The canvas measurer uses the
+	// scaled font + per-word span padding so greedy decisions match
+	// the rendered advances; overflow beyond the panel is handled by
+	// the existing fitScale shrink, not by re-breaking.
+	const measureCanvasRef = useRef<CanvasRenderingContext2D | null>(null);
 	const wordRows: { words: WordData[]; startIndex: number }[] = (() => {
-		const src = effectiveWords;
-		if (!lineBreaks || lineBreaks.length === 0) {
-			return [{ words: src, startIndex: 0 }];
-		}
-		const rows: { words: WordData[]; startIndex: number }[] = [];
-		let lastIdx = 0;
-		for (const breakAfter of lineBreaks) {
-			rows.push({
-				words: src.slice(lastIdx, breakAfter),
-				startIndex: lastIdx,
-			});
-			lastIdx = breakAfter;
-		}
-		rows.push({ words: src.slice(lastIdx), startIndex: lastIdx });
-		return rows.filter((r) => r.words.length > 0);
+		const boxWidthPx = Math.max(1, (Number(details.width) || 600) * scale);
+		const padXPx = Math.max(2, Math.round(2 * scale));
+		const measurer = (t: string, word?: { spacesBefore?: number }): number => {
+			try {
+				if (!measureCanvasRef.current) {
+					measureCanvasRef.current = document
+						.createElement("canvas")
+						.getContext("2d");
+				}
+				const ctx = measureCanvasRef.current;
+				if (!ctx) return t.length * scaledFontSize * 0.5 + 2 * padXPx;
+				ctx.font = `${sharedStyle.fontStyle} ${sharedStyle.fontWeight} ${scaledFontSize}px ${sharedStyle.fontFamily}`;
+				const extra =
+					word?.spacesBefore && word.spacesBefore > 1
+						? (word.spacesBefore - 1) * ctx.measureText(" ").width
+						: 0;
+				return ctx.measureText(t).width + 2 * padXPx + extra;
+			} catch {
+				return t.length * scaledFontSize * 0.5 + 2 * padXPx;
+			}
+		};
+		return breakWordsIntoRows(effectiveWords, effectiveLineBreaks, boxWidthPx, measurer);
 	})();
 
 	const findWordIndex = (target: EventTarget | null): number | null => {
@@ -230,13 +234,14 @@ export default function CaptionPreview({
 
 	const useBoxBackground = Boolean(details.boxBackgroundEnabled);
 	const boxColor = (details.boxColor as string) ?? "#000000";
-	// Defaults MUST mirror the player renderer (caption-word-renderer.tsx:
-	// boxOpacity ?? 1, boxPaddingY ?? 8) — the mini preview previously used
-	// 0.8 / 16, showing double Y padding for the same clip.
+	// Defaults MUST mirror the Rust export builder (the authority):
+	// boxOpacity defaults to 0.8 there (text_render_ir builder.rs), and the
+	// player styles already use 0.8. The mini preview previously defaulted
+	// to 1.0, rendering the same clip more opaque here than in export.
 	const boxOpacity =
-		details.boxOpacity !== undefined ? Number(details.boxOpacity) : 1;
-	const boxPadX = (details.boxPaddingX as number) ?? 16;
-	const boxPadY = (details.boxPaddingY as number) ?? 8;
+		details.boxOpacity !== undefined ? Number(details.boxOpacity) : 0.8;
+	// TXT-016 (D4): canonical chain shared with the player resolver.
+	const { padX: boxPadX, padY: boxPadY } = resolveCanonicalBoxPadding(details);
 	const boxRadius = (details.boxRadius as number) ?? 8;
 	const boxRadiusTL = (details.boxRadiusTL as number) ?? boxRadius;
 	const boxRadiusTR = (details.boxRadiusTR as number) ?? boxRadius;
@@ -247,7 +252,7 @@ export default function CaptionPreview({
 	const boxBorderColor = (details.boxBorderColor as string) ?? "#ffffff";
 	const boxFillType = (details.boxStyle as string) ?? "solid";
 	const boxGradientColorA = (details.boxGradientColorA as string) ?? "#ffffff";
-	const boxGradientColorB = (details.boxGradientColorB as string) ?? "#c4b5fd";
+	const boxGradientColorB = (details.boxGradientColorB as string) ?? "#B7A9E8";
 	const boxGradientAngle = (details.boxGradientAngle as number) ?? 90;
 	const boxGradientType = (details.boxGradientType as string) ?? "linear";
 	const boxShadow = details.boxShadow2 as
@@ -300,7 +305,7 @@ export default function CaptionPreview({
 			const layers = normalizeEffectLayers(wordShadow);
 			for (const l of layers) {
 				if (l?.enabled === false) continue;
-				const color = hexToRgba(l?.color ?? "#000000", l?.opacity ?? 0.5);
+				const color = applyOpacityToColor(l?.color ?? "#000000", l?.opacity ?? 0.5);
 				shadows.push(`${l?.x ?? 0}px ${l?.y ?? 0}px ${l?.blur ?? 0}px ${color}`);
 			}
 		}
@@ -311,7 +316,7 @@ export default function CaptionPreview({
 				const intensity = l?.intensity ?? 1;
 				const radius = l?.blur ?? 18;
 				const spread = l?.spread ?? 0;
-				const color = hexToRgba(l?.color ?? "#FFFFFF", l?.opacity ?? 1);
+				const color = applyOpacityToColor(l?.color ?? "#FFFFFF", l?.opacity ?? 1);
 				// Same clamp + spread + ×0.4 stack as the player renderer.
 				const r = Math.min(radius, 14) * intensity + spread;
 				shadows.push(
@@ -324,7 +329,7 @@ export default function CaptionPreview({
 			if (effects?.shadow?.enabled) {
 				for (const l of effects.shadow.layers ?? []) {
 					if (l.enabled === false) continue;
-					const color = hexToRgba(l.color ?? "#000000", l.opacity ?? 0.5);
+					const color = applyOpacityToColor(l.color ?? "#000000", l.opacity ?? 0.5);
 					shadows.push(`${l.x ?? 0}px ${l.y ?? 0}px ${l.blur ?? 0}px ${color}`);
 				}
 			}
@@ -334,7 +339,7 @@ export default function CaptionPreview({
 					const intensity = l.intensity ?? 1;
 					const r =
 						Math.min(l.blur ?? 18, 14) * intensity + (l.spread ?? 0);
-					const color = hexToRgba(l.color ?? "#FFFFFF", l.opacity ?? 1);
+					const color = applyOpacityToColor(l.color ?? "#FFFFFF", l.opacity ?? 1);
 					shadows.push(
 						`0 0 ${r}px ${color}, 0 0 ${r * 0.4}px ${color}`,
 					);
@@ -350,17 +355,40 @@ export default function CaptionPreview({
 			const layers = normalizeEffectLayers(wordStroke);
 			for (const l of layers) {
 				if (l?.enabled === false) continue;
-				return { width: l?.width ?? 2, color: hexToRgba(l?.color ?? "#000000", l?.opacity ?? 1) };
+				return { width: l?.width ?? 2, color: applyOpacityToColor(l?.color ?? "#000000", l?.opacity ?? 1) };
 			}
 		}
 		const effects = details.effects as any;
 		if (effects?.stroke?.enabled) {
 			for (const l of effects.stroke.layers ?? []) {
 				if (l.enabled === false) continue;
-				return { width: l.width ?? 2, color: hexToRgba(l.color ?? "#000000", l.opacity ?? 1) };
+				return { width: l.width ?? 2, color: applyOpacityToColor(l.color ?? "#000000", l.opacity ?? 1) };
 			}
 		}
 		return undefined;
+	};
+
+	// TXT-032D (approved D1/D2): ALL eligible stroke layers for layered
+	// rendering, width-descending (stable tie = authored order). Per-word
+	// overrides replace the clip-level set entirely (existing precedence);
+	// clip-level set includes a genuine border stroke (shared resolver).
+	// Single-layer results keep the legacy single-slot render path.
+	const buildWordStrokeLayers = (
+		wordIndex: number,
+	): { width: number; color: string }[] => {
+		const wordStroke = perWordStrokes[wordIndex];
+		if (wordStroke) {
+			const layers = normalizeEffectLayers(wordStroke)
+				.filter((l: any) => l?.enabled !== false && Number(l?.width ?? 0) > 0)
+				.map((l: any) => ({
+					width: Number(l.width ?? 2),
+					color: applyOpacityToColor(l.color ?? "#000000", l.opacity ?? 1),
+				}));
+			if (layers.length > 0) {
+				return layers.sort((a, b) => b.width - a.width);
+			}
+		}
+		return resolveStrokePaintLayers(details as any);
 	};
 
 	const buildWordOutline = (wordIndex: number): { width: number; color: string } | undefined => {
@@ -369,14 +397,14 @@ export default function CaptionPreview({
 			const layers = normalizeEffectLayers(wordOutline);
 			for (const l of layers) {
 				if (l?.enabled === false) continue;
-				return { width: l?.width ?? 2, color: hexToRgba(l?.color ?? "#000000", l?.opacity ?? 1) };
+				return { width: l?.width ?? 2, color: applyOpacityToColor(l?.color ?? "#000000", l?.opacity ?? 1) };
 			}
 		}
 		const effects = details.effects as any;
 		if (effects?.outline?.enabled) {
 			for (const l of effects.outline.layers ?? []) {
 				if (l.enabled === false) continue;
-				return { width: l.width ?? 2, color: hexToRgba(l.color ?? "#000000", l.opacity ?? 1) };
+				return { width: l.width ?? 2, color: applyOpacityToColor(l.color ?? "#000000", l.opacity ?? 1) };
 			}
 		}
 		return undefined;
@@ -463,7 +491,7 @@ export default function CaptionPreview({
 						...containerBoxStyle,
 						fontSize: scaledFontSize,
 						lineHeight: scaledLineHeight,
-						textAlign: (effectiveTextStyle.textAlign as any) ?? "center",
+						textAlign: effectiveTextStyle.textAlign as any,
 						// The shared text styles carry an UNSCALED max-width
 						// (600px) from calculateTextStyles — inside the narrow
 						// panel that pushed the boxed caption outside the
@@ -478,9 +506,9 @@ export default function CaptionPreview({
 						outline: isCaptionSelected ? "2px solid #4ea1ff" : undefined,
 						borderRadius: isCaptionSelected ? "6px" : undefined,
 						alignItems:
-							(effectiveTextStyle.textAlign ?? "center") === "center"
+							effectiveTextStyle.textAlign === "center"
 								? "center"
-								: (effectiveTextStyle.textAlign ?? "center") === "right"
+								: effectiveTextStyle.textAlign === "right"
 									? "flex-end"
 									: "flex-start",
 						// Zoom-to-fit: uniformly shrink the whole rendered block
@@ -502,7 +530,7 @@ export default function CaptionPreview({
 									style={{
 										display: "flex",
 										flexDirection: "row",
-										flexWrap: "wrap",
+										flexWrap: "nowrap",
 										alignItems: "center",
 										gap: wordSpacingPx > 0 ? "0px" : "2px",
 										justifyContent: justifyContentForAlign(
@@ -544,14 +572,14 @@ export default function CaptionPreview({
 									const gradientBg =
 										resolvedGrad?.gradient ||
 										(resolvedGrad?.type === "radial"
-											? `radial-gradient(circle, ${resolvedGrad.colorA || "#ffffff"}, ${resolvedGrad.colorB || "#c4b5fd"})`
-											: `linear-gradient(${resolvedGrad?.angle ?? 90}deg, ${resolvedGrad?.colorA || "#ffffff"}, ${resolvedGrad?.colorB || "#c4b5fd"})`);
+											? `radial-gradient(circle, ${resolvedGrad.colorA || "#ffffff"}, ${resolvedGrad.colorB || "#B7A9E8"})`
+											: `linear-gradient(${resolvedGrad?.angle ?? 90}deg, ${resolvedGrad?.colorA || "#ffffff"}, ${resolvedGrad?.colorB || "#B7A9E8"})`);
 
 									const wordStyle: React.CSSProperties = {
 										display: "inline-block",
 										flex: "0 0 auto",
 										lineHeight: "normal",
-										color: resolvedGrad ? "transparent" : (perWordColors[wordIndex] ?? details.color ?? "#ffffff"),
+										color: resolvedGrad ? "transparent" : (perWordColors[wordIndex] ?? sharedStyle.color),
 										fontWeight: perWordWeights[wordIndex] ?? undefined,
 										fontStyle: perWordFontStyles[wordIndex] ?? undefined,
 										textDecoration: perWordDecorations[wordIndex] ?? undefined,
@@ -579,24 +607,26 @@ export default function CaptionPreview({
 											if (wbg?.boxBackgroundEnabled) {
 													const wFillType = (wbg.boxStyle as string) ?? "solid";
 													const c = wbg.boxColor ?? "#000000";
-													const o = wbg.boxOpacity ?? 1;
+													// Rust per-word box default is also 0.8 (builder.rs).
+													const o = wbg.boxOpacity ?? 0.8;
 													const bs = wbg.boxShadow2;
 													const bsCss = bs?.enabled
 														? `${bs.x ?? 0}px ${bs.y ?? 0}px ${bs.blur ?? 0}px ${bs.color ?? "#000000"}`
 														: undefined;
 													const wGradBg = wFillType === "gradient"
 														? wbg.boxGradientType === "radial"
-															? `radial-gradient(circle, ${wbg.boxGradientColorA ?? "#ffffff"}, ${wbg.boxGradientColorB ?? "#c4b5fd"})`
-															: `linear-gradient(${wbg.boxGradientAngle ?? 90}deg, ${wbg.boxGradientColorA ?? "#ffffff"}, ${wbg.boxGradientColorB ?? "#c4b5fd"})`
+															? `radial-gradient(circle, ${wbg.boxGradientColorA ?? "#ffffff"}, ${wbg.boxGradientColorB ?? "#B7A9E8"})`
+															: `linear-gradient(${wbg.boxGradientAngle ?? 90}deg, ${wbg.boxGradientColorA ?? "#ffffff"}, ${wbg.boxGradientColorB ?? "#B7A9E8"})`
 														: undefined;
 													return {
 														backgroundColor: wFillType === "glass"
 															? `rgba(255, 255, 255, ${o * 0.15})`
 															: wFillType === "gradient"
 																? undefined
-																: hexToRgba(c, o),
+																: applyOpacityToColor(c, o),
 														backgroundImage: wGradBg,
-														padding: `${(wbg.boxPaddingY ?? 4) * scale}px ${(wbg.boxPaddingX ?? 8) * scale}px`,
+														// TXT-016 (D4): per-word pill padding (C) — own entry only, defaults (8,4).
+													padding: `${resolvePerWordBoxPadding(wbg).padY * scale}px ${resolvePerWordBoxPadding(wbg).padX * scale}px`,
 														borderRadius: `${(wbg.boxRadiusTL ?? wbg.boxRadius ?? 4) * scale}px ${(wbg.boxRadiusTR ?? wbg.boxRadius ?? 4) * scale}px ${(wbg.boxRadiusBR ?? wbg.boxRadius ?? 4) * scale}px ${(wbg.boxRadiusBL ?? wbg.boxRadius ?? 4) * scale}px`,
 														border: wbg.boxBorderWidth > 0
 															? `${wbg.boxBorderWidth}px solid ${wbg.boxBorderColor ?? "#ffffff"}`
@@ -617,6 +647,108 @@ export default function CaptionPreview({
 											WebkitBackgroundClip: resolvedGrad ? "text" : undefined,
 										};
 
+										// TXT-032D: >1 eligible stroke layers render as stacked
+										// copies (widest first, transparent fill) under the fill
+										// copy, inside one grid wrapper that carries selection,
+										// transform and animation state. Copies are inert
+										// (aria-hidden, pointer-events none). Single-layer and
+										// no-stroke words keep the legacy single-element path.
+										const strokeLayers = buildWordStrokeLayers(wordIndex);
+										const multiStroke = strokeLayers.length > 1;
+										const handleWordClick = (e: React.MouseEvent) => {
+											e.stopPropagation();
+											const has = selection.wordIndices.includes(wordIndex);
+											if (e.shiftKey) {
+												const next = has
+													? selection.wordIndices.filter((i) => i !== wordIndex)
+													: [...selection.wordIndices, wordIndex].sort((a, b) => a - b);
+												if (next.length === 0) onSelectionChange({ type: "caption", wordIndices: [] });
+												else onSelectionChange({ type: next.length > 1 ? "multi-word" : "word", wordIndices: next });
+											} else {
+												onSelectionChange({ type: "word", wordIndices: [wordIndex] });
+											}
+										};
+										const renderLayeredWord = (opts: {
+											key?: number;
+											withHandlers?: boolean;
+											withData?: boolean;
+										}) => {
+											const fillRest = { ...(wordStyle as Record<string, any>) };
+											const stackedTextShadow = fillRest.textShadow;
+											const wordBorder = fillRest.border;
+											const wordBorderRadius = fillRest.borderRadius;
+											const wordTransform = fillRest.transform;
+											const wordOpacity = fillRest.opacity;
+											delete fillRest.WebkitTextStroke;
+											delete fillRest.paintOrder;
+											delete fillRest.border;
+											delete fillRest.borderRadius;
+											delete fillRest.transform;
+											delete fillRest.opacity;
+											delete fillRest.display;
+											delete fillRest.flex;
+											delete fillRest.cursor;
+											delete fillRest.textShadow;
+											const copyTextStyle: React.CSSProperties = {
+												gridArea: "1 / 1",
+												fontFamily: wordStyle.fontFamily,
+												fontWeight: wordStyle.fontWeight,
+												fontStyle: wordStyle.fontStyle,
+												fontSize: wordStyle.fontSize,
+												letterSpacing: wordStyle.letterSpacing,
+												lineHeight: wordStyle.lineHeight,
+												textTransform: wordStyle.textTransform,
+												padding: wordStyle.padding,
+												pointerEvents: "none",
+											};
+											return (
+												<span
+													key={opts.key}
+													data-word-index={opts.withData ? wordIndex : undefined}
+													data-row-index={opts.withData ? rowIdx : undefined}
+													onClick={opts.withHandlers ? handleWordClick : undefined}
+													style={{
+														display: "grid",
+														position: "relative",
+														flex: "0 0 auto",
+														border: wordBorder,
+														borderRadius: wordBorderRadius,
+														transform: wordTransform,
+														opacity: wordOpacity,
+														cursor: "pointer",
+														pointerEvents: "auto",
+														// TXT-032D: wrapper/fill must not inherit the container's
+														// single-slot stroke (calculateTextStyles first-eligible).
+														WebkitTextStroke: "0px transparent",
+													} as React.CSSProperties}
+												>
+													{stackedTextShadow ? (
+														<span
+															aria-hidden="true"
+															style={{ ...copyTextStyle, color: "transparent", WebkitTextStroke: "0px transparent", textShadow: stackedTextShadow }}
+														>
+															{w.word}
+														</span>
+													) : null}
+													{strokeLayers.map((l, li) => (
+														<span
+															key={li}
+															aria-hidden="true"
+															style={{
+																...copyTextStyle,
+																color: "transparent",
+																WebkitTextStroke: `${l.width * scale}px ${l.color}`,
+																paintOrder: "stroke fill",
+															}}
+														>
+															{w.word}
+														</span>
+													))}
+													<span style={{ ...fillRest, gridArea: "1 / 1", WebkitTextStroke: "0px transparent" }}>{w.word}</span>
+												</span>
+											);
+										};
+
 										if (wordOutline) {
 											const outlineStyle: React.CSSProperties = {
 												WebkitTextStroke: `${wordOutline.width * scale}px ${wordOutline.color}`,
@@ -628,30 +760,26 @@ export default function CaptionPreview({
 													key={wordIndex}
 													data-word-index={wordIndex}
 													data-row-index={rowIdx}
-													onClick={(e) => {
-														e.stopPropagation();
-														const has = selection.wordIndices.includes(wordIndex);
-														if (e.shiftKey) {
-															const next = has
-																? selection.wordIndices.filter((i) => i !== wordIndex)
-																: [...selection.wordIndices, wordIndex].sort((a, b) => a - b);
-															if (next.length === 0) onSelectionChange({ type: "caption", wordIndices: [] });
-															else onSelectionChange({ type: next.length > 1 ? "multi-word" : "word", wordIndices: next });
-														} else {
-															onSelectionChange({ type: "word", wordIndices: [wordIndex] });
-														}
-													}}
+													onClick={handleWordClick}
 													style={{ ...outlineStyle, cursor: "pointer", pointerEvents: "auto" }}
 												>
-													<span
-														data-word-index={wordIndex}
-														data-row-index={rowIdx}
-														style={{ ...wordStyle, pointerEvents: "auto" }}
-													>
-														{w.word}
-													</span>
+													{multiStroke ? (
+														renderLayeredWord({ withData: true })
+													) : (
+														<span
+															data-word-index={wordIndex}
+															data-row-index={rowIdx}
+															style={{ ...wordStyle, pointerEvents: "auto" }}
+														>
+															{w.word}
+														</span>
+													)}
 												</span>
 											);
+										}
+
+										if (multiStroke) {
+											return renderLayeredWord({ key: wordIndex, withHandlers: true, withData: true });
 										}
 
 										return (
@@ -659,19 +787,7 @@ export default function CaptionPreview({
 												key={wordIndex}
 												data-word-index={wordIndex}
 												data-row-index={rowIdx}
-												onClick={(e) => {
-													e.stopPropagation();
-													const has = selection.wordIndices.includes(wordIndex);
-													if (e.shiftKey) {
-														const next = has
-															? selection.wordIndices.filter((i) => i !== wordIndex)
-															: [...selection.wordIndices, wordIndex].sort((a, b) => a - b);
-														if (next.length === 0) onSelectionChange({ type: "caption", wordIndices: [] });
-														else onSelectionChange({ type: next.length > 1 ? "multi-word" : "word", wordIndices: next });
-													} else {
-														onSelectionChange({ type: "word", wordIndices: [wordIndex] });
-													}
-												}}
+												onClick={handleWordClick}
 												style={{ ...wordStyle, cursor: "pointer", pointerEvents: "auto" }}
 											>
 												{w.word}

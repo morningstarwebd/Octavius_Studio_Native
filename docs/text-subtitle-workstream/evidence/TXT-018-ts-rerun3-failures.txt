@@ -1,0 +1,84 @@
+failing tests:
+
+test at tests\color-matte-drop.test.ts:2:2654
+✖ Color Matte color survives drag preparation, clip placement, save and reload (11.7784ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - '#3B82F6'
+  
+      at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\color-matte-drop.test.ts:46:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: '#3B82F6',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\color-matte-drop.test.ts:2:4623
+✖ Color Matte accepts nested color and rejects missing or malformed colors (1.6032ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - '#3B82F680'
+  
+      at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\color-matte-drop.test.ts:76:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: '#3B82F680',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\native-keyframe-mask-contract.test.ts:2:4506
+✖ K1: per-key mirrors pair with a local-only whole-track leg (2.808ms)
+  AssertionError [ERR_ASSERTION]: five per-key ops must keep the local-only leg
+  
+  6 !== 5
+  
+      at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\native-keyframe-mask-contract.test.ts:145:9)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 6,
+    expected: 5,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\timeline-native-authority-contract.test.ts:2:4729
+✖ a clip drag move reaches the native store (2.9891ms)
+  AssertionError [ERR_ASSERTION]: the mirror opens one native batch per gesture
+      at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\timeline-native-authority-contract.test.ts:110:9)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '/**\n * timeline-drag-session.ts\n *\n * One clip-drag gesture, start to finish.\n *\n * WHY THIS EXISTS\n * ---------------\n * The old drag applied every rAF frame through the dispatch facade, which\n * mirrored each frame to Rust, and asked the snap engine for a *collision\n * clamped* position. On a track whose clips are back-to-back the only legal\n * slot for the dragged clip is its origin, so every frame was clamped to 0:\n * the clip looked frozen, and the Rust store never moved either. Releasing the\n * mouse committed that frozen position.\n *\n * THE CONTRACT NOW\n * ----------------\n *  - During the drag the local store is the only writer: positions follow the\n *    pointer (+ auto-scroll) with magnetic snapping but no collision wall.\n *  - On release the gesture becomes ONE transaction: a final placement for the\n *    whole link group, then overwrite resolution for whatever the drop covers\n *    (see `timeline-overwrite.ts`), mirrored to Rust in ONE native batch.\n *  - Escape restores the pre-drag snapshot and writes nothing anywhere.\n *  - Listeners live on `window`, so leaving the timeline mid-drag no longer\n *    commits the drag; blur finalises it so a native batch can never leak.\n */\n\n"use client";\n\nimport { useCallback, useEffect, useRef, useState } from "react";\nimport {\n\tengineStore,\n\tcreateTrack,\n\tgetLinkedClipIds,\n\ttype EditorCommand,\n\ttype Project,\n} from "../engine/engine-core";\nimport { addTrack, moveClip, resolveOverwrite, updateTrack } from "../engine/commands";\nimport { snapEngine } from "../engine/subsystems/snap-engine";\nimport {\n\tnativeContentRouter,\n\ttype NativeContentRouter,\n} from "../bridge/native-content-driver";\nimport { nativePersistenceClient } from "../bridge/native-persistence-client";\nimport { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";\nimport { isNativeShell } from "../bridge/native-event-bridge";\nimport { resolveDragTargetLane, moveLinkedClips } from "./timeline-drag-manager";\nimport { trackPreviewManager } from "./track-preview-manager";\nimport {\n\tcomputeNewAudioTrackIdentity,\n\tcomputeNewVideoTrackIdentity,\n\tderiveFileTypeGroup,\n\tresolveDropDestination,\n} from "./new-track-drop-resolver";\nimport { detectTrackFromMousePosition } from "./timeline-drop-helpers";\n\nconst EDGE_SCROLL_ZONE_PX = 40;\nconst EDGE_SCROLL_STEP_PX = 18;\nconst POSITION_EPSILON_MS = 0.5;\n\ninterface DragSession {\n\tclipId: string;\n\tstartX: number;\n\tstartY: number;\n\tstartTime: number;\n\tstartScrollLeft: number;\n\tsnapshot: Project;\n}\n\ninterface DragState {\n\tactive: boolean;\n\tclipId: string | null;\n}\n\nexport interface TimelineDragOptions {\n\tpixelsPerMs: number;\n\tsnapEnabled: boolean;\n\ttracks: any[];\n\tsegmentHeights: Record<string, number>;\n\ttimelineRef: React.RefObject<HTMLDivElement | null>;\n\tpreviewState: import("./track-preview-manager").TrackPreviewNonPayload;\n\t/** Display tracks incl. the virtual new-track lane — for zero-layout-read lane hit testing. */\n\tdisplayTracks?: any[];\n}\n\nexport interface TimelineDragApi {\n\tisDraggingClip: boolean;\n\tdragClipId: string | null;\n\tsnapBoundaryClipId: string | null;\n\tbeginClipDrag: (e: { clientX: number; clientY: number }, clipId: string) => void;\n}\n\n// PRA-05: the internal-drag drop revalidates its destination through the\n// same authoritative resolver as hover (see finalizeDrag) — never through\n// the preview strip\'s DOM rect. The strip is a pointer-events-none overlay\n// and must not be able to become the commit signal.\n\n/** Test seams for the drag-commit mirror (EA-04); production uses singletons. */\nexport interface DragMirrorDeps {\n\trouter: Pick<\n\t\tNativeContentRouter,\n\t\t"dispatch" | "batchBegin" | "batchEnd" | "batchCancel"\n\t>;\n\tgetProject: () => Promise<Record<string, unknown> | null>;\n\thydrate: (project: Record<string, unknown>) => Promise<void>;\n\treportError: (error: unknown) => void;\n}\n\n/**\n * Mirror the committed gesture to Rust as one undoable batch.\n *\n * EA-04: every dispatch result is inspected. `false` (Rust declined) or\n * `null` (not sent) means Rust did not apply a command the local mirror\n * already applied — throwing routes into the single recovery below\n * (cancel-with-restore + hydrate from Rust truth) instead of reaching\n * `batchEnd` and committing a partial batch. The throw unwinds the loop,\n * so recovery runs at most once per failed drag. Success (all `true`)\n * reaches `batchEnd` with no recovery and no refresh.\n */\nexport async function mirrorGestureToNativeWithDeps(\n\tcommands: EditorCommand[],\n\tdeps: DragMirrorDeps,\n): Promise<void> {\n\ttry {\n\t\tawait deps.router.batchBegin();\n\t\tfor (const command of commands) {\n\t\t\tconst applied = await deps.router.dispatch(command);\n\t\t\tif (applied !== true) {\n\t\t\t\tthrow new Error(\n\t\t\t\t\t`native drag commit ${applied === false ? "declined" : "did not apply"} ${command.type}`,\n\t\t\t\t);\n\t\t\t}\n\t\t}\n\t\tawait deps.router.batchEnd();\n\t} catch (error) {\n\t\tdeps.reportError(error);\n\t\ttry { await deps.router.batchCancel(true); } catch { /* reported above */ }\n\t\t// The local projection is optimistic; restore it from Rust truth so\n\t\t// a failed commit cannot leave the two stores describing different\n\t\t// timelines. Best-effort: the original failure is already reported.\n\t\ttry {\n\t\t\tconst project = await deps.getProject();\n\t\t\tif (project) await deps.hydrate(project);\n\t\t} catch { /* recovery is best-effort; see above */ }\n\t}\n}\n\n/** Mirror the committed gesture to Rust as one undoable batch. */\nfunction mirrorGestureToNative(commands: EditorCommand[]): void {\n\tif (commands.length === 0 || !isNativeShell()) return;\n\tvoid mirrorGestureToNativeWithDeps(commands, {\n\t\trouter: nativeContentRouter,\n\t\tgetProject: () => nativePersistenceClient.getProject(),\n\t\thydrate: hydrateFromNativeProject,\n\t\treportError: (error) => {\n\t\t\tconsole.error("[timeline] native drag commit failed", error);\n\t\t},\n\t});\n}\n\nexport function useTimelineDragSession(options: TimelineDragOptions): TimelineDragApi {\n\tconst [state, setState] = useState<DragState>({ active: false, clipId: null });\n\t// Window-listener gate — independent of the visual drag state so a plain\n\t// selection click (mousedown before the deadzone is crossed) still keeps\n\t// the move/up listeners alive and tears them down on release.\n\tconst [sessionActive, setSessionActive] = useState(false);\n\tconst [snapBoundaryClipId, setSnapBoundaryClipId] = useState<string | null>(null);\n\n\tconst sessionRef = useRef<DragSession | null>(null);\n\tconst pointerRef = useRef<{ x: number; y: number } | null>(null);\n\tconst lastAppliedRef = useRef<{ start: number; lane: string | null } | null>(null);\n\tconst didMoveRef = useRef(false);\n\t// Commands emitted while the drag is in flight that must be mirrored to\n\t// Rust as part of the gesture\'s single undo batch at commit time (e.g. the\n\t// on-demand companion lane for a linked AV pair). Local-only at emission\n\t// time — engineStore.dispatch does not mirror.\n\tconst pendingMirrorCmdsRef = useRef<EditorCommand[]>([]);\n\tconst flushRafRef = useRef<number | null>(null);\n\tconst edgeRef = useRef<-1 | 0 | 1>(0);\n\tconst autoScrollRafRef = useRef<number | null>(null);\n\n\tconst { pixelsPerMs, snapEnabled, tracks, segmentHeights, timelineRef, previewState, displayTracks } = options;\n\n\tconst flush = useCallback(() => {\n\t\tflushRafRef.current = null;\n\t\tconst session = sessionRef.current;\n\t\tconst pointer = pointerRef.current;\n\t\tif (!session || !pointer) return;\n\t\tconst state = engineStore.getState();\n\t\tconst clip = state.clips[session.clipId];\n\t\tif (!clip) return;\n\n\t\t// Deadzone — a click, or the sub-3px wobble of a text selection gesture,\n\t\t// must NOT move the clip, summon the new-track affordance, shift the\n\t\t// lanes, or dispatch anything. Only a real drag starts past this line.\n\t\tif (Math.hypot(pointer.x - session.startX, pointer.y - session.startY) < 3) {\n\t\t\treturn;\n\t\t}\n\n\t\tconst scrollDelta = (timelineRef.current?.scrollLeft ?? 0) - session.startScrollLeft;\n\t\tconst desired = Math.max(\n\t\t\t0,\n\t\t\tsession.startTime + (pointer.x - session.startX + scrollDelta) / pixelsPerMs,\n\t\t);\n\n\t\tconst { moveLane, destination } = resolveDragTargetLane(\n\t\t\tpointer, clip, tracks, segmentHeights, timelineRef, previewState, pixelsPerMs, desired, displayTracks,\n\t\t);\n\n\t\t// New-track affordance — appears ONLY while the authoritative\n\t\t// destination is the external band beyond a stack edge (PRA-05 D2:\n\t\t// the same resolver the drop commits through). Inside any real\n\t\t// lane — including the top lane\'s upper region — no ask, no strip.\n\t\tconst zone = destination.kind === "new-track" ? destination.group : null;\n\t\tif (zone) trackPreviewManager.setAffordance(zone);\n\t\telse trackPreviewManager.clearAffordance();\n\n\t\tlet newStart = desired;\n\t\tif (snapEnabled) {\n\t\t\tconst snap = snapEngine.magneticSnap(\n\t\t\t\tnewStart,\n\t\t\t\tclip.display.to - clip.display.from,\n\t\t\t\tpixelsPerMs,\n\t\t\t\tsession.clipId,\n\t\t\t\tmoveLane ?? clip.trackId,\n\t\t\t\t{ allowOverlap: false },\n\t\t\t);\n\t\t\tnewStart = snap.position;\n\t\t\tsetSnapBoundaryClipId(snap.snapEdge !== null ? snap.boundaryClipId : null);\n\t\t}\n\n\t\tconst appliedLane = moveLane ?? null;\n\t\tconst last = lastAppliedRef.current;\n\t\tif (\n\t\t\tlast &&\n\t\t\tlast.lane === appliedLane &&\n\t\t\tMath.abs(last.start - newStart) < POSITION_EPSILON_MS\n\t\t) {\n\t\t\treturn;\n\t\t}\n\t\tlastAppliedRef.current = { start: newStart, lane: appliedLane };\n\t\tif (!didMoveRef.current) {\n\t\t\t// First real movement — activate the drag visuals here, never on a\n\t\t\t// mere click. (Affordance is zone-gated above, not opened here.)\n\t\t\tsetState({ active: true, clipId: session.clipId });\n\t\t}\n\t\tdidMoveRef.current = true;\n\t\tengineStore.dispatch(moveClip(session.clipId, newStart, moveLane));\n\t\tmoveLinkedClips(state, clip, session.clipId, newStart, engineStore.dispatch, moveLane, pendingMirrorCmdsRef.current);\n\t}, [pixelsPerMs, snapEnabled, tracks, segmentHeights, timelineRef, previewState, displayTracks]);\n\n\tconst flushRef = useRef(flush);\n\tflushRef.current = flush;\n\n\tconst scheduleFlush = useCallback(() => {\n\t\tif (flushRafRef.current !== null) return;\n\t\tflushRafRef.current = requestAnimationFrame(() => flushRef.current());\n\t}, []);\n\n\tc'... 10065 more characters,
+    expected: /nativeContentRouter\.batchBegin\(/,
+    operator: 'match',
+    diff: 'simple'
+  }

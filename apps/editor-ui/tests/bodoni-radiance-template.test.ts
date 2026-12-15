@@ -40,8 +40,9 @@ test("base typography matches KP-001 (Libre Bodoni lowercase white)", () => {
 	assert.equal(patch.lineHeight, 1);
 	assert.equal(patch.letterSpacing, "-8px");
 	assert.equal(patch.color, "#FFFFFF");
-	assert.equal(patch.animation, "softFocus");
-	assert.equal(patch.animationDuration, 400);
+	// TXT-002 canonical animation shape (was legacy animation/animationDuration).
+	assert.deepEqual(patch.animations, { in: { name: "softFocus" }, out: null, loop: null });
+	assert.equal(patch.animDurationMs, 400);
 });
 
 test("white glow layer is built from the template effect", () => {

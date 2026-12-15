@@ -22,10 +22,18 @@ const Animations = () => {
       ? [presetAnimation, presets.scaleIn]
       : [presetAnimation];
 
+    // TXT-002: merge with the clip's existing animations — details are
+    // shallow-merged downstream, so writing {[type]: …} alone erased the
+    // opposite direction (in vs out).
+    const existing =
+      ((activeClip?.details as Record<string, any> | undefined)?.animations as
+        | Record<string, unknown>
+        | undefined) ?? {};
     dispatch(ADD_ANIMATION, {
       payload: {
         id: activeIds[0],
         animations: {
+          ...existing,
           [type]: {
             name: presetName,
             composition

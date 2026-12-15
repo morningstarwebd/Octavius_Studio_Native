@@ -33,7 +33,7 @@ export const KeyframeStripRuler: React.FC<{
 
   return (
     <div
-      className="sticky top-0 z-20 flex border-b border-[#2E2E37] bg-[#1B1B21] cursor-pointer select-none"
+      className="sticky top-0 z-20 flex border-b border-[#272B31] bg-[#1C1F24] cursor-pointer select-none"
       style={{ height: RULER_H, width: leftColumnPx + totalWidthPx }}
       onPointerDown={(e) => {
         e.preventDefault();
@@ -44,7 +44,7 @@ export const KeyframeStripRuler: React.FC<{
       }}
     >
       <div
-        className="sticky left-0 z-10 flex-none bg-[#1B1B21] border-r border-[#2E2E37] flex items-center px-2"
+        className="sticky left-0 z-10 flex-none bg-[#1C1F24] border-r border-[#272B31] flex items-center px-2"
         style={{ width: leftColumnPx }}
       >
         <span className="text-[8px] uppercase tracking-[0.08em] font-medium text-muted-foreground/45">

@@ -1,0 +1,52 @@
+{
+ "steps": {
+  "create_and_seed_new_clip": {
+   "beforeCount": 12,
+   "newClipId": "bfa0ba9d5d59446ca0476",
+   "seeded": {
+    "ok": true,
+    "type": "caption"
+   }
+  },
+  "reload_and_select": {
+   "ready": {
+    "buttons": 106
+   },
+   "found": null,
+   "triedClipRects": 13
+  },
+  "play_midclip_capture": {
+   "parked": {
+    "x": 5797.168640136719,
+    "y": 775.5625,
+    "w": 10505.9873046875
+   },
+   "playBtn": {
+    "x": 60,
+    "y": 463.9624938964844,
+    "label": " Play",
+    "count": 21
+   },
+   "played": true,
+   "monitor": {
+    "surface": {
+     "x": 148,
+     "y": 56,
+     "w": 638,
+     "h": 359
+    },
+    "canvas": {
+     "x": 148,
+     "y": 56,
+     "w": 638,
+     "h": 359
+    },
+    "banner": null,
+    "timecode": null
+   },
+   "dock": null
+  }
+ },
+ "finishedAt": "2026-12-14T15:49:48.264Z",
+ "newClipId": "bfa0ba9d5d59446ca0476"
+}
