@@ -13,7 +13,6 @@ use serde::Serialize;
 
 use crate::profiles::{audio_allowed_in, audio_encoder_for, container_traits, containers_for};
 use crate::rate_control::{quality_scale, QualityScale};
-mod native;
 
 const CONTAINERS: &[Container] = &[
     Container::Mp4,
@@ -238,7 +237,6 @@ pub fn snapshot() -> anyhow::Result<CapabilitiesSnapshot> {
         encoders: Vec::new(),
     };
 
-    native::register_backends(&mut out);
 
     for codec in CODECS {
         if let Some(encoder) = crate::profiles::resolve_encoder(*codec) {
