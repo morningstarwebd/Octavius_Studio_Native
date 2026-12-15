@@ -1,0 +1,489 @@
+== startup log octavius-startup-12900.log ==
+epoch_ms=1797351416280 pid=12900 probe-installed
+epoch_ms=1797351416284 pid=12900 stage=process-entry t_ms=6
+epoch_ms=1797351416288 pid=12900 stage=run-enter t_ms=11
+epoch_ms=1797351416290 pid=12900 stage=builder t_ms=14
+epoch_ms=1797351416293 pid=12900 stage=plugin-dialog t_ms=17
+epoch_ms=1797351416297 pid=12900 stage=plugin-fs t_ms=20
+epoch_ms=1797351416301 pid=12900 stage=state-new-enter t_ms=24
+epoch_ms=1797351416306 pid=12900 stage=state-new-exit t_ms=30
+epoch_ms=1797351416309 pid=12900 stage=handler-registered t_ms=33
+epoch_ms=1797351416312 pid=12900 stage=event-loop-enter t_ms=35
+epoch_ms=1797351417639 pid=12900 stage=setup-enter t_ms=1362
+epoch_ms=1797351418065 pid=12900 stage=gst-configured t_ms=1788
+epoch_ms=1797351418069 pid=12900 stage=app-data-ready t_ms=1792
+epoch_ms=1797351418071 pid=12900 stage=governor-started t_ms=1795
+epoch_ms=1797351421046 pid=12900 stage=preview-service-bound t_ms=4771
+epoch_ms=1797351421047 pid=12900 stage=workers-spawned t_ms=4772
+epoch_ms=1797351421048 pid=12900 stage=setup-exit t_ms=4773
+epoch_ms=1797351421070 pid=12900 stage=window-shown t_ms=4794
+epoch_ms=1797351421538 pid=12900 stage=ipc-ready t_ms=5262
+epoch_ms=1797351445345 pid=12900 stage=ipc-ready t_ms=29070
+epoch_ms=1797351445348 pid=12900 stage=ipc-ready t_ms=29073
+epoch_ms=1797351445352 pid=12900 stage=ipc-ready t_ms=29078
+epoch_ms=1797351445357 pid=12900 stage=ipc-ready t_ms=29082
+epoch_ms=1797351445362 pid=12900 stage=ipc-ready t_ms=29087
+epoch_ms=1797351445367 pid=12900 stage=ipc-ready t_ms=29092
+epoch_ms=1797351445371 pid=12900 stage=ipc-ready t_ms=29096
+epoch_ms=1797351445375 pid=12900 stage=ipc-ready t_ms=29100
+epoch_ms=1797351445381 pid=12900 stage=ipc-ready t_ms=29106
+epoch_ms=1797351445386 pid=12900 stage=ipc-ready t_ms=29111
+epoch_ms=1797351445390 pid=12900 stage=ipc-ready t_ms=29115
+epoch_ms=1797351445395 pid=12900 stage=ipc-ready t_ms=29118
+epoch_ms=1797351445399 pid=12900 stage=ipc-ready t_ms=29124
+epoch_ms=1797351445403 pid=12900 stage=ipc-ready t_ms=29128
+epoch_ms=1797351445407 pid=12900 stage=ipc-ready t_ms=29132
+epoch_ms=1797351445410 pid=12900 stage=ipc-ready t_ms=29135
+epoch_ms=1797351445413 pid=12900 stage=ipc-ready t_ms=29138
+epoch_ms=1797351445416 pid=12900 stage=ipc-ready t_ms=29141
+epoch_ms=1797351445420 pid=12900 stage=ipc-ready t_ms=29146
+epoch_ms=1797351445424 pid=12900 stage=ipc-ready t_ms=29149
+epoch_ms=1797351608611 pid=12900 stage=ipc-ready t_ms=192335
+epoch_ms=1797351608626 pid=12900 stage=ipc-ready t_ms=192351
+epoch_ms=1797351608646 pid=12900 stage=ipc-ready t_ms=192368
+epoch_ms=1797351608661 pid=12900 stage=ipc-ready t_ms=192381
+epoch_ms=1797351608675 pid=12900 stage=ipc-ready t_ms=192400
+epoch_ms=1797351608690 pid=12900 stage=ipc-ready t_ms=192415
+epoch_ms=1797351608709 pid=12900 stage=ipc-ready t_ms=192434
+epoch_ms=1797351608723 pid=12900 stage=ipc-ready t_ms=192448
+epoch_ms=1797351608743 pid=12900 stage=ipc-ready t_ms=192468
+epoch_ms=1797351608750 pid=12900 stage=ipc-ready t_ms=192474
+epoch_ms=1797351608756 pid=12900 stage=ipc-ready t_ms=192482
+epoch_ms=1797351608761 pid=12900 stage=ipc-ready t_ms=192486
+epoch_ms=1797351608765 pid=12900 stage=ipc-ready t_ms=192490
+epoch_ms=1797351608770 pid=12900 stage=ipc-ready t_ms=192495
+epoch_ms=1797351608774 pid=12900 stage=ipc-ready t_ms=192499
+epoch_ms=1797351608778 pid=12900 stage=ipc-ready t_ms=192504
+epoch_ms=1797351608783 pid=12900 stage=ipc-ready t_ms=192508
+epoch_ms=1797351608787 pid=12900 stage=ipc-ready t_ms=192512
+epoch_ms=1797351608792 pid=12900 stage=ipc-ready t_ms=192517
+epoch_ms=1797351608796 pid=12900 stage=ipc-ready t_ms=192521
+epoch_ms=1797352424478 pid=12900 stage=ipc-ready t_ms=1008203
+epoch_ms=1797352424483 pid=12900 stage=ipc-ready t_ms=1008208
+epoch_ms=1797352424488 pid=12900 stage=ipc-ready t_ms=1008213
+epoch_ms=1797352424494 pid=12900 stage=ipc-ready t_ms=1008219
+epoch_ms=1797352424500 pid=12900 stage=ipc-ready t_ms=1008225
+epoch_ms=1797352424506 pid=12900 stage=ipc-ready t_ms=1008231
+epoch_ms=1797352424511 pid=12900 stage=ipc-ready t_ms=1008236
+epoch_ms=1797352424517 pid=12900 stage=ipc-ready t_ms=1008242
+epoch_ms=1797352424521 pid=12900 stage=ipc-ready t_ms=1008247
+epoch_ms=1797352424527 pid=12900 stage=ipc-ready t_ms=1008252
+epoch_ms=1797352424532 pid=12900 stage=ipc-ready t_ms=1008257
+epoch_ms=1797352424536 pid=12900 stage=ipc-ready t_ms=1008262
+epoch_ms=1797352424540 pid=12900 stage=ipc-ready t_ms=1008266
+epoch_ms=1797352424545 pid=12900 stage=ipc-ready t_ms=1008270
+epoch_ms=1797352424550 pid=12900 stage=ipc-ready t_ms=1008275
+epoch_ms=1797352424555 pid=12900 stage=ipc-ready t_ms=1008280
+epoch_ms=1797352424559 pid=12900 stage=ipc-ready t_ms=1008284
+epoch_ms=1797352424565 pid=12900 stage=ipc-ready t_ms=1008289
+epoch_ms=1797352424570 pid=12900 stage=ipc-ready t_ms=1008295
+epoch_ms=1797352424575 pid=12900 stage=ipc-ready t_ms=1008300
+epoch_ms=1797352426131 pid=12900 stage=ipc-ready t_ms=1009856
+epoch_ms=1797352426159 pid=12900 stage=ipc-ready t_ms=1009884
+epoch_ms=1797352426194 pid=12900 stage=ipc-ready t_ms=1009919
+epoch_ms=1797352426259 pid=12900 stage=ipc-ready t_ms=1009984
+epoch_ms=1797352426294 pid=12900 stage=ipc-ready t_ms=1010019
+epoch_ms=1797352426377 pid=12900 stage=ipc-ready t_ms=1010101
+epoch_ms=1797352426421 pid=12900 stage=ipc-ready t_ms=1010145
+epoch_ms=1797352426498 pid=12900 stage=ipc-ready t_ms=1010223
+epoch_ms=1797352426583 pid=12900 stage=ipc-ready t_ms=1010308
+epoch_ms=1797352426605 pid=12900 stage=ipc-ready t_ms=1010330
+epoch_ms=1797352426629 pid=12900 stage=ipc-ready t_ms=1010354
+epoch_ms=1797352426801 pid=12900 stage=ipc-ready t_ms=1010525
+epoch_ms=1797352427018 pid=12900 stage=ipc-ready t_ms=1010740
+epoch_ms=1797352427444 pid=12900 stage=ipc-ready t_ms=1011160
+epoch_ms=1797352428062 pid=12900 stage=ipc-ready t_ms=1011774
+epoch_ms=1797352429391 pid=12900 stage=ipc-ready t_ms=1013115
+epoch_ms=1797352433469 pid=12900 stage=ipc-ready t_ms=1017194
+epoch_ms=1797352434734 pid=12900 stage=ipc-ready t_ms=1018459
+epoch_ms=1797352437601 pid=12900 stage=ipc-ready t_ms=1021320
+epoch_ms=1797352440645 pid=12900 stage=ipc-ready t_ms=1024368
+== stage1t-app-stdout.log STAGE1S STAGE1Q lines ==
+2026-12-15T16:17:25.434209Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=10000ms
+2026-12-15T16:17:25.435264Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=10000ms gate_wait_us=3
+2026-12-15T16:17:25.435923Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=7 gate_wait_us=3 audio_session_us=0 audio_total_us=1 hold_us=722 total_us=726
+2026-12-15T16:17:26.206705Z  INFO native_preview: [STAGE1S] first-present gen=8 pts_us=10033333 frame=301 decision=Present
+2026-12-15T16:17:35.998444Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=18112.503051757813ms
+2026-12-15T16:17:36.005498Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=18112.503051757813ms gate_wait_us=1
+2026-12-15T16:17:36.019699Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=9 gate_wait_us=1 audio_session_us=205 audio_total_us=209 hold_us=14155 total_us=14159
+2026-12-15T16:17:36.044373Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=18112.503051757813ms
+2026-12-15T16:17:36.046525Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=18112.503051757813ms gate_wait_us=1
+2026-12-15T16:17:36.054989Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=10 gate_wait_us=1 audio_session_us=1 audio_total_us=2 hold_us=8478 total_us=8481
+2026-12-15T16:17:36.055717Z  INFO native_preview: [STAGE1S] first-present gen=10 pts_us=19866667 frame=596 decision=Present
+2026-12-15T16:17:50.208413Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=30000ms
+2026-12-15T16:17:50.208854Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=30000ms gate_wait_us=1
+2026-12-15T16:17:50.209394Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=13 gate_wait_us=1 audio_session_us=31 audio_total_us=32 hold_us=544 total_us=546
+2026-12-15T16:17:50.877507Z  INFO native_preview: [STAGE1S] first-present gen=14 pts_us=28133333 frame=844 decision=Present
+2026-12-15T16:18:18.868692Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=28980.001831054688ms
+2026-12-15T16:18:18.869456Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=28980.001831054688ms gate_wait_us=1
+2026-12-15T16:18:18.871506Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=15 gate_wait_us=1 audio_session_us=63 audio_total_us=64 hold_us=2058 total_us=2061
+2026-12-15T16:18:18.875149Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=28980.001831054688ms
+2026-12-15T16:18:18.875655Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=28980.001831054688ms gate_wait_us=2
+2026-12-15T16:18:18.876272Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=16 gate_wait_us=2 audio_session_us=2 audio_total_us=3 hold_us=625 total_us=628
+2026-12-15T16:18:19.985152Z  INFO native_preview: [STAGE1S] first-present gen=16 pts_us=30033333 frame=901 decision=Present
+2026-12-15T16:18:26.423819Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=50000ms
+2026-12-15T16:18:26.424509Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=50000ms gate_wait_us=1
+2026-12-15T16:18:26.425097Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=19 gate_wait_us=1 audio_session_us=37 audio_total_us=38 hold_us=597 total_us=598
+2026-12-15T16:18:27.095661Z  INFO native_preview: [STAGE1S] first-present gen=20 pts_us=34000000 frame=1020 decision=Present
+2026-12-15T16:18:40.110559Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=75527.49938964844ms
+2026-12-15T16:18:40.111061Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=75527.49938964844ms gate_wait_us=1
+2026-12-15T16:18:40.112285Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=21 gate_wait_us=1 audio_session_us=81 audio_total_us=82 hold_us=1254 total_us=1256
+2026-12-15T16:18:40.115821Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=75527.49938964844ms
+2026-12-15T16:18:40.116123Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=75527.49938964844ms gate_wait_us=0
+2026-12-15T16:18:40.117070Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=22 gate_wait_us=0 audio_session_us=1 audio_total_us=2 hold_us=947 total_us=948
+2026-12-15T16:18:40.325768Z  INFO native_preview: [STAGE1S] first-present gen=22 pts_us=75666667 frame=2270 decision=Present
+2026-12-15T16:18:46.843282Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=70000ms
+2026-12-15T16:18:46.843768Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=70000ms gate_wait_us=0
+2026-12-15T16:18:46.844081Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=25 gate_wait_us=0 audio_session_us=14 audio_total_us=15 hold_us=314 total_us=315
+2026-12-15T16:18:47.462618Z  INFO native_preview: [STAGE1S] first-present gen=26 pts_us=80933333 frame=2428 decision=Present
+2026-12-15T16:19:03.051836Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=86394.99816894531ms
+2026-12-15T16:19:03.052338Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=86394.99816894531ms gate_wait_us=1
+2026-12-15T16:19:03.053255Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=27 gate_wait_us=1 audio_session_us=39 audio_total_us=40 hold_us=922 total_us=923
+2026-12-15T16:19:03.088229Z  INFO native_preview: [STAGE1S] first-present gen=27 pts_us=85533333 frame=2566 decision=Present
+2026-12-15T16:19:03.090578Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=86394.99816894531ms
+2026-12-15T16:19:03.090958Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=86394.99816894531ms gate_wait_us=2
+2026-12-15T16:19:03.091632Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=28 gate_wait_us=2 audio_session_us=30 audio_total_us=31 hold_us=679 total_us=682
+2026-12-15T16:19:03.147205Z  INFO native_preview: [STAGE1S] first-present gen=28 pts_us=86400000 frame=2592 decision=Present
+2026-12-15T16:19:12.578668Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=90000ms
+2026-12-15T16:19:12.578941Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=90000ms gate_wait_us=0
+2026-12-15T16:19:12.579305Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=31 gate_wait_us=0 audio_session_us=18 audio_total_us=19 hold_us=365 total_us=366
+2026-12-15T16:19:13.200355Z  INFO native_preview: [STAGE1S] first-present gen=32 pts_us=93966667 frame=2819 decision=Present
+2026-12-15T16:20:08.811447Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=10000ms
+2026-12-15T16:20:08.811829Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=10000ms gate_wait_us=0
+2026-12-15T16:20:08.812290Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=35 gate_wait_us=0 audio_session_us=29 audio_total_us=30 hold_us=466 total_us=467
+2026-12-15T16:20:09.444105Z  INFO native_preview: [STAGE1S] first-present gen=36 pts_us=120000000 frame=3600 decision=Present
+2026-12-15T16:20:21.297923Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=53792.50183105469ms
+2026-12-15T16:20:21.299954Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=53792.50183105469ms gate_wait_us=1
+2026-12-15T16:20:21.303542Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=37 gate_wait_us=1 audio_session_us=52 audio_total_us=53 hold_us=3607 total_us=3609
+2026-12-15T16:20:21.306955Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=53792.50183105469ms
+2026-12-15T16:20:21.307814Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=53792.50183105469ms gate_wait_us=3
+2026-12-15T16:20:21.308902Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=38 gate_wait_us=3 audio_session_us=2 audio_total_us=3 hold_us=1115 total_us=1120
+2026-12-15T16:20:21.365243Z  INFO native_preview: [STAGE1S] first-present gen=38 pts_us=53800000 frame=1614 decision=Present
+2026-12-15T16:20:31.748230Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=30000ms
+2026-12-15T16:20:31.748510Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=30000ms gate_wait_us=1
+2026-12-15T16:20:31.748943Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=41 gate_wait_us=1 audio_session_us=26 audio_total_us=27 hold_us=435 total_us=437
+2026-12-15T16:20:32.434040Z  INFO native_preview: [STAGE1S] first-present gen=42 pts_us=60966667 frame=1829 decision=Present
+2026-12-15T16:21:09.279443Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=64660.00061035156ms
+2026-12-15T16:21:09.292875Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=64660.00061035156ms gate_wait_us=2
+2026-12-15T16:21:09.295076Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=43 gate_wait_us=2 audio_session_us=37 audio_total_us=38 hold_us=2170 total_us=2173
+2026-12-15T16:21:09.299673Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=64660.00061035156ms
+2026-12-15T16:21:09.302799Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=64660.00061035156ms gate_wait_us=1
+2026-12-15T16:21:09.305348Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=44 gate_wait_us=1 audio_session_us=1 audio_total_us=2 hold_us=2581 total_us=2583
+2026-12-15T16:21:09.327502Z  INFO native_preview: [STAGE1S] first-present gen=44 pts_us=64666667 frame=1940 decision=Present
+2026-12-15T16:21:19.204893Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=50000ms
+2026-12-15T16:21:19.205334Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=50000ms gate_wait_us=4
+2026-12-15T16:21:19.206089Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=47 gate_wait_us=4 audio_session_us=52 audio_total_us=53 hold_us=769 total_us=774
+2026-12-15T16:21:19.816681Z  INFO native_preview: [STAGE1S] first-present gen=48 pts_us=72233333 frame=2167 decision=Present
+2026-12-15T16:21:32.752637Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=75527.49938964844ms
+2026-12-15T16:21:32.754839Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=75527.49938964844ms gate_wait_us=0
+2026-12-15T16:21:32.755459Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=49 gate_wait_us=0 audio_session_us=40 audio_total_us=41 hold_us=644 total_us=644
+2026-12-15T16:21:32.757727Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=75527.49938964844ms
+2026-12-15T16:21:32.758556Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=75527.49938964844ms gate_wait_us=3
+2026-12-15T16:21:32.759698Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=50 gate_wait_us=3 audio_session_us=6 audio_total_us=8 hold_us=1164 total_us=1168
+2026-12-15T16:21:32.800552Z  INFO native_preview: [STAGE1S] first-present gen=50 pts_us=75533333 frame=2266 decision=Present
+2026-12-15T16:21:40.612187Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=70000ms
+2026-12-15T16:21:40.612556Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=70000ms gate_wait_us=1
+2026-12-15T16:21:40.613164Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=53 gate_wait_us=1 audio_session_us=73 audio_total_us=74 hold_us=611 total_us=613
+2026-12-15T16:21:41.235089Z  INFO native_preview: [STAGE1S] first-present gen=54 pts_us=81166667 frame=2435 decision=Present
+2026-12-15T16:21:56.004209Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=86394.99816894531ms
+2026-12-15T16:21:56.006025Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=86394.99816894531ms gate_wait_us=2
+2026-12-15T16:21:56.006617Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=55 gate_wait_us=2 audio_session_us=38 audio_total_us=39 hold_us=606 total_us=609
+2026-12-15T16:21:56.021583Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=86394.99816894531ms
+2026-12-15T16:21:56.023136Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=86394.99816894531ms gate_wait_us=9
+2026-12-15T16:21:56.027353Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=56 gate_wait_us=9 audio_session_us=58 audio_total_us=60 hold_us=4496 total_us=4509
+2026-12-15T16:21:56.083333Z  INFO native_preview: [STAGE1S] first-present gen=56 pts_us=86433333 frame=2593 decision=Present
+2026-12-15T16:22:06.723683Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=90000ms
+2026-12-15T16:22:06.724050Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=90000ms gate_wait_us=2
+2026-12-15T16:22:06.724552Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=59 gate_wait_us=2 audio_session_us=29 audio_total_us=30 hold_us=506 total_us=509
+2026-12-15T16:22:07.354482Z  INFO native_preview: [STAGE1S] first-present gen=60 pts_us=93933333 frame=2818 decision=Present
+2026-12-15T16:22:20.842231Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=97262.50305175781ms
+2026-12-15T16:22:20.843173Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=97262.50305175781ms gate_wait_us=7
+2026-12-15T16:22:20.843998Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=61 gate_wait_us=7 audio_session_us=34 audio_total_us=35 hold_us=855 total_us=864
+2026-12-15T16:22:20.849820Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=97262.50305175781ms
+2026-12-15T16:22:20.850941Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=97262.50305175781ms gate_wait_us=0
+2026-12-15T16:22:20.851881Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=62 gate_wait_us=0 audio_session_us=1 audio_total_us=1 hold_us=943 total_us=944
+2026-12-15T16:22:22.453128Z  INFO native_preview: [STAGE1S] first-present gen=62 pts_us=97533333 frame=2926 decision=Present
+2026-12-15T16:22:28.039453Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=15000ms
+2026-12-15T16:22:28.042040Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=15000ms gate_wait_us=2
+2026-12-15T16:22:28.043331Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=65 gate_wait_us=2 audio_session_us=40 audio_total_us=41 hold_us=1316 total_us=1319
+2026-12-15T16:22:30.614234Z  INFO native_preview: [STAGE1S] first-present gen=66 pts_us=16900000 frame=507 decision=Present
+2026-12-15T16:22:44.559191Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=53792.50183105469ms
+2026-12-15T16:22:44.560038Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=53792.50183105469ms gate_wait_us=1
+2026-12-15T16:22:44.560686Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=67 gate_wait_us=1 audio_session_us=23 audio_total_us=24 hold_us=654 total_us=656
+2026-12-15T16:22:44.571172Z  INFO native_preview: [STAGE1S] first-present gen=67 pts_us=30833333 frame=925 decision=Present
+2026-12-15T16:22:45.191396Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=53792.50183105469ms
+2026-12-15T16:22:45.195779Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=53792.50183105469ms gate_wait_us=1
+2026-12-15T16:22:45.196998Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=68 gate_wait_us=1 audio_session_us=38 audio_total_us=39 hold_us=1231 total_us=1233
+2026-12-15T16:22:45.248289Z  INFO native_preview: [STAGE1S] first-present gen=68 pts_us=53833333 frame=1615 decision=Present
+2026-12-15T16:22:55.776665Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=45000ms
+2026-12-15T16:22:55.777925Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=45000ms gate_wait_us=5
+2026-12-15T16:22:55.778691Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=71 gate_wait_us=5 audio_session_us=30 audio_total_us=30 hold_us=797 total_us=806
+2026-12-15T16:22:56.401330Z  INFO native_preview: [STAGE1S] first-present gen=72 pts_us=62600000 frame=1878 decision=Present
+2026-12-15T16:23:11.761368Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=64660.00061035156ms
+2026-12-15T16:23:11.762086Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=64660.00061035156ms gate_wait_us=2
+2026-12-15T16:23:11.763310Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=73 gate_wait_us=2 audio_session_us=40 audio_total_us=42 hold_us=1249 total_us=1251
+2026-12-15T16:23:11.767301Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=64660.00061035156ms
+2026-12-15T16:23:11.767733Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=64660.00061035156ms gate_wait_us=1
+2026-12-15T16:23:11.768217Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=74 gate_wait_us=1 audio_session_us=1 audio_total_us=2 hold_us=487 total_us=488
+2026-12-15T16:23:11.801858Z  INFO native_preview: [STAGE1S] first-present gen=74 pts_us=64666667 frame=1940 decision=Present
+2026-12-15T16:23:24.180387Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=65000ms
+2026-12-15T16:23:24.180758Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=65000ms gate_wait_us=1
+2026-12-15T16:23:24.181307Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=77 gate_wait_us=1 audio_session_us=30 audio_total_us=31 hold_us=550 total_us=552
+2026-12-15T16:23:24.822130Z  INFO native_preview: [STAGE1S] first-present gen=78 pts_us=74800000 frame=2244 decision=Present
+2026-12-15T16:23:39.077725Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=75527.49938964844ms
+2026-12-15T16:23:39.078391Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=75527.49938964844ms gate_wait_us=1
+2026-12-15T16:23:39.079413Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=79 gate_wait_us=1 audio_session_us=148 audio_total_us=149 hold_us=1095 total_us=1096
+2026-12-15T16:23:39.083384Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=75527.49938964844ms
+2026-12-15T16:23:39.083855Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=75527.49938964844ms gate_wait_us=0
+2026-12-15T16:23:39.084463Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=80 gate_wait_us=0 audio_session_us=2 audio_total_us=2 hold_us=612 total_us=613
+2026-12-15T16:23:39.287398Z  INFO native_preview: [STAGE1S] first-present gen=80 pts_us=75666667 frame=2270 decision=Present
+2026-12-15T16:23:47.667341Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=85000ms
+2026-12-15T16:23:47.667735Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=85000ms gate_wait_us=1
+2026-12-15T16:23:47.668422Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=83 gate_wait_us=1 audio_session_us=31 audio_total_us=31 hold_us=692 total_us=694
+2026-12-15T16:23:48.288418Z  INFO native_preview: [STAGE1S] first-present gen=84 pts_us=81966667 frame=2459 decision=Present
+2026-12-15T16:24:04.480975Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=86394.99816894531ms
+2026-12-15T16:24:04.481386Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=86394.99816894531ms gate_wait_us=1
+2026-12-15T16:24:04.482125Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=85 gate_wait_us=1 audio_session_us=23 audio_total_us=24 hold_us=739 total_us=741
+2026-12-15T16:24:04.497333Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=86394.99816894531ms
+2026-12-15T16:24:04.508027Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=86394.99816894531ms gate_wait_us=1
+2026-12-15T16:24:04.508774Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=86 gate_wait_us=1 audio_session_us=28 audio_total_us=30 hold_us=766 total_us=769
+2026-12-15T16:24:04.540987Z  INFO native_preview: [STAGE1S] first-present gen=86 pts_us=101166667 frame=3035 decision=Present
+2026-12-15T16:24:13.487706Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=105000ms
+2026-12-15T16:24:13.488331Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=105000ms gate_wait_us=1
+2026-12-15T16:24:13.488782Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=89 gate_wait_us=1 audio_session_us=27 audio_total_us=28 hold_us=457 total_us=459
+2026-12-15T16:24:14.106789Z  INFO native_preview: [STAGE1S] first-present gen=90 pts_us=92833333 frame=2785 decision=Present
+2026-12-15T16:24:29.633166Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=110142.5048828125ms
+2026-12-15T16:24:29.633988Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=110142.5048828125ms gate_wait_us=3
+2026-12-15T16:24:29.634833Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=92 gate_wait_us=3 audio_session_us=41 audio_total_us=42 hold_us=860 total_us=864
+2026-12-15T16:24:29.933941Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=110142.5048828125ms
+2026-12-15T16:24:29.935036Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=110142.5048828125ms gate_wait_us=3
+2026-12-15T16:24:29.935901Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=93 gate_wait_us=3 audio_session_us=53 audio_total_us=54 hold_us=887 total_us=891
+2026-12-15T16:24:29.956473Z  INFO native_preview: [STAGE1S] first-present gen=94 pts_us=120000000 frame=3600 decision=Present
+2026-12-15T16:24:58.734593Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=10000ms
+2026-12-15T16:24:58.734877Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=10000ms gate_wait_us=0
+2026-12-15T16:24:58.735191Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=97 gate_wait_us=0 audio_session_us=14 audio_total_us=14 hold_us=316 total_us=317
+2026-12-15T16:24:59.358507Z  INFO native_preview: [STAGE1S] first-present gen=98 pts_us=120000000 frame=3600 decision=Present
+2026-12-15T16:25:09.308690Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=66672.50366210938ms
+2026-12-15T16:25:09.309244Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=66672.50366210938ms gate_wait_us=1
+2026-12-15T16:25:09.310117Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=99 gate_wait_us=1 audio_session_us=70 audio_total_us=72 hold_us=881 total_us=883
+2026-12-15T16:25:09.314181Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=66672.50366210938ms
+2026-12-15T16:25:09.314652Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=66672.50366210938ms gate_wait_us=1
+2026-12-15T16:25:09.315317Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=100 gate_wait_us=1 audio_session_us=1 audio_total_us=2 hold_us=669 total_us=672
+2026-12-15T16:25:09.352966Z  INFO native_preview: [STAGE1S] first-present gen=100 pts_us=66700000 frame=2001 decision=Present
+2026-12-15T16:25:20.090199Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=30000ms
+2026-12-15T16:25:20.090588Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=30000ms gate_wait_us=1
+2026-12-15T16:25:20.091117Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=103 gate_wait_us=1 audio_session_us=40 audio_total_us=41 hold_us=530 total_us=532
+2026-12-15T16:25:20.767435Z  INFO native_preview: [STAGE1S] first-present gen=104 pts_us=74866667 frame=2246 decision=Present
+2026-12-15T16:25:36.913563Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=77540.00244140625ms
+2026-12-15T16:25:36.914777Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=77540.00244140625ms gate_wait_us=2
+2026-12-15T16:25:36.916851Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=105 gate_wait_us=2 audio_session_us=36 audio_total_us=37 hold_us=2085 total_us=2087
+2026-12-15T16:25:36.919391Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=77540.00244140625ms
+2026-12-15T16:25:36.919773Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=77540.00244140625ms gate_wait_us=1
+2026-12-15T16:25:36.920473Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=106 gate_wait_us=1 audio_session_us=1 audio_total_us=1 hold_us=703 total_us=705
+2026-12-15T16:25:37.754747Z  INFO native_preview: [STAGE1S] first-present gen=106 pts_us=78300000 frame=2349 decision=Present
+2026-12-15T16:25:46.449137Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=50000ms
+2026-12-15T16:25:46.449467Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=50000ms gate_wait_us=0
+2026-12-15T16:25:46.449946Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=109 gate_wait_us=0 audio_session_us=25 audio_total_us=26 hold_us=481 total_us=483
+2026-12-15T16:25:47.123995Z  INFO native_preview: [STAGE1S] first-present gen=110 pts_us=83000000 frame=2490 decision=Present
+2026-12-15T16:26:02.348142Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=88407.50122070313ms
+2026-12-15T16:26:02.348970Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=88407.50122070313ms gate_wait_us=1
+2026-12-15T16:26:02.349903Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=111 gate_wait_us=1 audio_session_us=31 audio_total_us=32 hold_us=942 total_us=943
+2026-12-15T16:26:02.353593Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=88407.50122070313ms
+2026-12-15T16:26:02.359380Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=88407.50122070313ms gate_wait_us=3
+2026-12-15T16:26:02.360918Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=112 gate_wait_us=3 audio_session_us=53 audio_total_us=55 hold_us=1630 total_us=1635
+2026-12-15T16:26:02.424062Z  INFO native_preview: [STAGE1S] first-present gen=112 pts_us=88433333 frame=2653 decision=Present
+2026-12-15T16:26:09.085054Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=70000ms
+2026-12-15T16:26:09.085558Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=70000ms gate_wait_us=1
+2026-12-15T16:26:09.086157Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=115 gate_wait_us=1 audio_session_us=45 audio_total_us=46 hold_us=603 total_us=606
+2026-12-15T16:26:09.699354Z  INFO native_preview: [STAGE1S] first-present gen=116 pts_us=92100000 frame=2763 decision=Present
+2026-12-15T16:26:25.541123Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=99275ms
+2026-12-15T16:26:25.542906Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=99275ms gate_wait_us=1
+2026-12-15T16:26:25.544000Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=117 gate_wait_us=1 audio_session_us=48 audio_total_us=49 hold_us=1097 total_us=1099
+2026-12-15T16:26:25.547382Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=99275ms
+2026-12-15T16:26:25.548969Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=99275ms gate_wait_us=1
+2026-12-15T16:26:25.557438Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=118 gate_wait_us=1 audio_session_us=8 audio_total_us=13 hold_us=8488 total_us=8490
+2026-12-15T16:26:25.616175Z  INFO native_preview: [STAGE1S] first-present gen=118 pts_us=99300000 frame=2979 decision=Present
+2026-12-15T16:26:34.372696Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=90000ms
+2026-12-15T16:26:34.372995Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=90000ms gate_wait_us=1
+2026-12-15T16:26:34.373385Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=121 gate_wait_us=1 audio_session_us=18 audio_total_us=18 hold_us=391 total_us=392
+2026-12-15T16:26:35.404293Z  INFO native_preview: [STAGE1S] first-present gen=122 pts_us=90366667 frame=2711 decision=Present
+2026-12-15T16:26:50.591867Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=110142.5048828125ms
+2026-12-15T16:26:50.592468Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=110142.5048828125ms gate_wait_us=1
+2026-12-15T16:26:50.593338Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=123 gate_wait_us=1 audio_session_us=52 audio_total_us=53 hold_us=889 total_us=890
+2026-12-15T16:26:50.597632Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=110142.5048828125ms
+2026-12-15T16:26:50.597888Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=110142.5048828125ms gate_wait_us=3
+2026-12-15T16:26:50.598432Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=124 gate_wait_us=3 audio_session_us=3 audio_total_us=4 hold_us=547 total_us=552
+2026-12-15T16:26:50.664773Z  INFO native_preview: [STAGE1S] first-present gen=124 pts_us=110200000 frame=3306 decision=Present
+2026-12-15T16:27:02.064434Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=15000ms
+2026-12-15T16:27:02.065049Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=15000ms gate_wait_us=1
+2026-12-15T16:27:02.065540Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=127 gate_wait_us=1 audio_session_us=25 audio_total_us=26 hold_us=496 total_us=498
+2026-12-15T16:27:02.715331Z  INFO native_preview: [STAGE1S] first-present gen=128 pts_us=118433333 frame=3553 decision=Present
+2026-12-15T16:27:18.276240Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=66672.50366210938ms
+2026-12-15T16:27:18.278881Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=66672.50366210938ms gate_wait_us=2
+2026-12-15T16:27:18.279673Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=129 gate_wait_us=2 audio_session_us=42 audio_total_us=44 hold_us=806 total_us=809
+2026-12-15T16:27:18.331044Z  INFO native_preview: [STAGE1S] first-present gen=129 pts_us=66700000 frame=2001 decision=Present
+2026-12-15T16:27:18.487572Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=66672.50366210938ms
+2026-12-15T16:27:18.488676Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=66672.50366210938ms gate_wait_us=1
+2026-12-15T16:27:18.489125Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=130 gate_wait_us=1 audio_session_us=22 audio_total_us=22 hold_us=452 total_us=454
+2026-12-15T16:27:18.542694Z  INFO native_preview: [STAGE1S] first-present gen=130 pts_us=66700000 frame=2001 decision=Present
+2026-12-15T16:27:26.216093Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=45000ms
+2026-12-15T16:27:26.216549Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=45000ms gate_wait_us=3
+2026-12-15T16:27:26.217615Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=133 gate_wait_us=3 audio_session_us=67 audio_total_us=69 hold_us=1071 total_us=1076
+2026-12-15T16:27:26.841286Z  INFO native_preview: [STAGE1S] first-present gen=134 pts_us=71300000 frame=2139 decision=Present
+2026-12-15T16:27:40.295055Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=77540.00244140625ms
+2026-12-15T16:27:40.296221Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=77540.00244140625ms gate_wait_us=1
+2026-12-15T16:27:40.297420Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=135 gate_wait_us=1 audio_session_us=47 audio_total_us=48 hold_us=1200 total_us=1202
+2026-12-15T16:27:40.301405Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=77540.00244140625ms
+2026-12-15T16:27:40.301681Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=77540.00244140625ms gate_wait_us=1
+2026-12-15T16:27:40.302277Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=136 gate_wait_us=1 audio_session_us=2 audio_total_us=3 hold_us=599 total_us=601
+2026-12-15T16:27:40.386101Z  INFO native_preview: [STAGE1S] first-present gen=136 pts_us=77600000 frame=2328 decision=Present
+2026-12-15T16:27:47.562943Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=65000ms
+2026-12-15T16:27:47.574792Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=65000ms gate_wait_us=2
+2026-12-15T16:27:47.575506Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=139 gate_wait_us=2 audio_session_us=40 audio_total_us=40 hold_us=735 total_us=738
+2026-12-15T16:27:48.914234Z  INFO native_preview: [STAGE1S] first-present gen=140 pts_us=65666667 frame=1970 decision=Present
+2026-12-15T16:28:01.553861Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=88407.50122070313ms
+2026-12-15T16:28:01.565388Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=88407.50122070313ms gate_wait_us=2
+2026-12-15T16:28:01.568148Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=141 gate_wait_us=2 audio_session_us=235 audio_total_us=246 hold_us=2759 total_us=2763
+2026-12-15T16:28:01.604882Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=88407.50122070313ms
+2026-12-15T16:28:01.606010Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=88407.50122070313ms gate_wait_us=2
+2026-12-15T16:28:01.607115Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=142 gate_wait_us=2 audio_session_us=90 audio_total_us=93 hold_us=1130 total_us=1133
+2026-12-15T16:28:03.125199Z  INFO native_preview: [STAGE1S] first-present gen=142 pts_us=89866667 frame=2696 decision=Present
+2026-12-15T16:28:11.355361Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=85000ms
+2026-12-15T16:28:11.355578Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=85000ms gate_wait_us=0
+2026-12-15T16:28:11.355911Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=145 gate_wait_us=0 audio_session_us=16 audio_total_us=16 hold_us=335 total_us=336
+2026-12-15T16:28:12.008315Z  INFO native_preview: [STAGE1S] first-present gen=146 pts_us=92933333 frame=2788 decision=Present
+2026-12-15T16:28:24.895588Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=99275ms
+2026-12-15T16:28:24.896387Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=99275ms gate_wait_us=1
+2026-12-15T16:28:24.898564Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=147 gate_wait_us=1 audio_session_us=126 audio_total_us=129 hold_us=2175 total_us=2177
+2026-12-15T16:28:24.910018Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=99275ms
+2026-12-15T16:28:24.912073Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=99275ms gate_wait_us=2
+2026-12-15T16:28:24.912927Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=148 gate_wait_us=2 audio_session_us=49 audio_total_us=51 hold_us=874 total_us=878
+2026-12-15T16:28:25.012077Z  INFO native_preview: [STAGE1S] first-present gen=148 pts_us=99300000 frame=2979 decision=Present
+2026-12-15T16:28:32.859891Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=105000ms
+2026-12-15T16:28:32.879620Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=105000ms gate_wait_us=2
+2026-12-15T16:28:32.916140Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=151 gate_wait_us=2 audio_session_us=31 audio_total_us=32 hold_us=36532 total_us=36537
+2026-12-15T16:28:33.793918Z  INFO native_preview: [STAGE1S] first-present gen=152 pts_us=105200000 frame=3156 decision=Present
+2026-12-15T16:28:48.951718Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=110142.5048828125ms
+2026-12-15T16:28:48.963620Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=110142.5048828125ms gate_wait_us=2
+2026-12-15T16:28:48.964487Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=154 gate_wait_us=2 audio_session_us=75 audio_total_us=76 hold_us=853 total_us=856
+2026-12-15T16:28:48.966723Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=110142.5048828125ms
+2026-12-15T16:28:48.967134Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=110142.5048828125ms gate_wait_us=1
+2026-12-15T16:28:48.968671Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=155 gate_wait_us=1 audio_session_us=43 audio_total_us=43 hold_us=1520 total_us=1522
+2026-12-15T16:28:48.987484Z  INFO native_preview: [STAGE1S] first-present gen=156 pts_us=120000000 frame=3600 decision=Present
+2026-12-15T16:29:17.841516Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=10000ms
+2026-12-15T16:29:17.841861Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=10000ms gate_wait_us=1
+2026-12-15T16:29:17.842368Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=159 gate_wait_us=1 audio_session_us=28 audio_total_us=53 hold_us=510 total_us=512
+2026-12-15T16:29:18.484607Z  INFO native_preview: [STAGE1S] first-present gen=160 pts_us=120000000 frame=3600 decision=Present
+2026-12-15T16:29:32.074118Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=66672.50366210938ms
+2026-12-15T16:29:32.074612Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=66672.50366210938ms gate_wait_us=0
+2026-12-15T16:29:32.075289Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=161 gate_wait_us=0 audio_session_us=48 audio_total_us=49 hold_us=685 total_us=686
+2026-12-15T16:29:32.085151Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=66672.50366210938ms
+2026-12-15T16:29:32.089360Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=66672.50366210938ms gate_wait_us=1
+2026-12-15T16:29:32.090645Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=162 gate_wait_us=1 audio_session_us=2 audio_total_us=3 hold_us=1314 total_us=1316
+2026-12-15T16:29:32.154291Z  INFO native_preview: [STAGE1S] first-present gen=162 pts_us=66700000 frame=2001 decision=Present
+2026-12-15T16:29:38.410988Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=30000ms
+2026-12-15T16:29:38.421595Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=30000ms gate_wait_us=1
+2026-12-15T16:29:38.422165Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=165 gate_wait_us=1 audio_session_us=27 audio_total_us=28 hold_us=584 total_us=587
+2026-12-15T16:29:39.089017Z  INFO native_preview: [STAGE1S] first-present gen=166 pts_us=71733333 frame=2152 decision=Present
+2026-12-15T16:29:51.996387Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=77540.00244140625ms
+2026-12-15T16:29:51.997372Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=77540.00244140625ms gate_wait_us=1
+2026-12-15T16:29:51.998203Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=167 gate_wait_us=1 audio_session_us=51 audio_total_us=52 hold_us=835 total_us=839
+2026-12-15T16:29:52.060257Z  INFO native_preview: [STAGE1S] first-present gen=167 pts_us=77566667 frame=2327 decision=Present
+2026-12-15T16:29:52.071211Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=77540.00244140625ms
+2026-12-15T16:29:52.071842Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=77540.00244140625ms gate_wait_us=2
+2026-12-15T16:29:52.072585Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=168 gate_wait_us=2 audio_session_us=40 audio_total_us=41 hold_us=752 total_us=756
+2026-12-15T16:29:52.098132Z  INFO native_preview: [STAGE1S] first-present gen=168 pts_us=77566667 frame=2327 decision=Present
+2026-12-15T16:30:01.332756Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=50000ms
+2026-12-15T16:30:01.332972Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=50000ms gate_wait_us=0
+2026-12-15T16:30:01.333317Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=171 gate_wait_us=0 audio_session_us=24 audio_total_us=25 hold_us=348 total_us=349
+2026-12-15T16:30:01.962172Z  INFO native_preview: [STAGE1S] first-present gen=172 pts_us=82600000 frame=2478 decision=Present
+2026-12-15T16:30:16.052581Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=88407.50122070313ms
+2026-12-15T16:30:16.052991Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=88407.50122070313ms gate_wait_us=1
+2026-12-15T16:30:16.054035Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=173 gate_wait_us=1 audio_session_us=55 audio_total_us=57 hold_us=1048 total_us=1050
+2026-12-15T16:30:16.073625Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=88407.50122070313ms
+2026-12-15T16:30:16.081060Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=88407.50122070313ms gate_wait_us=1
+2026-12-15T16:30:16.085311Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=174 gate_wait_us=1 audio_session_us=4 audio_total_us=6 hold_us=4251 total_us=4255
+2026-12-15T16:30:16.129119Z  INFO native_preview: [STAGE1S] first-present gen=174 pts_us=88433333 frame=2653 decision=Present
+2026-12-15T16:30:20.637328Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=70000ms
+2026-12-15T16:30:20.639205Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=70000ms gate_wait_us=1
+2026-12-15T16:30:20.639786Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=177 gate_wait_us=1 audio_session_us=18 audio_total_us=18 hold_us=585 total_us=587
+2026-12-15T16:30:21.790582Z  INFO native_preview: [STAGE1S] first-present gen=178 pts_us=70466667 frame=2114 decision=Present
+2026-12-15T16:30:35.636126Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=99275ms
+2026-12-15T16:30:35.684930Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=99275ms gate_wait_us=1
+2026-12-15T16:30:35.685647Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=179 gate_wait_us=1 audio_session_us=31 audio_total_us=32 hold_us=722 total_us=724
+2026-12-15T16:30:35.697967Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=99275ms
+2026-12-15T16:30:35.699383Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=99275ms gate_wait_us=9
+2026-12-15T16:30:35.702296Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=180 gate_wait_us=9 audio_session_us=4 audio_total_us=6 hold_us=2980 total_us=2990
+2026-12-15T16:30:35.748696Z  INFO native_preview: [STAGE1S] first-present gen=180 pts_us=99300000 frame=2979 decision=Present
+2026-12-15T16:30:44.752371Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=90000ms
+2026-12-15T16:30:44.752963Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=90000ms gate_wait_us=1
+2026-12-15T16:30:44.753297Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=183 gate_wait_us=1 audio_session_us=17 audio_total_us=17 hold_us=336 total_us=337
+2026-12-15T16:30:45.375191Z  INFO native_preview: [STAGE1S] first-present gen=184 pts_us=106500000 frame=3195 decision=Present
+2026-12-15T16:30:59.310755Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=110142.5048828125ms
+2026-12-15T16:30:59.320479Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=110142.5048828125ms gate_wait_us=1
+2026-12-15T16:30:59.322167Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=185 gate_wait_us=1 audio_session_us=182 audio_total_us=184 hold_us=1718 total_us=1720
+2026-12-15T16:30:59.328142Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=110142.5048828125ms
+2026-12-15T16:30:59.328692Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=110142.5048828125ms gate_wait_us=1
+2026-12-15T16:30:59.329213Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=186 gate_wait_us=1 audio_session_us=1 audio_total_us=2 hold_us=531 total_us=534
+2026-12-15T16:30:59.380044Z  INFO native_preview: [STAGE1S] first-present gen=186 pts_us=110166667 frame=3305 decision=Present
+2026-12-15T16:31:08.076235Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=15000ms
+2026-12-15T16:31:08.076966Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=15000ms gate_wait_us=4
+2026-12-15T16:31:08.078265Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=189 gate_wait_us=4 audio_session_us=77 audio_total_us=79 hold_us=1313 total_us=1319
+2026-12-15T16:31:08.741928Z  INFO native_preview: [STAGE1S] first-present gen=190 pts_us=116000000 frame=3480 decision=Present
+2026-12-15T16:31:22.530763Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=66672.50366210938ms
+2026-12-15T16:31:22.533946Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=66672.50366210938ms gate_wait_us=6
+2026-12-15T16:31:22.534848Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=191 gate_wait_us=6 audio_session_us=29 audio_total_us=30 hold_us=933 total_us=945
+2026-12-15T16:31:22.559054Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=66672.50366210938ms
+2026-12-15T16:31:22.559633Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=66672.50366210938ms gate_wait_us=2
+2026-12-15T16:31:22.560225Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=192 gate_wait_us=2 audio_session_us=35 audio_total_us=36 hold_us=603 total_us=606
+2026-12-15T16:31:23.841865Z  INFO native_preview: [STAGE1S] first-present gen=192 pts_us=67866667 frame=2036 decision=Present
+2026-12-15T16:31:32.501694Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=45000ms
+2026-12-15T16:31:32.501969Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=45000ms gate_wait_us=1
+2026-12-15T16:31:32.502312Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=195 gate_wait_us=1 audio_session_us=17 audio_total_us=18 hold_us=344 total_us=345
+2026-12-15T16:31:33.136601Z  INFO native_preview: [STAGE1S] first-present gen=196 pts_us=73866667 frame=2216 decision=Present
+2026-12-15T16:31:48.331806Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=77540.00244140625ms
+2026-12-15T16:31:48.336651Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=77540.00244140625ms gate_wait_us=3
+2026-12-15T16:31:48.344637Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=197 gate_wait_us=3 audio_session_us=62 audio_total_us=63 hold_us=8048 total_us=8055
+2026-12-15T16:31:48.390994Z  INFO native_preview: [STAGE1S] first-present gen=197 pts_us=77566667 frame=2327 decision=Present
+2026-12-15T16:31:48.853075Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=77540.00244140625ms
+2026-12-15T16:31:48.853643Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=77540.00244140625ms gate_wait_us=2
+2026-12-15T16:31:48.857704Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=198 gate_wait_us=2 audio_session_us=49 audio_total_us=51 hold_us=4064 total_us=4067
+2026-12-15T16:31:48.921710Z  INFO native_preview: [STAGE1S] first-present gen=198 pts_us=77566667 frame=2327 decision=Present
+2026-12-15T16:31:59.147306Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=65000ms
+2026-12-15T16:31:59.147691Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=65000ms gate_wait_us=2
+2026-12-15T16:31:59.148329Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=201 gate_wait_us=2 audio_session_us=45 audio_total_us=46 hold_us=647 total_us=651
+2026-12-15T16:31:59.812380Z  INFO native_preview: [STAGE1S] first-present gen=202 pts_us=84900000 frame=2547 decision=Present
+2026-12-15T16:32:15.668839Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=88407.50122070313ms
+2026-12-15T16:32:15.674224Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=88407.50122070313ms gate_wait_us=1
+2026-12-15T16:32:15.681707Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=203 gate_wait_us=1 audio_session_us=111 audio_total_us=112 hold_us=10134 total_us=10139
+2026-12-15T16:32:15.692355Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=88407.50122070313ms
+2026-12-15T16:32:15.693214Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=88407.50122070313ms gate_wait_us=1
+2026-12-15T16:32:15.694060Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=204 gate_wait_us=1 audio_session_us=3 audio_total_us=4 hold_us=862 total_us=864
+2026-12-15T16:32:15.746016Z  INFO native_preview: [STAGE1S] first-present gen=204 pts_us=88433333 frame=2653 decision=Present
+2026-12-15T16:32:28.421905Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=85000ms
+2026-12-15T16:32:28.422343Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=85000ms gate_wait_us=2
+2026-12-15T16:32:28.422926Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=207 gate_wait_us=2 audio_session_us=29 audio_total_us=29 hold_us=585 total_us=588
+2026-12-15T16:32:29.071927Z  INFO native_preview: [STAGE1S] first-present gen=208 pts_us=97233333 frame=2917 decision=Present
+2026-12-15T16:32:44.509433Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=99275ms
+2026-12-15T16:32:44.510494Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=99275ms gate_wait_us=1
+2026-12-15T16:32:44.511322Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=209 gate_wait_us=1 audio_session_us=52 audio_total_us=53 hold_us=852 total_us=853
+2026-12-15T16:32:44.514795Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=99275ms
+2026-12-15T16:32:44.516006Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=99275ms gate_wait_us=2
+2026-12-15T16:32:44.516846Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=210 gate_wait_us=2 audio_session_us=1 audio_total_us=2 hold_us=844 total_us=847
+2026-12-15T16:32:44.551483Z  INFO native_preview: [STAGE1S] first-present gen=210 pts_us=99333333 frame=2980 decision=Present
+2026-12-15T16:32:51.418841Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=105000ms
+2026-12-15T16:32:51.420408Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=105000ms gate_wait_us=3
+2026-12-15T16:32:51.422204Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=213 gate_wait_us=3 audio_session_us=55 audio_total_us=56 hold_us=1829 total_us=1834
+2026-12-15T16:32:54.355400Z  INFO native_preview: [STAGE1S] first-present gen=214 pts_us=107233333 frame=3217 decision=Present
+2026-12-15T16:33:07.512993Z  INFO native_preview: [STAGE1S] cmd-entry origin=ruler requested=110142.5048828125ms
+2026-12-15T16:33:07.513542Z  INFO native_preview: [STAGE1Q] seek-entry origin=ruler requested=110142.5048828125ms gate_wait_us=1
+2026-12-15T16:33:07.514182Z  INFO native_preview: [STAGE1Q] seek origin=ruler gen=216 gate_wait_us=1 audio_session_us=35 audio_total_us=35 hold_us=643 total_us=645
+2026-12-15T16:33:07.517204Z  INFO native_preview: [STAGE1S] cmd-entry origin=rulerClick requested=110142.5048828125ms
+2026-12-15T16:33:07.517712Z  INFO native_preview: [STAGE1Q] seek-entry origin=rulerClick requested=110142.5048828125ms gate_wait_us=1
+2026-12-15T16:33:07.518460Z  INFO native_preview: [STAGE1Q] seek origin=rulerClick gen=217 gate_wait_us=1 audio_session_us=59 audio_total_us=60 hold_us=751 total_us=753
+2026-12-15T16:33:07.540757Z  INFO native_preview: [STAGE1S] first-present gen=218 pts_us=120000000 frame=3600 decision=Present
+2026-12-15T16:33:44.591693Z  INFO native_preview: [STAGE1S] cmd-entry origin=stage1t-setup requested=30000ms
+2026-12-15T16:33:44.592048Z  INFO native_preview: [STAGE1Q] seek-entry origin=stage1t-setup requested=30000ms gate_wait_us=2
+2026-12-15T16:33:44.592432Z  INFO native_preview: [STAGE1Q] seek origin=stage1t-setup gen=221 gate_wait_us=2 audio_session_us=22 audio_total_us=23 hold_us=388 total_us=390
+2026-12-15T16:33:45.030173Z  INFO native_preview: [STAGE1S] first-present gen=222 pts_us=120000000 frame=3600 decision=Present
+RESOURCE lines: 264
