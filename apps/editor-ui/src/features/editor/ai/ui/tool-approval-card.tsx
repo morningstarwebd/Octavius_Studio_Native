@@ -34,7 +34,7 @@ export function ToolApprovalCard({
   return (
     <div className="rounded-lg border border-white/[0.07] bg-[#18181B] p-2.5">
       <div className="mb-2 flex items-center justify-between">
-        <span className="text-[11px] font-medium text-[#B9A3FF]">
+        <span className="text-[11px] font-medium text-[#A99BDD]">
           Approval required
         </span>
         <button
@@ -56,7 +56,7 @@ export function ToolApprovalCard({
           size="sm"
           onClick={onApprove}
           className={cn(
-            "h-7 bg-[#B9A3FF] text-[#14121F] text-[12px] hover:bg-[#C4B5FD]",
+            "h-7 bg-[#A99BDD] text-[#14121F] text-[12px] hover:bg-[#B7A9E8]",
           )}
         >
           <Check className="mr-1 h-3.5 w-3.5" /> Approve

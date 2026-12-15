@@ -31,7 +31,7 @@ export function WebSearchPanel({ invocation }: { invocation: any }) {
 
 	if (!result) {
 		return (
-			<div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-1.5 text-[11.5px] text-[#A5A1B5]">
+			<div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-1.5 text-[11.5px] text-[#A1A6B0]">
 				Searching the web…
 			</div>
 		);
@@ -55,7 +55,7 @@ export function WebSearchPanel({ invocation }: { invocation: any }) {
 	return (
 		<div className="space-y-2 rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
 			<div className="flex items-center gap-2 text-[11px] text-[#6E6A79]">
-				<span className="font-medium text-[#A5A1B5]">
+				<span className="font-medium text-[#A1A6B0]">
 					{result.query ? `Web — ${result.query}` : "Web results"}
 				</span>
 				{result.engine ? <span>via {result.engine}</span> : null}
@@ -86,7 +86,7 @@ export function WebSearchPanel({ invocation }: { invocation: any }) {
 						{card.domain}
 					</div>
 					{card.snippet ? (
-						<div className="mt-1 text-[11.5px] leading-relaxed text-[#A5A1B5]">
+						<div className="mt-1 text-[11.5px] leading-relaxed text-[#A1A6B0]">
 							{card.snippet}
 						</div>
 					) : null}
