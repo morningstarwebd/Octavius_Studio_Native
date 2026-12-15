@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Layers, X } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { cn } from "@/lib/utils";
 import type { Track } from "../engine/engine-core";
 
 interface AddTracksModalProps {
@@ -30,16 +32,118 @@ function generatePlacementOptions(tracks: Track[], trackType: "video" | "audio" 
   });
 
   const options: string[] = ["At End"];
-  
+
   for (const track of filteredTracks) {
     options.push(`After ${track.name}`);
   }
-  
+
   return options;
 }
 
 // Get track type options
 const AUDIO_TYPES = ["Stereo", "5.1", "Adaptive", "Mono"];
+
+const inputCls =
+  "h-[28px] rounded-[5px] border border-[#272B31] bg-[#202329] px-2.5 text-[12px] text-[#E6E8ED] shadow-[inset_0_1px_3px_rgba(0,0,0,0.45)] outline-none focus:border-[#7771A8] focus:ring-1 focus:ring-[#7771A8]/35";
+const fieldLabelCls = "w-16 shrink-0 text-[12px] text-[#A1A6B0]";
+
+interface SectionDef {
+  key: keyof TrackConfig;
+  label: string;
+  placementOptions: string[];
+  showHint: boolean;
+  showType: boolean;
+}
+
+interface SectionValues {
+  checked: boolean;
+  amount: number;
+  placement: string;
+  trackType?: string;
+}
+
+function TrackSection({
+  def,
+  values,
+  onToggle,
+  onAmount,
+  onPlacement,
+  onType,
+}: {
+  def: SectionDef;
+  values: SectionValues;
+  onToggle: (enabled: boolean) => void;
+  onAmount: (amount: number) => void;
+  onPlacement: (placement: string) => void;
+  onType: (trackType: string) => void;
+}) {
+  const { checked, amount, placement, trackType } = values;
+  return (
+    <div
+      className={cn(
+        "rounded-[6px] border bg-[#1C1F24] px-3 py-3 transition-colors",
+        checked ? "border-[#51466F]" : "border-[#272B31] hover:border-[#30343B]",
+      )}
+    >
+      <div className="flex items-center gap-3.5">
+        <Checkbox
+          checked={checked}
+          onCheckedChange={(value) => onToggle(value === true)}
+          className="h-5 w-5 rounded-[6px] border-[#30343B] bg-[#202329] shadow-[inset_0_1px_3px_rgba(0,0,0,0.5)] focus-visible:ring-[#8B78D6]/50 data-[state=checked]:border-[#8B78D6] data-[state=checked]:bg-[#8B78D6] data-[state=checked]:text-white"
+        />
+        <button
+          type="button"
+          onClick={() => onToggle(!checked)}
+          className="text-left text-[13px] font-medium text-[#E6E8ED] focus-visible:ring-1 focus-visible:ring-[#7771A8] focus-visible:outline-none rounded-sm"
+        >
+          {def.label}
+        </button>
+      </div>
+      {checked && (
+        <div className="mt-3.5 space-y-2.5 pl-9">
+          <div className="flex items-center gap-3">
+            <label className={fieldLabelCls}>Amount</label>
+            <input
+              type="number"
+              min="1"
+              max="10"
+              value={amount}
+              onChange={(e) => onAmount(parseInt(e.target.value) || 1)}
+              className={cn(inputCls, "w-20")}
+            />
+            {def.showHint && <span className="text-[11px] text-[#777E89]">How many tracks</span>}
+          </div>
+          <div className="flex items-center gap-3">
+            <label className={fieldLabelCls}>Placement</label>
+            <select
+              value={placement}
+              onChange={(e) => onPlacement(e.target.value)}
+              className={cn(inputCls, "flex-1")}
+            >
+              {def.placementOptions.map(opt => (
+                <option key={opt} value={opt}>{opt}</option>
+              ))}
+            </select>
+          </div>
+          {def.showType && (
+            <div className="flex items-center gap-3">
+              <label className={fieldLabelCls}>Type</label>
+              <select
+                value={trackType ?? "Stereo"}
+                onChange={(e) => onType(e.target.value)}
+                className={cn(inputCls, "flex-1")}
+              >
+                {AUDIO_TYPES.map(type => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AddTracksModal({ onClose, onAddTracks, tracks }: AddTracksModalProps) {
   const [config, setConfig] = useState<TrackConfig>({
@@ -55,6 +159,14 @@ export default function AddTracksModal({ onClose, onAddTracks, tracks }: AddTrac
   const audioOptions = generatePlacementOptions(tracks, "audio");
   const textOptions = generatePlacementOptions(tracks, "text");
   const subtitleOptions = generatePlacementOptions(tracks, "subtitle");
+
+  const sections: SectionDef[] = [
+    { key: "video", label: "Add Video Tracks", placementOptions: videoOptions, showHint: true, showType: false },
+    { key: "audio", label: "Add Audio Tracks", placementOptions: audioOptions, showHint: false, showType: true },
+    { key: "submix", label: "Add Audio Submix Tracks", placementOptions: audioOptions, showHint: false, showType: true },
+    { key: "text", label: "Add Text Tracks", placementOptions: textOptions, showHint: true, showType: false },
+    { key: "subtitle", label: "Add Subtitle Tracks", placementOptions: subtitleOptions, showHint: true, showType: false },
+  ];
 
   const handleSubmit = () => {
     onAddTracks(config);
@@ -76,284 +188,66 @@ export default function AddTracksModal({ onClose, onAddTracks, tracks }: AddTrac
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[10050] flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div className="bg-sidebar border border-border rounded-lg shadow-xl w-[420px]" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[10050] flex items-center justify-center bg-[#08080D]/70 p-4 backdrop-blur-[3px]" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Add Track"
+        className="flex w-[min(540px,calc(100vw-2rem))] flex-col overflow-hidden rounded-[7px] border border-[#272B31] bg-[#17191E] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <span className="text-xs font-medium">Add Track</span>
+        <div className="flex shrink-0 items-center gap-3 border-b border-[#272B31] px-5 py-4">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-[6px] border border-[#272B31] bg-[#1C1F24] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+            <Layers className="size-4 text-[#A1A6B0]" />
+          </div>
+          <span className="text-[15px] font-semibold text-[#E6E8ED]">Add Track</span>
           <button
+            type="button"
+            aria-label="Close"
             onClick={onClose}
-            className="p-1 rounded hover:bg-white/10 transition-colors"
+            className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-[5px] border border-[#272B31] bg-[#1C1F24] text-[#A1A6B0] transition-colors hover:text-white focus-visible:ring-1 focus-visible:ring-[#7771A8] focus-visible:outline-none"
           >
-            <X className="w-4 h-4" />
+            <X className="size-4" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-4 space-y-3 max-h-[60vh] overflow-y-auto">
-          {/* Section 1: Add Video Tracks */}
-          <div className="border border-dashed border-border rounded-lg p-3">
-            <div className="flex items-center gap-2 mb-2">
-              <input
-                type="checkbox"
-                checked={config.video.enabled}
-                onChange={(e) => updateConfig("video", "enabled", e.target.checked)}
-                className="w-3 h-3"
+        <div className="max-h-[68vh] space-y-3 overflow-y-auto px-5 py-4">
+          {sections.map((def) => {
+            const sectionConfig = config[def.key];
+            return (
+              <TrackSection
+                key={def.key}
+                def={def}
+                values={{
+                  checked: sectionConfig.enabled,
+                  amount: sectionConfig.amount,
+                  placement: sectionConfig.placement,
+                  trackType: "trackType" in sectionConfig ? sectionConfig.trackType : undefined,
+                }}
+                onToggle={(enabled) => updateConfig(def.key, "enabled", enabled)}
+                onAmount={(amount) => updateConfig(def.key, "amount", amount)}
+                onPlacement={(placement) => updateConfig(def.key, "placement", placement)}
+                onType={(trackType) => updateConfig(def.key, "trackType", trackType)}
               />
-              <span className="text-[10px] font-medium">Add Video Tracks</span>
-            </div>
-            {config.video.enabled && (
-              <div className="space-y-2 pl-5">
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Amount</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={config.video.amount}
-                    onChange={(e) =>
-                      updateConfig("video", "amount", parseInt(e.target.value) || 1)
-                    }
-                    className="w-12 px-2 py-1 text-xs bg-background border border-border rounded"
-                  />
-                  <span className="text-[9px] text-muted-foreground">How many tracks</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Placement</label>
-                  <select
-                    value={config.video.placement}
-                    onChange={(e) =>
-                      updateConfig("video", "placement", e.target.value)
-                    }
-                    className="flex-1 px-2 py-1 text-xs bg-background border border-border rounded"
-                  >
-                    {videoOptions.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Section 2: Add Audio Tracks */}
-          <div className="border border-dashed border-border rounded-lg p-3">
-            <div className="flex items-center gap-2 mb-2">
-              <input
-                type="checkbox"
-                checked={config.audio.enabled}
-                onChange={(e) => updateConfig("audio", "enabled", e.target.checked)}
-                className="w-3 h-3"
-              />
-              <span className="text-[10px] font-medium">Add Audio Tracks</span>
-            </div>
-            {config.audio.enabled && (
-              <div className="space-y-2 pl-5">
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Amount</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={config.audio.amount}
-                    onChange={(e) =>
-                      updateConfig("audio", "amount", parseInt(e.target.value) || 1)
-                    }
-                    className="w-12 px-2 py-1 text-xs bg-background border border-border rounded"
-                  />
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Placement</label>
-                  <select
-                    value={config.audio.placement}
-                    onChange={(e) =>
-                      updateConfig("audio", "placement", e.target.value)
-                    }
-                    className="flex-1 px-2 py-1 text-xs bg-background border border-border rounded"
-                  >
-                    {audioOptions.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Type</label>
-                  <select
-                    value={config.audio.trackType}
-                    onChange={(e) =>
-                      updateConfig("audio", "trackType", e.target.value)
-                    }
-                    className="flex-1 px-2 py-1 text-xs bg-background border border-border rounded"
-                  >
-                    {AUDIO_TYPES.map(type => (
-                      <option key={type} value={type}>{type}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Section 3: Add Audio Submix Tracks */}
-          <div className="p-3 border border-dashed border-border rounded-lg">
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={config.submix.enabled}
-                onChange={(e) => updateConfig("submix", "enabled", e.target.checked)}
-                className="w-3 h-3"
-              />
-              <span className="text-[10px] font-medium">Add Audio Submix Tracks</span>
-            </div>
-            {config.submix.enabled && (
-              <div className="space-y-2 pl-5 mt-2">
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Amount</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={config.submix.amount}
-                    onChange={(e) =>
-                      updateConfig("submix", "amount", parseInt(e.target.value) || 1)
-                    }
-                    className="w-12 px-2 py-1 text-xs bg-background border border-border rounded"
-                  />
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Placement</label>
-                  <select
-                    value={config.submix.placement}
-                    onChange={(e) =>
-                      updateConfig("submix", "placement", e.target.value)
-                    }
-                    className="flex-1 px-2 py-1 text-xs bg-background border border-border rounded"
-                  >
-                    {audioOptions.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Type</label>
-                  <select
-                    value={config.submix.trackType}
-                    onChange={(e) =>
-                      updateConfig("submix", "trackType", e.target.value)
-                    }
-                    className="flex-1 px-2 py-1 text-xs bg-background border border-border rounded"
-                  >
-                    {AUDIO_TYPES.map(type => (
-                      <option key={type} value={type}>{type}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Section 4: Add Text Tracks */}
-          <div className="border border-dashed border-border rounded-lg p-3">
-            <div className="flex items-center gap-2 mb-2">
-              <input
-                type="checkbox"
-                checked={config.text.enabled}
-                onChange={(e) => updateConfig("text", "enabled", e.target.checked)}
-                className="w-3 h-3"
-              />
-              <span className="text-[10px] font-medium">Add Text Tracks</span>
-            </div>
-            {config.text.enabled && (
-              <div className="space-y-2 pl-5">
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Amount</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={config.text.amount}
-                    onChange={(e) =>
-                      updateConfig("text", "amount", parseInt(e.target.value) || 1)
-                    }
-                    className="w-12 px-2 py-1 text-xs bg-background border border-border rounded"
-                  />
-                  <span className="text-[9px] text-muted-foreground">How many tracks</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Placement</label>
-                  <select
-                    value={config.text.placement}
-                    onChange={(e) =>
-                      updateConfig("text", "placement", e.target.value)
-                    }
-                    className="flex-1 px-2 py-1 text-xs bg-background border border-border rounded"
-                  >
-                    {textOptions.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Section 5: Add Subtitle Tracks */}
-          <div className="border border-dashed border-border rounded-lg p-3">
-            <div className="flex items-center gap-2 mb-2">
-              <input
-                type="checkbox"
-                checked={config.subtitle.enabled}
-                onChange={(e) => updateConfig("subtitle", "enabled", e.target.checked)}
-                className="w-3 h-3"
-              />
-              <span className="text-[10px] font-medium">Add Subtitle Tracks</span>
-            </div>
-            {config.subtitle.enabled && (
-              <div className="space-y-2 pl-5">
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Amount</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={config.subtitle.amount}
-                    onChange={(e) =>
-                      updateConfig("subtitle", "amount", parseInt(e.target.value) || 1)
-                    }
-                    className="w-12 px-2 py-1 text-xs bg-background border border-border rounded"
-                  />
-                  <span className="text-[9px] text-muted-foreground">How many tracks</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-[10px] text-muted-foreground w-16">Placement</label>
-                  <select
-                    value={config.subtitle.placement}
-                    onChange={(e) =>
-                      updateConfig("subtitle", "placement", e.target.value)
-                    }
-                    className="flex-1 px-2 py-1 text-xs bg-background border border-border rounded"
-                  >
-                    {subtitleOptions.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-          </div>
+            );
+          })}
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-center gap-3 px-4 py-2 border-t border-border">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[#272B31] bg-[#131519] px-5 py-3">
           <button
+            type="button"
             onClick={handleSubmit}
-            className="px-4 py-1 text-xs bg-primary text-primary-foreground rounded hover:opacity-90 transition-opacity"
+            className="h-[32px] min-w-[96px] rounded-[5px] border-0 bg-[#8B78D6] px-4 text-[12px] font-semibold text-[#171321] transition hover:bg-[#9B89E5] focus-visible:ring-1 focus-visible:ring-[#7771A8] focus-visible:outline-none"
           >
             OK
           </button>
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-1 text-xs bg-secondary text-secondary-foreground rounded hover:bg-secondary/80 transition-colors"
+            className="h-[32px] min-w-[96px] rounded-[5px] border border-[#272B31] bg-[#1C1F24] px-4 text-[12px] text-[#E6E8ED] transition-colors hover:bg-[#252930] hover:text-white focus-visible:ring-1 focus-visible:ring-[#7771A8] focus-visible:outline-none"
           >
             Cancel
           </button>
