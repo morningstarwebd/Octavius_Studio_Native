@@ -83,7 +83,7 @@ const GuidesPopover: React.FC<{
           title={g.visible ? "Guides on — click to configure" : "Guides off — click to configure"}
           className={
             triggerClassName ??
-            `flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(167,139,250,0.55)] ${g.visible && anyOn ? "text-[#A78BFA]" : "text-[var(--pc-text-secondary)]"}`
+            `flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(139,120,214,0.55)] ${g.visible && anyOn ? "text-[#8B78D6]" : "text-[var(--pc-text-secondary)]"}`
           }
         >
           <Grid3x3 className="h-[13px] w-[13px]" />
@@ -95,13 +95,13 @@ const GuidesPopover: React.FC<{
         sideOffset={8}
         collisionPadding={12}
         avoidCollisions={true}
-        className="w-[300px] max-h-[min(60vh,440px)] overflow-hidden bg-[#1A1B1F] border-white/10 p-0 text-[#E6E6EC] flex flex-col"
+        className="w-[300px] max-h-[min(60vh,440px)] overflow-hidden bg-[#1A1B1F] border-white/10 p-0 text-[#E6E8ED] flex flex-col"
       >
         <div className="flex-1 overflow-auto p-3 space-y-4 min-h-0">
           {/* Master */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              {g.visible ? <Eye className="h-4 w-4 text-[#A78BFA]" /> : <EyeOff className="h-4 w-4 text-white/40" />}
+              {g.visible ? <Eye className="h-4 w-4 text-[#8B78D6]" /> : <EyeOff className="h-4 w-4 text-white/40" />}
               <span className="text-[12px] font-semibold tracking-wide">Guides</span>
             </div>
             <Switch
@@ -204,7 +204,7 @@ const GuidesPopover: React.FC<{
                           aspectRatio: { enabled: true, preset: p.id as PreviewGuideState["aspectRatio"]["preset"], ratio: p.ratio },
                         })
                       }
-                      className={`rounded border px-2 py-1.5 text-[11px] font-medium leading-none transition-colors ${active ? "bg-[#A78BFA]/20 border-[#A78BFA]/40 text-white" : "bg-white/[0.04] border-white/10 text-white/70 hover:bg-white/[0.07]"}`}
+                      className={`rounded border px-2 py-1.5 text-[11px] font-medium leading-none transition-colors ${active ? "bg-[#8B78D6]/20 border-[#8B78D6]/40 text-white" : "bg-white/[0.04] border-white/10 text-white/70 hover:bg-white/[0.07]"}`}
                     >
                       {p.id}
                     </button>
@@ -222,7 +222,7 @@ const GuidesPopover: React.FC<{
                     if (!r) return;
                     update({ aspectRatio: { enabled: true, preset: "custom", customRatio: r, ratio: r } });
                   }}
-                  className={`rounded border px-2 py-1.5 text-[11px] font-medium leading-none ${g.aspectRatio.preset === "custom" ? "bg-[#A78BFA]/20 border-[#A78BFA]/40 text-white" : "bg-white/[0.04] border-white/10 text-white/70 hover:bg-white/[0.07]"}`}
+                  className={`rounded border px-2 py-1.5 text-[11px] font-medium leading-none ${g.aspectRatio.preset === "custom" ? "bg-[#8B78D6]/20 border-[#8B78D6]/40 text-white" : "bg-white/[0.04] border-white/10 text-white/70 hover:bg-white/[0.07]"}`}
                 >
                   Custom
                 </button>
@@ -249,7 +249,7 @@ const GuidesPopover: React.FC<{
                       type="checkbox"
                       checked={g.aspectRatio.borderEnabled}
                       onChange={(e) => update({ aspectRatio: { borderEnabled: e.target.checked } })}
-                      className="accent-[#A78BFA]"
+                      className="accent-[#8B78D6]"
                     />
                     Show border
                   </label>
@@ -292,7 +292,7 @@ const GuidesPopover: React.FC<{
                         type="checkbox"
                         checked={g.safeZone.visibleKinds[k]}
                         onChange={(e) => update({ safeZone: { visibleKinds: { [k]: e.target.checked } as Partial<PreviewGuideState["safeZone"]["visibleKinds"]> } })}
-                        className="accent-[#A78BFA]"
+                        className="accent-[#8B78D6]"
                       />
                       <span className="capitalize">{k}</span>
                     </label>
@@ -438,7 +438,7 @@ const GuidesPopover: React.FC<{
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="rounded-md bg-[#A78BFA] px-4 py-1.5 text-[12px] font-semibold text-[#1B1430] hover:bg-[#B4A0FB] transition-colors"
+            className="rounded-md bg-[#8B78D6] px-4 py-1.5 text-[12px] font-semibold text-[#171321] hover:bg-[#9B89E5] transition-colors"
           >
             Done
           </button>
