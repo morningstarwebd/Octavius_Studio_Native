@@ -9,14 +9,23 @@ import {
 	computeFrameBasedStyle,
 } from "../../../player/animated/css-keyframes";
 import { ANIMATIONS } from "../../animation-gallery-panel";
+import {
+	buildAnimPreviewTextStyle,
+	resolveAnimPreviewStrokeLayers,
+	resolveAnimPreviewWords,
+} from "../../utils/animation-preview-style";
 
 export interface AnimationsSectionProps {
 	clipId: string | null;
+	/** TXT-001: every target clip — edits broadcast to the same set the
+	 * sibling sections edit, not just the displayed (first) clip. */
+	clipIds?: string[];
 	clip: any;
 }
 
 export const AnimationsSection: React.FC<AnimationsSectionProps> = ({
 	clipId,
+	clipIds,
 	clip,
 }) => {
 	const [isOpen, setIsOpen] = useState(true);
@@ -50,29 +59,43 @@ export const AnimationsSection: React.FC<AnimationsSectionProps> = ({
 		};
 	}, [activeAnimName, details.animDurationMs, details.perWordStaggerMs, details.impactIntensity, details.motionVariability]);
 
+	const targetIds = clipIds && clipIds.length > 0 ? clipIds : clipId ? [clipId] : [];
+
+	const dispatchPatch = useCallback(
+		(patch: Record<string, any>) => {
+			for (const id of targetIds) {
+				engineDispatch({
+					type: "UPDATE_CLIP",
+					payload: { clipId: id, details: patch },
+				});
+			}
+		},
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+		[targetIds.join(","), engineDispatch],
+	);
+
 	const dispatchEdit = useCallback(
 		(property: string, value: any) => {
-			if (!clipId) return;
 			let safeValue: any = value;
 			if (typeof value === "number") {
 				safeValue = Number.isFinite(value) ? value : 0;
 			}
-			engineDispatch({
-				type: "UPDATE_CLIP",
-				payload: { clipId, details: { [property]: safeValue } },
-			});
+			dispatchPatch({ [property]: safeValue });
 		},
-		[clipId, engineDispatch],
+		[dispatchPatch],
 	);
 
 	const handleApply = useCallback(
 		(animKey: string) => {
 			const def = ANIMATIONS.find((a) => a.key === animKey);
-			dispatchEdit("animations", { in: { name: animKey } });
-			dispatchEdit("animDurationMs", def?.defaultDurationMs ?? 250);
-			dispatchEdit("perWordStaggerMs", def?.defaultStaggerMs ?? 40);
+			// One atomic patch per target clip (was three sequential dispatches).
+			dispatchPatch({
+				animations: { in: { name: animKey } },
+				animDurationMs: def?.defaultDurationMs ?? 250,
+				perWordStaggerMs: def?.defaultStaggerMs ?? 40,
+			});
 		},
-		[dispatchEdit],
+		[dispatchPatch],
 	);
 
 	const handleDurationChange = useCallback(
@@ -128,7 +151,7 @@ export const AnimationsSection: React.FC<AnimationsSectionProps> = ({
 					<div
 						className={`flex flex-col rounded-lg overflow-hidden border transition-[border-color,background-color,box-shadow] cursor-pointer ${
 							activeAnimName === null || activeAnimName === undefined
-								? "border-[rgba(167,139,250,0.85)] ring-1 ring-[rgba(167,139,250,0.35)]"
+								? "border-[rgba(139,120,214,0.85)] ring-1 ring-[rgba(139,120,214,0.35)]"
 								: "border-dashed border-[rgba(255,255,255,0.12)] hover:border-[rgba(255,255,255,0.2)]"
 						}`}
 						style={{ background: "#1D1D23" }}
@@ -136,7 +159,7 @@ export const AnimationsSection: React.FC<AnimationsSectionProps> = ({
 					>
 						<div
 							className="w-full flex items-center justify-center"
-							style={{ height: 84, background: "#0E0E12" }}
+							style={{ height: 84, background: "#0C0D0F" }}
 						>
 							<div className="text-[13px] text-muted-foreground/60 font-medium">None</div>
 						</div>
@@ -152,6 +175,7 @@ export const AnimationsSection: React.FC<AnimationsSectionProps> = ({
 						<TextAnimCard
 							key={a.key}
 							item={a}
+							previewDetails={details}
 							isActive={activeAnimName === a.key}
 							clipDurationMs={activeAnimName === a.key ? currentValues.duration : a.defaultDurationMs}
 							clipStaggerMs={activeAnimName === a.key ? currentValues.stagger : a.defaultStaggerMs}
@@ -178,6 +202,8 @@ export const PREVIEW_WORDS = ["Your", "text", "here"];
 
 export interface TextAnimCardProps {
 	item: (typeof ANIMATIONS)[number];
+	/** TXT-005: selected clip's details for a resolved-style preview. */
+	previewDetails?: Record<string, unknown>;
 	isActive: boolean;
 	clipDurationMs: number;
 	clipStaggerMs: number;
@@ -195,6 +221,7 @@ export interface TextAnimCardProps {
 
 export const TextAnimCard: React.FC<TextAnimCardProps> = ({
 	item,
+	previewDetails,
 	isActive,
 	clipDurationMs,
 	clipStaggerMs,
@@ -219,12 +246,26 @@ export const TextAnimCard: React.FC<TextAnimCardProps> = ({
 	const stagger = clipStaggerMs;
 	const resolved = resolveGalleryAnimation(item.key);
 	const isReverse = item.direction === "reverse";
+	// TXT-005: preview the clip's actual words with its resolved style.
+	const previewWords = useMemo(
+		() => resolveAnimPreviewWords(words),
+		[words],
+	);
+	const previewTextStyle = useMemo(
+		() => buildAnimPreviewTextStyle(previewDetails),
+		[previewDetails],
+	);
+	// TXT-032D: nested stroke rings (widest-first copies) for multi-layer clips.
+	const previewStrokeLayers = useMemo(
+		() => resolveAnimPreviewStrokeLayers(previewDetails),
+		[previewDetails],
+	);
 
 	const animate = useCallback((timestamp: number) => {
 		if (!startRef.current) startRef.current = timestamp;
 		const elapsed = timestamp - startRef.current;
 
-		const styles = PREVIEW_WORDS.map((_, i) => {
+		const styles = previewWords.map((_, i) => {
 			const wordDelay = i * stagger;
 			const wordElapsed = Math.max(0, elapsed - wordDelay);
 
@@ -239,13 +280,13 @@ export const TextAnimCard: React.FC<TextAnimCardProps> = ({
 
 		setWordStyles(styles);
 
-		const totalMs = PREVIEW_WORDS.length * stagger + dur;
+		const totalMs = previewWords.length * stagger + dur;
 		if (!item.loop && elapsed >= totalMs + 300) {
 			setPlaying(false);
 			return;
 		}
 		rafRef.current = requestAnimationFrame(animate);
-	}, [dur, stagger, resolved, item.key, item.loop, isReverse, clipImpact, clipVariable]);
+	}, [dur, stagger, resolved, item.key, item.loop, isReverse, clipImpact, clipVariable, previewWords]);
 
 	useEffect(() => {
 		if (!playing) {
@@ -288,7 +329,7 @@ export const TextAnimCard: React.FC<TextAnimCardProps> = ({
 		<div
 			className={`flex flex-col rounded-lg overflow-hidden border transition-[border-color,background-color,box-shadow] ${
 				isActive
-					? "border-[rgba(167,139,250,0.85)] ring-1 ring-[rgba(167,139,250,0.35)]"
+					? "border-[rgba(139,120,214,0.85)] ring-1 ring-[rgba(139,120,214,0.35)]"
 					: "border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.12)]"
 			}`}
 			style={{ background: "#1D1D23" }}
@@ -301,32 +342,60 @@ export const TextAnimCard: React.FC<TextAnimCardProps> = ({
 						display: "flex",
 						alignItems: "center",
 						justifyContent: "center",
-						background: "#0E0E12",
+						background: "#0C0D0F",
 					}}
 				>
 					<div
 						style={{
 							display: "flex",
 							gap: 6,
-							fontSize: 15,
-							fontWeight: 600,
-							color: "white",
-							fontFamily: "system-ui, -apple-system, sans-serif",
+							flexWrap: "wrap",
+							justifyContent: "center",
+							...previewTextStyle,
 						}}
 					>
-						{PREVIEW_WORDS.map((w, i) => (
-							<span
-								key={i}
-								style={{
-									display: "inline-block",
-									padding: "2px 4px",
-									willChange: "transform, opacity",
-									...wordStyles[i],
-								}}
-							>
-								{w}
-							</span>
-						))}
+						{previewWords.map((w, i) =>
+							previewStrokeLayers.length > 1 ? (
+								<span
+									key={i}
+									style={{
+										display: "inline-grid",
+										padding: "2px 4px",
+										willChange: "transform, opacity",
+										...wordStyles[i],
+									}}
+								>
+									{previewStrokeLayers.map((l, li) => (
+										<span
+											key={li}
+											aria-hidden="true"
+											style={{
+												gridArea: "1 / 1",
+												color: "transparent",
+												WebkitTextStroke: `${l.width}px ${l.color}`,
+												paintOrder: "stroke fill",
+												pointerEvents: "none",
+											}}
+										>
+											{w}
+										</span>
+									))}
+									<span style={{ gridArea: "1 / 1", WebkitTextStroke: "0px transparent" }}>{w}</span>
+								</span>
+							) : (
+								<span
+									key={i}
+									style={{
+										display: "inline-block",
+										padding: "2px 4px",
+										willChange: "transform, opacity",
+										...wordStyles[i],
+									}}
+								>
+									{w}
+								</span>
+							),
+						)}
 					</div>
 				</div>
 				<div className="px-2 py-1.5 flex items-center justify-between" style={{ background: "#1D1D23" }}>
@@ -396,7 +465,7 @@ export const SliderRow: React.FC<{
 						className="h-full rounded-full"
 						style={{
 							width: `${pct}%`,
-							background: "linear-gradient(90deg, rgba(167,139,250,0.45), rgba(167,139,250,0.9))",
+							background: "linear-gradient(90deg, rgba(139,120,214,0.45), rgba(139,120,214,0.9))",
 						}}
 					/>
 				</div>
@@ -410,10 +479,10 @@ export const SliderRow: React.FC<{
 					onChange={(e) => onChange(Number(e.target.value))}
 				/>
 				<div
-					className="absolute h-3.5 w-3.5 rounded-full border-2 border-[rgba(167,139,250,1)] bg-[#1D1D23] shadow transition-transform group-hover:scale-110 pointer-events-none flex items-center justify-center"
+					className="absolute h-3.5 w-3.5 rounded-full border-2 border-[rgba(139,120,214,1)] bg-[#1D1D23] shadow transition-transform group-hover:scale-110 pointer-events-none flex items-center justify-center"
 					style={{ left: `calc(${pct}% - 7px)` }}
 				>
-					<div className="h-1.5 w-1.5 rounded-full bg-[rgba(167,139,250,1)]" />
+					<div className="h-1.5 w-1.5 rounded-full bg-[rgba(139,120,214,1)]" />
 				</div>
 			</div>
 		</div>
