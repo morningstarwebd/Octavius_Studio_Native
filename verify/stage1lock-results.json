@@ -1,0 +1,49 @@
+{
+  "started": "2026-12-15T19:59:03.773Z",
+  "steps": [],
+  "before": {
+    "name": "ClipB",
+    "x": 601,
+    "y": 688,
+    "w": 1000,
+    "h": 35,
+    "contentX": 1000
+  },
+  "stateBefore": {
+    "can_undo": true,
+    "can_redo": true
+  },
+  "lockBtn": {
+    "x": 416.2250061035156,
+    "y": 656.4000244140625,
+    "w": 20,
+    "h": 20,
+    "title": "Lock track"
+  },
+  "lockBtnAfter": {
+    "title": "Unlock track"
+  },
+  "pressHit": true,
+  "pressPoint": {
+    "x": 701,
+    "y": 706
+  },
+  "afterLockedDrag": {
+    "name": "ClipB",
+    "x": 601,
+    "y": 688,
+    "w": 1000,
+    "h": 35,
+    "contentX": 1000
+  },
+  "stateAfter": {
+    "can_undo": true,
+    "can_redo": false
+  },
+  "projectClips": {
+    "clip-a": "track-v1@0",
+    "clip-aa": "track-a1@0",
+    "clip-b": "track-v1@20000",
+    "clip-c": "track-v1@60000"
+  }
+}
