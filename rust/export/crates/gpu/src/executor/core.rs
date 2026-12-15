@@ -982,9 +982,22 @@ impl RenderGraphExecutor {
                 progress,
                 kind,
                 params,
-            } => {
-                self.render_transition(node_id, input_a, input_b, *progress, kind, params, previous)
-            }
+                dest_rect_a,
+                dest_rect_b,
+            } => self.render_transition(
+                node_id,
+                input_a,
+                input_b,
+                *progress,
+                kind,
+                params,
+                *dest_rect_a,
+                *dest_rect_b,
+                graph.frame_width,
+                graph.frame_height,
+                frame_idx,
+                previous,
+            ),
 
             RenderNode::Composite { node_id, layers } => {
                 let tex = self.render_composite(

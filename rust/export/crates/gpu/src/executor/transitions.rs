@@ -3,6 +3,43 @@
 use super::*;
 
 impl RenderGraphExecutor {
+    /// G1: place one transition side's texture onto a transparent
+    /// canvas-sized target at its own dest rect (single composite layer),
+    /// so the blend that follows operates in canvas space and each side
+    /// keeps its own position/scale/aspect.
+    fn place_on_canvas(
+        &mut self,
+        input: &Port,
+        rect: LayerRect,
+        canvas_w: u32,
+        canvas_h: u32,
+        previous: &HashMap<String, Arc<wgpu::Texture>>,
+        frame_idx: u64,
+        label: &str,
+    ) -> Result<Arc<wgpu::Texture>> {
+        let layer = CompositeLayer {
+            input: input.clone(),
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            z_index: 0,
+            source_rect: None,
+            dest_rect: Some(rect),
+            transform: None,
+            source_has_alpha: true,
+            blend_mode_param: None,
+            order_rank: 0,
+        };
+        self.render_composite(
+            label,
+            &[layer],
+            previous,
+            canvas_w,
+            canvas_h,
+            frame_idx,
+            [0.0, 0.0, 0.0, 0.0],
+        )
+    }
+
     /// Transition: two-input blend using the appropriate shader for the transition kind.
     pub(crate) fn render_transition(
         &mut self,
@@ -12,6 +49,11 @@ impl RenderGraphExecutor {
         progress: f64,
         kind: &str,
         params: &HashMap<String, f64>,
+        dest_rect_a: Option<LayerRect>,
+        dest_rect_b: Option<LayerRect>,
+        canvas_w: u32,
+        canvas_h: u32,
+        frame_idx: u64,
         previous: &HashMap<String, Arc<wgpu::Texture>>,
     ) -> Result<Arc<wgpu::Texture>> {
         let tex_a = previous.get(&input_a.node_id).context(format!(
@@ -22,6 +64,44 @@ impl RenderGraphExecutor {
             "Transition '{}' input_b '{}' not found",
             node_id, input_b.node_id
         ))?;
+
+        // G1 (PREV-001): when the sides' destination rects differ, place
+        // each side onto a canvas-sized transparent target at its OWN rect
+        // first, then blend in canvas space. The legacy max-target path
+        // below conforms both sides to the outgoing rect and is kept only
+        // for equal rects (the identical-pair case it was built for).
+        let full = LayerRect {
+            x: 0.0,
+            y: 0.0,
+            width: canvas_w as f64,
+            height: canvas_h as f64,
+        };
+        let rect_a = dest_rect_a.unwrap_or(full);
+        let rect_b = dest_rect_b.unwrap_or(full);
+        let (placed_a, placed_b);
+        let (tex_a, tex_b) = if rect_a != rect_b {
+            placed_a = self.place_on_canvas(
+                input_a,
+                rect_a,
+                canvas_w,
+                canvas_h,
+                previous,
+                frame_idx,
+                &format!("{node_id}_place_a"),
+            )?;
+            placed_b = self.place_on_canvas(
+                input_b,
+                rect_b,
+                canvas_w,
+                canvas_h,
+                previous,
+                frame_idx,
+                &format!("{node_id}_place_b"),
+            )?;
+            (&placed_a, &placed_b)
+        } else {
+            (tex_a, tex_b)
+        };
 
         let view_a = tex_a.create_view(&wgpu::TextureViewDescriptor::default());
         let view_b = tex_b.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1728,6 +1808,11 @@ impl RenderGraphExecutor {
             progress,
             kind,
             params,
+            None,
+            None,
+            w,
+            h,
+            0,
             &previous,
         )?;
         self.readback_texture(&tex, w, h, 0)
