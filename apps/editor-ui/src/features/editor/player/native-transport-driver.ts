@@ -39,11 +39,13 @@
 
 import { invokeNative, isNativeShell, type UnlistenFn } from "../bridge/native-event-bridge";
 import { pvLog } from "../bridge/preview-diag";
+import { stage5Telemetry } from "../bridge/stage5-telemetry";
 import { recordExecution, reviseExecution } from "./native-execution-proof";
 import { engineStore } from "../engine/engine-core";
 import { setPlaying } from "../engine/commands";
 import {
 	installNativeTransport,
+	noteAppliedNativeTransport,
 	subscribeNativeTransport,
 	uninstallNativeTransport,
 	type NativePlaybackTransport,
@@ -140,16 +142,45 @@ export function createNativeTransportRouter(invoke: NativeInvoke): NativeTranspo
 		pending: Promise<NativePlaybackTransport> | null,
 	): Promise<NativePlaybackTransport | null> => pending ?? Promise.resolve(null);
 
-	return {
-		play: () => settle(invoke<NativePlaybackTransport>("octavius_playback_play")),
+	// Stage 1 instrumentation: transport invokes bypass the mailbox, so they
+	// previously recorded no latency samples. Time each invoke and record it
+	// through the same stage5 ring the mailbox commands use.
+	const timed = <T>(command: string, pending: Promise<T> | null): Promise<T> | null => {
+		if (!pending) return null;
+		const startedAt = performance.now();
+		const record = () => {
+			const executionMs = performance.now() - startedAt;
+			stage5Telemetry.recordCommandLatency({
+				command,
+				priority: "transport",
+				queued_ms: 0,
+				execution_ms: executionMs,
+				total_ms: executionMs,
+				at_ms: performance.now(),
+			});
+		};
+		return pending.then(
+			(value) => {
+				record();
+				return value;
+			},
+			(error: unknown) => {
+				record();
+				throw error;
+			},
+		);
+	};
 
-		pause: () => settle(invoke<NativePlaybackTransport>("octavius_playback_pause")),
+	return {
+		play: () => settle(timed("octavius_playback_play", invoke<NativePlaybackTransport>("octavius_playback_play"))),
+
+		pause: () => settle(timed("octavius_playback_pause", invoke<NativePlaybackTransport>("octavius_playback_pause"))),
 
 		toggle: (currentlyPlaying: boolean) =>
 			settle(
 				currentlyPlaying
-					? invoke<NativePlaybackTransport>("octavius_playback_pause")
-					: invoke<NativePlaybackTransport>("octavius_playback_play"),
+					? timed("octavius_playback_pause", invoke<NativePlaybackTransport>("octavius_playback_pause"))
+					: timed("octavius_playback_play", invoke<NativePlaybackTransport>("octavius_playback_play")),
 			),
 
 	// `time_ms` on the Rust side; Tauri expects camelCase from JS.
@@ -157,9 +188,12 @@ export function createNativeTransportRouter(invoke: NativeInvoke): NativeTranspo
 	// for legacy callers is bit-identical to before.
 	seek: (timeMs: number, origin?: NativeSeekOrigin) =>
 		settle(
-			invoke<NativePlaybackTransport>(
+			timed(
 				"octavius_playback_seek",
-				origin === undefined ? { timeMs } : { timeMs, origin },
+				invoke<NativePlaybackTransport>(
+					"octavius_playback_seek",
+					origin === undefined ? { timeMs } : { timeMs, origin },
+				),
 			),
 		),
 
@@ -170,42 +204,51 @@ export function createNativeTransportRouter(invoke: NativeInvoke): NativeTranspo
 			const direction = frames < 0 ? -1 : 1;
 			let last: NativePlaybackTransport | null = null;
 			for (let i = 0; i < Math.abs(frames); i += 1) {
-				const pending = invoke<NativePlaybackTransport>("octavius_playback_step_frame", {
-					direction,
-				});
+				const pending = timed(
+					"octavius_playback_step_frame",
+					invoke<NativePlaybackTransport>("octavius_playback_step_frame", {
+						direction,
+					}),
+				);
 				if (!pending) return null;
 				last = await pending;
 			}
 			return last;
 		},
 
-		stop: () => settle(invoke<NativePlaybackTransport>("octavius_playback_stop")),
+		stop: () => settle(timed("octavius_playback_stop", invoke<NativePlaybackTransport>("octavius_playback_stop"))),
 
 		// `rate: f64` needs no renaming (single word).
 		setRate: (rate: number) =>
-			settle(invoke<NativePlaybackTransport>("octavius_playback_set_rate", { rate })),
+			settle(timed("octavius_playback_set_rate", invoke<NativePlaybackTransport>("octavius_playback_set_rate", { rate }))),
 
 		// `in_ms`/`out_ms` on the Rust side; Tauri expects camelCase from JS.
 		setLoop: (enabled: boolean, inMs: number, outMs: number) =>
 			settle(
-				invoke<NativePlaybackTransport>("octavius_playback_set_loop", {
-					enabled,
-					inMs,
-					outMs,
-				}),
+				timed(
+					"octavius_playback_set_loop",
+					invoke<NativePlaybackTransport>("octavius_playback_set_loop", {
+						enabled,
+						inMs,
+						outMs,
+					}),
+				),
 			),
 
 		getTransport: () =>
-			settle(invoke<NativePlaybackTransport>("octavius_playback_get_transport")),
+			settle(timed("octavius_playback_get_transport", invoke<NativePlaybackTransport>("octavius_playback_get_transport"))),
 
 		// `playhead_ms` on the Rust side; `playing`/`rate` need no renaming.
 		syncFromStore: (playheadMs: number, playing: boolean, rate: number) =>
 			settle(
-				invoke<NativePlaybackTransport>("octavius_playback_sync_from_store", {
-					playheadMs,
-					playing,
-					rate,
-				}),
+				timed(
+					"octavius_playback_sync_from_store",
+					invoke<NativePlaybackTransport>("octavius_playback_sync_from_store", {
+						playheadMs,
+						playing,
+						rate,
+					}),
+				),
 			),
 	};
 }
@@ -232,6 +275,9 @@ let lastAppliedLoop: { enabled: boolean; inMs: number; outMs: number } | null =
 // preroll. The paused-frame scrubber must not interpret that short accepted
 // Play window as a real pause and issue a competing still render.
 let nativePlayPending = false;
+/** Monotonic sequence of routed transport intents. Guards optimistic local
+ * acknowledgement rollback: only the newest intent may roll back state. */
+let transportIntentSeq = 0;
 
 export function isNativeTransportPlayPending(): boolean {
 	return nativePlayPending;
@@ -347,6 +393,10 @@ export function applyNativeTransport(
 	// refreshes it on demand, and its trigger is exactly "not playing" — so pause,
 	// seek-while-paused and step-while-paused are all covered by this one call,
 	// whether the snapshot came from a command response or the clock's final tick.
+	// PLAY-001: refresh the transport mirror from this applied snapshot
+	// BEFORE the scrubber reads it, so its paused-still gate never decides
+	// on a stale tick-only `playing` flag.
+	noteAppliedNativeTransport(t);
 	noteNativePreviewTransport(t, nativePlayPending);
 	return true;
 }
@@ -490,8 +540,29 @@ export function driveNativeTransport(
 		(intent.type === "toggle" && intent.currentlyPlaying) ||
 		intent.type === "seek" ||
 		intent.type === "stepFrames";
+	const hadPendingPlay = nativePlayPending;
 	if (startsPlayback) nativePlayPending = true;
 	else if (abandonsPendingPlay) nativePlayPending = false;
+	// Local acknowledgement: fundamental interactions update local playing state
+	// synchronously at intent time. Rust preroll returns a paused snapshot
+	// until promotion (bounded 500 ms), so authoritative apply alone made the
+	// button lag the click. The optimistic value rolls back only when this
+	// intent is still newest and its invoke failed or was refused.
+	transportIntentSeq += 1;
+	const intentSeq = transportIntentSeq;
+	const optimisticPlaying: boolean | null = startsPlayback
+		? true
+		: intent.type === "pause" ||
+				(intent.type === "toggle" && intent.currentlyPlaying) ||
+				((intent.type === "seek" || intent.type === "stepFrames") && hadPendingPlay)
+			? false
+			: null;
+	if (
+		optimisticPlaying !== null &&
+		(engineStore.getState().ui?.isPlaying ?? false) !== optimisticPlaying
+	) {
+		engineStore.dispatch(setPlaying(optimisticPlaying), { skipHistory: true });
+	}
 	recordExecution("timeline.transport", "native", `intent:${intent.type}`);
 
 	const route = (): Promise<NativePlaybackTransport | null> => {
@@ -524,6 +595,15 @@ export function driveNativeTransport(
 		// missing/failed dispatch releases the pending intent; the first
 		// authoritative playing event clears it in applyNativeTransport.
 		if (startsPlayback && !t) nativePlayPending = false;
+		// Roll back the optimistic local acknowledgement when this intent
+		// failed/refused AND no newer intent superseded it meanwhile. A stale
+		// failure must never overwrite a newer user action (rapid toggle).
+		if (optimisticPlaying !== null && !t && intentSeq === transportIntentSeq) {
+			const currentPlaying = engineStore.getState().ui?.isPlaying ?? false;
+			if (currentPlaying === optimisticPlaying) {
+				engineStore.dispatch(setPlaying(!optimisticPlaying), { skipHistory: true });
+			}
+		}
 		return t;
 	});
 }
@@ -612,6 +692,7 @@ export function uninstallNativeTransportDriver(): void {
 	lastAppliedPlaying = false;
 	lastAppliedLoop = null;
 	nativePlayPending = false;
+	transportIntentSeq += 1;
 	uninstallNativePlayheadClock();
 	unsubscribeAuthority?.();
 	unsubscribeAuthority = null;
