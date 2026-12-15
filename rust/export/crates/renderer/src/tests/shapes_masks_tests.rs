@@ -197,6 +197,41 @@ struct QuadrantProvider {
 }
 
 impl QuadrantProvider {
+    /// The same quadrant picture, already fitted to a 360×640 decode box —
+    /// what the live preview decoder actually returns at Half raster
+    /// (`decode_edge == raster_w` in the runtime logs).
+    fn portrait_fitted_360x640() -> Self {
+        Self::quadrant_fitted(360, 640)
+    }
+
+    fn quadrant_fitted(w: u32, h: u32) -> Self {
+        let mut data = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let color: [u8; 4] = if x < w / 2 && y < h / 2 {
+                    [255, 0, 0, 255]
+                } else if y < h / 2 {
+                    [0, 255, 0, 255]
+                } else if x < w / 2 {
+                    [0, 0, 255, 255]
+                } else {
+                    [255, 255, 255, 255]
+                };
+                let i = ((y * w + x) * 4) as usize;
+                data[i..i + 4].copy_from_slice(&color);
+            }
+        }
+        Self {
+            frame: ner_decoder::VideoFrame {
+                width: w,
+                height: h,
+                data,
+                pts_ms: 0.0,
+                synthetic: false,
+            },
+        }
+    }
+
     fn portrait_720x1280() -> Self {
         let (w, h) = (720u32, 1280u32);
         let mut data = vec![0u8; (w * h * 4) as usize];
@@ -357,6 +392,130 @@ fn half_raster_keeps_full_portrait_video_visible() {
     assert!(
         diff < 4.0,
         "half video must match downscaled full (mean diff {diff:.2})"
+    );
+}
+
+/// PREV-001 Gate 1: the live decoder fits frames INTO the raster decode box
+/// (`decode_edge == raster_w`), so at Half the provider returns a 360×640
+/// frame for a 720×1280 source. The CPU compositor must not apply the raster
+/// factor a second time — destination geometry comes from the clip's media
+/// (source) dims, and sampling maps source space onto the fitted pixels.
+/// Pre-fix this paints only the top-left quarter (180×320 destination).
+#[test]
+fn half_raster_box_fitted_video_fills_the_raster() {
+    let source = QuadrantProvider::portrait_fitted_360x640();
+    let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    providers.insert(
+        "test://portrait.mp4".to_string(),
+        Arc::new(source) as Arc<dyn FrameProvider>,
+    );
+
+    let mut half_frame = portrait_video_frame();
+    ner_evaluation::raster_scale::apply_raster_scale(&mut half_frame, 0.5);
+    let half = TimelineRenderer::new(360, 640)
+        .render_frame(&half_frame, &providers)
+        .unwrap();
+    assert_eq!((half.width, half.height), (360, 640));
+    assert_eq!(
+        pixel_at(&half.rgba, 360, 90, 160),
+        (255, 0, 0, 255),
+        "top-left quadrant must survive box-fitted Half"
+    );
+    assert_eq!(
+        pixel_at(&half.rgba, 360, 270, 160),
+        (0, 255, 0, 255),
+        "top-right quadrant must survive box-fitted Half (not shrunk to origin)"
+    );
+    assert_eq!(
+        pixel_at(&half.rgba, 360, 90, 480),
+        (0, 0, 255, 255),
+        "bottom-left quadrant must survive box-fitted Half"
+    );
+    assert_eq!(
+        pixel_at(&half.rgba, 360, 270, 480),
+        (255, 255, 255, 255),
+        "bottom-right quadrant must survive box-fitted Half"
+    );
+    assert_eq!(
+        pixel_at(&half.rgba, 360, 359, 639),
+        (255, 255, 255, 255),
+        "bottom-right corner pixel must be painted (destination reaches canvas edge)"
+    );
+}
+
+/// PREV-001 Gate 1 (scale sweep): same fitted contract at raster_scale 0.25
+/// (the governor floor seen in runtime logs), decoded box 180×320.
+#[test]
+fn quarter_raster_box_fitted_video_fills_the_raster() {
+    let source = QuadrantProvider::quadrant_fitted(180, 320);
+    let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    providers.insert(
+        "test://portrait.mp4".to_string(),
+        Arc::new(source) as Arc<dyn FrameProvider>,
+    );
+    let mut frame = portrait_video_frame();
+    ner_evaluation::raster_scale::apply_raster_scale(&mut frame, 0.25);
+    let quarter = TimelineRenderer::new(180, 320)
+        .render_frame(&frame, &providers)
+        .unwrap();
+    assert_eq!(pixel_at(&quarter.rgba, 180, 45, 80), (255, 0, 0, 255));
+    assert_eq!(pixel_at(&quarter.rgba, 180, 135, 80), (0, 255, 0, 255));
+    assert_eq!(pixel_at(&quarter.rgba, 180, 45, 240), (0, 0, 255, 255));
+    assert_eq!(
+        pixel_at(&quarter.rgba, 180, 179, 319),
+        (255, 255, 255, 255),
+        "corner must be painted at raster_scale 0.25"
+    );
+}
+
+/// PREV-001 Gate 1 (transition pair): both sides of a CPU-routed transition
+/// composite through `composite_clip`; at progress 0.5 dip-to-black must
+/// darken a FULL-frame blend, never shrink either side into the corner.
+#[test]
+fn box_fitted_transition_pair_fills_the_raster() {
+    let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    providers.insert(
+        "test://portrait.mp4".to_string(),
+        Arc::new(QuadrantProvider::portrait_fitted_360x640()) as Arc<dyn FrameProvider>,
+    );
+    providers.insert(
+        "test://portrait2.mp4".to_string(),
+        Arc::new(QuadrantProvider::portrait_fitted_360x640()) as Arc<dyn FrameProvider>,
+    );
+
+    let mut frame = portrait_video_frame();
+    let mut incoming = portrait_video_frame().clips.into_iter().next().unwrap();
+    incoming.clip_id = "video-2".to_string();
+    incoming
+        .media
+        .as_mut()
+        .unwrap()
+        .provider_key = "test://portrait2.mp4".to_string();
+    incoming.transition_is_incoming = true;
+    incoming.transition_pair_clip_id = Some("video-1".to_string());
+    incoming.transition_progress = 0.25;
+    frame.clips[0].transition_kind = Some("ocx-dip-to-black".to_string());
+    frame.clips[0].transition_pair_clip_id = Some("video-2".to_string());
+    frame.clips[0].transition_progress = 0.25;
+    frame.clips[0].transition_is_incoming = false;
+    frame.clips.push(incoming);
+
+    ner_evaluation::raster_scale::apply_raster_scale(&mut frame, 0.5);
+    let out = TimelineRenderer::new(360, 640)
+        .render_frame(&frame, &providers)
+        .unwrap();
+    // Dip-to-black at p=0.25: quadrant hues halved, but painted everywhere —
+    // including the far corner, which is pure background if either side shrunk.
+    // (At exactly p=0.5 dip-to-black is mathematically black, hence 0.25.)
+    let corner = pixel_at(&out.rgba, 360, 359, 639);
+    assert!(
+        corner.0 > 60 && corner.1 > 60 && corner.2 > 60,
+        "transition corner must be painted (dimmed white), got {corner:?}"
+    );
+    let top_right = pixel_at(&out.rgba, 360, 270, 160);
+    assert!(
+        top_right.1 > 60 && top_right.0 < 150,
+        "top-right must be dimmed green, got {top_right:?}"
     );
 }
 
