@@ -1176,7 +1176,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
 
     // ── Clip property update — plain deep merge, no markers ──────────────────
     case "UPDATE_CLIP": {
-      const { clipId, details, transform, display, trim, name, appliedEffects, keyframeIds } = command.payload;
+      const { clipId, details, transform, display, trim, name, appliedEffects, keyframeIds, assetId } = command.payload;
       const clip = state.clips[clipId];
       if (!clip) return state;
 
@@ -1195,6 +1195,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
           [clipId]: {
             ...clip,
             ...(name !== undefined ? { name } : {}),
+            ...(assetId !== undefined ? { assetId } : {}),
             appliedEffects: appliedEffects !== undefined ? appliedEffects : clip.appliedEffects,
             display:   display   ? { ...clip.display,   ...display   } : clip.display,
             trim:      trim      ? { ...clip.trim,      ...trim      } : clip.trim,
@@ -1972,6 +1973,18 @@ export function reducer(state: Project, command: EditorCommand): Project {
         ],
       };
 
+    case "UPDATE_MEDIA_ASSET_SOURCE_REVIEW": {
+      // Phase 2 review checkpoint: whole-object replace on the asset row.
+      // Unknown asset is a no-op (never invent an asset record).
+      const { assetId, sourceReview } = command.payload;
+      return {
+        ...state,
+        mediaAssets: (state.mediaAssets ?? []).map((a) =>
+          a.id === assetId ? { ...a, sourceReview } : a
+        ),
+      };
+    }
+
     case "SET_UPLOAD_MODAL":
       return { ...state, showUploadModal: command.payload.show };
 
@@ -2098,6 +2111,23 @@ export function reducer(state: Project, command: EditorCommand): Project {
 
     case "CLEAR_MARKERS":
       return { ...state, timelineMarkers: [] };
+
+    // ── Source Markers (Phase 2, asset-scoped) ─────────────────────────────
+    case "ADD_SOURCE_MARKER":
+      return { ...state, sourceMarkers: [...(state.sourceMarkers ?? []), command.payload.marker] };
+
+    case "UPDATE_SOURCE_MARKER": {
+      const { id, updates } = command.payload;
+      return {
+        ...state,
+        sourceMarkers: (state.sourceMarkers ?? []).map((m) =>
+          m.id === id ? { ...m, ...updates } : m
+        ),
+      };
+    }
+
+    case "REMOVE_SOURCE_MARKER":
+      return { ...state, sourceMarkers: (state.sourceMarkers ?? []).filter((m) => m.id !== command.payload.id) };
 
     // ── Preview Cache ────────────────────────────────────────────────────────
     case "APPLY_SEGMENT_CACHE": {

@@ -1,6 +1,6 @@
 import type {
   Project, Track, Clip, Sequence, Transition, Transform, AppliedEffect, Mask, ClipMasks,
-  TimelineMarker, UIState, UploadedFile, MediaAsset, FontData, GlobalGradingState,
+  TimelineMarker, SourceMarker, SourceReview, UIState, UploadedFile, MediaAsset, FontData, GlobalGradingState,
   CustomMaskSegment, KeyframeTrack, ProjectFolder, TransitionPlacement
 } from "./types";
 import type { MediaProbeResult, DecodeStrategy, PersistStatus } from "../../media/types";
@@ -47,6 +47,8 @@ export type EditorCommand =
         name?: string;
         appliedEffects?: AppliedEffect[];
         keyframeIds?: string[];
+        /** Repoint the clip at another registered asset (e.g. Audio Lab bake). */
+        assetId?: string;
       };
     }
 
@@ -193,6 +195,7 @@ export type EditorCommand =
   | { type: "RENAME_FOLDER"; payload: { id: string; name: string } }
   | { type: "MOVE_FILE_TO_FOLDER"; payload: { fileId: string; folderId: string | null } }
   | { type: "ADD_MEDIA_ASSET"; payload: { asset: MediaAsset } }
+  | { type: "UPDATE_MEDIA_ASSET_SOURCE_REVIEW"; payload: { assetId: string; sourceReview?: SourceReview } }
   | { type: "SET_UPLOAD_MODAL"; payload: { show: boolean } }
 
   // ── Data State (Fonts) Commands ───────────────────────────────────────────
@@ -221,6 +224,9 @@ export type EditorCommand =
   | { type: "UPDATE_MARKER"; payload: { id: string; updates: Partial<TimelineMarker> } }
   | { type: "MOVE_MARKER"; payload: { id: string; timeMs: number } }
   | { type: "CLEAR_MARKERS"; payload?: undefined }
+  | { type: "ADD_SOURCE_MARKER"; payload: { marker: SourceMarker } }
+  | { type: "UPDATE_SOURCE_MARKER"; payload: { id: string; updates: Partial<SourceMarker> } }
+  | { type: "REMOVE_SOURCE_MARKER"; payload: { id: string } }
 
   // ── Preview Cache Commands ───────────────────────────────────────────────
   | { type: "APPLY_SEGMENT_CACHE"; payload: { clipIds: string[]; cacheId: string; compositionHash: string } }

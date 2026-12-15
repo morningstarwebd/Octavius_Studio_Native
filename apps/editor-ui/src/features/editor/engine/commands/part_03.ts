@@ -1,5 +1,5 @@
 // Part 3 of the split module (mechanical; logic unchanged).
-import type { EditorCommand, Clip, Track, Transform, AppliedEffect, TimelineMarker, KeyframeTrack, MediaAsset, ProjectFolder, UploadedFile, FontData, Transition, TransitionPlacement } from "../engine-core";
+import type { EditorCommand, Clip, Track, Transform, AppliedEffect, TimelineMarker, SourceMarker, SourceReview, KeyframeTrack, MediaAsset, ProjectFolder, UploadedFile, FontData, Transition, TransitionPlacement } from "../engine-core";
 import { nanoid } from "../engine-core";
 import type { TransitionParams } from "../../transitions/params";
 
@@ -295,6 +295,13 @@ export function addMediaAsset(asset: MediaAsset): EditorCommand {
   return { type: "ADD_MEDIA_ASSET", payload: { asset } };
 }
 
+export function updateMediaAssetSourceReview(
+  assetId: string,
+  sourceReview?: SourceReview
+): EditorCommand {
+  return { type: "UPDATE_MEDIA_ASSET_SOURCE_REVIEW", payload: { assetId, sourceReview } };
+}
+
 export function setUploadModal(show: boolean): EditorCommand {
   return { type: "SET_UPLOAD_MODAL", payload: { show } };
 }
@@ -382,6 +389,18 @@ export function moveMarker(id: string, timeMs: number): EditorCommand {
 
 export function clearMarkers(): EditorCommand {
   return { type: "CLEAR_MARKERS", payload: undefined };
+}
+
+export function addSourceMarker(marker: SourceMarker): EditorCommand {
+  return { type: "ADD_SOURCE_MARKER", payload: { marker } };
+}
+
+export function updateSourceMarker(id: string, updates: Partial<SourceMarker>): EditorCommand {
+  return { type: "UPDATE_SOURCE_MARKER", payload: { id, updates } };
+}
+
+export function removeSourceMarker(id: string): EditorCommand {
+  return { type: "REMOVE_SOURCE_MARKER", payload: { id } };
 }
 
 // --- Playback control ------------------------------------------------------
