@@ -1,0 +1,363 @@
+{
+ "checks": {
+  "total_diffs": 69,
+  "count_1_to_0_eq_60": true,
+  "count_1_to_03_eq_9": true,
+  "affected_templates_eq_23": true,
+  "three_per_template": true,
+  "violations": [],
+  "float_repr_unchanged": true,
+  "float_width_old": 3.24,
+  "float_width_new": 3.24,
+  "old_sha256": "E5AC76F21E0CDCFEA3EFF9D6AD28B0CBA308692E79B9BD4D016E917D3E9CF0E1",
+  "new_sha256": "75EC58B513971BC4A8DD742543C17CBB5AFB5D66C77037AF66256A54C28CD7C2",
+  "VERDICT": "PASS"
+ },
+ "diffs": [
+  {
+   "path": "$.templates[0].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[0].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[0].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[1].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[1].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[1].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[2].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[2].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[2].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[3].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[3].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[3].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[4].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[4].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[4].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[5].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[5].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[5].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[6].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[6].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[6].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[7].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[7].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[7].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[8].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[8].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[8].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[9].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[9].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[9].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[10].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[10].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[10].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[11].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[11].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[11].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[12].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[12].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[12].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[13].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.3
+  },
+  {
+   "path": "$.templates[13].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.3
+  },
+  {
+   "path": "$.templates[13].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.3
+  },
+  {
+   "path": "$.templates[19].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[19].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[19].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[20].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[20].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[20].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[21].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[21].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[21].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[22].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[22].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[22].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[23].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[23].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[23].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[24].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.3
+  },
+  {
+   "path": "$.templates[24].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.3
+  },
+  {
+   "path": "$.templates[24].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.3
+  },
+  {
+   "path": "$.templates[25].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.3
+  },
+  {
+   "path": "$.templates[25].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.3
+  },
+  {
+   "path": "$.templates[25].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.3
+  },
+  {
+   "path": "$.templates[26].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[26].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[26].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[29].samples[0].canonicalFrame.canonicalWords[0].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[29].samples[0].canonicalFrame.canonicalWords[1].opacity",
+   "old": 1.0,
+   "new": 0.0
+  },
+  {
+   "path": "$.templates[29].samples[0].canonicalFrame.canonicalWords[2].opacity",
+   "old": 1.0,
+   "new": 0.0
+  }
+ ]
+}
