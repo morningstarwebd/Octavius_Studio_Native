@@ -10,6 +10,7 @@ import { useEnginePlayhead, useEngineSelector } from "../engine/engine-provider"
 import { selectFps } from "../engine/selectors";
 import { formatTimecode } from "../utils/time";
 import { timelineScrollSync } from "./scroll-sync";
+import { TIMELINE_RULER_HEIGHT } from "./timeline-constants";
 
 /** Subscribes to live playhead — isolated so playhead ticks don't rerender the full Timeline */
 export const TimecodeDisplay: React.FC = () => {
@@ -18,8 +19,8 @@ export const TimecodeDisplay: React.FC = () => {
   const fps = fpsRaw > 0 && Number.isFinite(fpsRaw) ? fpsRaw : 30;
   return (
     <div
-      className="shrink-0 border-b border-[#34343E] bg-[#14141A] flex items-center justify-center"
-      style={{ height: 28 }}
+      className="shrink-0 border-b border-[rgba(255,255,255,0.05)] bg-transparent flex items-center justify-center"
+      style={{ height: TIMELINE_RULER_HEIGHT }}
     >
       <span className="text-[10px] font-mono tabular-nums text-zinc-400 tracking-wider select-none">
         {formatTimecode(playheadTime || 0, fps)}
