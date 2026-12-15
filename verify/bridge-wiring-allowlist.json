@@ -982,6 +982,18 @@
       "contractTest": "apps/editor-ui/tests/native-audio-analysis-contract.test.ts",
       "wiredOn": "2026-11-28"
     },
+    "octavius_audio_lab_process": {
+      "reason": "Audio Lab preview render over a project-stored clip by nativePath + trim range + FxState: runs the vendored octavius-audio-lab-core chain in spawn_blocking, writes a float32 WAV preview into the project audio-lab cache, and returns the standalone UI's ProcessResult shape (peaks/spectrogram/LUFS/true-peak) instead of base64 over the retired :8787 HTTP loopback.",
+      "ledger": "Octavius-Audio-Lab vendoring (rust/engine/crates/octavius-audio-lab-core); panel at panels/audio-lab/",
+      "contractTest": "apps/editor-ui/tests/native-audio-lab-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_audio_lab_apply": {
+      "reason": "Audio Lab bake: renders the same chain once and publishes the WAV through the shared staging/hash/register tail (octavius_extract_audio path) as a NEW managed asset with an audio_lab provenance fingerprint; the original asset is never modified and the caller repoints the clip in one facade batch. Dedupe on (source path,size,mtime,range,settings hash).",
+      "ledger": "Octavius-Audio-Lab vendoring (rust/engine/crates/octavius-audio-lab-core); panel at panels/audio-lab/",
+      "contractTest": "apps/editor-ui/tests/native-audio-lab-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
     "octavius_audio_session_create": {
       "reason": "Creates the authoritative native audio session over project-owned assets (assetsDir, followTransport). The legacy cpal sink legs were retired; playback authority lives in this session, which is a zero-copy view of the project. Off-shell resolves null; there is deliberately no TypeScript DSP fallback.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md; docs/DECISIONS.md R13",
@@ -1209,6 +1221,78 @@
       "ledger": "docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/VCS_ARCHITECTURE_DISCOVERY_REPORT_2026-11-11.md §hydration; PHASE_6_BACKEND_INTEGRATION_CONTRACT_2026-11-12.md §Event Subscriptions",
       "contractTest": "apps/editor-ui/tests/native-vcs-contract.test.ts",
       "wiredOn": "2026-11-28"
+    },
+    "octavius_source_open": {
+      "reason": "Opens the single Source Monitor decode session for one project media asset (independent FrameStream, SourceLive ORPV frames). Reuses the Program preview decoder path; never touches Program transport/playhead.",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md Phase 1; apps/desktop/src-tauri/src/commands/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_close": {
+      "reason": "Closes the active Source Monitor session (stop-flag pump shutdown). Session review copies stay in the TS store; persisted review metadata is checkpointed separately per plan §2.11.",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md Phase 1; apps/desktop/src-tauri/src/commands/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_play": {
+      "reason": "Starts/continues source playback at a shuttle rate (including reverse) on the Rust-owned source clock. Pausing the Program Monitor is a TS-side focus policy, not a native coupling.",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md Phase 1; apps/desktop/src-tauri/src/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_pause": {
+      "reason": "Parks the source pump; the last presented frame stays on the Source Monitor canvas.",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md Phase 1; apps/desktop/src-tauri/src/commands/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_seek": {
+      "reason": "Seeks the source session only and publishes a still at the target PTS. Deliberately separate from the authoritative Program seek pathway (native-seek.ts seekToTimeMs).",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md §4.2; apps/desktop/src-tauri/src/commands/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_step_frame": {
+      "reason": "Frame-accurate single-stepping of the source clock (paused still per step) for review/trimming.",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md Phase 1; apps/desktop/src-tauri/src/commands/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_status": {
+      "reason": "Read-only source session/clock snapshot for TS ruler/readout sync while playing.",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md Phase 1; apps/desktop/src-tauri/src/commands/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_attach_stream": {
+      "reason": "Attaches the Source Monitor canvas to its own FrameStream (SourceLive context kind 5), independent of the Program preview attach. Binding carries generation-seeded authority for the source slot only.",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md §3.2/§3.4; apps/desktop/src-tauri/src/preview_identity.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_detach_stream": {
+      "reason": "Scoped detach of the Source Monitor canvas attachment (context-id targeted, like the Program detach).",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md Phase 1; apps/desktop/src-tauri/src/commands/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_ack": {
+      "reason": "Upload acknowledgement for source frames (in-flight budget release on the source stream only).",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md Phase 1; apps/desktop/src-tauri/src/commands/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_source_fetched": {
+      "reason": "Fetch-receipt accounting for source frames, mirroring octavius_preview_fetched on the source stream.",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/SOURCE_MONITOR_IMPLEMENTATION_PLAN.md Phase 1; apps/desktop/src-tauri/src/commands/source_monitor.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
+    },
+    "octavius_preview_fetched": {
+      "reason": "Fetch-receipt accounting for Program preview frames: releases Rust in-flight budget when the canvas fetches a frame payload, before admission. Pre-existing wiring in webgpu-preview-canvas.tsx that lacked an allow-list entry (flagged by the gate before the Source Monitor work); entry added while generalizing the canvas for dual-stream support.",
+      "ledger": "apps/editor-ui/src/features/editor/player/webgpu-preview-canvas.tsx (fetch accounting); apps/desktop/src-tauri/src/commands/preview_stream.rs",
+      "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
+      "wiredOn": "2026-12-15"
     }
   }
 }
