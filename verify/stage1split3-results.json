@@ -1,0 +1,316 @@
+{
+  "started": "2026-12-15T21:00:51.211Z",
+  "navigateIssued": false,
+  "consoleErrors": [
+    {
+      "type": "warning",
+      "args": "[VideoDebug] ✅ Debug logging ACTIVE — filter console by [VideoDebug]",
+      "at": "2026-12-15T21:00:51.396Z"
+    },
+    {
+      "type": "warning",
+      "args": "[VideoDebug] Frame skip detection: gap >33ms = skip, >50ms = large skip",
+      "at": "2026-12-15T21:00:51.399Z"
+    },
+    {
+      "type": "warning",
+      "args": "[b4a23da3] 0.056s session-start {\"level\":\"BASIC\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\"}",
+      "at": "2026-12-15T21:00:51.401Z"
+    },
+    {
+      "type": "warning",
+      "args": "\n=== DIAGNOSTIC INSTRUMENTATION ACTIVE ===\nSession: b4a23da3 | Level: BASIC\n\nTo capture a Chrome Performance profile:\n  1. Open DevTools → Performance tab\n  2. Check 'Screenshots' and 'Memory'\n  3. Click Record\n  4. Reproduce the issue (play until preview degrades)\n  5. Stop recording → Save .cpuprofile\n\nCompare Profile A (no render, baseline) vs Profile B (after render, failure)\nFocus on: Self ti",
+      "at": "2026-12-15T21:00:51.405Z"
+    },
+    {
+      "type": "warning",
+      "args": "[TAURI] Couldn't find callback id 3859476450. This might happen when the app is reloaded while Rust is running an asynchronous operation.",
+      "at": "2026-12-15T21:00:51.411Z"
+    }
+  ],
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T21:00:52.927Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000 trim0-20000",
+        "clip-aa": "track-a1@0-20000 trim0-20000",
+        "clip-b": "track-v1@20000-40000 trim20000-40000",
+        "clip-c": "track-v1@60000-80000 trim60000-80000"
+      },
+      "transport": {
+        "sequence": 0,
+        "playing": false,
+        "playhead_ms": 0,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "post-razor-click-0",
+      "at": "2026-12-15T21:01:01.535Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "22c361e3-b6d1-468c-bd95-93af77abaa0e": "track-v1@66666.66666666667-80000 trim66666.66666666667-80000",
+        "4eb400e9-cf01-4a9e-8c3c-e46197d64b28": "track-v1@60000-66666.66666666667 trim60000-66666.66666666667",
+        "clip-a": "track-v1@0-20000 trim0-20000",
+        "clip-aa": "track-a1@0-20000 trim0-20000",
+        "clip-b": "track-v1@20000-40000 trim20000-40000"
+      },
+      "transport": {
+        "sequence": 0,
+        "playing": false,
+        "playhead_ms": 0,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "post-razor-click-1",
+      "at": "2026-12-15T21:01:02.814Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "22c361e3-b6d1-468c-bd95-93af77abaa0e": "track-v1@66666.66666666667-80000 trim66666.66666666667-80000",
+        "4eb400e9-cf01-4a9e-8c3c-e46197d64b28": "track-v1@60000-66666.66666666667 trim60000-66666.66666666667",
+        "clip-a": "track-v1@0-20000 trim0-20000",
+        "clip-aa": "track-a1@0-20000 trim0-20000",
+        "clip-b": "track-v1@20000-40000 trim20000-40000"
+      },
+      "transport": {
+        "sequence": 0,
+        "playing": false,
+        "playhead_ms": 0,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "post-razor-click-2",
+      "at": "2026-12-15T21:01:04.063Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "22c361e3-b6d1-468c-bd95-93af77abaa0e": "track-v1@66666.66666666667-80000 trim66666.66666666667-80000",
+        "4eb400e9-cf01-4a9e-8c3c-e46197d64b28": "track-v1@60000-66666.66666666667 trim60000-66666.66666666667",
+        "clip-a": "track-v1@0-20000 trim0-20000",
+        "clip-aa": "track-a1@0-20000 trim0-20000",
+        "clip-b": "track-v1@20000-40000 trim20000-40000"
+      },
+      "transport": {
+        "sequence": 0,
+        "playing": false,
+        "playhead_ms": 0,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "post-razor-click-3",
+      "at": "2026-12-15T21:01:05.314Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "22c361e3-b6d1-468c-bd95-93af77abaa0e": "track-v1@66666.66666666667-80000 trim66666.66666666667-80000",
+        "4eb400e9-cf01-4a9e-8c3c-e46197d64b28": "track-v1@60000-66666.66666666667 trim60000-66666.66666666667",
+        "clip-a": "track-v1@0-20000 trim0-20000",
+        "clip-aa": "track-a1@0-20000 trim0-20000",
+        "clip-b": "track-v1@20000-40000 trim20000-40000"
+      },
+      "transport": {
+        "sequence": 0,
+        "playing": false,
+        "playhead_ms": 0,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "pre-keyC",
+      "at": "2026-12-15T21:01:06.071Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "22c361e3-b6d1-468c-bd95-93af77abaa0e": "track-v1@66666.66666666667-80000 trim66666.66666666667-80000",
+        "4eb400e9-cf01-4a9e-8c3c-e46197d64b28": "track-v1@60000-66666.66666666667 trim60000-66666.66666666667",
+        "clip-a": "track-v1@0-20000 trim0-20000",
+        "clip-aa": "track-a1@0-20000 trim0-20000",
+        "clip-b": "track-v1@20000-40000 trim20000-40000"
+      },
+      "transport": {
+        "sequence": 1,
+        "playing": false,
+        "playhead_ms": 70000,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "post-keyC",
+      "at": "2026-12-15T21:01:07.424Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "22c361e3-b6d1-468c-bd95-93af77abaa0e": "track-v1@66666.66666666667-80000 trim66666.66666666667-80000",
+        "4eb400e9-cf01-4a9e-8c3c-e46197d64b28": "track-v1@60000-66666.66666666667 trim60000-66666.66666666667",
+        "clip-a": "track-v1@0-20000 trim0-20000",
+        "clip-aa": "track-a1@0-20000 trim0-20000",
+        "clip-b": "track-v1@20000-40000 trim20000-40000"
+      },
+      "transport": {
+        "sequence": 1,
+        "playing": false,
+        "playhead_ms": 70000,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "after-undo",
+      "at": "2026-12-15T21:01:08.457Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000 trim0-20000",
+        "clip-aa": "track-a1@0-20000 trim0-20000",
+        "clip-b": "track-v1@20000-40000 trim20000-40000",
+        "clip-c": "track-v1@60000-80000 trim60000-80000"
+      },
+      "transport": {
+        "sequence": 2,
+        "playing": false,
+        "playhead_ms": 70000,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "label": "after-redo",
+      "at": "2026-12-15T21:01:09.490Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "22c361e3-b6d1-468c-bd95-93af77abaa0e": "track-v1@66666.66666666667-80000 trim66666.66666666667-80000",
+        "4eb400e9-cf01-4a9e-8c3c-e46197d64b28": "track-v1@60000-66666.66666666667 trim60000-66666.66666666667",
+        "clip-a": "track-v1@0-20000 trim0-20000",
+        "clip-aa": "track-a1@0-20000 trim0-20000",
+        "clip-b": "track-v1@20000-40000 trim20000-40000"
+      },
+      "transport": {
+        "sequence": 3,
+        "playing": false,
+        "playhead_ms": 70000,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    }
+  ],
+  "razorItem": {
+    "x": 62,
+    "y": 489,
+    "w": 294,
+    "h": 55
+  },
+  "toolState": {
+    "bodyTool": "razor",
+    "hasFocus": true,
+    "visibility": "visible"
+  },
+  "clipCRect": {
+    "x": 525,
+    "y": 688,
+    "w": 1000,
+    "h": 35
+  },
+  "clipCRectCentered": {
+    "x": 525,
+    "y": 688,
+    "w": 1000,
+    "h": 35
+  },
+  "cutPoint": {
+    "x": 858,
+    "y": 706
+  },
+  "elementAtCut": [
+    "DIV:clip absolute text-white select-none bg-",
+    "DIV:relative",
+    "DIV:flex-1 relative bg-[#0B0B0E] min-h-full ",
+    "DIV:flex-1 min-w-0 overflow-auto relative",
+    "DIV:flex-1 min-w-0 flex flex-col relative"
+  ],
+  "hoverProbe": [
+    {
+      "tag": "DIV",
+      "cls": "flex-1 min-w-0 min-h-0",
+      "x": 493,
+      "y": 535,
+      "w": 732,
+      "h": 40
+    },
+    {
+      "tag": "DIV",
+      "cls": "flex w-full",
+      "x": 493,
+      "y": 535,
+      "w": 732,
+      "h": 40
+    },
+    {
+      "tag": "DIV",
+      "cls": "relative flex items-center gap-2 py-1.5 px-1 w-full bg-trans",
+      "x": 493,
+      "y": 535,
+      "w": 732,
+      "h": 40
+    },
+    {
+      "tag": "DIV",
+      "cls": "absolute z-40 pointer-events-none",
+      "x": 858,
+      "y": 688,
+      "w": 1,
+      "h": 36
+    }
+  ],
+  "doneAt": "2026-12-15T21:01:09.530Z"
+}
