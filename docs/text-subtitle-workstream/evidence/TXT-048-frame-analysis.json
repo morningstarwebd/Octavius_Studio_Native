@@ -1,0 +1,63 @@
+{
+ "txt048-longline": {
+  "f10": {
+   "frame": 10,
+   "size": [
+    640,
+    360
+   ],
+   "whitePx": 4290,
+   "textBands": 1
+  },
+  "f75": {
+   "frame": 75,
+   "size": [
+    640,
+    360
+   ],
+   "whitePx": 3707,
+   "textBands": 1
+  }
+ },
+ "txt048-emptywords": {
+  "f10": {
+   "frame": 10,
+   "size": [
+    640,
+    360
+   ],
+   "whitePx": 1947,
+   "textBands": 1
+  },
+  "f75": {
+   "frame": 75,
+   "size": [
+    640,
+    360
+   ],
+   "whitePx": 1947,
+   "textBands": 1
+  }
+ },
+ "txt048-absentstyle": {
+  "f10": {
+   "frame": 10,
+   "size": [
+    640,
+    360
+   ],
+   "whitePx": 0,
+   "textBands": 0
+  },
+  "f75": {
+   "frame": 75,
+   "size": [
+    640,
+    360
+   ],
+   "whitePx": 0,
+   "textBands": 0
+  }
+ },
+ "manifestStatuses": {}
+}
