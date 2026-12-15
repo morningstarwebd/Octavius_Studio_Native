@@ -22,6 +22,9 @@ import { updateDetails, setOpacity } from "../engine/commands";
 import {
   clipToTrackItemCompat,
   clipToTextProperties,
+  textBackgroundPatch,
+  textStrokePatch,
+  textShadowPatch,
 } from "./clip-compat";
 
 interface BoxShadow { color: string; x: number; y: number; blur: number }
@@ -91,7 +94,7 @@ const BasicText = ({ type }: { type?: string }) => {
           handleChangeFontStyle={handleChangeFontStyle}
           onChangeFontSize={(v: number) => dispatch(updateDetails(clipId, { fontSize: v }))}
           handleColorChange={(v: string) => dispatch(updateDetails(clipId, { color: v }))}
-          handleBackgroundChange={(v: string) => dispatch(updateDetails(clipId, { backgroundColor: v }))}
+          handleBackgroundChange={(v: string) => dispatch(updateDetails(clipId, textBackgroundPatch(d, v)))}
           onChangeTextAlign={(v: string) => dispatch(updateDetails(clipId, { textAlign: v }))}
           onChangeTextDecoration={(v: string) => dispatch(updateDetails(clipId, { textDecoration: v }))}
           handleChangeOpacity={(v: number) => dispatch(setOpacity(clipId, v))}
@@ -107,10 +110,10 @@ const BasicText = ({ type }: { type?: string }) => {
       component: (
         <Outline
           label="Font stroke"
-          onChageBorderWidth={(v: number) => dispatch(updateDetails(clipId, { borderWidth: v }))}
-          onChangeBorderColor={(v: string) => dispatch(updateDetails(clipId, { borderColor: v }))}
-          valueBorderWidth={(d.borderWidth as number) || 0}
-          valueBorderColor={(d.borderColor as string) || "#000000"}
+          onChageBorderWidth={(v: number) => dispatch(updateDetails(clipId, textStrokePatch(d, { width: v })))}
+          onChangeBorderColor={(v: string) => dispatch(updateDetails(clipId, textStrokePatch(d, { color: v })))}
+          valueBorderWidth={properties.borderWidth}
+          valueBorderColor={properties.borderColor}
         />
       ),
     },
@@ -119,8 +122,8 @@ const BasicText = ({ type }: { type?: string }) => {
       component: (
         <Shadow
           label="Font shadow"
-          onChange={(v: BoxShadow) => dispatch(updateDetails(clipId, { boxShadow: v }))}
-          value={(d.boxShadow as BoxShadow) || { color: "#000000", x: 0, y: 0, blur: 0 }}
+          onChange={(v: BoxShadow) => dispatch(updateDetails(clipId, textShadowPatch(d, v)))}
+          value={(properties.boxShadow as BoxShadow) || { color: "#000000", x: 0, y: 0, blur: 0 }}
         />
       ),
     },
