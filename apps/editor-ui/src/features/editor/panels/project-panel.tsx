@@ -46,6 +46,8 @@ import { MAX_NATIVE_BLOB_BYTES } from "../bridge/native-ingest";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { promptEditorText } from "../editor-notice";
 import { formatMeta, matchesQuery, sortAssets, type MetadataFields, type SortState } from "./project-panel-menu-model";
+import { usePanelVisibility } from "../panel-visibility-context";
+import { useSourceMonitorStore } from "./source-monitor/source-monitor-store";
 
 const ADD_VIDEO = "ADD_VIDEO";
 const ADD_IMAGE = "ADD_IMAGE";
@@ -69,7 +71,7 @@ function formatAssetMeta(file: UploadedFile, fields?: MetadataFields): string {
 const TYPE_ICONS: Record<string, React.ReactNode> = {
   video: <Video className="w-3.5 h-3.5 text-blue-400" />,
   image: <Image className="w-3.5 h-3.5 text-green-400" />,
-  audio: <FileAudio className="w-3.5 h-3.5 text-purple-400" />,
+  audio: <FileAudio className="w-3.5 h-3.5 text-[#9B89E5]" />,
   adjustment: <Layers className="w-3.5 h-3.5 text-gray-400" />,
   colormatte: <Palette className="w-3.5 h-3.5" />,
 };
@@ -415,10 +417,15 @@ const AssetListItem: React.FC<{
     pointerMediaDragSession.cancel();
   }, []);
 
+  const { setPanelVisible } = usePanelVisibility();
   const handleDoubleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    onAdd(file);
-  }, [onAdd, file]);
+    // Premiere semantics: double-click opens the asset in the Source
+    // Monitor. Adding to the timeline stays on the explicit hover "+"
+    // and the context-menu "Add to timeline" actions.
+    setPanelVisible("sourceMonitor", true);
+    void useSourceMonitorStore.getState().openSource(file.id, file.fileName);
+  }, [file, setPanelVisible]);
 
   return (
     <>
@@ -432,7 +439,7 @@ const AssetListItem: React.FC<{
         style={{ touchAction: "none" }}
         className={cn(
           "flex items-center gap-2 px-3 py-[7px] cursor-grab select-none text-[11px] group transition-colors active:cursor-grabbing border-l-2",
-          selected ? "bg-[rgba(167,139,250,0.10)] border-[#A78BFA]" : "border-transparent hover:bg-white/[0.03]"
+          selected ? "bg-[rgba(139,120,214,0.10)] border-[#8B78D6]" : "border-transparent hover:bg-white/[0.03]"
         )}
       >
         <div className="flex-none">
@@ -472,6 +479,7 @@ const AssetListItem: React.FC<{
           y={menuPos.y}
           onClose={() => setShowMenu(false)}
           items={[
+            { label: "Open in Source Monitor", icon: <Film className="w-3 h-3" />, onClick: () => { setPanelVisible("sourceMonitor", true); void useSourceMonitorStore.getState().openSource(file.id, file.fileName); } },
             { label: "Add to timeline", icon: <Plus className="w-3 h-3" />, onClick: () => onAdd(file) },
             ...(onRelink ? [{ label: "Relink media…", icon: <Film className="w-3 h-3" />, onClick: () => onRelink(file) }] : []),
             { label: "Move to folder", icon: <FolderInput className="w-3 h-3" />, onClick: () => onShowFolderPicker(menuPos.x, menuPos.y, file.id) },
@@ -519,10 +527,15 @@ const AssetGridItem: React.FC<{
     pointerMediaDragSession.cancel();
   }, []);
 
+  const { setPanelVisible } = usePanelVisibility();
   const handleDoubleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    onAdd(file);
-  }, [onAdd, file]);
+    // Premiere semantics: double-click opens the asset in the Source
+    // Monitor. Adding to the timeline stays on the explicit hover "+"
+    // and the context-menu "Add to timeline" actions.
+    setPanelVisible("sourceMonitor", true);
+    void useSourceMonitorStore.getState().openSource(file.id, file.fileName);
+  }, [file, setPanelVisible]);
 
   return (
     <>
@@ -549,7 +562,7 @@ const AssetGridItem: React.FC<{
             <img src={file.objectUrl} alt={file.fileName} className="w-full h-full object-cover" />
           )}
           {file.type === "audio" && (
-            <div className="flex flex-col items-center gap-1 text-purple-400">
+            <div className="flex flex-col items-center gap-1 text-[#9B89E5]">
               <FileAudio className="w-8 h-8" />
             </div>
           )}
@@ -590,6 +603,7 @@ const AssetGridItem: React.FC<{
           y={menuPos.y}
           onClose={() => setShowMenu(false)}
           items={[
+            { label: "Open in Source Monitor", icon: <Film className="w-3 h-3" />, onClick: () => { setPanelVisible("sourceMonitor", true); void useSourceMonitorStore.getState().openSource(file.id, file.fileName); } },
             { label: "Add to timeline", icon: <Plus className="w-3 h-3" />, onClick: () => onAdd(file) },
             ...(onRelink ? [{ label: "Relink media…", icon: <Film className="w-3 h-3" />, onClick: () => onRelink(file) }] : []),
             { label: "Move to folder", icon: <FolderInput className="w-3 h-3" />, onClick: () => onShowFolderPicker(menuPos.x, menuPos.y, file.id) },
@@ -1047,7 +1061,7 @@ const ProjectPanel: React.FC = () => {
   return (
     <div className="studio-panel flex flex-col h-full overflow-hidden">
       {/* Top tab bar â€” width-safe: never overlap at narrow widths */}
-      <div className="studio-tabbar flex border-b border-[#34343E] shrink-0 bg-transparent overflow-hidden">
+      <div className="studio-tabbar flex border-b border-[#30343B] shrink-0 bg-transparent overflow-hidden">
         <button
           onClick={() => setPanelTab("media")}
           className={cn(
@@ -1080,18 +1094,18 @@ const ProjectPanel: React.FC = () => {
           {/* Toolbar â€” width-safe */}
           <div className="flex items-center gap-1.5 px-2 py-2 border-b border-border/30 min-w-0">
             <div className="relative flex-1 min-w-0">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#6E6E79]" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#777E89]" />
               <Input
                 ref={searchRef}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search assets..."
-                className="h-8 pl-8 text-[12px] bg-[#202027] border-[#34343E] rounded-md focus:border-[rgba(167,139,250,0.55)]"
+                className="h-8 pl-8 text-[12px] bg-[#202329] border-[#30343B] rounded-md focus:border-[rgba(139,120,214,0.55)]"
               />
             </div>
             <button
               onClick={handleImportClick}
-              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-[#202027] text-foreground border border-[#34343E] hover:border-[#3F3F4B] hover:bg-[#292932] transition-[background-color,border-color,color] whitespace-nowrap"
+              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-[#202329] text-foreground border border-[#30343B] hover:border-[#3D434D] hover:bg-[#252930] transition-[background-color,border-color,color] whitespace-nowrap"
               title="Import media"
             >
               <Upload className="w-3 h-3 shrink-0" />
@@ -1123,7 +1137,7 @@ const ProjectPanel: React.FC = () => {
                 </p>
                 <button
                   onClick={handleImportClick}
-                  className="mt-1 h-7 px-3 rounded-md text-[11px] font-medium bg-[#A78BFA] text-[#1B1430] hover:bg-[#B4A0FB] transition-colors"
+                  className="mt-1 h-7 px-3 rounded-md text-[11px] font-medium bg-[#8B78D6] text-[#171321] hover:bg-[#9B89E5] transition-colors"
                 >
                   Import media
                 </button>
@@ -1173,7 +1187,7 @@ const ProjectPanel: React.FC = () => {
                 e.stopPropagation();
                 setCreateMenu({ x: e.clientX, y: e.clientY - 140 });
               }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-md text-[11px] font-medium bg-[#202027] hover:bg-[#292932] text-foreground transition-[background-color,border-color,color] w-full justify-center border border-[#34343E] hover:border-[#3F3F4B]"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-md text-[11px] font-medium bg-[#202329] hover:bg-[#252930] text-foreground transition-[background-color,border-color,color] w-full justify-center border border-[#30343B] hover:border-[#3D434D]"
               title="Create new item"
             >
               <Plus className="w-3.5 h-3.5" />

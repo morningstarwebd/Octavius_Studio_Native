@@ -6,7 +6,7 @@
  * Design contract (spec §§1-49):
  * - Centered editor modal over a dimmed/blurred (not black) backdrop
  * - Same design system as the Curve panel: dark surfaces #111116/#15151B/#0D0D11,
- *   thin borders rgba(255,255,255,.06), radii 14/8/7, purple #A78BFA ONLY for
+ *   thin borders rgba(255,255,255,.06), radii 14/8/7, purple #8B78D6 ONLY for
  *   selection/primary action, neutral typography hierarchy
  * - Cause → impact → confirmation reading order:
  *   header → description → stats (neutral, NOT color-coded) → tabs →
@@ -37,8 +37,8 @@ const T = {
   textPrimary: "#F2F0F5",
   textSecondary: "#96929F",
   textMuted: "#85818D",
-  accent: "#A78BFA",
-  accentHover: "#B4A0FB",
+  accent: "#8B78D6",
+  accentHover: "#9B89E5",
 };
 
 // ─── Mini timeline — authentic miniature of the real editor timeline ────────
@@ -46,11 +46,11 @@ type MiniClip = { id: string; trackId: string; display: { from: number; to: numb
 
 function getTypeColorClasses(type: string): string {
   switch (type) {
-    case "video": return "bg-[#8B6FE8]/85 border-[#A78BFA]";
+    case "video": return "bg-[#8B6FE8]/85 border-[#8B78D6]";
     case "audio": return "bg-[#54B989]/70 border-[#6FD3A4]";
-    case "text": return "bg-[#7c5cff]/70 border-[#a18cff]";
+    case "text": return "bg-[#6C6198]/70 border-[#a18cff]";
     case "caption": return "bg-[#a3a3a3]/80 border-[#d4d4d4]";
-    case "image": return "bg-[#7c5cff]/65 border-[#cabeff]";
+    case "image": return "bg-[#6C6198]/65 border-[#cabeff]";
     default: return "bg-[#353437]/80 border-[#4f4538]";
   }
 }
@@ -106,7 +106,7 @@ function MiniTimeline({
   }, [viewStart, viewEnd]);
 
   return (
-    <div className="relative w-full overflow-hidden rounded-[8px] border bg-[#0D0D11]" style={{ borderColor: T.border }}>
+    <div className="relative w-full overflow-hidden rounded-[6px] border bg-[#0D0D11]" style={{ borderColor: T.border }}>
       {/* Ruler */}
       <div className="relative h-[22px] border-b" style={{ borderColor: T.border }}>
         {ticks.map((t, i) => (
@@ -169,7 +169,7 @@ function MiniTimeline({
 
 function StatCard({ icon, value, label }: { icon: React.ReactNode; value: string; label: string }) {
   return (
-    <div className="flex h-[64px] flex-col justify-center rounded-[8px] border px-3" style={{ borderColor: T.border, background: T.section }}>
+    <div className="flex h-[64px] flex-col justify-center rounded-[6px] border px-3" style={{ borderColor: T.border, background: T.section }}>
       <div className="flex items-center gap-2">
         <span className="shrink-0" style={{ color: T.textMuted }}>{icon}</span>
         <span className="text-[22px] font-semibold leading-none tracking-tight" style={{ color: T.textPrimary }}>{value}</span>
@@ -317,7 +317,7 @@ export default function RippleDeletePreviewPanel({ plan, project, onClose, onCon
             type="button"
             aria-label="Close preview"
             onClick={onClose}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border transition-colors cursor-pointer hover:bg-[#1D1C24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]/50"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border transition-colors cursor-pointer hover:bg-[#1D1C24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B78D6]/50"
             style={{ background: "transparent", borderColor: T.border, color: T.textMuted }}
           >
             <X className="h-[14px] w-[14px]" strokeWidth={1.75} />
@@ -397,7 +397,7 @@ export default function RippleDeletePreviewPanel({ plan, project, onClose, onCon
                 </div>
 
                 {/* Preview-only banner (§27) — neutral blue-gray, part of the modal */}
-                <div className="flex items-center gap-2 rounded-[8px] border px-3 py-2" style={{ background: "#14171C", borderColor: "rgba(255,255,255,0.07)" }}>
+                <div className="flex items-center gap-2 rounded-[6px] border px-3 py-2" style={{ background: "#14171C", borderColor: "rgba(255,255,255,0.07)" }}>
                   <Info className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} style={{ color: "#8FA6BF" }} aria-hidden />
                   <p className="text-[11px] leading-none" style={{ color: T.textSecondary }}>This is a preview only. No changes have been made to your timeline.</p>
                 </div>
@@ -470,7 +470,7 @@ export default function RippleDeletePreviewPanel({ plan, project, onClose, onCon
           <button
             type="button"
             onClick={onClose}
-            className="h-[34px] min-w-[88px] rounded-[7px] border px-4 text-[12px] font-medium transition-colors cursor-pointer hover:bg-[#1D1C24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]/50"
+            className="h-[34px] min-w-[88px] rounded-[7px] border px-4 text-[12px] font-medium transition-colors cursor-pointer hover:bg-[#1D1C24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B78D6]/50"
             style={{ background: T.control, borderColor: T.borderStrong, color: "#D0CDD7" }}
           >
             Cancel
@@ -479,7 +479,7 @@ export default function RippleDeletePreviewPanel({ plan, project, onClose, onCon
             <button
               type="button"
               onClick={onConfirm}
-              className="flex h-[34px] min-w-[152px] items-center justify-center gap-1.5 rounded-[7px] px-5 text-[12px] font-semibold text-[#1B1430] transition-colors cursor-pointer hover:bg-[#B4A0FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]/60"
+              className="flex h-[34px] min-w-[152px] items-center justify-center gap-1.5 rounded-[7px] px-5 text-[12px] font-semibold text-[#171321] transition-colors cursor-pointer hover:bg-[#9B89E5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B78D6]/60"
               style={{ background: T.accent }}
             >
               <Scissors className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />

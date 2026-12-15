@@ -18,6 +18,10 @@ import { applyCaptionTemplate } from "../data/caption-template-apply";
 import type {
 	CaptionTemplate,
 } from "../data/caption-template-types";
+import {
+	resolveCaptionTargets,
+	captionScopeLabel,
+} from "./utils/caption-targets";
 
 interface PresetCardProps {
 	template: CaptionTemplate;
@@ -306,7 +310,7 @@ const PresetCard: React.FC<PresetCardProps> = ({
 			style={{
 				borderWidth: isActive ? 2 : 1,
 				borderStyle: "solid",
-				borderColor: isActive ? "rgba(167,139,250,0.85)" : "rgba(255,255,255,0.06)",
+				borderColor: isActive ? "rgba(139,120,214,0.85)" : "rgba(255,255,255,0.06)",
 				boxShadow: isActive
 					? "inset 0 1px 0 rgba(255,255,255,0.04)"
 					: "inset 0 1px 0 rgba(255,255,255,0.03)",
@@ -318,7 +322,7 @@ const PresetCard: React.FC<PresetCardProps> = ({
 				className="w-full"
 				style={{ background: "transparent" }}
 			/>
-			<div className="px-2.5 py-2 bg-[#0E0E12] border-t border-[rgba(255,255,255,0.04)]">
+			<div className="px-2.5 py-2 bg-[#0C0D0F] border-t border-[rgba(255,255,255,0.04)]">
 				<p className="text-[9px] font-medium truncate text-foreground/90">{template.name}</p>
 				<p className="text-[8px] text-muted-foreground capitalize">
 					{template.category}
@@ -341,23 +345,18 @@ const PresetGalleryPanel: React.FC = () => {
 		).then(() => setFontsLoaded(true));
 	}, []);
 
-	const captionClipIds = useMemo(() => {
-		const ids: string[] = [];
-		if (selection.length > 0) {
-			for (const id of selection) {
-				if (allClips[id]?.type === "caption") ids.push(id);
-			}
-		}
-		if (ids.length === 0 && clip && clip.type === "caption") {
-			ids.push(clip.id);
-		}
-		if (ids.length === 0) {
-			for (const [id, c] of Object.entries(allClips)) {
-				if ((c as any)?.type === "caption") ids.push(id);
-			}
-		}
-		return ids;
-	}, [selection, clip, allClips]);
+	// TXT-001: explicit selection, else the single active caption, else no
+	// target. Never fall back to every caption in the project.
+	const captionClipIds = useMemo(
+		() =>
+			resolveCaptionTargets({
+				selection,
+				activeClipId: clip?.type === "caption" ? clip.id : null,
+				isCaption: (id) => allClips[id]?.type === "caption",
+			}).clipIds,
+		[selection, clip, allClips],
+	);
+	const scopeLabel = captionScopeLabel(captionClipIds);
 
 	const appliedTemplateId = useMemo(() => {
 		if (captionClipIds.length === 0) return null;
@@ -382,6 +381,11 @@ const PresetGalleryPanel: React.FC = () => {
 
 	return (
 		<div className="flex flex-col h-full min-h-0">
+			{scopeLabel && (
+				<div className="px-3 py-1 border-b border-border/30 text-[9px] text-amber-200/80 shrink-0">
+					{scopeLabel}. Presets apply to every selected caption.
+				</div>
+			)}
 			<ScrollArea className="h-full">
 				<div className="p-2 flex flex-col gap-2">
 					{templates.map((template) => (
