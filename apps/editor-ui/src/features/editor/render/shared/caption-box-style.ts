@@ -46,13 +46,100 @@ export interface CaptionBoxInputs {
   scale?: number;
 }
 
+/**
+ * TXT-016 (D4): THE canonical clip-container padding resolution (quantity A).
+ * `boxPaddingX/Y` are the single source of truth; legacy `containerPaddingX/Y`
+ * and scalar `padding` remain read-only fallbacks for older projects.
+ * Chains: X `box ?? container ?? padding ?? 16`, Y `box ?? container ?? 8`.
+ * Explicit `0` is a valid value and is preserved. `null`, non-numeric and
+ * non-finite values count as absent at their precedence slot — malformed
+ * values are never coerced into a padding.
+ */
+export function resolveCanonicalBoxPadding(details: Record<string, unknown>): {
+  padX: number;
+  padY: number;
+} {
+  const pick = (...keys: string[]): number | undefined => {
+    for (const k of keys) {
+      const v = details[k];
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+    }
+    return undefined;
+  };
+  return {
+    padX: pick("boxPaddingX", "box_padding_x", "containerPaddingX", "padding") ?? 16,
+    padY: pick("boxPaddingY", "box_padding_y", "containerPaddingY") ?? 8,
+  };
+}
+
+/**
+ * TXT-016 (D4): per-word pill padding (quantity C) — a SEPARATE quantity.
+ * Resolves ONLY from the word's own `boxPaddingX/Y` entry with defaults
+ * (8, 4) (dock preview parity). Clip-container padding never inherits
+ * into a word pill. Same finite-number guard as quantity A.
+ */
+export function resolvePerWordBoxPadding(
+  wbg: Record<string, unknown> | undefined | null,
+): { padX: number; padY: number } {
+  const pick = (...keys: string[]): number | undefined => {
+    if (!wbg) return undefined;
+    for (const k of keys) {
+      const v = wbg[k];
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+    }
+    return undefined;
+  };
+  return {
+    padX: pick("boxPaddingX", "box_padding_x") ?? 8,
+    padY: pick("boxPaddingY", "box_padding_y") ?? 4,
+  };
+}
+
+/**
+ * TXT-003: THE single opacity-folding helper for text/caption styling,
+ * shared by the player styles, the edit-panel preview and the shared box
+ * style. It mirrors the Rust `fold_layer_rgba`: per-layer opacity
+ * MULTIPLIES any existing alpha (so rgba(0,0,0,0.75) at layer opacity 0.5
+ * becomes 0.375, not 0.5), accepts #rgb / #rrggbb / #rrggbbaa / rgb() /
+ * rgba(), and clamps opacity to 0..1. The previous local copies (player
+ * styles, this file, caption-preview's hexToRgba) each handled only a
+ * subset of colour formats and silently ignored opacity for the rest.
+ */
 export function applyOpacityToColor(color: string, opacity: number): string {
-  if (!color || opacity >= 1) return color;
-  if (color.startsWith("#") && color.length === 7) {
-    const r = parseInt(color.slice(1, 3), 16);
-    const g = parseInt(color.slice(3, 5), 16);
-    const b = parseInt(color.slice(5, 7), 16);
-    return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+  if (!color || opacity === undefined || opacity === null) return color;
+  const o = Math.max(0, Math.min(1, Number(opacity)));
+  if (color.startsWith("#")) {
+    const hex = color.slice(1);
+    const expanded =
+      hex.length === 3
+        ? hex
+            .split("")
+            .map((c) => c + c)
+            .join("")
+        : hex;
+    if (expanded.length === 8) {
+      const r = parseInt(expanded.slice(0, 2), 16);
+      const g = parseInt(expanded.slice(2, 4), 16);
+      const b = parseInt(expanded.slice(4, 6), 16);
+      const aHex = parseInt(expanded.slice(6, 8), 16) / 255;
+      return `rgba(${r}, ${g}, ${b}, ${aHex * o})`;
+    }
+    if (expanded.length !== 6) return color;
+    const r = parseInt(expanded.slice(0, 2), 16);
+    const g = parseInt(expanded.slice(2, 4), 16);
+    const b = parseInt(expanded.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${o})`;
+  }
+  if (color.startsWith("rgb(")) {
+    return color.replace("rgb(", "rgba(").replace(")", `, ${o})`);
+  }
+  if (color.startsWith("rgba(")) {
+    const m = color.match(/rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)/);
+    if (m) {
+      const baseA = parseFloat(m[4]);
+      return `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${baseA * o})`;
+    }
+    return color.replace(/,[\s]*[0-9.]+\)$/, `, ${o})`);
   }
   return color;
 }
