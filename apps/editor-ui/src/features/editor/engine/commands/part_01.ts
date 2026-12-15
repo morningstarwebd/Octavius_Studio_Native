@@ -50,6 +50,8 @@ export function updateClipProperties(
     display?: { from: number; to: number };
     trim?: { from: number; to: number };
     name?: string;
+    /** Repoint the clip at another registered asset (e.g. Audio Lab bake). */
+    assetId?: string;
     /** Legacy keyframe-id projection; kept consistent with keyframesByClip. */
     keyframeIds?: string[];
   }

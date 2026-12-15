@@ -60,7 +60,7 @@ export function hardBoundsMs(clip: Clip): [number, number] {
   return [0, end];
 }
 
-/** Soft recovery bound (ms): the original Source-panel selection / insertion. */
+/** Soft recovery bound (ms): the original selection / insertion range. */
 export function softBoundsMs(clip: Clip): [number, number] {
   if (isSyntheticClip(clip) && clip.insertionOut == null) {
     return [
