@@ -144,7 +144,7 @@ export const ColorWheel: React.FC<ColorWheelProps> = ({ value, onChange, size = 
     userSelect: "none",
     backgroundColor: "#0a0a0c",
     backgroundImage: [
-      "radial-gradient(circle at 50% 50%, #06070a 0%, #0a0a0c 45%, #0a0a0c 70%, #14141a 100%)",
+      "radial-gradient(circle at 50% 50%, #06070a 0%, #0a0a0c 45%, #0a0a0c 70%, #131519 100%)",
       "conic-gradient(from 90deg at 50% 50%, rgb(255,0,0) 0deg, rgb(255,0,255) 45deg, rgb(0,0,255) 90deg, rgb(0,128,255) 135deg, rgb(0,255,255) 180deg, rgb(0,255,128) 225deg, rgb(0,255,0) 270deg, rgb(128,255,0) 315deg, rgb(255,0,0) 360deg)",
     ].join(", "),
     backgroundBlendMode: "normal, normal",
