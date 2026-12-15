@@ -316,7 +316,7 @@
           "property": "canonicalWord.animation.kind",
           "source": "animation",
           "stages": {
-            "Evaluator": "RESOLVED",
+            "Evaluator": "ANIMATED",
             "RenderGraph": "RESOLVED",
             "Snapshot": "RESOLVED"
           }

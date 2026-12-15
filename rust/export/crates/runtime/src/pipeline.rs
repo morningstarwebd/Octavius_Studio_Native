@@ -24,10 +24,7 @@ use std::collections::HashMap;
 
 use ner_audio::AudioMixer;
 use ner_decoder::AssetStore;
-use ner_encoder::backend::{ColorRequest, EncoderRequest, PacketFormat, RateControlMode, VideoEncoderBackend};
-use ner_encoder::convert::{rgba_to_yuv420, MatrixCoefficients, Range as SampleRange};
 use ner_encoder::VideoEncoder;
-use ner_h264_backend::NativeH264Backend;
 use ner_evaluation::{CancellationToken as EvalCancellationToken, EvaluationEngine, FrameContext};
 use ner_muxer::Mp4Muxer;
 use ner_preflight::{analyze_project_requirements, CapabilityRegistry, PreflightChecker};
@@ -740,67 +737,6 @@ pub async fn run_export_job(
         None
     };
 
-    // ── Optional native encoder ────────────────────────────────────────
-    // Opt-in only. The canonical config validates that this means MP4/H.264;
-    // an unknown backend name is rejected before any frame is rendered.
-    let native_request = config.as_ref().and_then(|c| {
-        (c.video.backend.as_deref() == Some("native-h264")).then(|| EncoderRequest {
-            width: settings.width,
-            height: settings.height,
-            // EA-02: the exact settings rate (e.g. 24000/1001), not a
-            // millisecond rational re-derived from a rounded integer.
-            fps_num,
-            fps_den,
-            profile: c.video.profile.clone(),
-            level: c.video.level.clone(),
-            rate_control: match c.video.rate_control {
-                ner_protocol::export_config::RateControl::Cbr => RateControlMode::Cbr,
-                ner_protocol::export_config::RateControl::Vbr => RateControlMode::Vbr,
-                ner_protocol::export_config::RateControl::Cq => RateControlMode::Cq,
-            },
-            target_kbps: c.video.target_bitrate_kbps,
-            max_kbps: c.video.max_bitrate_kbps,
-            buffer_kb: c.video.buffer_size_kb,
-            quality: c.video.quality.map(|q| q as f32),
-            gop: c.video.gop_size,
-            bframes: None,
-            preset: c.video.preset.clone(),
-            pixel_format: c
-                .video
-                .pixel_format
-                .clone()
-                .unwrap_or_else(|| "yuv420p".into()),
-            color: ColorRequest {
-                primaries: None,
-                transfer: None,
-                matrix: None,
-                full_range: None,
-            },
-            threads: 0,
-            multipass: false,
-        })
-    });
-    let mut native_backend = match native_request {
-        Some(request) => {
-            // Annex-B carries SPS/PPS in-band on each keyframe, which is what
-            // the raw-elementary-stream muxer needs. AVCC/LengthPrefixed keeps
-            // parameter sets in avcC extradata and would produce a stream with
-            // no decodable parameter sets here.
-            let mut backend = NativeH264Backend::new(PacketFormat::AnnexB);
-            backend
-                .open(&request)
-                .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?;
-            Some(backend)
-        }
-        None => None,
-    };
-    let mut native_packets = Vec::new();
-    let conversion_matrix = config
-        .as_ref()
-        .and_then(|c| c.processing.matrix.as_deref())
-        .and_then(MatrixCoefficients::parse)
-        .unwrap_or(MatrixCoefficients::Bt709);
-
     // ── Frame loop: evaluate → render → encode ──────────────────────────
     for frame_idx in 0..total_frames {
         if cancel.is_cancelled() {
@@ -882,35 +818,13 @@ pub async fn run_export_job(
         crate::profile::record_count("frame.readback_bytes", rendered.rgba.len() as u64);
         let written = {
             let _timer = crate::profile::StageGuard::new("frame_encode_write");
-            if let Some(backend) = native_backend.as_mut() {
-                match rgba_to_yuv420(
-                    &rendered.rgba,
-                    settings.width,
-                    settings.height,
-                    conversion_matrix,
-                    SampleRange::Limited,
-                ) {
-                    Ok(yuv) => {
-                        let pts_ns = (time_ms * 1_000_000.0) as i64;
-                        match backend.submit(&yuv.as_planar(), pts_ns) {
-                            Ok(packets) => {
-                                native_packets.extend(packets);
-                                Ok(())
-                            }
-                            Err(e) => Err(e.to_string()),
-                        }
-                    }
-                    Err(e) => Err(e.to_string()),
-                }
-            } else {
-                match stream.as_mut() {
-                    Some(handle) => handle
-                        .write_frame(&rendered.rgba)
-                        .map_err(|e| format!("{e:#}")),
-                    None => encoder
-                        .encode_frame(&rendered.rgba, frame_idx)
-                        .map_err(|e| format!("{e}")),
-                }
+            match stream.as_mut() {
+                Some(handle) => handle
+                    .write_frame(&rendered.rgba)
+                    .map_err(|e| format!("{e:#}")),
+                None => encoder
+                    .encode_frame(&rendered.rgba, frame_idx)
+                    .map_err(|e| format!("{e}")),
             }
         };
         written.map_err(|message| ExportError::Render {
@@ -952,35 +866,8 @@ pub async fn run_export_job(
         total_frames,
         "Creating MP4",
     );
-    if let Some(backend) = native_backend.as_mut() {
-        let flushed = backend.flush().map_err(|e| {
-            ExportError::Mux(MuxError::Backend(e.to_string()))
-        })?;
-        native_packets.extend(flushed);
-    }
     let mux_result = {
         let _timer = crate::profile::StageGuard::new("mux_and_encode");
-        if native_backend.is_some() {
-            match &audio_temp {
-                Some(f) => muxer.mux_preencoded_with_audio_file(
-                    &native_packets,
-                    &f.0,
-                    audio_rate,
-                    audio_channels,
-                    &work_str,
-                    Some(cancel),
-                ),
-                None => muxer.mux_preencoded(
-                    &native_packets,
-                    None,
-                    audio_rate,
-                    audio_channels,
-                    &work_str,
-                    Some(cancel),
-                ),
-            }
-            .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
-        } else {
         match stream.take() {
             Some(handle) => handle
                 .finish()
@@ -1008,7 +895,6 @@ pub async fn run_export_job(
                 }
                 .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
             }
-        }
         }
     };
     // Any error below removes the temp file and leaves the destination

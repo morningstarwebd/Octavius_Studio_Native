@@ -1,11 +1,12 @@
-﻿//! Export lifecycle regressions: native backend opt-in, cancellation, repeat exports and audible audio.
+﻿//! Export lifecycle regressions: backend validation, cancellation, repeat exports and audible audio.
 //! Split from `baseline_recovery_tests.rs` to keep that module within the line limit.
 
 use std::process::Command;
 use std::time::Duration;
 
 use ner_protocol::export_config::ExportConfiguration;
-use ner_protocol::messages::{AudioCodec, Container, ExportSettings, VideoCodec};
+use ner_protocol::export_config::ConfigError;
+use ner_protocol::messages::{AudioCodec, ExportSettings};
 use ner_snapshot::ProjectState;
 use tokio_util::sync::CancellationToken;
 
@@ -14,44 +15,17 @@ use crate::baseline_recovery_tests::{
     export_snapshot, export_with_config, ffmpeg, fixtures, probe, snapshot, src_clip, H, W,
 };
 
-/// The opt-in native H.264 backend must reach the encoded FILE, not just the
-/// adapter unit tests. Same timeline as Phase 0, but the canonical config names
-/// `native-h264`; the file is still validated by ffprobe and promoted
-/// atomically by the unchanged delivery layer.
-#[tokio::test]
-async fn phase6_native_h264_config_reaches_the_encoded_file() {
-    let dir = std::env::temp_dir().join("octavius-phase6-native");
-    std::fs::create_dir_all(&dir).expect("create native work dir");
-    let (video, audio) = fixtures(&dir);
-    let clips = vec![
-        src_clip("video", "video", "v1", &video),
-        src_clip("audio", "audio", "v1", &audio),
-    ];
-
-    let mut native = ExportConfiguration::from_settings(&ExportSettings::default(), W, H);
-    native.video.backend = Some("native-h264".into());
-    native.video.pixel_format = Some("yuv420p".into());
-    native.validate().expect("native config must be valid");
-    let out = export_with_config(&dir, snapshot(clips), "native.mp4", Some(native)).await;
-
-    let probe = probe(&out);
-    assert!(probe.contains("\"codec_name\": \"h264\"") || probe.contains("\"codec_name\":\"h264\""),
-        "native backend must encode h264: {probe}");
-    assert!(probe.contains("\"codec_name\": \"aac\"") || probe.contains("\"codec_name\":\"aac\""),
-        "native backend export must keep audio: {probe}");
-    assert!(std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0) > 1000,
-        "native backend must produce a real file");
-    println!("[PHASE6] native export: {} bytes -> {}", std::fs::metadata(&out).unwrap().len(), out.display());
-
-    // Unsupported combinations are refused by config validation, not silently
-    // downgraded to FFmpeg.
-    let mut bad = ExportConfiguration::from_settings(&ExportSettings::default(), W, H);
-    bad.container = Container::Webm;
-    bad.video.codec = VideoCodec::Vp9;
-    bad.video.backend = Some("native-h264".into());
-    assert!(bad.validate().is_err(), "native backend must refuse WebM/VP9");
-
-    let _ = std::fs::remove_dir_all(&dir);
+/// The clean-room native H.264 backend was removed (dead-code Phase 2): its
+/// name is now refused by config validation as an unknown backend, never
+/// silently downgraded to FFmpeg. The ffmpeg/libx264 path is the only encoder.
+#[test]
+fn removed_native_h264_backend_name_is_refused_by_validation() {
+    let mut cfg = ExportConfiguration::from_settings(&ExportSettings::default(), W, H);
+    cfg.video.backend = Some("native-h264".into());
+    assert_eq!(
+        cfg.validate(),
+        Err(ConfigError::UnknownBackend("native-h264".into()))
+    );
 }
 
 /// Cancelling a streaming export must kill the FFmpeg child, remove the temp
