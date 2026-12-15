@@ -1,146 +1,147 @@
 /**
- * Pure contract tests for the FilmCraft-adopted Source Monitor helpers.
- * Run with: node --import tsx --test tests/source-monitor-model.test.ts
+ * Behavioral tests for the pure Source Monitor model.
+ * Run: node --import tsx --test tests/source-monitor-model.test.ts
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-	addSourceMarker,
-	buildWaveformPeaks,
-	clampFramePosition,
-	clampSourceFrame,
-	displayedResolution,
-	effectiveZoom,
+	clampMs,
+	effectiveRange,
 	formatSourceTimecode,
-	frameMarkers,
-	isUsableInOut,
-	markerInterval,
-	moveGuide,
-	peakAtFraction,
-	removeSourceMarker,
-	selectedDurationFrames,
-	upsertGuide,
-	zoomLabel,
-	type SourceGuide,
-	type SourceMarker,
-} from "../src/features/editor/panels/source-monitor-model";
-import {
-	planRippleShift,
-	planRippleSplits,
-	sequencePlayheadMs,
-	sourceRangeMs,
-} from "../src/features/editor/panels/source-monitor-edit";
+	frameNumberAt,
+	nextShuttleRate,
+	rangeDurationMs,
+	resolvePatching,
+	snapMsToFrame,
+	totalFrames,
+	UNKNOWN_TIMECODE,
+	type PatchTrack,
+} from "../src/features/editor/panels/source-monitor/source-monitor-model";
 
-test("zoom labels keep Fit explicit and format percentages", () => {
-	assert.equal(zoomLabel(null), "Fit");
-	assert.equal(zoomLabel(1), "100%");
-	assert.equal(zoomLabel(0.25), "25%");
-	assert.equal(zoomLabel(16), "1600%");
+test("timecode formats at the asset frame rate", () => {
+	assert.equal(formatSourceTimecode(0, 25), "00:00:00:00");
+	assert.equal(formatSourceTimecode(61000, 25), "00:01:01:00");
+	assert.equal(formatSourceTimecode(1040, 25), "00:00:01:01"); // 1s + 1 frame
+	assert.equal(formatSourceTimecode(3600000 + 1000, 30), "01:00:01:00");
 });
 
-test("effective zoom fits inside the viewport and honours explicit levels", () => {
-	const fit = effectiveZoom(null, { width: 1920, height: 1080 }, { width: 960, height: 540 });
-	assert.equal(fit, 0.5);
-	assert.equal(effectiveZoom(2, { width: 1920, height: 1080 }, { width: 960, height: 540 }), 2);
-	assert.equal(effectiveZoom(null, null, { width: 960, height: 540 }), 1);
+test("unknown/invalid times render the placeholder, never NaN", () => {
+	assert.equal(formatSourceTimecode(null, 25), UNKNOWN_TIMECODE);
+	assert.equal(formatSourceTimecode(undefined, 25), UNKNOWN_TIMECODE);
+	assert.equal(formatSourceTimecode(-5, 25), UNKNOWN_TIMECODE);
+	assert.equal(formatSourceTimecode(Number.NaN, 25), UNKNOWN_TIMECODE);
 });
 
-test("preview resolution picks playback while playing unless high quality", () => {
-	assert.equal(displayedResolution(true, "quarter", "full", false), "quarter");
-	assert.equal(displayedResolution(true, "quarter", "full", true), "full");
-	assert.equal(displayedResolution(false, "quarter", "half", false), "half");
+test("frame numbers and totals derive from ms and fps", () => {
+	assert.equal(frameNumberAt(1040, 25), 26);
+	assert.equal(totalFrames(2000, 25), 50);
+	assert.equal(totalFrames(0, 25), 0);
+	assert.equal(totalFrames(-1, 25), 0);
 });
 
-test("source markers stay sorted and keep caller-supplied identity", () => {
-	const a: SourceMarker = { id: "m1", frame: 40, label: "Marker 1", color: "#facc15" };
-	const b: SourceMarker = { id: "m2", frame: 10, label: "Marker 2", color: "#4ade80" };
-	assert.deepEqual(
-		addSourceMarker([a], b).map((m) => m.id),
-		["m2", "m1"],
-	);
-	assert.deepEqual(removeSourceMarker([a, b], "m1").map((m) => m.id), ["m2"]);
+test("snapping lands on frame boundaries", () => {
+	assert.equal(snapMsToFrame(1040, 25), 1040);
+	assert.equal(snapMsToFrame(1050, 25), 1040); // 26.25 frames -> 26
+	assert.equal(snapMsToFrame(1065, 25), 1080); // 26.625 frames -> 27
 });
 
-test("guides clamp to media pixels and drop outside the picture", () => {
-	const guides: SourceGuide[] = [
-		{ id: "g1", orientation: "vertical", framePx: 40 },
-		{ id: "g2", orientation: "horizontal", framePx: 10 },
-	];
-	assert.equal(clampFramePosition(-5, 100), 0);
-	assert.equal(upsertGuide(guides, { id: "g3", orientation: "vertical", framePx: 500 }, 100)[2].framePx, 100);
-	assert.deepEqual(moveGuide(guides, "g1", 200, 100), [{ id: "g2", orientation: "horizontal", framePx: 10 }]);
-	assert.equal(moveGuide(guides, "g1", 55, 100).find((g) => g.id === "g1")?.framePx, 55);
+test("clamp keeps times inside the asset", () => {
+	assert.equal(clampMs(-10, 1000), 0);
+	assert.equal(clampMs(5000, 1000), 1000);
+	assert.equal(clampMs(500, 1000), 500);
 });
 
-test("waveform peaks bucket finite samples and clamp hostile values", () => {
-	const peaks = buildWaveformPeaks([0, 1, -1, Number.NaN, 4, -4], 3);
-	assert.deepEqual(peaks, [
-		{ min: 0, max: 1 },
-		{ min: -1, max: 0 },
-		{ min: -1, max: 1 },
-	]);
-	assert.deepEqual(peakAtFraction(peaks, 0.5), { min: -1, max: 0 });
-	assert.equal(peakAtFraction([], 0.5), null);
+test("shuttle ladder steps up within a direction and resets across", () => {
+	assert.equal(nextShuttleRate(0, 1), 1);
+	assert.equal(nextShuttleRate(1, 1), 2);
+	assert.equal(nextShuttleRate(2, 1), 4);
+	assert.equal(nextShuttleRate(4, 1), 4);
+	assert.equal(nextShuttleRate(2, -1), -1);
+	assert.equal(nextShuttleRate(-1, -1), -2);
+	assert.equal(nextShuttleRate(-2, -1), -4);
+	assert.equal(nextShuttleRate(-4, -1), -4);
 });
 
-test("frame ladder mirrors donor max(1, floor(total/20))", () => {
-	assert.equal(markerInterval(100), 5);
-	assert.equal(markerInterval(0), 1);
-	assert.deepEqual(frameMarkers(10), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-	assert.deepEqual(frameMarkers(100).slice(0, 3), [0, 5, 10]);
+test("effective range falls back to the full asset when marks are absent/invalid", () => {
+	assert.deepEqual(effectiveRange(undefined, undefined, 1000), { fromMs: 0, toMs: 1000 });
+	assert.deepEqual(effectiveRange(200, 800, 1000), { fromMs: 200, toMs: 800 });
+	assert.deepEqual(effectiveRange(800, 200, 1000), { fromMs: 0, toMs: 1000 });
+	assert.deepEqual(effectiveRange(200, undefined, 1000), { fromMs: 0, toMs: 1000 });
+	assert.equal(rangeDurationMs({ fromMs: 200, toMs: 800 }), 600);
 });
 
-test("timecode and in/out duration match the source frame basis", () => {
-	assert.equal(formatSourceTimecode(30, 30), "00:00:01:00");
-	assert.equal(formatSourceTimecode(-2, 30), "00:00:00:00");
-	assert.equal(clampSourceFrame(120, 100), 100);
-	assert.equal(selectedDurationFrames(100, 20, 40), 21);
-	assert.equal(selectedDurationFrames(100, null, null), 100);
-	assert.equal(isUsableInOut(20, 40), true);
-	assert.equal(isUsableInOut(40, 40), true, "In == Out must select one frame");
+// ─── Phase 3 patching resolution ─────────────────────────────────────────────
+
+const tracks: Record<string, PatchTrack> = {
+	v1: { id: "v1", type: "video", order: 0, name: "V1", pairedTrackId: "a1" },
+	v2: { id: "v2", type: "video", order: 1, name: "V2", locked: true },
+	a1: { id: "a1", type: "audio", order: 2, name: "A1", pairedTrackId: "v1" },
+	a2: { id: "a2", type: "audio", order: 3, name: "A2" },
+	a3: { id: "a3", type: "audio", order: 4, name: "A3", locked: true },
+};
+const trackIds = ["v1", "v2", "a1", "a2", "a3"];
+const streams = [
+	{ index: 0, kind: "video", codec: "h264", default: true },
+	{ index: 1, kind: "audio", codec: "aac", default: true },
+	{ index: 2, kind: "audio", codec: "pcm" },
+	{ index: 3, kind: "audio", codec: "pcm" },
+] as any[];
+
+test("patching defaults: first streams to first unlocked paired lanes", () => {
+	const r = resolvePatching(tracks, trackIds, streams, { audioDestTrackIds: {} });
+	assert.ok(r.ok);
+	if (r.ok) {
+		assert.deepEqual(r.resolved.video, { streamIndex: 0, trackId: "v1" });
+		assert.deepEqual(r.resolved.audio, [{ streamIndex: 1, trackId: "a1" }]);
+	}
 });
 
-test("source range uses the same inclusive out frame as the displayed duration", () => {
-	const range = sourceRangeMs(10000, 20, 40, 30);
-	assert.ok(!("error" in range));
-	assert.ok(Math.abs((range as { durationMs: number }).durationMs - (selectedDurationFrames(100, 20, 40) / 30) * 1000) < 1e-6);
-	const single = sourceRangeMs(10000, 20, 20, 30);
-	assert.ok(!("error" in single), "a one-frame selection is a valid edit range");
-	assert.equal((single as { sourceOutMs: number }).sourceOutMs, (21 / 30) * 1000);
-	assert.ok("error" in sourceRangeMs(10000, 40, 20, 30));
-	assert.ok("error" in sourceRangeMs(10000, null, 400, 30));
-	// Marking Out on the last frame must stay valid and must not report an
-	// extra frame; the inclusive end is capped by the media duration.
-	assert.equal(selectedDurationFrames(300, 0, 299), 300);
-	assert.equal(selectedDurationFrames(300, 299, 299), 1);
-	const lastFrame = sourceRangeMs(10000, 299, 299, 30);
-	assert.ok(!("error" in lastFrame));
-	assert.ok(Math.abs((lastFrame as { durationMs: number }).durationMs - 1000 / 30) < 1e-6);
+test("patching validates each stream independently (V + 2 of 3 audio)", () => {
+	const r = resolvePatching(tracks, trackIds, streams, {
+		audioStreamIndices: [2, 3],
+		audioDestTrackIds: { 2: "a2", 3: "a1" },
+	});
+	assert.ok(r.ok);
+	if (r.ok) {
+		assert.deepEqual(r.resolved.audio, [
+			{ streamIndex: 2, trackId: "a2" },
+			{ streamIndex: 3, trackId: "a1" },
+		]);
+	}
 });
 
-test("ripple splits straddling clips and shifts only followers", () => {
-	const clips = {
-		before: { id: "before", display: { from: 0, to: 1000 }, trackId: "v1" },
-		straddle: { id: "straddle", display: { from: 500, to: 2000 }, trackId: "v1" },
-		after: { id: "after", display: { from: 2000, to: 3000 }, trackId: "v1" },
-	} as any;
-	const splits = planRippleSplits(clips, ["inserted"], 1200);
-	assert.deepEqual(splits.map((c) => c.type), ["SPLIT_CLIP"]);
-	assert.equal((splits[0] as any).payload.clipId, "straddle");
-
-	const fresh = {
-		...clips,
-		straddle: { ...clips.straddle, display: { from: 500, to: 1200 } },
-		tail: { id: "tail", display: { from: 1200, to: 2000 }, trackId: "v1" },
-		inserted: { id: "inserted", display: { from: 1200, to: 1400 }, trackId: "v1" },
-	} as any;
-	const shifts = planRippleShift(fresh, ["inserted"], 1200, 200);
-	assert.deepEqual(shifts.map((c) => c.type), ["MOVE_CLIP", "MOVE_CLIP"]);
-	assert.equal((shifts[0] as any).payload.newStart, 1400);
-	assert.equal((shifts[1] as any).payload.newStart, 2200);
+test("patching rejects locked destination atomically", () => {
+	const r = resolvePatching(tracks, trackIds, streams, {
+		videoDestTrackId: "v2",
+		audioDestTrackIds: {},
+	});
+	assert.ok(!r.ok);
+	if (!r.ok) assert.match(r.error, /^TrackLocked:/);
 });
 
-test("sequence playhead rejects non-finite values", () => {
-	assert.equal(sequencePlayheadMs({ ui: { playheadTime: 1500 } } as any), 1500);
-	assert.equal(sequencePlayheadMs({ ui: { playheadTime: Number.NaN } } as any), null);
+test("patching rejects duplicate destination and lane mismatch", () => {
+	const dup = resolvePatching(tracks, trackIds, streams, {
+		audioStreamIndices: [1, 2],
+		audioDestTrackIds: { 1: "a1", 2: "a1" },
+	});
+	assert.ok(!dup.ok);
+	if (!dup.ok) assert.match(dup.error, /^DuplicateDestination:/);
+	const mismatch = resolvePatching(tracks, trackIds, streams, {
+		videoDestTrackId: "a1",
+		audioDestTrackIds: {},
+	});
+	assert.ok(!mismatch.ok);
+	if (!mismatch.ok) assert.match(mismatch.error, /^LaneTypeMismatch:/);
+});
+
+test("patching video off (-1) places audio only", () => {
+	const r = resolvePatching(tracks, trackIds, streams, {
+		videoStreamIndex: -1,
+		audioDestTrackIds: {},
+	});
+	assert.ok(r.ok);
+	if (r.ok) {
+		assert.equal(r.resolved.video, undefined);
+		assert.equal(r.resolved.audio.length, 1);
+	}
 });

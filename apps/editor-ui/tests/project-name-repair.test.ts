@@ -94,7 +94,7 @@ test("project settings rejects a whitespace-only name before confirmation", () =
 	}));
 	assert.match(html, /<button[^>]*disabled=""[^>]*>OK<\/button>/);
 	const newHtml = renderToStaticMarkup(createElement(NewProjectDialog, {
-		kind: "project", onClose: () => undefined, onConfirm: () => undefined,
+		onClose: () => undefined, onConfirm: () => undefined,
 	}));
 	assert.match(newHtml, /Untitled Project/);
 });
