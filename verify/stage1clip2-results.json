@@ -1,0 +1,965 @@
+{
+  "started": "2026-12-15T19:18:53.828Z",
+  "navigateIssued": false,
+  "ops": [
+    {
+      "op": "control-free-drag-C",
+      "intendedTarget": "ClipC",
+      "dx": 200,
+      "dy": 0,
+      "before": {
+        "name": "ClipC",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 3000.000030517578,
+        "contentRight": 4000.000030517578
+      },
+      "press": {
+        "ok": true,
+        "point": {
+          "x": 681,
+          "y": 669
+        },
+        "rect": {
+          "name": "ClipC",
+          "x": 581.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3000.000030517578,
+          "contentRight": 4000.000030517578
+        },
+        "hit": {
+          "found": true,
+          "cls": "clip absolute text-white select-none bg-"
+        }
+      },
+      "midDragRect": {
+        "name": "ClipC",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 3000.000030517578,
+        "contentRight": 4000.000030517578
+      },
+      "midDragMoved": false,
+      "after": {
+        "name": "ClipC",
+        "x": 781.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 3200.000030517578,
+        "contentRight": 4200.000030517578
+      },
+      "afterAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -2418.900146484375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000152587890625,
+          "contentRight": 999.9998474121094
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": -1418.9000244140625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 999.9999694824219,
+          "contentRight": 1999.9999694824219
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 781.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.000030517578,
+          "contentRight": 4200.000030517578
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -2418.900146484375,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000152587890625,
+          "contentRight": 999.9998474121094
+        }
+      },
+      "deltaContentX": 200,
+      "deltaY": 0,
+      "initiated": false
+    },
+    {
+      "op": "control-free-drag-B",
+      "intendedTarget": "ClipB",
+      "dx": 300,
+      "dy": 0,
+      "before": {
+        "name": "ClipB",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 1000.0000305175781,
+        "contentRight": 2000.0000305175781
+      },
+      "press": {
+        "ok": true,
+        "point": {
+          "x": 681,
+          "y": 669
+        },
+        "rect": {
+          "name": "ClipB",
+          "x": 581.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000.0000305175781,
+          "contentRight": 2000.0000305175781
+        },
+        "hit": {
+          "found": true,
+          "cls": "clip absolute text-white select-none bg-"
+        }
+      },
+      "midDragRect": {
+        "name": "ClipB",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 1000.0000305175781,
+        "contentRight": 2000.0000305175781
+      },
+      "midDragMoved": false,
+      "after": {
+        "name": "ClipB",
+        "x": 881.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 1300.0000305175781,
+        "contentRight": 2300.000030517578
+      },
+      "afterAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -418.8999938964844,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 881.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1300.0000305175781,
+          "contentRight": 2300.000030517578
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 2781.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.0000915527344,
+          "contentRight": 4200.000091552734
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -418.8999938964844,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        }
+      },
+      "deltaContentX": 300,
+      "deltaY": 0,
+      "initiated": false
+    },
+    {
+      "op": "linked-drag-A",
+      "intendedTarget": "ClipA",
+      "dx": 150,
+      "dy": 0,
+      "before": {
+        "name": "ClipA",
+        "x": 501.1000061035156,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 0,
+        "contentRight": 1000
+      },
+      "press": {
+        "ok": true,
+        "point": {
+          "x": 601,
+          "y": 669
+        },
+        "rect": {
+          "name": "ClipA",
+          "x": 501.1000061035156,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        },
+        "hit": {
+          "found": true,
+          "cls": "clip absolute text-white select-none bg-"
+        }
+      },
+      "midDragRect": {
+        "name": "ClipA",
+        "x": 501.1000061035156,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 0,
+        "contentRight": 1000
+      },
+      "midDragMoved": false,
+      "after": {
+        "name": "ClipA",
+        "x": 651.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 150.00003051757812,
+        "contentRight": 1150.0000305175781
+      },
+      "afterAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 651.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 150.00003051757812,
+          "contentRight": 1150.0000305175781
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1801.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1299.9999694824219,
+          "contentRight": 2299.999969482422
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 3701.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.0000915527344,
+          "contentRight": 4200.000091552734
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 651.1000366210938,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 150.00003051757812,
+          "contentRight": 1150.0000305175781
+        }
+      },
+      "deltaContentX": 150,
+      "deltaY": 0,
+      "initiated": false,
+      "beforeAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -418.8999938964844,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 881.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1300.0000305175781,
+          "contentRight": 2300.000030517578
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 2781.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.0000915527344,
+          "contentRight": 4200.000091552734
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -418.8999938964844,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        }
+      },
+      "afterAll2": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 651.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 150.00003051757812,
+          "contentRight": 1150.0000305175781
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1801.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1299.9999694824219,
+          "contentRight": 2299.999969482422
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 3701.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.0000915527344,
+          "contentRight": 4200.000091552734
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 651.1000366210938,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 150.00003051757812,
+          "contentRight": 1150.0000305175781
+        }
+      },
+      "classification": null
+    },
+    {
+      "op": "undo-linked",
+      "beforeAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -418.8999938964844,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 881.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1300.0000305175781,
+          "contentRight": 2300.000030517578
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 2781.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.0000915527344,
+          "contentRight": 4200.000091552734
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -418.8999938964844,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        }
+      },
+      "afterAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 501.1000061035156,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1801.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1299.9999694824219,
+          "contentRight": 2299.999969482422
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 3701.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.0000915527344,
+          "contentRight": 4200.000091552734
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 501.1000061035156,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        }
+      }
+    },
+    {
+      "op": "redo-linked",
+      "expectedAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 651.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 150.00003051757812,
+          "contentRight": 1150.0000305175781
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1801.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1299.9999694824219,
+          "contentRight": 2299.999969482422
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 3701.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.0000915527344,
+          "contentRight": 4200.000091552734
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 651.1000366210938,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 150.00003051757812,
+          "contentRight": 1150.0000305175781
+        }
+      },
+      "afterAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 651.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 150.00003051757812,
+          "contentRight": 1150.0000305175781
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1801.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1299.9999694824219,
+          "contentRight": 2299.999969482422
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 3701.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.0000915527344,
+          "contentRight": 4200.000091552734
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 651.1000366210938,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 150.00003051757812,
+          "contentRight": 1150.0000305175781
+        }
+      }
+    },
+    {
+      "op": "snap-C-to-B",
+      "intendedTarget": "ClipC",
+      "dx": -904,
+      "dy": 0,
+      "before": {
+        "name": "ClipC",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 3200.000030517578,
+        "contentRight": 4200.000030517578
+      },
+      "press": {
+        "ok": true,
+        "point": {
+          "x": 681,
+          "y": 669
+        },
+        "rect": {
+          "name": "ClipC",
+          "x": 581.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3200.000030517578,
+          "contentRight": 4200.000030517578
+        },
+        "hit": {
+          "found": true,
+          "cls": "clip absolute text-white select-none bg-"
+        }
+      },
+      "midDragRect": {
+        "name": "ClipC",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 3200.000030517578,
+        "contentRight": 4200.000030517578
+      },
+      "midDragMoved": false,
+      "after": {
+        "name": "ClipC",
+        "x": 215.5,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 2300.0000915527344,
+        "contentRight": 3300.0000915527344
+      },
+      "afterAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -2084.5,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0.000091552734375,
+          "contentRight": 1000.0000915527344
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": -784.5,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1300.0000915527344,
+          "contentRight": 2300.0000915527344
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 215.5,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 2300.0000915527344,
+          "contentRight": 3300.0000915527344
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -2084.5,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0.000091552734375,
+          "contentRight": 1000.0000915527344
+        }
+      },
+      "deltaContentX": -900,
+      "deltaY": 0,
+      "initiated": false
+    },
+    {
+      "op": "escape-cancel-C",
+      "intendedTarget": "ClipC",
+      "dx": 120,
+      "dy": 0,
+      "before": {
+        "name": "ClipC",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 2300.000030517578,
+        "contentRight": 3300.000030517578
+      },
+      "press": {
+        "ok": true,
+        "point": {
+          "x": 681,
+          "y": 669
+        },
+        "rect": {
+          "name": "ClipC",
+          "x": 581.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 2300.000030517578,
+          "contentRight": 3300.000030517578
+        },
+        "hit": {
+          "found": true,
+          "cls": "clip absolute text-white select-none bg-"
+        }
+      },
+      "midDragRect": {
+        "name": "ClipC",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 2300.000030517578,
+        "contentRight": 3300.000030517578
+      },
+      "midDragMoved": false,
+      "after": {
+        "name": "ClipC",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 2300.000030517578,
+        "contentRight": 3300.000030517578
+      },
+      "afterAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -1718.9000244140625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000030517578125,
+          "contentRight": 999.9999694824219
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": -418.8999938964844,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1300,
+          "contentRight": 2300
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 581.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 2300.000030517578,
+          "contentRight": 3300.000030517578
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -1718.9000244140625,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000030517578125,
+          "contentRight": 999.9999694824219
+        }
+      },
+      "deltaContentX": 0,
+      "deltaY": 0,
+      "initiated": false
+    },
+    {
+      "op": "cross-track-B-down",
+      "intendedTarget": "ClipB",
+      "dx": 0,
+      "dy": 55,
+      "before": {
+        "name": "ClipB",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 1300.0000305175781,
+        "contentRight": 2300.000030517578
+      },
+      "press": {
+        "ok": true,
+        "point": {
+          "x": 681,
+          "y": 669
+        },
+        "rect": {
+          "name": "ClipB",
+          "x": 581.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1300.0000305175781,
+          "contentRight": 2300.000030517578
+        },
+        "hit": {
+          "found": true,
+          "cls": "clip absolute text-white select-none bg-"
+        }
+      },
+      "midDragRect": {
+        "name": "ClipB",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 1300.0000305175781,
+        "contentRight": 2300.000030517578
+      },
+      "midDragMoved": false,
+      "after": {
+        "name": "ClipB",
+        "x": 581.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 1300.0000305175781,
+        "contentRight": 2300.000030517578
+      },
+      "afterAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": -718.9000244140625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000030517578125,
+          "contentRight": 999.9999694824219
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 581.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1300.0000305175781,
+          "contentRight": 2300.000030517578
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 1581.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 2299.999969482422,
+          "contentRight": 3299.999969482422
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": -718.9000244140625,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": -0.000030517578125,
+          "contentRight": 999.9999694824219
+        }
+      },
+      "deltaContentX": 0,
+      "deltaY": 0,
+      "initiated": false,
+      "audioLaneBefore": {
+        "name": "ClipAA",
+        "x": -718.9000244140625,
+        "y": 691.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": -0.000030517578125,
+        "contentRight": 999.9999694824219
+      }
+    },
+    {
+      "op": "overlap-clamp-A",
+      "intendedTarget": "ClipA",
+      "dx": 400,
+      "dy": 0,
+      "before": {
+        "name": "ClipA",
+        "x": 501.1000061035156,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 0,
+        "contentRight": 1000
+      },
+      "press": {
+        "ok": true,
+        "point": {
+          "x": 601,
+          "y": 669
+        },
+        "rect": {
+          "name": "ClipA",
+          "x": 501.1000061035156,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0,
+          "contentRight": 1000
+        },
+        "hit": {
+          "found": true,
+          "cls": "clip absolute text-white select-none bg-"
+        }
+      },
+      "midDragRect": {
+        "name": "ClipA",
+        "x": 501.1000061035156,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 0,
+        "contentRight": 1000
+      },
+      "midDragMoved": false,
+      "after": {
+        "name": "ClipA",
+        "x": 801.1000366210938,
+        "y": 651.7999877929688,
+        "w": 1000,
+        "h": 35,
+        "contentX": 300.0000305175781,
+        "contentRight": 1300.0000305175781
+      },
+      "afterAll": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 801.1000366210938,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 300.0000305175781,
+          "contentRight": 1300.0000305175781
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1801.0999755859375,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1299.9999694824219,
+          "contentRight": 2299.999969482422
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 2801.10009765625,
+          "y": 651.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 2300.0000915527344,
+          "contentRight": 3300.0000915527344
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 801.1000366210938,
+          "y": 691.7999877929688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 300.0000305175781,
+          "contentRight": 1300.0000305175781
+        }
+      },
+      "deltaContentX": 300,
+      "deltaY": 0,
+      "initiated": false
+    }
+  ],
+  "scrollerBoot": {
+    "x": 501.1000061035156,
+    "y": 651.7999877929688,
+    "w": 724.5,
+    "h": 192.1999969482422,
+    "scrollLeft": 0,
+    "scrollTop": 0,
+    "clientWidth": 714,
+    "scrollWidth": 4000,
+    "ppm": 0.03333333333333333
+  },
+  "baseline": {
+    "ClipA": {
+      "name": "ClipA",
+      "x": 501.1000061035156,
+      "y": 651.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0,
+      "contentRight": 1000
+    },
+    "ClipB": {
+      "name": "ClipB",
+      "x": 1501.0999755859375,
+      "y": 651.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 999.9999694824219,
+      "contentRight": 1999.9999694824219
+    },
+    "ClipC": {
+      "name": "ClipC",
+      "x": 3501.10009765625,
+      "y": 651.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 3000.0000915527344,
+      "contentRight": 4000.0000915527344
+    },
+    "ClipAA": {
+      "name": "ClipAA",
+      "x": 501.1000061035156,
+      "y": 691.7999877929688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0,
+      "contentRight": 1000
+    }
+  },
+  "doneAt": "2026-12-15T19:25:09.093Z"
+}
