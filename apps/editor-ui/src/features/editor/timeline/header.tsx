@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { LAYER_DELETE, ACTIVE_SPLIT, LAYER_CLONE, PLAYER_PAUSE, PLAYER_PLAY } from "../constants/events";
 import { getCurrentTime, formatTimecode } from "../utils/time";
-import { Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle, Scissors, Copy, Captions, Upload } from "lucide-react";
+import { Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle, Scissors, Copy, Captions, Upload, Magnet, Bookmark } from "lucide-react";
 import { fitZoom, ZOOM_MAX, ZOOM_MIN } from "../engine/time-scale";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useIsLargeScreen } from "@/hooks/use-media-query";
@@ -25,6 +25,7 @@ import { confirmEditor } from "../editor-notice";
 import type { AutoCaptionConfig } from "./auto-caption-modal";
 import ModelSetupDialog from "../captions/model-setup-dialog";
 import { buildCaptionClips, captionPlacementFromClip } from "../captions/caption-timeline";
+import { autoCaptionEffectsDetails, AUTO_CAPTION_HIGHLIGHT_COLOR } from "../captions/auto-caption-effects";
 import { CAPTION_COPY, friendlyCaptionError, friendlyCaptionStage } from "../captions/caption-copy";
 import {
 	cancelCaptionGeneration,
@@ -34,7 +35,6 @@ import {
 	probeCaptions,
 	type CaptionProfileId,
 } from "../bridge/native-captions-client";
-import { usePanelSelection } from "../layout/editor-context";
 import { canHandleSurfaceShortcut } from "../hooks/surface-shortcut-guard";
 import { useCaptionImport } from "../hooks/use-caption-import";
 import CaptionImportDialog from "./caption-import-dialog";
@@ -67,7 +67,7 @@ const LiveTimecode = () => {
   const fps = useEngineSelector(selectFps);
   return (
     <div
-      className="studio-timecode font-medium text-zinc-100 tabular-nums"
+      className="studio-timecode text-[13px] font-semibold text-zinc-100 tabular-nums"
       style={{
         display: "flex",
         justifyContent: "center",
@@ -106,11 +106,14 @@ const IconPlayerPauseFilled = ({ size }: { size: number }) => (
   </svg>
 );
 
-const Header = () => {
-  // Transport shortcuts belong to exactly one surface at a time. With the
-  // Source Monitor selected, its local media clock owns Space/arrows/I/O;
-  // the Program header must not also drive the native transport.
-  const { selectedPanel } = usePanelSelection();
+interface HeaderProps {
+  /** Snap toggle folded into this toolbar row (was a separate 24px strip). */
+  snapEnabled?: boolean;
+  onToggleSnap?: () => void;
+  onAddMarker?: () => void;
+}
+
+const Header = ({ snapEnabled, onToggleSnap, onAddMarker }: HeaderProps = {}) => {
   const engineSelection = useEngineSelection();
   const engineDispatch = useEngineDispatch();
   const engineZoom = useEngineZoom();
@@ -306,18 +309,16 @@ const Header = () => {
 
       await loadFonts([{ family: fontInfo.fontFamily, url: fontInfo.fontUrl }]);
 
-      // Default power detection styling (matches power-word-detection template behavior)
-      const defaultHighlightColor = "#A0D83E";
+      // Default power detection styling (matches power-word-detection template behavior).
+      // TXT-020 (N4): effects are written in canonical layered form via
+      // autoCaptionEffectsDetails() below — the previous shorthand
+      // ({radius}/{width}/{amount}) was invisible to every consumer.
+      const defaultHighlightColor = AUTO_CAPTION_HIGHLIGHT_COLOR;
       const defaultWordBehavior = {
         mode: "currentWord" as const,
         activeWordColor: defaultHighlightColor,
         highlightBackground: defaultHighlightColor,
         inactiveWordOpacity: 0.4,
-      };
-      const defaultEffects = {
-        glow: { radius: 18, color: defaultHighlightColor, intensity: 1 },
-        stroke: { width: 0.06, color: "#000000" },
-        blur: { amount: 2 },
       };
 
       const captionItems = captions.map((cap) => {
@@ -345,7 +346,9 @@ const Header = () => {
             words,
             color: "#FFFFFF",
             wordBehavior: defaultWordBehavior,
-            effects: defaultEffects,
+            // TXT-020 (N4): canonical effects fragment (fresh object per
+            // caption); carries blur scalar + legacy-stroke neutralisers.
+            ...autoCaptionEffectsDetails(),
             colors: { highlight: defaultHighlightColor },
           },
           metadata: {
@@ -410,8 +413,9 @@ const Header = () => {
             activeColor: "#A0D83E",
             activeFillColor: "transparent",
             color: "#FFFFFF",
-            borderColor: "#000000",
-            borderWidth: 2,
+            // TXT-020 (N4): borderWidth/borderColor overrides removed —
+            // autoCaptionEffectsDetails() in the spread above already
+            // carries the neutralisers (0 / "transparent").
           },
           appliedEffects: [],
           effectIds: [],
@@ -560,7 +564,7 @@ const handleFrameBack = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const repeatable = key === "arrowleft" || key === "arrowright";
-      if (!canHandleSurfaceShortcut(e, "program", selectedPanel, repeatable)) return;
+      if (!canHandleSurfaceShortcut(e, repeatable)) return;
 
       switch (key) {
         case "arrowleft":
@@ -594,7 +598,7 @@ const handleFrameBack = () => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleFrameBack, handleFrameForward, handlePlay, handlePause, handleMarkIn, handleMarkOut, safeFps, isPlaying, selectedPanel]);
+  }, [handleFrameBack, handleFrameForward, handlePlay, handlePause, handleMarkIn, handleMarkOut, safeFps, isPlaying]);
 
   // Mark In/Out loop for the live Remotion path.
   // The cached <video> path handles this inside useCachedPlayheadAdvance.
@@ -621,7 +625,7 @@ return (
       className="@container"
       style={{
         position: "relative",
-        height: "50px",
+        height: "44px",
         flex: "none",
         width: "100%",
         minWidth: "0"
@@ -630,21 +634,24 @@ return (
       <div
         className="flex h-full w-full items-center"
         style={{
-          color: "#E6E6EC",
+          color: "#E6E8ED",
           letterSpacing: "0",
           lineHeight: "24px"
         }}
       >
-        {/* Three horizontally aligned functional groups — flex groups negotiate width, no absolute positioning */}
+        {/* Three functional groups on a symmetric grid: actions hug the left,
+            transport+timecode sit dead-center, zoom hugs the right. (The old
+            flex-1 center only centered within the leftover space, so equal
+            side widths were required — they never are.) */}
         <div
-          className="flex h-full w-full min-w-0 items-center gap-2 px-2"
+          className="grid h-full w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2"
         >
-          <div className="flex items-center gap-0.5 px-0.5 shrink-0 min-w-0">
+          <div className="flex items-center gap-0.5 px-0.5 shrink-0 min-w-0 justify-self-start">
             <Button
               onClick={doClearAll}
               variant={"outline"}
               size={"sm"}
-              className="flex items-center justify-center px-2 h-7 text-muted-foreground hover:text-foreground border border-[#34343E] bg-[#202027] hover:bg-[#292932] hover:border-[#3F3F4B] transition-colors"
+              className="flex items-center justify-center px-2 h-7 text-muted-foreground hover:text-foreground border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
               title="Clear timeline"
               aria-label="Clear timeline"
             >
@@ -657,7 +664,7 @@ return (
               title="Delete selected clip (Del)"
               variant={"outline"}
               size={"sm"}
-              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-[#34343E] bg-[#202027] hover:bg-[#292932] hover:border-[#3F3F4B] transition-colors"
+              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
             >
               <Trash size={11} />
               <span className="hidden @[1100px]:block">Delete</span>
@@ -669,7 +676,7 @@ return (
               title="Split at Playhead (S)"
               variant={"outline"}
               size={"sm"}
-              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-[#34343E] bg-[#202027] hover:bg-[#292932] hover:border-[#3F3F4B] transition-colors"
+              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
             >
               <Scissors size={11} />
               <span className="hidden @[1100px]:block">Split at Playhead</span>
@@ -681,11 +688,13 @@ return (
               title="Duplicate selected clip"
               variant={"outline"}
               size={"sm"}
-              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-[#34343E] bg-[#202027] hover:bg-[#292932] hover:border-[#3F3F4B] transition-colors"
+              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
             >
               <Copy size={11} />
               <span className="hidden @[1100px]:block">Duplicate</span>
             </Button>
+
+            <div aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-white/10" />
 
             <Button
               onClick={() => {
@@ -707,7 +716,7 @@ return (
               }}
               variant={"outline"}
               size={"sm"}
-              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-[#34343E] bg-[#202027] hover:bg-[#292932] hover:border-[#3F3F4B] transition-colors"
+              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
               title="Generate Captions"
               aria-label="Generate Captions"
             >
@@ -734,21 +743,49 @@ return (
               onClick={() => captionImportInputRef.current?.click()}
               variant={"outline"}
               size={"sm"}
-              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-[#34343E] bg-[#202027] hover:bg-[#292932] hover:border-[#3F3F4B] transition-colors"
+              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
               title="Import Subtitles (SRT / WebVTT)"
               aria-label="Import Subtitles"
             >
               <Upload size={12} />
               <span className="hidden @[1100px]:inline">Import Subtitles</span>
             </Button>
+
+            {onToggleSnap && (
+              <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-[rgba(255,255,255,0.06)]">
+                <Button
+                  onClick={onToggleSnap}
+                  variant="ghost"
+                  size="icon"
+                  className={`h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] ${snapEnabled ? "text-primary" : "text-[#A1A6B0]"}`}
+                  title={snapEnabled ? "Snap Enabled" : "Snap Disabled"}
+                  aria-label={snapEnabled ? "Snap Enabled" : "Snap Disabled"}
+                  aria-pressed={!!snapEnabled}
+                >
+                  <Magnet size={13} className="-rotate-45" />
+                </Button>
+                {onAddMarker && (
+                  <Button
+                    onClick={onAddMarker}
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#A1A6B0]"
+                    title="Add Marker"
+                    aria-label="Add Marker"
+                  >
+                    <Bookmark size={13} />
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
-          <div className="flex items-center justify-center flex-1 min-w-0 gap-0.5">
+          <div className="flex items-center justify-center justify-self-center min-w-0 gap-0.5">
             <div className="flex items-center gap-1">
               <Button
                 onClick={handleFrameBack}
                 variant={"ghost"}
                 size={"icon"}
-                className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+                className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#A1A6B0]"
                 title="Previous Frame (Left Arrow)"
               >
                 <ChevronLeft size={14} />
@@ -763,7 +800,7 @@ return (
                 onClick={() => (isPlaying || isNativeTransportPlayPending()) ? handlePause() : handlePlay()}
                 variant={"ghost"}
                 size={"icon"}
-                className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+                className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#A1A6B0]"
                 title={isPlaying ? "Pause (Space)" : "Play (Space)"}
               >
                 {isPlaying ? (
@@ -776,7 +813,7 @@ return (
                 onClick={handleFrameForward}
                 variant={"ghost"}
                 size={"icon"}
-                className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+                className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#A1A6B0]"
                 title="Next Frame (Right Arrow)"
               >
                 <ChevronRight size={14} />
@@ -790,7 +827,7 @@ return (
                 onClick={handleMarkIn}
                 variant="ghost"
                 size="sm"
-                className={`h-7 w-7 shrink-0 font-mono text-[10px] rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3] ${markIn != null ? "!text-white" : ""}`}
+                className={`h-7 w-7 shrink-0 font-mono text-[10px] rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#A1A6B0] ${markIn != null ? "!text-primary" : ""}`}
                 title="Mark In (I) - set the work-area start to the current playhead"
               >
                 [
@@ -799,14 +836,14 @@ return (
                 onClick={handleMarkOut}
                 variant="ghost"
                 size="sm"
-                className={`h-7 w-7 shrink-0 font-mono text-[10px] rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3] ${markOut != null ? "!text-white" : ""}`}
+                className={`h-7 w-7 shrink-0 font-mono text-[10px] rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#A1A6B0] ${markOut != null ? "!text-primary" : ""}`}
                 title="Mark Out (O) - set the work-area end to the current playhead"
               >
                 ]
               </Button>
             </div>
             <div
-              className="text-xs font-light flex ml-2 shrink-0"
+              className="text-xs font-light flex ml-1 pl-2 border-l border-[rgba(255,255,255,0.06)] shrink-0"
               style={{
                 alignItems: "center",
                 justifyContent: "center",
@@ -828,7 +865,7 @@ return (
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center justify-end min-w-0">
+          <div className="flex shrink-0 items-center justify-end justify-self-end min-w-0">
             <ZoomControl
               zoom={engineZoom}
               onZoomChange={handleZoomChange}
@@ -978,7 +1015,7 @@ const ZoomControl = ({
     <div 
       className="flex items-center gap-1" 
       style={{
-        color: "#E6E6EC",
+        color: "#E6E8ED",
         letterSpacing: "0",
         lineHeight: "24px"
       }}

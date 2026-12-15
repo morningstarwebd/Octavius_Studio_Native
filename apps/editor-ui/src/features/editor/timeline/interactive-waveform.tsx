@@ -123,7 +123,7 @@ export default function InteractiveWaveform({
 		ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
 		// Background
-		ctx.fillStyle = "#0E0E12";
+		ctx.fillStyle = "#0C0D0F";
 		ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
 		const cy = canvasHeight / 2;
@@ -480,7 +480,7 @@ export default function InteractiveWaveform({
 					y={0}
 					width={HANDLE_WIDTH}
 					height={canvasHeight}
-					fill="#C4B5FD"
+					fill="#B7A9E8"
 					rx={2}
 					opacity={0.9}
 					className="pointer-events-auto cursor-ew-resize"
@@ -509,7 +509,7 @@ export default function InteractiveWaveform({
 					y={0}
 					width={HANDLE_WIDTH}
 					height={canvasHeight}
-					fill="#C4B5FD"
+					fill="#B7A9E8"
 					rx={2}
 					opacity={0.9}
 					className="pointer-events-auto cursor-ew-resize"
@@ -536,7 +536,7 @@ export default function InteractiveWaveform({
 					<text
 						x={trimStartX + HANDLE_WIDTH / 2 + 4}
 						y={canvasHeight - 6}
-						fill="#C4B5FD"
+						fill="#B7A9E8"
 						fontSize={10}
 						fontFamily="monospace"
 					>
@@ -549,7 +549,7 @@ export default function InteractiveWaveform({
 					<text
 						x={trimEndX - HANDLE_WIDTH / 2 - 4}
 						y={canvasHeight - 6}
-						fill="#C4B5FD"
+						fill="#B7A9E8"
 						fontSize={10}
 						fontFamily="monospace"
 						textAnchor="end"
