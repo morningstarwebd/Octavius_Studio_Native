@@ -1,0 +1,124 @@
+{
+  "started": "2026-12-15T18:31:20.654Z",
+  "canvases": [
+    {
+      "x": 383,
+      "y": 91,
+      "w": 569,
+      "h": 320,
+      "bw": 2400,
+      "bh": 1350
+    },
+    {
+      "x": 501,
+      "y": 621,
+      "w": 725,
+      "h": 28,
+      "bw": 905,
+      "bh": 35
+    },
+    {
+      "x": 501,
+      "y": 649,
+      "w": 725,
+      "h": 3,
+      "bw": 905,
+      "bh": 3
+    }
+  ],
+  "ancestors": [
+    {
+      "tag": "CANVAS",
+      "cls": "",
+      "sw": 725,
+      "cw": 725,
+      "sl": 0,
+      "ox": "clip"
+    },
+    {
+      "tag": "DIV",
+      "cls": "shrink-0 bg-[#0e0f10] border-b border-border/30 flex relativ",
+      "sw": 725,
+      "cw": 725,
+      "sl": 0,
+      "ox": "visible"
+    },
+    {
+      "tag": "DIV",
+      "cls": "flex-1 min-w-0 flex flex-col relative",
+      "sw": 725,
+      "cw": 725,
+      "sl": 0,
+      "ox": "visible"
+    },
+    {
+      "tag": "DIV",
+      "cls": "flex flex-1 min-h-0 overflow-hidden",
+      "sw": 865,
+      "cw": 865,
+      "sl": 0,
+      "ox": "hidden"
+    },
+    {
+      "tag": "DIV",
+      "cls": "flex flex-col h-full w-full bg-[#101114]",
+      "sw": 865,
+      "cw": 865,
+      "sl": 0,
+      "ox": "visible"
+    },
+    {
+      "tag": "DIV",
+      "cls": "flex-1 min-h-0 relative overflow-hidden",
+      "sw": 865,
+      "cw": 865,
+      "sl": 0,
+      "ox": "hidden"
+    },
+    {
+      "tag": "DIV",
+      "cls": "flex-1 min-h-0 flex overflow-hidden",
+      "sw": 865,
+      "cw": 865,
+      "sl": 0,
+      "ox": "hidden"
+    },
+    {
+      "tag": "DIV",
+      "cls": "w-full h-full flex flex-col overflow-hidden min-h-0 studio-p",
+      "sw": 865,
+      "cw": 865,
+      "sl": 0,
+      "ox": "hidden"
+    }
+  ],
+  "scrollables": [
+    {
+      "tag": "DIV",
+      "cls": "",
+      "sw": 1244,
+      "cw": 569,
+      "sl": 0,
+      "x": 383,
+      "y": 56
+    },
+    {
+      "tag": "DIV",
+      "cls": "flex-1 min-w-0 overflow-auto relative",
+      "sw": 1800,
+      "cw": 714,
+      "sl": 716,
+      "x": 501,
+      "y": 652
+    },
+    {
+      "tag": "DIV",
+      "cls": "flex-1 relative bg-[#0B0B0E] min-h-full h-full ",
+      "sw": 1800,
+      "cw": 714,
+      "sl": 0,
+      "x": -215,
+      "y": 652
+    }
+  ]
+}

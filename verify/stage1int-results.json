@@ -1,0 +1,456 @@
+{
+  "started": "2026-12-15T18:39:29.069Z",
+  "navigateIssued": false,
+  "checks": {
+    "followEngaged": true,
+    "followScrollChanges": [
+      {
+        "from": 2064,
+        "to": 2605,
+        "atPlayhead": 36633
+      },
+      {
+        "from": 2605,
+        "to": 2962,
+        "atPlayhead": 42116
+      }
+    ],
+    "playheadStayedInViewportAfterPages": true,
+    "manualScrollTookControl": true,
+    "wheelDelta": 600,
+    "followResumed": {
+      "sample": {
+        "label": "resume-5",
+        "at": "2026-12-15T18:39:57.788Z",
+        "playheadMs": 56510,
+        "playing": true,
+        "scrollLeft": 4101,
+        "clientWidth": 714,
+        "playheadPx": 4291,
+        "playheadInViewport": true,
+        "fraction": 0.267
+      },
+      "scrollDelta": 539
+    },
+    "seekScrollDelta": 0,
+    "seekNoScroll": true,
+    "zoomButton": {
+      "title": "Zoom In",
+      "aria": null,
+      "x": 1166,
+      "y": 586,
+      "w": 24,
+      "h": 24
+    },
+    "zoomFractionBefore": 0.379,
+    "zoomFractionAfter": 0.489,
+    "zoomAnchorPreserved": true,
+    "pauseMs": 45,
+    "resumeMs": 289,
+    "scrollStableWhilePaused": true,
+    "playheadFrozenWhilePaused": true,
+    "playingAfterResume": true
+  },
+  "samples": [
+    {
+      "label": "follow-start",
+      "at": "2026-12-15T18:39:30.622Z",
+      "playheadMs": 30283,
+      "playing": true,
+      "scrollLeft": 2064,
+      "clientWidth": 714,
+      "playheadPx": 2300,
+      "playheadInViewport": true,
+      "fraction": 0.33
+    },
+    {
+      "label": "follow-0",
+      "at": "2026-12-15T18:39:31.441Z",
+      "playheadMs": 31088,
+      "playing": true,
+      "scrollLeft": 2064,
+      "clientWidth": 714,
+      "playheadPx": 2361,
+      "playheadInViewport": true,
+      "fraction": 0.416
+    },
+    {
+      "label": "follow-1",
+      "at": "2026-12-15T18:39:32.403Z",
+      "playheadMs": 31921,
+      "playing": true,
+      "scrollLeft": 2064,
+      "clientWidth": 714,
+      "playheadPx": 2424,
+      "playheadInViewport": true,
+      "fraction": 0.504
+    },
+    {
+      "label": "follow-2",
+      "at": "2026-12-15T18:39:33.341Z",
+      "playheadMs": 32824,
+      "playing": true,
+      "scrollLeft": 2064,
+      "clientWidth": 714,
+      "playheadPx": 2493,
+      "playheadInViewport": true,
+      "fraction": 0.6
+    },
+    {
+      "label": "follow-3",
+      "at": "2026-12-15T18:39:34.358Z",
+      "playheadMs": 33794,
+      "playing": true,
+      "scrollLeft": 2064,
+      "clientWidth": 714,
+      "playheadPx": 2566,
+      "playheadInViewport": true,
+      "fraction": 0.704
+    },
+    {
+      "label": "follow-4",
+      "at": "2026-12-15T18:39:35.289Z",
+      "playheadMs": 34707,
+      "playing": true,
+      "scrollLeft": 2064,
+      "clientWidth": 714,
+      "playheadPx": 2636,
+      "playheadInViewport": true,
+      "fraction": 0.801
+    },
+    {
+      "label": "follow-5",
+      "at": "2026-12-15T18:39:36.266Z",
+      "playheadMs": 35634,
+      "playing": true,
+      "scrollLeft": 2064,
+      "clientWidth": 714,
+      "playheadPx": 2706,
+      "playheadInViewport": true,
+      "fraction": 0.899
+    },
+    {
+      "label": "follow-6",
+      "at": "2026-12-15T18:39:37.375Z",
+      "playheadMs": 36633,
+      "playing": true,
+      "scrollLeft": 2605,
+      "clientWidth": 714,
+      "playheadPx": 2782,
+      "playheadInViewport": true,
+      "fraction": 0.248
+    },
+    {
+      "label": "follow-7",
+      "at": "2026-12-15T18:39:38.295Z",
+      "playheadMs": 37631,
+      "playing": true,
+      "scrollLeft": 2605,
+      "clientWidth": 714,
+      "playheadPx": 2858,
+      "playheadInViewport": true,
+      "fraction": 0.354
+    },
+    {
+      "label": "follow-8",
+      "at": "2026-12-15T18:39:39.203Z",
+      "playheadMs": 38594,
+      "playing": true,
+      "scrollLeft": 2605,
+      "clientWidth": 714,
+      "playheadPx": 2931,
+      "playheadInViewport": true,
+      "fraction": 0.457
+    },
+    {
+      "label": "follow-9",
+      "at": "2026-12-15T18:39:40.095Z",
+      "playheadMs": 39406,
+      "playing": true,
+      "scrollLeft": 2605,
+      "clientWidth": 714,
+      "playheadPx": 2993,
+      "playheadInViewport": true,
+      "fraction": 0.543
+    },
+    {
+      "label": "follow-10",
+      "at": "2026-12-15T18:39:41.050Z",
+      "playheadMs": 40321,
+      "playing": true,
+      "scrollLeft": 2605,
+      "clientWidth": 714,
+      "playheadPx": 3062,
+      "playheadInViewport": true,
+      "fraction": 0.64
+    },
+    {
+      "label": "follow-11",
+      "at": "2026-12-15T18:39:41.961Z",
+      "playheadMs": 41219,
+      "playing": true,
+      "scrollLeft": 2605,
+      "clientWidth": 714,
+      "playheadPx": 3130,
+      "playheadInViewport": true,
+      "fraction": 0.736
+    },
+    {
+      "label": "follow-12",
+      "at": "2026-12-15T18:39:42.895Z",
+      "playheadMs": 42116,
+      "playing": true,
+      "scrollLeft": 2962,
+      "clientWidth": 714,
+      "playheadPx": 3198,
+      "playheadInViewport": true,
+      "fraction": 0.33
+    },
+    {
+      "label": "follow-13",
+      "at": "2026-12-15T18:39:43.859Z",
+      "playheadMs": 42979,
+      "playing": true,
+      "scrollLeft": 2962,
+      "clientWidth": 714,
+      "playheadPx": 3264,
+      "playheadInViewport": true,
+      "fraction": 0.422
+    },
+    {
+      "label": "follow-14",
+      "at": "2026-12-15T18:39:44.873Z",
+      "playheadMs": 43905,
+      "playing": true,
+      "scrollLeft": 2962,
+      "clientWidth": 714,
+      "playheadPx": 3334,
+      "playheadInViewport": true,
+      "fraction": 0.521
+    },
+    {
+      "label": "follow-15",
+      "at": "2026-12-15T18:39:45.855Z",
+      "playheadMs": 44912,
+      "playing": true,
+      "scrollLeft": 2962,
+      "clientWidth": 714,
+      "playheadPx": 3411,
+      "playheadInViewport": true,
+      "fraction": 0.628
+    },
+    {
+      "label": "pre-wheel",
+      "at": "2026-12-15T18:39:46.045Z",
+      "playheadMs": 45161,
+      "playing": true,
+      "scrollLeft": 2962,
+      "clientWidth": 714,
+      "playheadPx": 3430,
+      "playheadInViewport": true,
+      "fraction": 0.654
+    },
+    {
+      "label": "post-wheel",
+      "at": "2026-12-15T18:39:47.392Z",
+      "playheadMs": 46430,
+      "playing": true,
+      "scrollLeft": 3562,
+      "clientWidth": 714,
+      "playheadPx": 3526,
+      "playheadInViewport": false,
+      "fraction": -0.051
+    },
+    {
+      "label": "post-wheel-wait",
+      "at": "2026-12-15T18:39:50.614Z",
+      "playheadMs": 49518,
+      "playing": true,
+      "scrollLeft": 3562,
+      "clientWidth": 714,
+      "playheadPx": 3760,
+      "playheadInViewport": true,
+      "fraction": 0.277
+    },
+    {
+      "label": "resume-0",
+      "at": "2026-12-15T18:39:51.722Z",
+      "playheadMs": 50687,
+      "playing": true,
+      "scrollLeft": 3562,
+      "clientWidth": 714,
+      "playheadPx": 3849,
+      "playheadInViewport": true,
+      "fraction": 0.402
+    },
+    {
+      "label": "resume-1",
+      "at": "2026-12-15T18:39:53.016Z",
+      "playheadMs": 51819,
+      "playing": true,
+      "scrollLeft": 3562,
+      "clientWidth": 714,
+      "playheadPx": 3935,
+      "playheadInViewport": true,
+      "fraction": 0.522
+    },
+    {
+      "label": "resume-2",
+      "at": "2026-12-15T18:39:54.163Z",
+      "playheadMs": 53005,
+      "playing": true,
+      "scrollLeft": 3562,
+      "clientWidth": 714,
+      "playheadPx": 4025,
+      "playheadInViewport": true,
+      "fraction": 0.648
+    },
+    {
+      "label": "resume-3",
+      "at": "2026-12-15T18:39:55.366Z",
+      "playheadMs": 54135,
+      "playing": true,
+      "scrollLeft": 3562,
+      "clientWidth": 714,
+      "playheadPx": 4111,
+      "playheadInViewport": true,
+      "fraction": 0.769
+    },
+    {
+      "label": "resume-4",
+      "at": "2026-12-15T18:39:56.607Z",
+      "playheadMs": 55301,
+      "playing": true,
+      "scrollLeft": 3562,
+      "clientWidth": 714,
+      "playheadPx": 4200,
+      "playheadInViewport": true,
+      "fraction": 0.892
+    },
+    {
+      "label": "resume-5",
+      "at": "2026-12-15T18:39:57.788Z",
+      "playheadMs": 56510,
+      "playing": true,
+      "scrollLeft": 4101,
+      "clientWidth": 714,
+      "playheadPx": 4291,
+      "playheadInViewport": true,
+      "fraction": 0.267
+    },
+    {
+      "label": "pre-seekclick",
+      "at": "2026-12-15T18:39:58.064Z",
+      "playheadMs": 56657,
+      "playing": true,
+      "scrollLeft": 4101,
+      "clientWidth": 714,
+      "playheadPx": 4303,
+      "playheadInViewport": true,
+      "fraction": 0.283
+    },
+    {
+      "label": "post-seekclick",
+      "at": "2026-12-15T18:39:58.962Z",
+      "playheadMs": 57445,
+      "playing": true,
+      "scrollLeft": 4101,
+      "clientWidth": 714,
+      "playheadPx": 4362,
+      "playheadInViewport": true,
+      "fraction": 0.366
+    },
+    {
+      "label": "pre-zoom",
+      "at": "2026-12-15T18:39:59.035Z",
+      "playheadMs": 57560,
+      "playing": true,
+      "scrollLeft": 4101,
+      "clientWidth": 714,
+      "playheadPx": 4371,
+      "playheadInViewport": true,
+      "fraction": 0.379
+    },
+    {
+      "label": "post-zoom",
+      "at": "2026-12-15T18:40:00.125Z",
+      "playheadMs": 58635,
+      "playing": true,
+      "scrollLeft": 6330,
+      "clientWidth": 714,
+      "playheadPx": 6679,
+      "playheadInViewport": true,
+      "fraction": 0.489
+    },
+    {
+      "label": "paused-a",
+      "at": "2026-12-15T18:40:00.556Z",
+      "playheadMs": 58919,
+      "playing": false,
+      "scrollLeft": 6330,
+      "clientWidth": 714,
+      "playheadPx": 6711,
+      "playheadInViewport": true,
+      "fraction": 0.535
+    },
+    {
+      "label": "paused-b",
+      "at": "2026-12-15T18:40:02.087Z",
+      "playheadMs": 58919,
+      "playing": false,
+      "scrollLeft": 6330,
+      "clientWidth": 714,
+      "playheadPx": 6711,
+      "playheadInViewport": true,
+      "fraction": 0.535
+    },
+    {
+      "label": "resumed-play",
+      "at": "2026-12-15T18:40:04.023Z",
+      "playheadMs": 60601,
+      "playing": true,
+      "scrollLeft": 6692,
+      "clientWidth": 714,
+      "playheadPx": 6903,
+      "playheadInViewport": true,
+      "fraction": 0.295
+    }
+  ],
+  "boot": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "hasFocus": true,
+    "preview": {
+      "x": 382.7375183105469,
+      "y": 90.66875457763672,
+      "width": 569,
+      "height": 320.0625
+    }
+  },
+  "project": {
+    "name": "Stage1O Fixture",
+    "clips": [
+      "clip-v1"
+    ]
+  },
+  "zoomButtons": [
+    {
+      "title": "Zoom Out",
+      "aria": null,
+      "x": 1078,
+      "y": 586,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "title": "Zoom In",
+      "aria": null,
+      "x": 1166,
+      "y": 586,
+      "w": 24,
+      "h": 24
+    }
+  ],
+  "playStartedMs": 113,
+  "doneAt": "2026-12-15T18:40:04.416Z"
+}
