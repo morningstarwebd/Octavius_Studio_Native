@@ -232,8 +232,13 @@ fn typography_animated_text_full_chain_to_mp4() {
     let project = ProjectState::from_snapshot(snapshot.clone()).expect("snapshot valid");
     let eval = EvaluationEngine::new();
 
-    // ── L2: evaluated dynamic state matches the golden-verified math ────────
-    let dyn_at = |frame_idx: u32| {
+    // ── L2: evaluated animation state matches the golden-verified math ────────
+    // TXT-024 (N6): single-producer gate — for gallery-consumed clips the
+    // layout producer (WordLayout.anim_opacity) carries the animation and
+    // evaluate_dynamic is skipped (typo.dynamic == None). Pre-TXT-024 this
+    // layer asserted Producer B's container_opacity (double-folded);
+    // expectation updated to the approved single-producer semantics.
+    let state_at = |frame_idx: u32| -> (f64, bool) {
         let ctx = FrameContext {
             frame_index: frame_idx as u64,
             time_ms: frame_time(frame_idx),
@@ -244,40 +249,37 @@ fn typography_animated_text_full_chain_to_mp4() {
             measurer: None,
         };
         let evaluated = eval.evaluate(&project, &ctx);
-        evaluated
+        let typo = evaluated
             .clips
             .iter()
             .find(|c| c.clip_id == "clip-text")
             .and_then(|c| c.typography.as_ref())
-            .and_then(|t| t.dynamic.clone())
-            .unwrap_or_else(|| {
-                panic!("frame {frame_idx}: text clip must evaluate with dynamic state")
-            })
+            .unwrap_or_else(|| panic!("frame {frame_idx}: text clip must evaluate"));
+        (typo.words[0].anim_opacity, typo.dynamic.is_some())
     };
 
-    let d1 = dyn_at(1); // 33ms — mid fade-in
+    let (o1, dyn1) = state_at(1); // 33ms — mid fade-in
     assert!(
-        d1.container_opacity > 0.0 && d1.container_opacity < 1.0,
-        "[L2] frame 1 must be mid-fade (got {})",
-        d1.container_opacity
+        o1 > 0.0 && o1 < 1.0,
+        "[L2] frame 1 must be mid-fade (got {o1})"
     );
+    assert!(!dyn1, "[L2] frame 1: Producer B skipped (single-producer gate)");
 
-    let d4 = dyn_at(4); // 133ms — in-phase settled (progress clamped at 1)
+    let (o4, dyn4) = state_at(4); // 133ms — in-phase settled (progress clamped at 1)
     assert!(
-        (d4.container_opacity - 1.0).abs() < 1e-9,
-        "[L2] frame 4 must be fully faded-in (got {})",
-        d4.container_opacity
+        (o4 - 1.0).abs() < 1e-9,
+        "[L2] frame 4 must be fully faded-in (got {o4})"
     );
+    assert!(!dyn4, "[L2] frame 4: Producer B skipped (single-producer gate)");
 
-    let d8 = dyn_at(8); // 267ms — out-phase active
+    let (o8, dyn8) = state_at(8); // 267ms — out-phase active
     assert!(
-        d8.container_opacity < 1.0,
-        "[L2] frame 8 must be fading out (got {})",
-        d8.container_opacity
+        o8 < 1.0,
+        "[L2] frame 8 must be fading out (got {o8})"
     );
+    assert!(!dyn8, "[L2] frame 8: Producer B skipped (single-producer gate)");
     println!(
-        "[L2] dynamic states OK: f1={:.4} f4={:.4} f8={:.4}",
-        d1.container_opacity, d4.container_opacity, d8.container_opacity
+        "[L2] animation states OK: f1={o1:.4} f4={o4:.4} f8={o8:.4} (dynamic skipped: single producer)"
     );
 
     // Caption karaoke: word activity flips across the timeline.

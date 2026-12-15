@@ -493,6 +493,9 @@ fn coverage_transition_dissolve() {
                     progress: 0.5,
                     kind: "ocx-cross-dissolve".into(),
                     params: HashMap::new(),
+                
+                    dest_rect_a: None,
+                    dest_rect_b: None,
                 },
                 RenderNode::Output {
                     node_id: "out".into(),
@@ -557,6 +560,9 @@ fn coverage_transition_additive_dissolve() {
                     progress: 0.5,
                     kind: "ocx-additive-dissolve".into(),
                     params: HashMap::new(),
+                
+                    dest_rect_a: None,
+                    dest_rect_b: None,
                 },
                 RenderNode::Output {
                     node_id: "out".into(),
@@ -621,6 +627,9 @@ fn coverage_transition_push() {
                     progress: 0.5,
                     kind: "ocx-push".into(),
                     params: HashMap::from([("direction".into(), 0.0)]),
+                
+                    dest_rect_a: None,
+                    dest_rect_b: None,
                 },
                 RenderNode::Output {
                     node_id: "out".into(),

@@ -50,6 +50,9 @@ fn test_transition_gpu_parity(
                     progress,
                     kind: kind.into(),
                     params,
+                
+                    dest_rect_a: None,
+                    dest_rect_b: None,
                 },
                 RenderNode::Output {
                     node_id: "out".into(),
@@ -153,6 +156,9 @@ fn parity_transition_push() {
                     progress: 0.5,
                     kind: "ocx-push".into(),
                     params: HashMap::from([("direction".into(), 0.0)]),
+                
+                    dest_rect_a: None,
+                    dest_rect_b: None,
                 },
                 RenderNode::Output {
                     node_id: "out".into(),
