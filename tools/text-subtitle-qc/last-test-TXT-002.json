@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "node",
+    "--import",
+    "tsx",
+    "--test",
+    "tests/caption-text.test.ts",
+    "tests/caption-preset-plan.test.ts",
+    "tests/text-canonical-writers.test.ts"
+  ],
+  "exit": 0,
+  "summary": {
+    "pass": 27,
+    "fail": 0,
+    "duration_ms": 3322
+  }
+}
