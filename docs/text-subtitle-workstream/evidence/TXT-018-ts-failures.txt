@@ -1,0 +1,277 @@
+TXT-018 TS full-suite failure extraction (v4)
+source: TST-018-ts-full.log bytes=785498 (PowerShell redirect double-encoding: CR stripped, markers garbled)
+summary: L5084 \u0393\xe4\u2563 tests 4016; L5085 \u0393\xe4\u2563 suites 52; L5086 \u0393\xe4\u2563 pass 4012; L5087 \u0393\xe4\u2563 fail 4; L5088 \u0393\xe4\u2563 cancelled 0; L5089 \u0393\xe4\u2563 skipped 0; L5090 \u0393\xe4\u2563 todo 0; L5091 \u0393\xe4\u2563 duration_ms 328842.0933
+fail marker lines: 9
+
+=== FAIL L1101: \u0393\xa3\xfb Color Matte color survives drag preparation, clip placement, save and reload (32.1226ms)
+  1102: \u0393\xa3\xfb Color Matte accepts nested color and rejects missing or malformed colors (3.2311ms)
+  1103: \u0393\xa3\xf6 no tool card discards its bridge props (3.5018ms)
+  1104: \u0393\xa3\xf6 color wheels read and write canonical colorWheelsAndMatch paths (0.8557ms)
+  1105: \u0393\xa3\xf6 curves read rgbCurves points and reset writes identity via bridge (0.5523ms)
+  1106: \u0393\xa3\xf6 qualifier writes canonical refine/showMask paths (0.4861ms)
+  1107: \u0393\xa3\xf6 mask writes canonical mask.* paths (0.6029ms)
+  1108: \u0393\xa3\xf6 lens and tracker persist settings through the bridge (0.9115ms)
+  1109: \u0393\xa3\xf6 CommandMailbox supersedes obsolete slider values per key across 6 concurrent controls (5.9441ms)
+  1110: \u0393\xa3\xf6 CommandMailbox respects P0 transaction barriers while letting P1 overtake queued P2 (1.0883ms)
+  1111: \u0393\xa3\xf6 CommandMailbox handles saturation explicitly without evicting another key's latest edit (5.8285ms)
+  1112: \u0393\xa3\xf6 CommandMailbox enforces P2 dependency scope before allowing P1 overtake (0.9138ms)
+  1113: \u0393\xa3\xf6 Stage 1 stress: 6 concurrent controls x 500 updates + structural edits + undo (18.8046ms)
+  1114: \u0393\xa3\xf6 createNativeContentRouter preserves undo/redo and cancels stale work on project switch (2.2953ms)
+  1115: \u0393\xa3\xf6 AudioParamSyncController rejects stale in-flight completions when superseded or reset (10.6029ms)
+  1116: \u0393\xa3\xf6 UnifiedParamScheduler batches multiple callers into one scheduled frame (0.6757ms)
+  1117: \u0393\xa3\xf6 nativeAudioTransport coalesces overlapping sessionTap and sessionTrackTap polls (11.7399ms)
+  1118: \u0393\xa3\xf6 nativeAudioTransport separates sessionTap coalescing by request shape (1.8696ms)
+  1119: \u0393\xa3\xf6 F6 SPLIT: an OUT transition follows the right piece (18.1752ms)
+  1120: \u0393\xa3\xf6 F6 SPLIT: an IN transition follows the left piece (1.9145ms)
+  1121: \u0393\xa3\xf6 F6 MERGE: outer transitions move to the compound, the internal cut is dropped (1.9122ms)
+  1122: \u0393\xa3\xf6 F6 MERGE: both keyframe bags fold into the compound with the second shifted (2.4899ms)
+  1123: \u0393\xa3\xf6 F6 UNMERGE: the compound bag is partitioned back to the children (1.9568ms)
+  1124: \u0393\xa3\xf6 F6 UNMERGE: a keyframe exactly on a boundary lands in the earlier child (1.6461ms)
+  1125: \u0393\xa3\xf6 F6 UNMERGE: outer transitions return to the first and last child (1.8827ms)
+  1126: \u0393\xa3\xf6 F6: CLEAR_ALL drops keyframe tracks so no keyframe outlives its clip (17.1905ms)
+  1127: \u0393\xa3\xf6 F6: CLEAR_ALL drops the live timeline marker array (1.5951ms)
+  1128: \u0393\xa3\xf6 F6: REMOVE_TRACK drops keyframe tracks of the clips it deletes (1.0766ms)
+  1129: \u0393\xa3\xf6 F6: REMOVE_TRACK drops transitions whose endpoints were deleted (1.3133ms)
+  1130: \u0393\xa3\xf6 the two halves are driven by DIFFERENT render inputs (4.8988ms)
+  1131: \u0393\xa3\xf6 the monitor accepts the compare side as a render input (0.9459ms)
+
+=== FAIL L1102: \u0393\xa3\xfb Color Matte accepts nested color and rejects missing or malformed colors (3.2311ms)
+  1103: \u0393\xa3\xf6 no tool card discards its bridge props (3.5018ms)
+  1104: \u0393\xa3\xf6 color wheels read and write canonical colorWheelsAndMatch paths (0.8557ms)
+  1105: \u0393\xa3\xf6 curves read rgbCurves points and reset writes identity via bridge (0.5523ms)
+  1106: \u0393\xa3\xf6 qualifier writes canonical refine/showMask paths (0.4861ms)
+  1107: \u0393\xa3\xf6 mask writes canonical mask.* paths (0.6029ms)
+  1108: \u0393\xa3\xf6 lens and tracker persist settings through the bridge (0.9115ms)
+  1109: \u0393\xa3\xf6 CommandMailbox supersedes obsolete slider values per key across 6 concurrent controls (5.9441ms)
+  1110: \u0393\xa3\xf6 CommandMailbox respects P0 transaction barriers while letting P1 overtake queued P2 (1.0883ms)
+  1111: \u0393\xa3\xf6 CommandMailbox handles saturation explicitly without evicting another key's latest edit (5.8285ms)
+  1112: \u0393\xa3\xf6 CommandMailbox enforces P2 dependency scope before allowing P1 overtake (0.9138ms)
+  1113: \u0393\xa3\xf6 Stage 1 stress: 6 concurrent controls x 500 updates + structural edits + undo (18.8046ms)
+  1114: \u0393\xa3\xf6 createNativeContentRouter preserves undo/redo and cancels stale work on project switch (2.2953ms)
+  1115: \u0393\xa3\xf6 AudioParamSyncController rejects stale in-flight completions when superseded or reset (10.6029ms)
+  1116: \u0393\xa3\xf6 UnifiedParamScheduler batches multiple callers into one scheduled frame (0.6757ms)
+  1117: \u0393\xa3\xf6 nativeAudioTransport coalesces overlapping sessionTap and sessionTrackTap polls (11.7399ms)
+  1118: \u0393\xa3\xf6 nativeAudioTransport separates sessionTap coalescing by request shape (1.8696ms)
+  1119: \u0393\xa3\xf6 F6 SPLIT: an OUT transition follows the right piece (18.1752ms)
+  1120: \u0393\xa3\xf6 F6 SPLIT: an IN transition follows the left piece (1.9145ms)
+  1121: \u0393\xa3\xf6 F6 MERGE: outer transitions move to the compound, the internal cut is dropped (1.9122ms)
+  1122: \u0393\xa3\xf6 F6 MERGE: both keyframe bags fold into the compound with the second shifted (2.4899ms)
+  1123: \u0393\xa3\xf6 F6 UNMERGE: the compound bag is partitioned back to the children (1.9568ms)
+  1124: \u0393\xa3\xf6 F6 UNMERGE: a keyframe exactly on a boundary lands in the earlier child (1.6461ms)
+  1125: \u0393\xa3\xf6 F6 UNMERGE: outer transitions return to the first and last child (1.8827ms)
+  1126: \u0393\xa3\xf6 F6: CLEAR_ALL drops keyframe tracks so no keyframe outlives its clip (17.1905ms)
+  1127: \u0393\xa3\xf6 F6: CLEAR_ALL drops the live timeline marker array (1.5951ms)
+  1128: \u0393\xa3\xf6 F6: REMOVE_TRACK drops keyframe tracks of the clips it deletes (1.0766ms)
+  1129: \u0393\xa3\xf6 F6: REMOVE_TRACK drops transitions whose endpoints were deleted (1.3133ms)
+  1130: \u0393\xa3\xf6 the two halves are driven by DIFFERENT render inputs (4.8988ms)
+  1131: \u0393\xa3\xf6 the monitor accepts the compare side as a render input (0.9459ms)
+  1132: \u0393\xa3\xf6 there is ONE divider coordinate, and it positions both the halves and the line (2.6187ms)
+
+=== FAIL L3523: \u0393\xa3\xfb K1: per-key mirrors pair with a local-only whole-track leg (16.5229ms)
+  3524: \u0393\xa3\xf6 one command writes every channel of the run (7.3015ms)
+  3525: \u0393\xa3\xf6 a batch merges into the clip without touching other properties (0.5522ms)
+  3526: \u0393\xa3\xf6 an empty batch is a no-op, not a history entry (0.4178ms)
+  3527: \u0393\xa3\xf6 removing a mask drops every channel in one step (1.5818ms)
+  3528: \u0393\xa3\xf6 a removal covering no channel reports no change (0.597ms)
+  3529: \u0393\xa3\xf6 the tracking run issues the write once, not once per channel (0.8551ms)
+  3530: \u0393\xa3\xf6 both languages name the same wire contract (0.4125ms)
+  3531: \u0393\xa3\xf6 a position before the out point is returned unchanged (2.3273ms)
+  3532: \u0393\xa3\xf6 the exact out point folds to the in point (not to the out point) (0.3482ms)
+  3533: \u0393\xa3\xf6 an overshoot past the out point wraps preserving the overshoot (0.2527ms)
+  3534: \u0393\xa3\xf6 repeated wraps keep landing on the same modulus (0.2151ms)
+  3535: \u0393\xa3\xf6 a non-zero in point shifts the folded position (0.2892ms)
+  3536: \u0393\xa3\xf6 playback_rate != 1 is folded after rate scaling (0.3279ms)
+  3537: \u0393\xa3\xf6 looping disabled returns the raw extrapolation (0.2535ms)
+  3538: \u0393\xa3\xf6 out <= in is an invalid range and does not fold (0.2249ms)
+  3539: \u0393\xa3\xf6 NaN loop bounds fail the range check instead of poisoning the result (0.4674ms)
+  3540: \u0393\xa3\xf6 a paused anchor is not folded (the engine froze the wrapped position) (0.4105ms)
+  3541: \u0393\xa3\xf6 a negative in point never yields a negative playhead (0.2601ms)
+  3542: \u0393\xa3\xf6 the anchor module imports the fold from no engine or transport mutator (0.5213ms)
+  3543: \u0393\xa3\xf6 intelligent mask controls invoke native segmentation with normalized point prompts (2.2988ms)
+  3544: \u0393\xa3\xf6 trackMask sends the request under the `payload` key (4.009ms)
+  3545: \u0393\xa3\xf6 trackMask defaults to the position-scale-rotation method (0.4501ms)
+  3546: \u0393\xa3\xf6 the progress event constant is the shell's exact octavius:// wire name (0.284ms)
+  3547: \u0393\xa3\xf6 a progress callback subscribes to that event and accepts only its own request id (1.2083ms)
+  3548: \u0393\xa3\xf6 the stage client begins a session with the exact expected-PTS set (2.208ms)
+  3549: \u0393\xa3\xf6 the stage client appends each alpha frame with staging id, PTS and base64 bytes (0.7946ms)
+  3550: \u0393\xa3\xf6 the stage client finishes the session it began and publishes the reply (0.6519ms)
+  3551: \u0393\xa3\xf6 the preview stager aborts one in-flight session by its staging id (4.185ms)
+  3552: \u0393\xa3\xf6 the preview stager syncs the native provider once per pass with the force flag (0.7625ms)
+  3553: \u0393\xa3\xf6 pickMedia issues the literal with no arguments (3.1228ms)
+
+=== FAIL L4826: \u0393\xa3\xfb a clip drag move reaches the native store (4.992ms)
+  4827: \u0393\xa3\xf6 the zoom Fit formula lives in exactly one place and both callers use it (1.4993ms)
+  4828: \u0393\xa3\xf6 the hand tool pans the viewport, not a write-only store field (0.7833ms)
+  4829: \u0393\xa3\xf6 the dead write-only pan helper is gone (1.6216ms)
+  4830: \u0393\xfb\u2562 overwrite keyframe preservation (TS preview)
+  4831:   \u0393\xa3\xf6 inside split gives the generated tail its own rebased bag (14.0747ms)
+  4832:   \u0393\xa3\xf6 head and tail trims keep only surviving keys (1.5618ms)
+  4833:   \u0393\xa3\xf6 malformed authored track rejects the gesture without partial state (1.4058ms)
+  4834: \u0393\xa3\xf6 overwrite keyframe preservation (TS preview) (18.8652ms)
+  4835: \u0393\xfb\u2562 planOverwriteCommands
+  4836:   \u0393\xa3\xf6 no overlap produces no commands (3.42ms)
+  4837:   \u0393\xa3\xf6 overlapping the neighbour's head shortens its start (display + trim) (8.9618ms)
+  4838:   \u0393\xa3\xf6 overlapping the neighbour's tail shortens its end (4.4073ms)
+  4839:   \u0393\xa3\xf6 a fully covered neighbour is deleted (1.9ms)
+  4840:   \u0393\xa3\xf6 dropping inside a longer neighbour splits it into head and tail (4.7987ms)
+  4841:   \u0393\xa3\xf6 linked audio companions are trimmed in tandem (1.279ms)
+  4842:   \u0393\xa3\xf6 moved link-group members are never treated as neighbours (0.5848ms)
+  4843: \u0393\xa3\xf6 planOverwriteCommands (30.26ms)
+  4844: \u0393\xfb\u2562 dispatch as a detached callback
+  4845:   \u0393\xa3\xf6 still mutates the store it belongs to (1.1807ms)
+  4846: \u0393\xa3\xf6 dispatch as a detached callback (1.5736ms)
+  4847: \u0393\xa3\xf6 the ruler height is one canonical number (1.8593ms)
+  4848: \u0393\xa3\xf6 a collapsed ruler has no height (0.3597ms)
+  4849: \u0393\xa3\xf6 the ruler uses the canonical constant (0.9231ms)
+  4850: \u0393\xa3\xf6 the ruler's container height follows the collapsed geometry (0.5895ms)
+  4851: \u0393\xa3\xf6 the playhead no longer declares its own ruler height (1.4263ms)
+  4852: \u0393\xa3\xf6 only the constants module declares a ruler height (1.5951ms)
+  4853: \u0393\xa3\xf6 D33: toggle-all runs as one local + native batch (1.6449ms)
+  4854: \u0393\xa3\xf6 D33: both toolbar handlers delegate to the batched helper (0.5459ms)
+  4855: \u0393\xa3\xf6 CATALOG-COVERAGE: every registry tool has catalog metadata (4.3931ms)
+  4856: \u0393\xa3\xf6 CATALOG-FAMILY: every cataloged tool belongs to >=1 family (0.4845ms)
+
+=== FAIL L5093: \u0393\xa3\xfb failing tests:
+  5094: 
+  5095: test at tests\color-matte-drop.test.ts:2:2654
+  5096: \u0393\xa3\xfb Color Matte color survives drag preparation, clip placement, save and reload (32.1226ms)
+  5097:   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  5098:   + actual - expected
+  5099:   
+  5100:   + undefined
+  5101:   - '#3B82F6'
+  5102:   
+  5103:       at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\color-matte-drop.test.ts:46:10)
+  5104:       at Test.runInAsyncScope (node:async_hooks:214:14)
+  5105:       at Test.run (node:internal/test_runner/test:1106:25)
+  5106:       at Test.start (node:internal/test_runner/test:1003:17)
+  5107:       at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+  5108:     generatedMessage: true,
+  5109:     code: 'ERR_ASSERTION',
+  5110:     actual: undefined,
+  5111:     expected: '#3B82F6',
+  5112:     operator: 'strictEqual',
+  5113:     diff: 'simple'
+  5114:   }
+  5115: 
+  5116: test at tests\color-matte-drop.test.ts:2:4623
+  5117: \u0393\xa3\xfb Color Matte accepts nested color and rejects missing or malformed colors (3.2311ms)
+  5118:   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  5119:   + actual - expected
+  5120:   
+  5121:   + undefined
+  5122:   - '#3B82F680'
+  5123:   
+
+=== FAIL L5096: \u0393\xa3\xfb Color Matte color survives drag preparation, clip placement, save and reload (32.1226ms)
+  5097:   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  5098:   + actual - expected
+  5099:   
+  5100:   + undefined
+  5101:   - '#3B82F6'
+  5102:   
+  5103:       at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\color-matte-drop.test.ts:46:10)
+  5104:       at Test.runInAsyncScope (node:async_hooks:214:14)
+  5105:       at Test.run (node:internal/test_runner/test:1106:25)
+  5106:       at Test.start (node:internal/test_runner/test:1003:17)
+  5107:       at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+  5108:     generatedMessage: true,
+  5109:     code: 'ERR_ASSERTION',
+  5110:     actual: undefined,
+  5111:     expected: '#3B82F6',
+  5112:     operator: 'strictEqual',
+  5113:     diff: 'simple'
+  5114:   }
+  5115: 
+  5116: test at tests\color-matte-drop.test.ts:2:4623
+  5117: \u0393\xa3\xfb Color Matte accepts nested color and rejects missing or malformed colors (3.2311ms)
+  5118:   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  5119:   + actual - expected
+  5120:   
+  5121:   + undefined
+  5122:   - '#3B82F680'
+  5123:   
+  5124:       at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\color-matte-drop.test.ts:76:10)
+  5125:       at Test.runInAsyncScope (node:async_hooks:214:14)
+  5126:       at Test.run (node:internal/test_runner/test:1106:25)
+
+=== FAIL L5117: \u0393\xa3\xfb Color Matte accepts nested color and rejects missing or malformed colors (3.2311ms)
+  5118:   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  5119:   + actual - expected
+  5120:   
+  5121:   + undefined
+  5122:   - '#3B82F680'
+  5123:   
+  5124:       at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\color-matte-drop.test.ts:76:10)
+  5125:       at Test.runInAsyncScope (node:async_hooks:214:14)
+  5126:       at Test.run (node:internal/test_runner/test:1106:25)
+  5127:       at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+  5128:       at Test.postRun (node:internal/test_runner/test:1235:19)
+  5129:       at Test.run (node:internal/test_runner/test:1163:12)
+  5130:       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+  5131:     generatedMessage: true,
+  5132:     code: 'ERR_ASSERTION',
+  5133:     actual: undefined,
+  5134:     expected: '#3B82F680',
+  5135:     operator: 'strictEqual',
+  5136:     diff: 'simple'
+  5137:   }
+  5138: 
+  5139: test at tests\native-keyframe-mask-contract.test.ts:2:4506
+  5140: \u0393\xa3\xfb K1: per-key mirrors pair with a local-only whole-track leg (16.5229ms)
+  5141:   AssertionError [ERR_ASSERTION]: five per-key ops must keep the local-only leg
+  5142:   
+  5143:   6 !== 5
+  5144:   
+  5145:       at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\native-keyframe-mask-contract.test.ts:145:9)
+  5146:       at Test.runInAsyncScope (node:async_hooks:214:14)
+  5147:       at Test.run (node:internal/test_runner/test:1106:25)
+
+=== FAIL L5140: \u0393\xa3\xfb K1: per-key mirrors pair with a local-only whole-track leg (16.5229ms)
+  5141:   AssertionError [ERR_ASSERTION]: five per-key ops must keep the local-only leg
+  5142:   
+  5143:   6 !== 5
+  5144:   
+  5145:       at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\native-keyframe-mask-contract.test.ts:145:9)
+  5146:       at Test.runInAsyncScope (node:async_hooks:214:14)
+  5147:       at Test.run (node:internal/test_runner/test:1106:25)
+  5148:       at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+  5149:       at Test.postRun (node:internal/test_runner/test:1235:19)
+  5150:       at Test.run (node:internal/test_runner/test:1163:12)
+  5151:       at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+  5152:     generatedMessage: false,
+  5153:     code: 'ERR_ASSERTION',
+  5154:     actual: 6,
+  5155:     expected: 5,
+  5156:     operator: 'strictEqual',
+  5157:     diff: 'simple'
+  5158:   }
+  5159: 
+  5160: test at tests\timeline-native-authority-contract.test.ts:2:4729
+  5161: \u0393\xa3\xfb a clip drag move reaches the native store (4.992ms)
+  5162:   AssertionError [ERR_ASSERTION]: the mirror opens one native batch per gesture
+  5163:       at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\timeline-native-authority-contract.test.ts:110:9)
+  5164:       at Test.runInAsyncScope (node:async_hooks:214:14)
+  5165:       at Test.run (node:internal/test_runner/test:1106:25)
+  5166:       at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+  5167:       at Test.postRun (node:internal/test_runner/test:1235:19)
+  5168:       at Test.run (node:internal/test_runner/test:1163:12)
+  5169:       at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+  5170:     generatedMessage: false,
+
+=== FAIL L5161: \u0393\xa3\xfb a clip drag move reaches the native store (4.992ms)
+  5162:   AssertionError [ERR_ASSERTION]: the mirror opens one native batch per gesture
+  5163:       at TestContext.<anonymous> (D:\Octavius_Studio_Native\apps\editor-ui\tests\timeline-native-authority-contract.test.ts:110:9)
+  5164:       at Test.runInAsyncScope (node:async_hooks:214:14)
+  5165:       at Test.run (node:internal/test_runner/test:1106:25)
+  5166:       at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+  5167:       at Test.postRun (node:internal/test_runner/test:1235:19)
+  5168:       at Test.run (node:internal/test_runner/test:1163:12)
+  5169:       at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+  5170:     generatedMessage: false,
+  5171:     code: 'ERR_ASSERTION',
+  5172:     actual: '/**\n * timeline-drag-session.ts\n *\n * One clip-drag gesture, start to finish.\n *\n * WHY THIS EXISTS\n * ---------------\n * The old drag applied every rAF frame through the dispatch facade, which\n * mirrored each frame to Rust, and asked the snap engine for a *
+  5173:     expected: /nativeContentRouter\.batchBegin\(/,
+  5174:     operator: 'match',
+  5175:     diff: 'simple'
+  5176:   }
