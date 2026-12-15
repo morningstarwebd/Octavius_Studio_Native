@@ -1,0 +1,13 @@
+[package]
+name = "octavius-audio-lab-core"
+version = "0.1.0"
+edition = "2021"
+description = "Octavius Audio Lab core: owned processing chain over adopted soundcraft-dsp + craft-audio crates"
+publish = false
+
+[dependencies]
+rustfft = "6"
+rnnoise = { path = "../rnnoise" }
+serde_json = "1"
+soundcraft-dsp = { path = "../soundcraft-dsp" }
+craft-audio = { path = "../craft-audio", features = ["decode", "encode", "peaks", "serde"] }
