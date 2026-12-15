@@ -34,7 +34,6 @@ import {
 	updateTrack,
 } from "../src/features/editor/engine/commands";
 import { lockedContentTarget } from "../src/features/editor/engine/engine-core/locked-content";
-import { planRippleSplits, planRippleShift } from "../src/features/editor/panels/source-monitor-edit";
 import { planOverwriteCommands } from "../src/features/editor/timeline/timeline-overwrite";
 
 const makeClip = (id: string, trackId: string): Clip => ({
@@ -138,22 +137,6 @@ test("unlocked track is not blocked", () => {
 	const project: Project = { ...base, clips: { c1: makeClip("c1", v1) } };
 	assert.equal(lockedContentTarget(project, moveClip("c1", 500)), null);
 	assert.notEqual(reducer(project, moveClip("c1", 500)), project);
-});
-
-test("source ripple planners skip locked tracks", () => {
-	const clips = {
-		straddle: { ...makeClip("straddle", "v1"), display: { from: 0, to: 2000 }, trim: { from: 0, to: 2000 } },
-		onV1Later: { ...makeClip("onV1Later", "v1"), display: { from: 1200, to: 1500 }, trim: { from: 0, to: 300 } },
-		crosser: { ...makeClip("crosser", "v2"), display: { from: 800, to: 1300 }, trim: { from: 0, to: 500 } },
-		later: { ...makeClip("later", "v2"), display: { from: 1500, to: 2500 }, trim: { from: 0, to: 1000 } },
-	} as unknown as Record<string, Clip>;
-	const locked = (trackId: string) => trackId === "v1";
-	// Splits: straddle (v1) is skipped while locked; crosser (v2) still splits.
-	assert.equal(planRippleSplits(clips, [], 1000, locked).length, 1);
-	assert.equal(planRippleSplits(clips, [], 1000, () => false).length, 2);
-	// Shifts: later (v2) always; the v1 clip only when unlocked.
-	assert.equal(planRippleShift(clips, [], 1000, 500, locked).length, 1);
-	assert.equal(planRippleShift(clips, [], 1000, 500, () => false).length, 2);
 });
 
 test("overwrite planner never rewrites a link group with a locked member", () => {

@@ -102,7 +102,7 @@ test("merge replaces dead New submenu and keeps deterministic order", () => {
   const merged = mergeAdoptedMenus(base, sections, convert);
   assert.equal(merged.File.filter((r) => r.label === "New").length, 1);
   const submenu = merged.File.find((r) => r.label === "New").submenu;
-  assert.deepEqual(submenu.map((r: any) => r.label), ["Project…", "Sequence…", "", "Add Track…"]);
+  assert.deepEqual(submenu.map((r: any) => r.label), ["Project…"]);
   assert.equal(merged.File.filter((r) => r.label === "Save As…").length, 1);
   const repeated = mergeAdoptedMenus(base, sections, convert);
   assert.deepEqual(repeated.File.map((r) => r.label), merged.File.map((r) => r.label));
@@ -124,12 +124,13 @@ test("Mark Clip / Mark Selection use exact clip bounds", () => {
   assert.deepEqual([sel[0].payload.timeMs, sel[1].payload.timeMs], [200, 2000]);
 });
 
-test("Lift is honestly disabled until a keyframe-safe range edit exists", () => {
-  const row = buildAdoptionSections(ctx())
-    .find((s) => s.menu === "Sequence")!
-    .items.find((i) => i.id === "sequence.lift")!;
-  assert.equal(row.disabled, true);
-  assert.ok(row.tooltip && row.tooltip.includes("keyframe"));
+test("Lift row is removed: no keyframe-safe range edit exists yet", () => {
+  const labels: string[] = [];
+  const walk = (items: AdoptedMenuItem[]) => {
+    for (const item of items) { labels.push(item.label); if (item.submenu) walk(item.submenu); }
+  };
+  for (const s of buildAdoptionSections(ctx())) walk(s.items);
+  assert.ok(!labels.includes("Lift"), labels.join(" | "));
 });
 
 test("Extract delegates to the ripple planner exactly once", () => {
@@ -185,7 +186,8 @@ test("subclip validates the marked range and preserves source trim", () => {
   const cmd = subclipCommand(c, c.clips.c1, "new-id", "Subclip") as any;
   assert.equal(cmd.type, "ADD_CLIP");
   assert.equal(cmd.payload.clip.id, "new-id");
-  assert.deepEqual(cmd.payload.clip.display, { from: 0, to: 500 });
+  // Placed in the first free slot after the source end (c3 occupies 1400-2000 on v1).
+  assert.deepEqual(cmd.payload.clip.display, { from: 2000, to: 2500 });
   assert.deepEqual(cmd.payload.clip.trim, { from: 200, to: 700 });
   assert.equal(cmd.payload.clip.appliedEffects.length, 0);
   const trimmed = ctx({ clips: { ...c.clips, c1: { ...c.clips.c1, trim: { from: 500, to: 1500 } } }, markIn: 300, markOut: 700 });
@@ -211,6 +213,7 @@ test("range and chapter markers carry explicit timing", () => {
   assert.equal(range.type, "sequence");
   const chapter = markerDraft(ctx({ playheadMs: 900 }), "chapter", "m2", "Chapter")!;
   assert.equal(chapter.timeMs, 900);
+  assert.equal(chapter.type, "chapter");
 });
 
 test("Extract Audio fails closed when every audio lane is locked", async () => {
@@ -257,10 +260,42 @@ test("merging the real base menu leaves no duplicate labels", async () => {
   }
   const clipLabels = merged.Clip.map((r) => r.label);
   assert.ok(clipLabels.indexOf("Speed/Duration…") < clipLabels.indexOf("Time Interpolation"));
-  assert.ok(clipLabels.indexOf("Speed/Duration…") < clipLabels.indexOf("Add Track…"));
+  assert.equal(clipLabels.indexOf("Add Track…"), -1, "Add Tracks lives only in the Sequence menu");
+  assert.equal(clipLabels.indexOf("Nest…"), -1, "Nest has no implementation and no menu row");
   const seqLabels = merged.Sequence.map((r) => r.label);
   assert.equal(seqLabels[0], "Sequence Settings…");
   assert.ok(seqLabels.indexOf("Sequence Settings…") < seqLabels.indexOf("Add Edit"));
+});
+
+test("merged real menu has no dead or duplicate rows", async () => {
+  const { getMenuItems } = await import("../src/features/editor/menu-bar");
+  const merged = mergeAdoptedMenus(getMenuItems(), buildAdoptionSections(ctx()), (item) => ({ ...item, onClick: () => {} }));
+  const labelsOf = (rows: any[]): string[] =>
+    rows.flatMap((r) => [r.label, ...(r.submenu ? labelsOf(r.submenu) : [])]).filter(Boolean);
+  const dead = [
+    "Open Production…", "Open Team Project…", "Open Recent", "No recent files",
+    "Close", "Close Project", "Close All Projects", "Save as Template…", "Revert",
+    "Link Media", "Make Offline", "Import Recent File", "Sequence…", "Captions", "EDL", "OMF", "AAF",
+    "Final Cut Pro XML", "Production Settings", "Project Manager", "Exit",
+    "Lift", "Remove Edit", "Remove All Edits", "Save All",
+    "Rectangle", "Ellipse", "Legacy Titler", "Track Matte Key", "Essential Graphics",
+    "Workspace", "Effects", "Assembly", "Learning",
+    "Find Next", "Delete Selected Marker", "Nest…",
+  ];
+  for (const [menu, rows] of Object.entries(merged)) {
+    const labels = labelsOf(rows);
+    for (const d of dead) assert.ok(!labels.includes(d), `${menu} still has dead row ${d}`);
+  }
+  const count = (menu: string, label: string) => labelsOf(merged[menu]).filter((l) => l === label).length;
+  assert.equal(count("File", "Project Settings…"), 1);
+  assert.equal(count("File", "Project Settings"), 0);
+  assert.equal(count("File", "Sequence Settings…"), 0);
+  assert.equal(count("Sequence", "Sequence Settings…"), 1);
+  // Workspaces are not provided: no saved-workspace rows in the Window menu.
+  assert.equal(count("Window", "Reset to Saved Layout"), 0);
+  assert.equal(count("Window", "Save Workspace…"), 0);
+  assert.equal(count("Window", "Load Workspace"), 0);
+  assert.equal(count("Window", "Delete Workspace"), 0);
 });
 
 test("production call paths are wired, not just unit-tested", () => {

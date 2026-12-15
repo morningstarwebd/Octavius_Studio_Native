@@ -5,6 +5,11 @@ import { ADOPTED_TRANSITIONS } from "../src/features/editor/data/adopted-transit
 import type { AdoptionContext } from "../src/features/editor/menu-adoption/plan";
 import { attributeCommands, pasteInsertCommands } from "../src/features/editor/menu-adoption/actions";
 import { transitionCommand } from "../src/features/editor/menu-adoption/edit-commands";
+import {
+  applyPreviewQualityCap,
+  resetPreviewQualityForTests,
+  setPlaybackResolution,
+} from "../src/features/editor/player/preview-quality";
 
 function fullClip(ref: any) {
   return {
@@ -32,6 +37,19 @@ function ctx(overrides: Partial<AdoptionContext> = {}): AdoptionContext {
   });
   return merged;
 }
+test("playback resolution is a literal fraction of the sequence frame", () => {
+  resetPreviewQualityForTests();
+  // 4K sequence at Full: delivery passes through untouched.
+  assert.deepEqual(applyPreviewQualityCap(3840, 2160, "full", 3840), { width: 3840, height: 2160 });
+  setPlaybackResolution("half");
+  assert.deepEqual(applyPreviewQualityCap(3840, 2160, "full", 3840), { width: 1920, height: 1080 });
+  setPlaybackResolution("quarter");
+  assert.deepEqual(applyPreviewQualityCap(3840, 2160, "full", 3840), { width: 960, height: 540 });
+  // Same fraction on a 720p sequence caps at 1/4 of 1280, not a fixed mode size.
+  assert.deepEqual(applyPreviewQualityCap(1280, 720, "full", 1280), { width: 320, height: 180 });
+  resetPreviewQualityForTests();
+});
+
 test("Paste Insert shifts downstream clips and adds copies in one command list", () => {
   const clips = {
     a: { id: "a", type: "video", trackId: "v1", name: "A", from: 0, to: 1000, trim: { from: 0, to: 1000 } },
