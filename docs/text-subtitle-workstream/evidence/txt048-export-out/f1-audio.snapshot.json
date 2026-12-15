@@ -1,0 +1,163 @@
+{
+  "background": {
+    "type": "color",
+    "value": "#000000"
+  },
+  "clips": [
+    {
+      "applied_effects": [],
+      "details": {
+        "activeColor": "#A0D83E",
+        "activeFillColor": "transparent",
+        "appearedColor": "#FFFFFF",
+        "blur": 2.0,
+        "borderColor": "transparent",
+        "borderWidth": 0.0,
+        "color": "#FFFFFF",
+        "effects": {
+          "glow": {
+            "enabled": true,
+            "layers": [
+              {
+                "blur": 18,
+                "color": "#A0D83E",
+                "intensity": 1,
+                "opacity": 1,
+                "spread": 0
+              }
+            ]
+          },
+          "stroke": {
+            "enabled": true,
+            "layers": [
+              {
+                "color": "#000000",
+                "opacity": 1,
+                "width": 1.92
+              }
+            ]
+          }
+        },
+        "fontFamily": "Inter-Bold",
+        "fontSize": 32.0,
+        "fontStyle": "normal",
+        "fontWeight": 700,
+        "text": "I",
+        "wordBehavior": {
+          "activeWordColor": "#A0D83E",
+          "highlightBackground": "#A0D83E",
+          "inactiveWordOpacity": 0.4,
+          "mode": "currentWord"
+        },
+        "words": [
+          {
+            "end": 5000.0,
+            "start": 0.0,
+            "word": "I"
+          }
+        ]
+      },
+      "display": {
+        "from": 0.0,
+        "to": 5000.0
+      },
+      "id": "clip-f1",
+      "is_merged": false,
+      "keyframe_ids": [],
+      "merged_clip_data": null,
+      "name": "F1",
+      "source_duration": null,
+      "source_fps": null,
+      "track_id": "t1",
+      "transform": {
+        "anchor_x": 0.5,
+        "anchor_y": 0.5,
+        "flip_x": false,
+        "flip_y": false,
+        "opacity": 1.0,
+        "rotate": 0.0,
+        "scale_x": 1.0,
+        "scale_y": 1.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "trim": {
+        "from": 0.0,
+        "to": 5000.0
+      },
+      "type": "caption"
+    },
+    {
+      "applied_effects": [],
+      "details": {
+        "src": "docs/text-subtitle-workstream/evidence/txt048-export-out\\sine440.wav"
+      },
+      "display": {
+        "from": 0.0,
+        "to": 5000.0
+      },
+      "id": "clip-audio",
+      "is_merged": false,
+      "keyframe_ids": [],
+      "merged_clip_data": null,
+      "name": "Audio",
+      "source_duration": null,
+      "source_fps": null,
+      "track_id": "t1",
+      "transform": {
+        "anchor_x": 0.5,
+        "anchor_y": 0.5,
+        "flip_x": false,
+        "flip_y": false,
+        "opacity": 1.0,
+        "rotate": 0.0,
+        "scale_x": 1.0,
+        "scale_y": 1.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "trim": {
+        "from": 0.0,
+        "to": 5000.0
+      },
+      "type": "audio"
+    }
+  ],
+  "duration_ms": 5000.0,
+  "end_frame": 149,
+  "evaluator_version": 2,
+  "fonts": [],
+  "fps": 30.0,
+  "global_grading": {
+    "enabled": false,
+    "params": {}
+  },
+  "height": 360,
+  "id": "txt031-f1-audio",
+  "keyframes_by_clip": {},
+  "master_volume": 1.0,
+  "name": "txt031-f1-audio",
+  "scene_revision": 1,
+  "start_frame": 0,
+  "total_frames": 150,
+  "tracks": [
+    {
+      "clip_ids": [
+        "clip-f1",
+        "clip-audio"
+      ],
+      "group": "",
+      "hidden": false,
+      "id": "t1",
+      "locked": false,
+      "muted": false,
+      "name": "T1",
+      "order": 0,
+      "solo": false,
+      "type": "video"
+    }
+  ],
+  "transitions": [],
+  "version": 2,
+  "width": 640
+}
