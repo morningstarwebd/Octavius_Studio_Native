@@ -18,10 +18,9 @@ import { engineStore, createTrack, nanoid, type Clip, type EditorCommand } from 
 import { dispatchEditorCommand, dispatchEditorCommands } from "../bridge/dispatch-facade";
 import { speedFactorFromDetails } from "../captions/caption-timeline";
 import { isNativeShell } from "../bridge/native-event-bridge";
-import { addTrack, addClip, setSelection, setPlayhead } from "../engine/commands";
+import { addTrack, addClip, setSelection } from "../engine/commands";
+import { seekToTimeMs } from "../player/native-seek";
 import { selectTracksByGroup } from "../engine/selectors";
-import { driveNativeTransport } from "../player/native-transport-driver";
-import { driveNativeAudio } from "../player/native-audio-driver";
 import { groupBy } from "lodash";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Loader2 } from "lucide-react";
@@ -317,9 +316,7 @@ const CaptionItem = ({
   const { display, details } = item;
 
   const handleSeek = (timeMs: number) => {
-    engineStore.dispatch(setPlayhead(timeMs));
-    void driveNativeTransport({ type: "seek", timeMs });
-    driveNativeAudio({ type: "seek", timeMs });
+    seekToTimeMs((cmd) => { engineStore.dispatch(cmd); }, timeMs);
   };
   return (
     <div
