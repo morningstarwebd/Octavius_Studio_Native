@@ -1,0 +1,15 @@
+{
+  "cmd": [
+    "node",
+    "--import",
+    "tsx",
+    "--test",
+    "tests/text-canonical-writers.test.ts"
+  ],
+  "exit": 0,
+  "summary": {
+    "pass": 8,
+    "fail": 0,
+    "duration_ms": 820
+  }
+}
