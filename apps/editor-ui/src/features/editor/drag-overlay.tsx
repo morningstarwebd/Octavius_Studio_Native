@@ -12,7 +12,7 @@ import { getDragData } from "@/components/shared/drag-data";
 const TYPE_ICONS: Record<string, React.ReactNode> = {
   video: <Video className="w-3.5 h-3.5 text-blue-400" />,
   image: <Image className="w-3.5 h-3.5 text-green-400" />,
-  audio: <FileAudio className="w-3.5 h-3.5 text-purple-400" />,
+  audio: <FileAudio className="w-3.5 h-3.5 text-[#9B89E5]" />,
   transition: <Film className="w-3.5 h-3.5 text-orange-400" />,
   adjustment: <Layers className="w-3.5 h-3.5 text-gray-400" />,
   colormatte: <Palette className="w-3.5 h-3.5" />,
