@@ -99,7 +99,7 @@ const AudioGraphPanel: React.FC = () => {
     >
       <div
         ref={nodeRef}
-        className="absolute top-6 right-6 z-50 w-[560px] max-w-[98vw] h-[560px] max-h-[92vh] overflow-hidden rounded-2xl border border-border bg-card/95 text-card-foreground shadow-2xl backdrop-blur flex flex-col"
+        className="absolute top-6 right-6 z-50 w-[560px] max-w-[98vw] h-[560px] max-h-[92vh] overflow-hidden rounded-[7px] border border-border bg-card/95 text-card-foreground shadow-2xl backdrop-blur flex flex-col"
         style={{ pointerEvents: "auto" }}
       >
         <TooltipProvider delayDuration={250}>
