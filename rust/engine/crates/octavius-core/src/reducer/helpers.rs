@@ -138,6 +138,14 @@ pub fn is_undoable(cmd: &EditorCommand) -> bool {
             // these dispatches; this keeps the native store at parity.
             | EditorCommand::SetPlaying { .. }
             | EditorCommand::SetPlaybackRate { .. }
+            // Source Monitor review checkpoints (Phase 2, plan §2.10/§2.11):
+            // persisted review metadata, never timeline edits — Undo must
+            // never walk review state, and review writes must not enter
+            // or truncate the editing history.
+            | EditorCommand::UpdateMediaAssetSourceReview { .. }
+            | EditorCommand::AddSourceMarker { .. }
+            | EditorCommand::UpdateSourceMarker { .. }
+            | EditorCommand::RemoveSourceMarker { .. }
             | EditorCommand::Undo
             | EditorCommand::Redo
     )

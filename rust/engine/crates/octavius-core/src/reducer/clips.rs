@@ -205,10 +205,18 @@ pub(crate) fn update_clip(
     trim: Option<&PartialTimeRange>,
     name: Option<&str>,
     applied_effects: Option<&Vec<crate::model::AppliedEffect>>,
+    asset_id: Option<&str>,
 ) -> bool {
     let Some(c) = project.clips.get_mut(clip_id) else {
         return false;
     };
+    if let Some(v) = asset_id {
+        // Fail closed: an empty repoint would orphan the clip's source.
+        if v.is_empty() {
+            return false;
+        }
+        c.asset_id = Some(v.to_string());
+    }
     if let Some(v) = name {
         c.name = v.to_string();
     }
