@@ -711,17 +711,42 @@ pub(crate) fn evaluate_word_animation(
     fps: f64,
 ) -> WordAnimState {
     // ── Gallery schema (`animations.*`) — browser parity ────────────────
-    if let Some(ref gallery) = config.gallery {
-        return evaluate_gallery_word(gallery, time_ms, clip, word_index);
-    }
+    // TXT-022 (N5, Option A): the gallery branch is taken only when it
+    // can actually animate — per-word-targeted configs keep gallery
+    // targeting semantics, and a name resolving in any phase keeps
+    // gallery precedence (both-shape clips included). Gallery names
+    // that resolve nowhere (the corpus/template names the preset
+    // applier writes, e.g. softFocus) fall through to the template
+    // evaluator below with entry = animations.in.name and duration =
+    // animDurationMs ?? animationDuration ?? 200
+    // (config.template.duration_ms already carries the last two).
+    // TXT-024 (N6): route via the shared helper (single source with the
+    // clip_eval Producer-B gate). Behaviour identical to the inline
+    // TXT-022 predicate this replaces.
+    let gallery_fallback_entry: Option<String> = match animation_eval::gallery_route(config) {
+        animation_eval::GalleryRoute::GallerySkipDynamic
+        | animation_eval::GalleryRoute::GalleryKeepDynamic => {
+            let gallery = config
+                .gallery
+                .as_ref()
+                .expect("consumed route implies gallery config present");
+            return evaluate_gallery_word(gallery, time_ms, clip, word_index);
+        }
+        animation_eval::GalleryRoute::TemplateFallback(entry) => entry,
+    };
 
     // ── Template (caption-preset) schema — frame-based parity ───────────
     let (start, end) = (start_ms.unwrap_or(0.0), end_ms.unwrap_or(f64::MAX));
     let is_active = time_ms >= start && time_ms < end;
     let is_appeared = time_ms >= start;
 
-    let entry = config.template.kind.as_str();
-    let anim_duration_ms = config.template.duration_ms;
+    let entry_owned: String = gallery_fallback_entry
+        .unwrap_or_else(|| config.template.kind.clone());
+    let entry = entry_owned.as_str();
+    let anim_duration_ms = match &config.gallery {
+        Some(gallery) => gallery.duration_ms.unwrap_or(config.template.duration_ms),
+        None => config.template.duration_ms,
+    };
     let per_word_stagger = config.template.per_word_stagger_ms;
     let frame = (time_ms / 1000.0 * fps).round();
 

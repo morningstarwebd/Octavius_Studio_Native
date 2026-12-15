@@ -329,6 +329,85 @@ fn unlinked_radius_still_falls_back_to_editor_default_8_for_missing_corners() {
     assert_eq!(b.radius_bl, 8.0);
 }
 
+fn txt016_details_map(v: serde_json::Value) -> HashMap<String, serde_json::Value> {
+    v.as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, val)| (k.clone(), val.clone()))
+        .collect()
+}
+
+#[test]
+fn txt016_per_word_padding_isolated_from_clip_container() {
+    // Quantity C: a per-word entry without padding resolves (8,4) — the
+    // clip-level box/container values must NOT inherit into the word pill.
+    let map = txt016_details_map(serde_json::json!({
+        "text": "Hi",
+        "boxBackgroundEnabled": true,
+        "boxColor": "#112233",
+        "boxPaddingX": 16, "boxPaddingY": 8,
+        "containerPaddingX": 22, "containerPaddingY": 12,
+        "wordBackgrounds": {"0": {"boxBackgroundEnabled": true}}
+    }));
+    let b = resolve_word_box(&map, 0, (None, 0.0)).expect("box should be enabled");
+    assert_eq!((b.padding_x, b.padding_y), (8.0, 4.0));
+}
+
+#[test]
+fn txt016_per_word_padding_explicit_and_zero() {
+    let map = txt016_details_map(serde_json::json!({
+        "text": "Hi",
+        "boxBackgroundEnabled": true,
+        "boxColor": "#112233",
+        "wordBackgrounds": {"0": {"boxBackgroundEnabled": true, "boxPaddingX": 3}}
+    }));
+    let b = resolve_word_box(&map, 0, (None, 0.0)).expect("box should be enabled");
+    assert_eq!((b.padding_x, b.padding_y), (3.0, 4.0));
+
+    let map = txt016_details_map(serde_json::json!({
+        "text": "Hi",
+        "boxBackgroundEnabled": true,
+        "boxColor": "#112233",
+        "wordBackgrounds": {"0": {"boxBackgroundEnabled": true, "boxPaddingX": 0, "boxPaddingY": 0}}
+    }));
+    let b = resolve_word_box(&map, 0, (None, 0.0)).expect("box should be enabled");
+    assert_eq!((b.padding_x, b.padding_y), (0.0, 0.0), "explicit zero per-word padding preserved");
+}
+
+#[test]
+fn txt016_clip_level_plain_default_unified_16_8() {
+    // No wordBehavior (plain text), no padding keys: canonical default
+    // (16,8) — the old plain (16,16) divergence is removed.
+    let map = txt016_details_map(serde_json::json!({
+        "text": "Hi",
+        "boxBackgroundEnabled": true,
+        "boxColor": "#112233"
+    }));
+    let b = resolve_word_box(&map, 0, (None, 0.0)).expect("box should be enabled");
+    assert_eq!((b.padding_x, b.padding_y), (16.0, 8.0));
+}
+
+#[test]
+fn txt016_clip_level_container_and_scalar_fallbacks() {
+    let map = txt016_details_map(serde_json::json!({
+        "text": "Hi",
+        "boxBackgroundEnabled": true,
+        "boxColor": "#112233",
+        "containerPaddingX": 22, "containerPaddingY": 12
+    }));
+    let b = resolve_word_box(&map, 0, (None, 0.0)).expect("box should be enabled");
+    assert_eq!((b.padding_x, b.padding_y), (22.0, 12.0));
+
+    let map = txt016_details_map(serde_json::json!({
+        "text": "Hi",
+        "boxBackgroundEnabled": true,
+        "boxColor": "#112233",
+        "padding": 24
+    }));
+    let b = resolve_word_box(&map, 0, (None, 0.0)).expect("box should be enabled");
+    assert_eq!((b.padding_x, b.padding_y), (24.0, 8.0));
+}
+
 #[test]
 fn parse_style_reads_box_shadow_and_stroke() {
     let details = serde_json::json!({
@@ -484,6 +563,281 @@ fn caption_animation_is_frame_based_and_settles() {
     );
     assert_eq!(settled[0].anim_opacity, 1.0);
     assert_eq!(settled[0].opacity, 1.0);
+}
+
+// ── TXT-021 (N5 investigation): applier-shaped corpus animations ──
+// caption-template-apply.ts writes ONLY the gallery shape
+// (animations{in:{name},out:null,loop:null} + animDurationMs) and never
+// the legacy animation/animationDuration keys. The routing in
+// evaluate_word_animation (builder.rs:713-716) prefers gallery whenever
+// the animations object exists; resolve_gallery_animation has no corpus
+// names, so applier-shaped corpus animations evaluate STATIC even
+// though the template evaluator implements them. These three tests
+// isolate routing as the cause (red until a correction is authorised).
+
+fn txt021_layout(details: serde_json::Value, time_ms: f64) -> Vec<crate::types::layout::WordLayout> {
+    let map = details
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let mut clip = clip_with_details(map);
+    clip.clip_type = ner_snapshot::ClipType::Caption;
+    clip.display.to = 2000.0;
+    let style = parse_typography_style(&clip, 1920.0);
+    layout_with_style(
+        "",
+        &style,
+        1920.0,
+        1080.0,
+        &clip,
+        &HeuristicTextMeasurer,
+        time_ms,
+        30.0,
+    )
+}
+
+#[test]
+fn txt021_applier_shaped_softfocus_animates_repro() {
+    // EXPECTED-DESIRED (red until N5 correction): mid-animation at 100ms
+    // of a 400ms softFocus entry must be non-static (opacity < 1, blur > 0).
+    let mid = txt021_layout(
+        serde_json::json!({
+            "text": "Hello world",
+            "animations": {"in": {"name": "softFocus"}, "out": null, "loop": null},
+            "animDurationMs": 400.0,
+            "perWordStaggerMs": 0.0,
+            "words": [
+                {"word": "Hello", "start": 0.0, "end": 2000.0},
+                {"word": "world", "start": 0.0, "end": 2000.0}
+            ]
+        }),
+        100.0,
+    );
+    assert!(
+        mid[0].anim_opacity < 1.0,
+        "applier-shaped softFocus must animate at t=100ms (got anim_opacity={})",
+        mid[0].anim_opacity
+    );
+    assert!(
+        mid[0].anim_blur > 0.0,
+        "applier-shaped softFocus must defocus mid-animation (got anim_blur={})",
+        mid[0].anim_blur
+    );
+}
+
+#[test]
+fn txt021_legacy_shaped_softfocus_animates_control() {
+    // Control: identical animation via the legacy shape reaches the
+    // template evaluator and animates — proves evaluator capability.
+    let mid = txt021_layout(
+        serde_json::json!({
+            "text": "Hello world",
+            "animation": "softFocus",
+            "animationDuration": 400.0,
+            "perWordStaggerMs": 0.0,
+            "words": [
+                {"word": "Hello", "start": 0.0, "end": 2000.0},
+                {"word": "world", "start": 0.0, "end": 2000.0}
+            ]
+        }),
+        100.0,
+    );
+    assert!(mid[0].anim_opacity < 1.0, "legacy softFocus opacity {}", mid[0].anim_opacity);
+    assert!(mid[0].anim_blur > 0.0, "legacy softFocus blur {}", mid[0].anim_blur);
+}
+
+#[test]
+fn txt021_applier_shaped_fadein_animates_via_gallery_control() {
+    // Control: applier shape with a GALLERY-known name animates through
+    // the gallery branch — proves the applier shape itself is fine.
+    let mid = txt021_layout(
+        serde_json::json!({
+            "text": "Hello world",
+            "animations": {"in": {"name": "fadeIn"}, "out": null, "loop": null},
+            "animDurationMs": 400.0,
+            "perWordStaggerMs": 0.0,
+            "words": [
+                {"word": "Hello", "start": 0.0, "end": 2000.0},
+                {"word": "world", "start": 0.0, "end": 2000.0}
+            ]
+        }),
+        100.0,
+    );
+    assert!(mid[0].anim_opacity < 1.0, "gallery fadeIn opacity {}", mid[0].anim_opacity);
+}
+
+// ── TXT-022 (N5 implementation, Option A): resolvability fallback ──
+// Red-first pins written before the builder correction. Expected-fail
+// pre-fix: corpus-name applier cases + duration fallbacks via
+// animDurationMs. Controls (legacy, gallery fadeIn, both-shape gallery
+// wins, settled) must pass before AND after.
+
+fn txt022_applier(name: &str, dur_ms: f64) -> serde_json::Value {
+    serde_json::json!({
+        "text": "Hello world",
+        "animations": {"in": {"name": name}, "out": null, "loop": null},
+        "animDurationMs": dur_ms,
+        "perWordStaggerMs": 0.0,
+        "words": [
+            {"word": "Hello", "start": 0.0, "end": 2000.0},
+            {"word": "world", "start": 0.0, "end": 2000.0}
+        ]
+    })
+}
+
+#[test]
+fn txt022_all_corpus_names_animate_applier_shaped() {
+    // Mid-animation (t=100ms of 400ms) expected non-settled channel per
+    // name, from the template evaluator constants (word_animation.rs)
+    // for corpus names and gallery constants for fadeIn/slideUp.
+    let cases: &[(&str, fn(&crate::types::layout::WordLayout) -> bool, &str)] = &[
+        ("fadeIn", |w| w.anim_opacity < 1.0, "opacity<1 (gallery)"),
+        ("slideUp", |w| w.anim_offset_y != 0.0, "offset_y!=0"),
+        ("scalePop", |w| w.anim_scale != 1.0, "scale!=1 (easeOutBack)"),
+        ("bounce", |w| w.anim_offset_y != 0.0, "offset_y!=0 (easeOutBounce)"),
+        ("pulseGlow", |w| w.anim_opacity < 1.0, "opacity<1"),
+        ("wordReveal", |w| w.anim_blur > 0.0, "blur>0"),
+        ("karaoke", |w| w.anim_opacity < 1.0, "opacity<1 (0.3 floor)"),
+        ("typeIn", |w| w.anim_opacity < 1.0, "opacity<1"),
+        ("slideUpImpact", |w| w.anim_offset_y != 0.0, "offset_y!=0 (easeOutBack)"),
+        ("staggeredLineReveal", |w| w.anim_offset_x != 0.0, "offset_x!=0"),
+        ("softFocus", |w| w.anim_blur > 0.0, "blur>0"),
+    ];
+    for (name, check, what) in cases {
+        let mid = txt021_layout(txt022_applier(name, 400.0), 100.0);
+        assert!(
+            check(&mid[0]),
+            "applier-shaped {name} must be mid-animation ({what}) at t=100ms; \
+             got opacity={} scale={} blur={} off=({},{})",
+            mid[0].anim_opacity, mid[0].anim_scale, mid[0].anim_blur,
+            mid[0].anim_offset_x, mid[0].anim_offset_y
+        );
+    }
+}
+
+#[test]
+fn txt022_both_shape_resolvable_gallery_wins() {
+    // animations.in=fadeIn (gallery-resolvable) + legacy animation=
+    // softFocus: gallery semantics must win (blur hardcodes 0 there;
+    // template softFocus would blur>0). Preserves today's precedence.
+    let mid = txt021_layout(
+        serde_json::json!({
+            "text": "Hello world",
+            "animations": {"in": {"name": "fadeIn"}, "out": null, "loop": null},
+            "animDurationMs": 400.0,
+            "animation": "softFocus",
+            "animationDuration": 400.0,
+            "perWordStaggerMs": 0.0,
+            "words": [
+                {"word": "Hello", "start": 0.0, "end": 2000.0},
+                {"word": "world", "start": 0.0, "end": 2000.0}
+            ]
+        }),
+        100.0,
+    );
+    assert!(mid[0].anim_opacity < 1.0, "both-shape gallery fadeIn animates");
+    assert_eq!(mid[0].anim_blur, 0.0, "gallery branch hardcodes blur 0 (precedence proof)");
+}
+
+#[test]
+fn txt022_both_shape_unresolvable_uses_in_name_template() {
+    // animations.in=softFocus (unresolvable) + legacy animation=scalePop:
+    // template fallthrough must use in_name (softFocus -> blur>0), not
+    // the legacy kind (scalePop -> scale!=1, blur==0).
+    let mid = txt021_layout(
+        serde_json::json!({
+            "text": "Hello world",
+            "animations": {"in": {"name": "softFocus"}, "out": null, "loop": null},
+            "animDurationMs": 400.0,
+            "animation": "scalePop",
+            "animationDuration": 400.0,
+            "perWordStaggerMs": 0.0,
+            "words": [
+                {"word": "Hello", "start": 0.0, "end": 2000.0},
+                {"word": "world", "start": 0.0, "end": 2000.0}
+            ]
+        }),
+        100.0,
+    );
+    assert!(mid[0].anim_blur > 0.0, "in_name template entry softFocus blurs (got {})", mid[0].anim_blur);
+}
+
+#[test]
+fn txt022_duration_fallback_matrix() {
+    // (a) neither duration key: established template default 200ms.
+    let neither = txt022_applier("softFocus", 400.0);
+    let mut neither = neither.as_object().unwrap().clone();
+    neither.remove("animDurationMs");
+    let mid = txt021_layout(serde_json::Value::Object(neither.clone()), 100.0);
+    assert!(mid[0].anim_blur > 0.0, "default-200 mid blur");
+    let late = txt021_layout(serde_json::Value::Object(neither), 300.0);
+    assert_eq!(late[0].anim_blur, 0.0, "default-200 settled by t=300");
+    assert_eq!(late[0].anim_opacity, 1.0);
+
+    // (b) animDurationMs=400 only: still animating at t=300.
+    let late = txt021_layout(txt022_applier("softFocus", 400.0), 300.0);
+    assert!(late[0].anim_blur > 0.0, "animDurationMs=400 still mid at t=300 (got {})", late[0].anim_blur);
+
+    // (c) animationDuration=400 only (applier shape, no animDurationMs).
+    let mut c = txt022_applier("softFocus", 400.0).as_object().unwrap().clone();
+    c.remove("animDurationMs");
+    c.insert("animationDuration".into(), serde_json::json!(400.0));
+    let late = txt021_layout(serde_json::Value::Object(c), 300.0);
+    assert!(late[0].anim_blur > 0.0, "animationDuration=400 still mid at t=300 (got {})", late[0].anim_blur);
+
+    // (d) animDurationMs=0: established template guard settles instantly.
+    let zero = txt021_layout(txt022_applier("softFocus", 0.0), 100.0);
+    assert_eq!(zero[0].anim_blur, 0.0, "zero duration settles");
+    assert_eq!(zero[0].anim_opacity, 1.0);
+
+    // (e) malformed animDurationMs (string): as_f64 None -> default 200.
+    let mut e = txt022_applier("softFocus", 400.0).as_object().unwrap().clone();
+    e.insert("animDurationMs".into(), serde_json::json!("400"));
+    let late = txt021_layout(serde_json::Value::Object(e), 300.0);
+    assert_eq!(late[0].anim_blur, 0.0, "malformed duration falls back to 200 (settled by t=300)");
+
+    // (f) negative animDurationMs: progress guard settles.
+    let neg = txt021_layout(txt022_applier("softFocus", -100.0), 100.0);
+    assert_eq!(neg[0].anim_blur, 0.0, "negative duration settles");
+    assert_eq!(neg[0].anim_opacity, 1.0);
+}
+
+#[test]
+fn txt022_settled_state_unchanged_applier_softfocus() {
+    let late = txt021_layout(txt022_applier("softFocus", 400.0), 1500.0);
+    assert_eq!(late[0].anim_opacity, 1.0);
+    assert_eq!(late[0].anim_blur, 0.0);
+    assert_eq!(late[0].anim_scale, 1.0);
+}
+
+// ── TXT-023 (N6 investigation): layout producer, per-word-targeted ──
+
+#[test]
+fn txt023_layout_perword_targeted_gallery_animates_listed_only() {
+    // Producer A (layout anim_*) for a per-word-targeted gallery config:
+    // listed word animates mid-flight, unlisted word stays static
+    // (builder.rs evaluate_gallery_word targeting branch). Paired with
+    // txt023_dynamic_perword_targeted_words_active (producer B active on
+    // the same listed words) this proves both producers fire on listed
+    // words — the per-word double-fold shape.
+    let mid = txt021_layout(
+        serde_json::json!({
+            "text": "Hello world",
+            "animations": {"in": {"name": "fadeIn"}, "out": null, "loop": null},
+            "animDurationMs": 200.0,
+            "perWordStaggerMs": 100.0,
+            "animatedWordIndices": [0],
+            "words": [
+                {"word": "Hello", "start": 0.0, "end": 2000.0},
+                {"word": "world", "start": 0.0, "end": 2000.0}
+            ]
+        }),
+        50.0,
+    );
+    assert!(mid[0].anim_opacity < 1.0, "listed word0 animates via layout (got {})", mid[0].anim_opacity);
+    assert_eq!(mid[1].anim_opacity, 1.0, "unlisted word1 static via layout");
 }
 
 #[test]
@@ -1100,6 +1454,35 @@ fn caption_inter_word_gap_is_space_advance_plus_word_spacing() {
 }
 
 #[test]
+fn inter_word_gap_uses_real_space_advance_with_font_store_measurer() {
+    // Phase 1F regression: with a real FontStore measurer the inter-word gap
+    // equals the actual space glyph advance (not the 0.6em heuristic 28.8px).
+    use crate::text_renderer::{bundled_font_faces, FontStore};
+    use crate::types::TextMeasurer as _;
+    let mut store = FontStore::new();
+    for f in bundled_font_faces("Inter").unwrap() {
+        store.load_font("Inter", f.weight, f.style, f.bytes.to_vec());
+    }
+    let mut d = serde_json::Map::new();
+    d.insert("text".into(), serde_json::json!("alpha beta"));
+    d.insert("fontSize".into(), serde_json::json!(48.0));
+    d.insert("fontFamily".into(), serde_json::json!("Inter"));
+    d.insert("fontWeight".into(), serde_json::json!(400));
+    let mut clip = clip_with_details(d.into_iter().collect());
+    clip.clip_type = ner_snapshot::ClipType::Caption;
+    let style = parse_typography_style(&clip, 1920.0);
+    let words = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &store, 0.0, 30.0).words;
+    assert_eq!(words.len(), 2);
+    let delta = (words[1].x - words[1].width * 0.5) - (words[0].x + words[0].width * 0.5);
+    let space_advance = store.measure(" ", 48.0, 400, "Inter");
+    assert!(
+        (delta - space_advance).abs() < 0.5,
+        "gap must equal real space advance {space_advance}, got {delta}"
+    );
+    assert!(delta < 20.0, "real Inter space advance must stay below heuristic 28.8, got {delta}");
+}
+
+#[test]
 fn per_word_letter_spacing_expands_measured_width() {
     let details = serde_json::json!({
         "text": "alpha beta",
@@ -1205,4 +1588,64 @@ fn text_preset_suite_resolves() {
             }
         }
     }
+}
+
+// TEXT-001(a): infer_clip_font must not be last-match-wins over project.fonts.
+#[test]
+fn infer_clip_font_is_order_independent_for_bare_family() {
+	use ner_snapshot::ProjectState;
+	fn font(ps: &str) -> ner_protocol::snapshot::Font {
+		ner_protocol::snapshot::Font {
+			name: ps.trim_end_matches(|c: char| c.is_ascii_digit()).to_string(),
+			post_script_name: ps.to_string(),
+			url: None,
+		}
+	}
+	fn project(fonts: Vec<ner_protocol::snapshot::Font>) -> ProjectState {
+		ProjectState {
+			width: 320,
+			height: 180,
+			fps: 30.0,
+			duration_ms: 1000.0,
+			background: ner_protocol::snapshot::Background {
+				bg_type: "color".to_string(),
+				value: "#000000".to_string(),
+			},
+			tracks: vec![],
+			clips: vec![],
+			transitions: vec![],
+			keyframe_tracks: HashMap::new(),
+			fonts,
+			global_grading: ner_protocol::snapshot::GlobalGrading {
+				enabled: false,
+				params: HashMap::new(),
+			},
+			total_frames: 31,
+		}
+	}
+	let regular = font("Roboto-Regular");
+	let black_italic = font("Roboto-BlackItalic");
+	for fonts in [vec![regular.clone(), black_italic.clone()], vec![black_italic, regular]] {
+		let p = project(fonts);
+		// Bare family (no explicit weight/style): the regular 400 face must
+		// win over BlackItalic regardless of registry order.
+		let clip = clip_with_details(serde_json::json!({ "fontFamily": "Roboto" })
+			.as_object().unwrap().clone().into_iter().collect());
+		assert_eq!(
+			infer_clip_font(&p, &clip),
+			Some((400, "regular".to_string()))
+		);
+		// Explicit italic request (any casing) selects the italic face.
+		let clip_i = clip_with_details(serde_json::json!({ "fontFamily": "Roboto", "fontStyle": "Italic" })
+			.as_object().unwrap().clone().into_iter().collect());
+		assert_eq!(
+			infer_clip_font(&p, &clip_i),
+			Some((900, "italic".to_string()))
+		);
+	}
+	// Unknown family resolves to None, never a neighbour's face.
+	let p = project(vec![font("Roboto-Regular")]);
+	let clip = clip_with_details(serde_json::json!({ "fontFamily": "MissingFamily" })
+		.as_object().unwrap().clone().into_iter().collect());
+	assert_eq!(infer_clip_font(&p, &clip), None);
 }

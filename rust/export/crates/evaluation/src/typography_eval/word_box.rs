@@ -263,32 +263,43 @@ pub(crate) fn resolve_word_box(
             get_f64(None, &["backdropBlur"], 0.0)
         }
     };
-    // Padding DEFAULTS are path-specific in Preview:
-    //   • per-word background span: `${boxPaddingY ?? 4}px ${boxPaddingX ?? 8}px`
-    //     (caption-word-renderer.tsx:749)
-    //   • clip-level text box: 16px / 16px (styles.ts:293-294)
-    // The old `?? 0` default rendered a zero-padding box wherever the editor
-    // had never written an explicit value — visibly "padding not working".
-    let (default_pad_x, default_pad_y) = if per_word.is_some() {
-        (8.0, 4.0)
-    } else if details.contains_key("wordBehavior") {
-        // Caption container defaults (caption-word-renderer.tsx:896-897).
-        (16.0, 8.0)
-    } else {
-        // Plain text item defaults (styles.ts:284-285).
-        (16.0, 16.0)
+    // TXT-016 (D4) padding resolution — TWO separate quantities:
+    //   clip-level (A): boxPaddingX/Y ?? containerPaddingX/Y ??
+    //     padding(X only) ?? (16, 8). Plain text and captions share the
+    //     (16, 8) default (the old plain (16, 16) diverged from every TS
+    //     surface and was only masked by adapter injection).
+    //   per-word (C): ONLY the word entry's boxPaddingX/Y ?? (8, 4) —
+    //     clip container padding never inherits into a word pill
+    //     (Preview parity: caption-word-renderer per-word span).
+    // Explicit 0 is preserved; null/non-numeric counts as absent
+    // (as_f64 semantics), never coerced.
+    let details_num = |keys: &[&str]| -> Option<f64> {
+        keys.iter()
+            .find_map(|k| details.get(*k).and_then(|v| v.as_f64()))
+            .filter(|v| v.is_finite())
     };
-    let pad_x = get_f64(per_word, &["boxPaddingX", "box_padding_x"], f64::NAN);
-    let pad_y = get_f64(per_word, &["boxPaddingY", "box_padding_y"], f64::NAN);
-    let padding_x = if pad_x.is_finite() {
-        pad_x
-    } else {
-        get_f64(None, &["containerPaddingX"], default_pad_x)
+    let word_num = |keys: &[&str]| -> Option<f64> {
+        per_word.and_then(|o| {
+            keys.iter()
+                .find_map(|k| o.get(*k).and_then(|v| v.as_f64()))
+                .filter(|v| v.is_finite())
+        })
     };
-    let padding_y = if pad_y.is_finite() {
-        pad_y
+    let (padding_x, padding_y) = if per_word.is_some() {
+        (
+            word_num(&["boxPaddingX", "box_padding_x"]).unwrap_or(8.0),
+            word_num(&["boxPaddingY", "box_padding_y"]).unwrap_or(4.0),
+        )
     } else {
-        get_f64(None, &["containerPaddingY"], default_pad_y)
+        (
+            details_num(&["boxPaddingX", "box_padding_x"])
+                .or_else(|| details_num(&["containerPaddingX"]))
+                .or_else(|| details_num(&["padding"]))
+                .unwrap_or(16.0),
+            details_num(&["boxPaddingY", "box_padding_y"])
+                .or_else(|| details_num(&["containerPaddingY"]))
+                .unwrap_or(8.0),
+        )
     };
 
     Some(WordBox {
@@ -408,25 +419,38 @@ pub fn infer_clip_font(
     if family.is_empty() {
         return None;
     }
-    let mut matched: Option<(u16, String)> = None;
-    let wants_italic = clip
+    // TEXT-001(a): deterministic ranked selection instead of last-match-
+    // wins over project.fonts. A bare family request wants the canonical
+    // regular face closest to weight 400; an explicit italic/oblique
+    // request wants the italic face closest to 400. Ties break on the
+    // PostScript name, so registry order can never change the result.
+    let requested = clip
         .details
         .get("fontStyle")
         .and_then(|v| v.as_str())
-        .map(|s| s == "italic")
-        .unwrap_or(false);
-    for f in &project.fonts {
-        let fam = canonical_family_key(&infer_font_family_from_postscript(&f.post_script_name));
-        if fam != family {
-            continue;
-        }
-        let w = infer_font_weight_from_name(&f.post_script_name, &f.name);
-        let st = infer_font_style_from_name(&f.post_script_name, &f.name);
-        // Prefer the entry that satisfies an explicit italic request.
-        if wants_italic && st == "italic" {
-            return Some((w, st));
-        }
-        matched = Some((w, st));
-    }
-    matched
+        .map(crate::text_renderer::canonical_style_name)
+        .unwrap_or_else(|| "regular".to_string());
+    let mut candidates: Vec<(u16, String, String)> = project
+        .fonts
+        .iter()
+        .filter(|f| {
+            canonical_family_key(&infer_font_family_from_postscript(&f.post_script_name))
+                == family
+        })
+        .map(|f| {
+            (
+                infer_font_weight_from_name(&f.post_script_name, &f.name),
+                infer_font_style_from_name(&f.post_script_name, &f.name),
+                f.post_script_name.clone(),
+            )
+        })
+        .collect();
+    candidates.sort_by_key(|(w, st, ps)| {
+        (
+            u8::from(crate::text_renderer::canonical_style_name(st) != requested),
+            (*w as i32 - 400).unsigned_abs(),
+            ps.clone(),
+        )
+    });
+    candidates.into_iter().next().map(|(w, st, _)| (w, st))
 }
