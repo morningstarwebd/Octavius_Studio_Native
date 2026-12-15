@@ -1,0 +1,362 @@
+{
+ "sections": {
+  "seed_migrated": {
+   "ok": true,
+   "glow": {
+    "enabled": true,
+    "layers": [
+     {
+      "color": "#A0D83E",
+      "blur": 18,
+      "intensity": 1,
+      "spread": 0,
+      "opacity": 1
+     }
+    ]
+   },
+   "stroke": {
+    "enabled": true,
+    "layers": [
+     {
+      "width": 1.92,
+      "color": "#000000"
+     }
+    ]
+   },
+   "blur": 2,
+   "borderWidth": 0
+  },
+  "C_dock_computed_post_migration": {
+   "words": [
+    {
+     "x": 1432.375,
+     "y": 259.5,
+     "w": 18.453125,
+     "h": 41,
+     "fs": 32,
+     "ff": "Inter-Bold",
+     "fw": "700",
+     "fst": "normal",
+     "ls": "normal",
+     "color": "rgb(255, 255, 255)",
+     "ts": "rgb(160, 216, 62) 0px 0px 14px, rgb(160, 216, 62) 0px 0px 5.6px",
+     "stroke": "1.92px rgb(0, 0, 0)",
+     "op": "1",
+     "transform": "none"
+    },
+    {
+     "x": 1289.203125,
+     "y": 379,
+     "w": 304.796875,
+     "h": 84,
+     "fs": 14,
+     "ff": "Inter, \"Inter Fallback\", Inter, \"SF Pro Text\", \"Segoe UI Variable\", system-ui, sans-serif",
+     "fw": "400",
+     "fst": "normal",
+     "ls": "normal",
+     "color": "rgb(210, 196, 179)",
+     "ts": "none",
+     "stroke": "0px rgb(210, 196, 179)",
+     "op": "1",
+     "transform": "none"
+    }
+   ]
+  },
+  "A_edit_fontsize_plus": {
+   "before": 32,
+   "after": 32,
+   "click": null
+  },
+  "A_edit_fill_color": {
+   "res": {
+    "before": "#FFFFFF"
+   },
+   "colorAfter": "#FFFFFF",
+   "dock": [
+    {
+     "x": 1289.203125,
+     "y": 379,
+     "w": 304.796875,
+     "h": 84,
+     "fs": 14,
+     "ff": "Inter, \"Inter Fallback\", Inter, \"SF Pro Text\", \"Segoe UI Variable\", system-ui, sans-serif",
+     "fw": "400",
+     "fst": "normal",
+     "ls": "normal",
+     "color": "rgb(210, 196, 179)",
+     "ts": "none",
+     "stroke": "0px rgb(210, 196, 179)",
+     "op": "1",
+     "transform": "none"
+    },
+    {
+     "x": 1436.453125,
+     "y": 272,
+     "w": 10.28125,
+     "h": 16,
+     "fs": 11,
+     "ff": "Inter-Bold",
+     "fw": "700",
+     "fst": "normal",
+     "ls": "normal",
+     "color": "rgb(255, 255, 255)",
+     "ts": "rgb(160, 216, 62) 0px 0px 14px, rgb(160, 216, 62) 0px 0px 5.6px",
+     "stroke": "0.673913px rgb(0, 0, 0)",
+     "op": "1",
+     "transform": "none"
+    }
+   ]
+  },
+  "A_edit_bar_stroke_width": {
+   "tab": true,
+   "edit": {
+    "before": "1.92"
+   },
+   "strokeAfter": {
+    "enabled": true,
+    "layers": [
+     {
+      "width": 6,
+      "color": "#000000",
+      "opacity": 1
+     }
+    ]
+   }
+  },
+  "B_persistence_reopen_x2": {
+   "after1": {
+    "fontSize": 32,
+    "color": "#FFFFFF",
+    "stroke": {
+     "enabled": true,
+     "layers": [
+      {
+       "width": 6,
+       "color": "#000000",
+       "opacity": 1
+      }
+     ]
+    },
+    "glow": {
+     "enabled": true,
+     "layers": [
+      {
+       "color": "#A0D83E",
+       "blur": 18,
+       "intensity": 1,
+       "spread": 0,
+       "opacity": 1
+      }
+     ]
+    },
+    "marker": true,
+    "blur": 2,
+    "bw": 0
+   },
+   "after2": {
+    "fontSize": 32,
+    "color": "#FFFFFF",
+    "stroke": {
+     "enabled": true,
+     "layers": [
+      {
+       "width": 6,
+       "color": "#000000",
+       "opacity": 1
+      }
+     ]
+    },
+    "glow": {
+     "enabled": true,
+     "layers": [
+      {
+       "color": "#A0D83E",
+       "blur": 18,
+       "intensity": 1,
+       "spread": 0,
+       "opacity": 1
+      }
+     ]
+    },
+    "marker": true,
+    "blur": 2,
+    "bw": 0
+   },
+   "after3": {
+    "fontSize": 32,
+    "color": "#FFFFFF",
+    "stroke": {
+     "enabled": true,
+     "layers": [
+      {
+       "width": 6,
+       "color": "#000000",
+       "opacity": 1
+      }
+     ]
+    },
+    "glow": {
+     "enabled": true,
+     "layers": [
+      {
+       "color": "#A0D83E",
+       "blur": 18,
+       "intensity": 1,
+       "spread": 0,
+       "opacity": 1
+      }
+     ]
+    },
+    "marker": true,
+    "blur": 2,
+    "bw": 0
+   },
+   "stable12": true,
+   "stable23": true
+  },
+  "C_monitor_attempt": {
+   "clicked": {
+    "x": 581.328125,
+    "y": 612.203125
+   },
+   "rects": [
+    {
+     "x": 556.328125,
+     "y": 630.203125,
+     "w": 50
+    }
+   ]
+  },
+  "D_animations_gallery_and_preset": {
+   "discovery": {
+    "count": 12
+   },
+   "sampled": [
+    {
+     "i": 0,
+     "varied": false,
+     "frames": [
+      {
+       "o": "1",
+       "cp": "none"
+      },
+      {
+       "o": "1",
+       "cp": "none"
+      },
+      {
+       "o": "1",
+       "cp": "none"
+      }
+     ]
+    },
+    {
+     "i": 1,
+     "varied": false,
+     "frames": [
+      {
+       "o": "1",
+       "cp": "none"
+      },
+      {
+       "o": "1",
+       "cp": "none"
+      },
+      {
+       "o": "1",
+       "cp": "none"
+      }
+     ]
+    },
+    {
+     "i": 2,
+     "varied": false,
+     "frames": [
+      {
+       "o": "1",
+       "cp": "none"
+      },
+      {
+       "o": "1",
+       "cp": "none"
+      },
+      {
+       "o": "1",
+       "cp": "none"
+      }
+     ]
+    },
+    {
+     "i": 3,
+     "varied": false,
+     "frames": [
+      {
+       "o": "1",
+       "cp": "none"
+      },
+      {
+       "o": "1",
+       "cp": "none"
+      },
+      {
+       "o": "1",
+       "cp": "none"
+      }
+     ]
+    }
+   ],
+   "presetClick": {
+    "x": 1441.6015625,
+    "y": 219.953125,
+    "candidates": 4
+   },
+   "presetReadback": {
+    "animations": {
+     "in": {
+      "name": "softFocus"
+     },
+     "out": null,
+     "loop": null
+    },
+    "animDurationMs": 400
+   }
+  },
+  "E_typography_effects_grid": {
+   "words": [
+    {
+     "x": 1426.75,
+     "y": 232,
+     "w": 29.6875,
+     "h": 101,
+     "fs": 80,
+     "ff": "Inter",
+     "fw": "700",
+     "fst": "italic",
+     "ls": "2px",
+     "color": "rgb(255, 0, 0)",
+     "ts": "rgba(0, 0, 0, 0.5) 2px 3px 4px, rgba(0, 255, 0, 0.8) 0px 0px 12px, rgba(0, 255, 0, 0.8) 0px 0px 4.8px",
+     "stroke": "3px rgb(0, 0, 255)",
+     "op": "1",
+     "transform": "none"
+    },
+    {
+     "x": 1289.203125,
+     "y": 384,
+     "w": 304.796875,
+     "h": 84,
+     "fs": 14,
+     "ff": "Inter, \"Inter Fallback\", Inter, \"SF Pro Text\", \"Segoe UI Variable\", system-ui, sans-serif",
+     "fw": "400",
+     "fst": "normal",
+     "ls": "normal",
+     "color": "rgb(210, 196, 179)",
+     "ts": "none",
+     "stroke": "0px rgb(210, 196, 179)",
+     "op": "1",
+     "transform": "none"
+    }
+   ]
+  }
+ },
+ "finishedAt": "2026-12-14T11:50:48.065Z"
+}
