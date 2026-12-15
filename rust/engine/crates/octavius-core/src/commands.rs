@@ -16,9 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::model::{
-    AppliedEffect, Background, Clip, CropSize, FontData, MediaAsset, ProjectFolder, TimeRange,
-    TimelineMarker, Track, TransitionAlignment, TransitionEasing, TransitionPlacement,
-    UploadedFile,
+    AppliedEffect, Background, Clip, CropSize, FontData, MediaAsset, ProjectFolder, SourceMarker,
+    SourceReview, TimeRange, TimelineMarker, Track, TransitionAlignment, TransitionEasing,
+    TransitionPlacement, UploadedFile,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,6 +193,9 @@ pub enum EditorCommand {
         name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         appliedEffects: Option<Vec<AppliedEffect>>,
+        /// Repoint the clip at another registered asset (e.g. Audio Lab bake).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        assetId: Option<String>,
     },
     /// TS TRIM_CLIP carries absolute display (+optional trim), NOT a delta.
     #[serde(rename = "TRIM_CLIP")]
@@ -440,6 +443,14 @@ pub enum EditorCommand {
     },
     #[serde(rename = "ADD_MEDIA_ASSET")]
     AddMediaAsset { asset: MediaAsset },
+    /// Source Monitor review checkpoint (Phase 2): whole-object replace
+    /// of one asset's `sourceReview`. Non-undoable review metadata
+    /// (see `is_undoable`); `None` clears the checkpoint.
+    #[serde(rename = "UPDATE_MEDIA_ASSET_SOURCE_REVIEW")]
+    UpdateMediaAssetSourceReview {
+        assetId: String,
+        sourceReview: Option<SourceReview>,
+    },
     #[serde(rename = "SET_UPLOAD_MODAL")]
     SetUploadModal { show: bool },
     #[serde(rename = "SET_FONTS")]
@@ -484,6 +495,12 @@ pub enum EditorCommand {
     MoveMarker { id: String, timeMs: f64 },
     #[serde(rename = "CLEAR_MARKERS")]
     ClearMarkers,
+    #[serde(rename = "ADD_SOURCE_MARKER")]
+    AddSourceMarker { marker: SourceMarker },
+    #[serde(rename = "UPDATE_SOURCE_MARKER")]
+    UpdateSourceMarker { id: String, updates: Value },
+    #[serde(rename = "REMOVE_SOURCE_MARKER")]
+    RemoveSourceMarker { id: String },
     #[serde(rename = "APPLY_SEGMENT_CACHE")]
     ApplySegmentCache {
         clipIds: Vec<String>,
@@ -760,6 +777,7 @@ pub fn update_transform(clip_id: &str, patch: TransformPatch) -> EditorCommand {
         trim: None,
         name: None,
         appliedEffects: None,
+        assetId: None,
     }
 }
 /// TS: `updateDetails(clipId, patch)` — partial details on UPDATE_CLIP.
@@ -772,6 +790,7 @@ pub fn update_details(clip_id: &str, patch: Value) -> EditorCommand {
         trim: None,
         name: None,
         appliedEffects: None,
+        assetId: None,
     }
 }
 /// TS: `setVolume(clipId, percent)` — percent canonical 0–200, 100 = unity.
@@ -1175,6 +1194,7 @@ pub fn update_clip_properties(
         }),
         name,
         appliedEffects: None,
+        assetId: None,
     }
 }
 /// TS transform convenience builders.
@@ -1273,6 +1293,15 @@ pub fn move_file_to_folder(file_id: &str, folder_id: Option<String>) -> EditorCo
 pub fn add_media_asset(asset: MediaAsset) -> EditorCommand {
     EditorCommand::AddMediaAsset { asset }
 }
+pub fn update_media_asset_source_review(
+    asset_id: &str,
+    source_review: Option<SourceReview>,
+) -> EditorCommand {
+    EditorCommand::UpdateMediaAssetSourceReview {
+        assetId: asset_id.to_string(),
+        sourceReview: source_review,
+    }
+}
 pub fn set_upload_modal(show: bool) -> EditorCommand {
     EditorCommand::SetUploadModal { show }
 }
@@ -1300,6 +1329,18 @@ pub fn move_marker(id: &str, time_ms: f64) -> EditorCommand {
 }
 pub fn clear_markers() -> EditorCommand {
     EditorCommand::ClearMarkers
+}
+pub fn add_source_marker(marker: SourceMarker) -> EditorCommand {
+    EditorCommand::AddSourceMarker { marker }
+}
+pub fn update_source_marker(id: &str, updates: serde_json::Value) -> EditorCommand {
+    EditorCommand::UpdateSourceMarker {
+        id: id.to_string(),
+        updates,
+    }
+}
+pub fn remove_source_marker(id: &str) -> EditorCommand {
+    EditorCommand::RemoveSourceMarker { id: id.to_string() }
 }
 /// TS keyframe factories.
 pub fn set_keyframe_track(
