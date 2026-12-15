@@ -1,0 +1,222 @@
+{
+ "runs": [
+  {
+   "layers": 1,
+   "run": 1,
+   "wallToDockMs": 21609,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 833,
+   "domWordSubtree": 0,
+   "jsHeapUsed": 16958864,
+   "reflow": {
+    "median": 0,
+    "p95": 0,
+    "min": 0,
+    "max": 0
+   }
+  },
+  {
+   "layers": 1,
+   "run": 2,
+   "wallToDockMs": 21839,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1057,
+   "domWordSubtree": 1,
+   "jsHeapUsed": 29693204,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.7
+   }
+  },
+  {
+   "layers": 1,
+   "run": 3,
+   "wallToDockMs": 21517,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1057,
+   "domWordSubtree": 1,
+   "jsHeapUsed": 18680384,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   }
+  },
+  {
+   "layers": 2,
+   "run": 1,
+   "wallToDockMs": 21816,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1082,
+   "domWordSubtree": 4,
+   "jsHeapUsed": 30459124,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   },
+   "animFrame": {
+    "median": 6.9,
+    "p95": 7.1
+   }
+  },
+  {
+   "layers": 2,
+   "run": 2,
+   "wallToDockMs": 22252,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1082,
+   "domWordSubtree": 4,
+   "jsHeapUsed": 18658132,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   }
+  },
+  {
+   "layers": 2,
+   "run": 3,
+   "wallToDockMs": 21585,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1082,
+   "domWordSubtree": 4,
+   "jsHeapUsed": 21637284,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.2
+   }
+  },
+  {
+   "layers": 3,
+   "run": 1,
+   "wallToDockMs": 21555,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1090,
+   "domWordSubtree": 5,
+   "jsHeapUsed": 18941024,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   }
+  },
+  {
+   "layers": 3,
+   "run": 2,
+   "wallToDockMs": 21362,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1090,
+   "domWordSubtree": 5,
+   "jsHeapUsed": 21584584,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   }
+  },
+  {
+   "layers": 3,
+   "run": 3,
+   "wallToDockMs": 21421,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1090,
+   "domWordSubtree": 5,
+   "jsHeapUsed": 18975956,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.2
+   }
+  },
+  {
+   "layers": 5,
+   "run": 1,
+   "wallToDockMs": 21429,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1106,
+   "domWordSubtree": 7,
+   "jsHeapUsed": 30776864,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   },
+   "animFrame": {
+    "median": 6.9,
+    "p95": 7.1
+   }
+  },
+  {
+   "layers": 5,
+   "run": 2,
+   "wallToDockMs": 21437,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1106,
+   "domWordSubtree": 7,
+   "jsHeapUsed": 18915416,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   }
+  },
+  {
+   "layers": 5,
+   "run": 3,
+   "wallToDockMs": 21366,
+   "navNowMs": null,
+   "dclMs": null,
+   "loadMs": null,
+   "domTotal": 1106,
+   "domWordSubtree": 7,
+   "jsHeapUsed": 30779084,
+   "reflow": {
+    "median": 0,
+    "p95": 0.1,
+    "min": 0,
+    "max": 0.1
+   }
+  }
+ ],
+ "env": {
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.",
+  "cores": 8,
+  "buildIdHint": ""
+ },
+ "finishedAt": "2026-12-14T13:46:50.497Z"
+}
