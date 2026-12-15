@@ -54,6 +54,7 @@ const SLICE_MEDIA_ASSETS: &str = "mediaAssets";
 const SLICE_FONTS: &str = "fonts";
 const SLICE_KEYFRAMES_BY_CLIP: &str = "keyframesByClip";
 const SLICE_TIMELINE_MARKERS: &str = "timelineMarkers";
+const SLICE_SOURCE_MARKERS: &str = "sourceMarkers";
 const SLICE_MARKERS: &str = "markers";
 const SLICE_BACKGROUND: &str = "background";
 const SLICE_VIEW_TIMELINE: &str = "viewTimeline";
@@ -229,7 +230,8 @@ pub fn changed_slices(cmd: &EditorCommand) -> Vec<String> {
         EditorCommand::SetProjectName { .. } => &[SLICE_PROJECT],
 
         // ── Media library ─────────────────────────────────────────────────
-        EditorCommand::AddMediaAsset { .. } => &[SLICE_MEDIA_ASSETS],
+        EditorCommand::AddMediaAsset { .. }
+        | EditorCommand::UpdateMediaAssetSourceReview { .. } => &[SLICE_MEDIA_ASSETS],
         EditorCommand::AddUpload { .. }
         | EditorCommand::UpdateUpload { .. }
         | EditorCommand::RemoveUpload { .. } => &[SLICE_UPLOADS],
@@ -254,6 +256,9 @@ pub fn changed_slices(cmd: &EditorCommand) -> Vec<String> {
         | EditorCommand::UpdateMarker { .. }
         | EditorCommand::MoveMarker { .. }
         | EditorCommand::ClearMarkers => MARKERS,
+        EditorCommand::AddSourceMarker { .. }
+        | EditorCommand::UpdateSourceMarker { .. }
+        | EditorCommand::RemoveSourceMarker { .. } => &[SLICE_SOURCE_MARKERS],
 
         // ── Store-local clipboard family ──────────────────────────────────
         // These never reach the reducer (`Store::dispatch_store_local` consumes

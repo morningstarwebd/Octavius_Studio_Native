@@ -1483,6 +1483,7 @@ mod tests {
             trim: None,
             name: Some("renamed".into()),
             appliedEffects: None,
+            assetId: None,
         }));
         assert_eq!(s.history.snapshot_entries(), 0, "UPDATE_CLIP must not snapshot");
         assert_ne!(s.project.clone(), before);
@@ -1494,6 +1495,35 @@ mod tests {
         assert_eq!(s.project.clips["a"].name, "renamed");
         assert!(s.undo());
         assert_eq!(s.project.clone(), before);
+    }
+
+    #[test]
+    fn update_clip_asset_id_repoints_and_rejects_empty() {
+        let mut s = seeded_two_lanes();
+        assert_eq!(s.project.clips["a"].asset_id, None);
+        assert!(s.dispatch(EditorCommand::UpdateClip {
+            clipId: "a".into(),
+            details: None,
+            transform: None,
+            display: None,
+            trim: None,
+            name: None,
+            appliedEffects: None,
+            assetId: Some("baked-asset-1".into()),
+        }));
+        assert_eq!(s.project.clips["a"].asset_id.as_deref(), Some("baked-asset-1"));
+        // Empty repoint fails closed: previous identity stays.
+        assert!(!s.dispatch(EditorCommand::UpdateClip {
+            clipId: "a".into(),
+            details: None,
+            transform: None,
+            display: None,
+            trim: None,
+            name: None,
+            appliedEffects: None,
+            assetId: Some(String::new()),
+        }));
+        assert_eq!(s.project.clips["a"].asset_id.as_deref(), Some("baked-asset-1"));
     }
 
     #[test]
