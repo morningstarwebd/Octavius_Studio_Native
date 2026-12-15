@@ -1,16 +1,11 @@
-import React, { useRef, useEffect } from "react";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import React, { useEffect } from "react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { usePanelVisibility } from "../panel-visibility-context";
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import { selectSelection, selectRotoscopePanelOpen } from "../engine/selectors";
 import { setShowVideoScopes, setRotoscopePanelOpen } from "../engine/commands";
-import { pollNativeMeter, meterDbToUnit } from "../player/lib/native-meter-tick";
 import { usePanelSelection } from "./editor-context";
 import { GeniePanel } from "./genie-panel";
-import { ResizablePanelWrapper } from "./resizable-panel-wrapper";
-import SourceControlPanel from "../panels/source-control-panel";
-import ProjectPanel from "../panels/project-panel";
 import EffectControlsPanel from "../panels/effect-controls-panel";
 import TextPropertiesPanel from "../panels/text-properties-panel";
 import SubtitlePanel from "../panels/subtitle-panel";
@@ -20,35 +15,6 @@ import EditingToolbar from "../editing-toolbar";
 import VideoScopesPanel from "../panels/video-scopes-panel";
 import RotoscopePanel from "../panels/rotoscope/rotoscope-panel";
 
-export const LeftSidebar = () => {
-	const { panelVisibility } = usePanelVisibility();
-	if (!panelVisibility.sourceMonitor && !panelVisibility.projectPanel) return null;
-	return (
-		<div className="w-full flex flex-none h-[calc(100vh-60px)]">
-			<ResizablePanelGroup direction="vertical" className="w-full min-h-0" onLayout={() => window.dispatchEvent(new Event("editor-panel-layout"))}>
-				{panelVisibility.sourceMonitor && (
-					<ResizablePanel id="sourceMonitor" order={1} defaultSize={59} minSize={5} className="min-h-0">
-						<GeniePanel panel="sourceMonitor" className="h-full min-h-0">
-							<ResizablePanelWrapper id="source" rounded>
-								<SourceControlPanel />
-							</ResizablePanelWrapper>
-						</GeniePanel>
-					</ResizablePanel>
-				)}
-				{panelVisibility.sourceMonitor && panelVisibility.projectPanel && <ResizableHandle className="h-2" />}
-				{panelVisibility.projectPanel && (
-					<ResizablePanel id="projectPanel" order={2} defaultSize={41} minSize={5} className="min-h-0">
-						<GeniePanel panel="projectPanel" className="h-full min-h-0">
-							<ResizablePanelWrapper id="project" rounded>
-								<ProjectPanel />
-							</ResizablePanelWrapper>
-						</GeniePanel>
-					</ResizablePanel>
-				)}
-			</ResizablePanelGroup>
-		</div>
-	);
-};
 
 export function EffectControlsEmptyState() {
 	return (
@@ -87,7 +53,7 @@ export const RightSidebar = () => {
 			<div className="studio-panel flex flex-col h-[calc(100vh-60px)] w-full min-w-0 overflow-hidden rounded-lg">
 				<div className="flex flex-col h-full min-h-0 relative">
 					{selectedPanel === "effects" && (
-						<div className="absolute inset-0 pointer-events-none ring-1 ring-[rgba(167,139,250,0.4)] ring-inset z-50 rounded-lg" />
+						<div className="absolute inset-0 pointer-events-none ring-1 ring-[rgba(139,120,214,0.4)] ring-inset z-50 rounded-lg" />
 					)}
 					<Tabs defaultValue="effects" className="flex flex-col h-full" onClick={(e) => e.stopPropagation()}>
 						<TabsList className="studio-tabbar flex-none h-9 px-1 border-b rounded-none w-full flex overflow-x-auto no-scrollbar justify-start">
@@ -126,7 +92,7 @@ export const SidePanel = () => (
 export const TimelineContainer = () => (
 	<div className="w-full h-full flex">
 		<EditingToolbar className="flex-none" />
-		<div className="flex-1 min-h-0 border-r border-border/40">
+		<div className="flex-1 min-h-0">
 			<Timeline />
 		</div>
 	</div>
@@ -168,80 +134,3 @@ export const RotoscopePanelWrapper = () => {
 	);
 };
 
-export function VerticalTimelineMeter() {
-	const isPlaying = useEngineSelector((s) => s.ui?.isPlaying ?? false);
-	const fillRef = useRef<HTMLDivElement>(null);
-	const peakLineRef = useRef<HTMLDivElement>(null);
-	const dbTextRef = useRef<HTMLDivElement>(null);
-	const levelPeakRef = useRef(0);
-	const peakTimerRef = useRef(0);
-	const rafRef = useRef<number | null>(null);
-
-	const isPlayingRef = useRef(isPlaying);
-	isPlayingRef.current = isPlaying;
-	// Tapped frames from the native session mix (PCM post-rack) — the file's
-	// web decode is gone. A `null` tap holds the last known level (meter dark),
-	// never snaps to silence.
-	const latestDbRef = useRef<number | null>(null);
-	const lastPollRef = useRef(0);
-	const pendingRef = useRef(false);
-
-	useEffect(() => {
-		const tick = () => {
-			rafRef.current = requestAnimationFrame(tick);
-			if (!isPlayingRef.current) return;
-			const now = performance.now();
-			if (!pendingRef.current && now - lastPollRef.current >= 100) {
-				lastPollRef.current = now;
-				pendingRef.current = true;
-				void pollNativeMeter().then(
-					(frame) => {
-						pendingRef.current = false;
-						latestDbRef.current = frame ? frame.rmsDb : null;
-					},
-					() => {
-						pendingRef.current = false;
-					},
-				);
-			}
-			const db = latestDbRef.current;
-			const normalized = meterDbToUnit(db ?? -Infinity);
-			if (fillRef.current) fillRef.current.style.height = `${normalized * 100}%`;
-			if (dbTextRef.current) dbTextRef.current.textContent = db !== null ? db.toFixed(1) : "-∞";
-			if (normalized >= levelPeakRef.current) {
-				levelPeakRef.current = normalized;
-				peakTimerRef.current = 0;
-				if (peakLineRef.current) peakLineRef.current.style.bottom = `${normalized * 100}%`;
-			} else {
-				peakTimerRef.current++;
-				if (peakTimerRef.current > 30) {
-					levelPeakRef.current = normalized;
-					peakTimerRef.current = 0;
-					if (peakLineRef.current) peakLineRef.current.style.bottom = `${normalized * 100}%`;
-				}
-			}
-		};
-		rafRef.current = requestAnimationFrame(tick);
-		return () => {
-			if (rafRef.current) cancelAnimationFrame(rafRef.current);
-		};
-	}, []);
-
-	return (
-		<div className="flex flex-col items-center bg-[#101014] border-l border-[#34343E] w-8 shrink-0 select-none py-1" style={{ minHeight: 0 }}>
-			<div ref={dbTextRef} className="text-[7px] font-mono text-muted-foreground tabular-nums leading-none mb-1">-∞</div>
-			<div className="relative w-1.5 flex-1 rounded-full overflow-hidden bg-white/10 min-h-[40px]">
-				<div
-					ref={fillRef}
-					className="absolute bottom-0 left-0 right-0 transition-[height] duration-[50ms] ease-linear"
-					style={{
-						height: "0%",
-						background: "linear-gradient(to top, #22c55e 0%, #22c55e 50%, #eab308 75%, #ef4444 100%)",
-					}}
-				/>
-				<div ref={peakLineRef} className="absolute left-0 right-0 h-[2px] bg-white/70" style={{ bottom: "0%" }} />
-			</div>
-			<div className="text-[6px] text-muted-foreground/30 mt-1">dB</div>
-		</div>
-	);
-}
