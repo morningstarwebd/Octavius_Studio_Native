@@ -1,0 +1,329 @@
+{
+  "started": "2026-12-15T20:30:16.062Z",
+  "navigateIssued": false,
+  "consoleErrors": [
+    {
+      "type": "log",
+      "args": "[Vercel Web Analytics] Failed to load script from /_vercel/insights/script.js. Be sure to enable Web Analytics for your project and deploy again. See https://vercel.com/docs/analytics/quickstart for more information.",
+      "at": "2026-12-15T20:30:16.132Z"
+    },
+    {
+      "type": "warning",
+      "args": "[VideoDebug] ✅ Debug logging ACTIVE — filter console by [VideoDebug]",
+      "at": "2026-12-15T20:30:16.133Z"
+    },
+    {
+      "type": "warning",
+      "args": "[VideoDebug] Frame skip detection: gap >33ms = skip, >50ms = large skip",
+      "at": "2026-12-15T20:30:16.133Z"
+    },
+    {
+      "type": "warning",
+      "args": "[7e9b5344] 0.050s session-start {\"level\":\"BASIC\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\"}",
+      "at": "2026-12-15T20:30:16.134Z"
+    },
+    {
+      "type": "warning",
+      "args": "\n=== DIAGNOSTIC INSTRUMENTATION ACTIVE ===\nSession: 7e9b5344 | Level: BASIC\n\nTo capture a Chrome Performance profile:\n  1. Open DevTools → Performance tab\n  2. Check 'Screenshots' and 'Memory'\n  3. Click Record\n  4. Reproduce the issue (play until preview degrades)\n  5. Stop recording → Save .cpuprofile\n\nCompare Profile A (no render, baseline) vs Profile B (after render, failure)\nFocus on: Self ti",
+      "at": "2026-12-15T20:30:16.135Z"
+    },
+    {
+      "type": "log",
+      "args": "Object",
+      "at": "2026-12-15T20:30:16.135Z"
+    },
+    {
+      "type": "log",
+      "args": "div.selecto-selection.rCS1bfbaid",
+      "at": "2026-12-15T20:30:16.136Z"
+    },
+    {
+      "type": "log",
+      "args": "Object",
+      "at": "2026-12-15T20:30:16.137Z"
+    },
+    {
+      "type": "log",
+      "args": "div.selecto-selection.rCS1bfbaid",
+      "at": "2026-12-15T20:30:16.137Z"
+    },
+    {
+      "type": "log:error",
+      "args": "Failed to load resource: the server responded with a status of 404 (File not found)",
+      "at": "2026-12-15T20:30:16.140Z"
+    },
+    {
+      "type": "log:error",
+      "args": "Failed to load resource: the server responded with a status of 404 (File not found)",
+      "at": "2026-12-15T20:30:16.141Z"
+    },
+    {
+      "type": "log:warning",
+      "args": "The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127",
+      "at": "2026-12-15T20:30:16.141Z"
+    },
+    {
+      "type": "log:warning",
+      "args": "The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127",
+      "at": "2026-12-15T20:30:16.142Z"
+    },
+    {
+      "type": "log:error",
+      "args": "WebSocket connection to 'ws://127.0.0.1:9876/' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED",
+      "at": "2026-12-15T20:30:16.142Z"
+    },
+    {
+      "type": "log:warning",
+      "args": "Required size for texture data layout (784) exceeds the linear data size (256) with offset (0).\n - While encoding [CommandEncoder (unlabeled)].CopyTextureToBuffer([Texture (unlabeled 4x4 px, TextureFormat::RGBA8Unorm)], [Buffer (unlabeled)], [Extent3D width:4, height:4, depthOrArrayLayers:1]).\n - While finishing [CommandEncoder (unlabeled)].\n",
+      "at": "2026-12-15T20:30:16.143Z"
+    },
+    {
+      "type": "log:warning",
+      "args": "[Invalid CommandBuffer] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer]])\n",
+      "at": "2026-12-15T20:30:16.143Z"
+    },
+    {
+      "type": "log:warning",
+      "args": "Required size for texture data layout (784) exceeds the linear data size (256) with offset (0).\n - While encoding [CommandEncoder (unlabeled)].CopyTextureToBuffer([Texture (unlabeled 4x4 px, TextureFormat::RGBA8Unorm)], [Buffer (unlabeled)], [Extent3D width:4, height:4, depthOrArrayLayers:1]).\n - While finishing [CommandEncoder (unlabeled)].\n",
+      "at": "2026-12-15T20:30:16.144Z"
+    },
+    {
+      "type": "log:warning",
+      "args": "[Invalid CommandBuffer] is invalid due to a previous error.\n - While calling [Queue].Submit([[Invalid CommandBuffer]])\n",
+      "at": "2026-12-15T20:30:16.144Z"
+    }
+  ],
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T20:30:18.378Z",
+      "undoState": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "tracks": [
+          "f9bb5799d91d450a82491",
+          "track-a1",
+          "track-a2",
+          "track-v1",
+          "track-v2"
+        ],
+        "clips": {
+          "clip-a": "track-v2@0 link=grp1",
+          "clip-aa": "f9bb5799d91d450a82491@0 link=grp1",
+          "clip-b": "track-v1@20000",
+          "clip-c": "track-v1@60000"
+        }
+      },
+      "rects": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 501,
+          "y": 652,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1501,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 3501,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3000
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 501,
+          "y": 800,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        }
+      }
+    },
+    {
+      "label": "after-linked-drag",
+      "at": "2026-12-15T20:30:22.528Z",
+      "undoState": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "tracks": [
+          "5d7c495abde842d9ad82a",
+          "a1b8425f663c452abdd06",
+          "f9bb5799d91d450a82491",
+          "track-a1",
+          "track-a2",
+          "track-v1",
+          "track-v2"
+        ],
+        "clips": {
+          "clip-a": "a1b8425f663c452abdd06@0 link=grp1",
+          "clip-aa": "5d7c495abde842d9ad82a@0 link=grp1",
+          "clip-b": "track-v1@20000",
+          "clip-c": "track-v1@60000"
+        }
+      },
+      "rects": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 501,
+          "y": 652,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1501,
+          "y": 724,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 3501,
+          "y": 724,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3000
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 501,
+          "y": 872,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        }
+      }
+    },
+    {
+      "label": "after-keyboard-undo",
+      "at": "2026-12-15T20:30:24.172Z",
+      "undoState": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "tracks": [
+          "f9bb5799d91d450a82491",
+          "track-a1",
+          "track-a2",
+          "track-v1",
+          "track-v2"
+        ],
+        "clips": {
+          "clip-a": "track-v2@0 link=grp1",
+          "clip-aa": "f9bb5799d91d450a82491@0 link=grp1",
+          "clip-b": "track-v1@20000",
+          "clip-c": "track-v1@60000"
+        }
+      },
+      "rects": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 501,
+          "y": 652,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1501,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 3501,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3000
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 501,
+          "y": 800,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        }
+      }
+    },
+    {
+      "label": "after-direct-undo",
+      "at": "2026-12-15T20:30:25.445Z",
+      "undoState": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "tracks": [
+          "f9bb5799d91d450a82491",
+          "track-a1",
+          "track-a2",
+          "track-v1",
+          "track-v2"
+        ],
+        "clips": {
+          "clip-a": "track-v2@0 link=grp1",
+          "clip-aa": "f9bb5799d91d450a82491@0 link=grp1",
+          "clip-b": "track-v1@20000",
+          "clip-c": "track-v1@60000"
+        }
+      },
+      "rects": {
+        "ClipA": {
+          "name": "ClipA",
+          "x": 501,
+          "y": 652,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        },
+        "ClipB": {
+          "name": "ClipB",
+          "x": 1501,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 1000
+        },
+        "ClipC": {
+          "name": "ClipC",
+          "x": 3501,
+          "y": 688,
+          "w": 1000,
+          "h": 35,
+          "contentX": 3000
+        },
+        "ClipAA": {
+          "name": "ClipAA",
+          "x": 501,
+          "y": 800,
+          "w": 1000,
+          "h": 35,
+          "contentX": 0
+        }
+      }
+    }
+  ],
+  "directUndoResult": true
+}
