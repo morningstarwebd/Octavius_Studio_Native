@@ -161,7 +161,7 @@ export const NumericField: React.FC<NumericFieldProps> = ({
         className={cn(
           "h-7 w-full min-w-0 cursor-ew-resize rounded-[4px] border border-transparent bg-transparent px-1.5 text-right text-[11px] tabular-nums text-foreground/90 outline-none transition-[background-color,border-color,color]",
           "hover:bg-white/[0.04] hover:text-foreground",
-          "focus:cursor-text focus:border-[rgba(167,139,250,0.55)] focus:bg-[rgba(167,139,250,0.08)] focus:text-foreground",
+          "focus:cursor-text focus:border-[#7771A8] focus:bg-[#202329] focus:text-foreground",
           "disabled:cursor-not-allowed disabled:text-white/30 disabled:hover:bg-transparent",
         )}
       />
