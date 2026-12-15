@@ -16,7 +16,7 @@ export function BottomBar({ controller }: { controller: WorkspaceController }) {
   ).length;
 
   return (
-    <footer className="flex h-[104px] shrink-0 items-center border-t border-[#2A2A32] bg-[#101014] px-6">
+    <footer className="flex h-[104px] shrink-0 items-center border-t border-[#272B31] bg-[#101114] px-6">
       <Info className="mr-3 h-4 w-4 shrink-0 text-[#8E8C99]" />
       <div className="min-w-0">
         <div className="text-[10px] uppercase tracking-[0.06em] text-[#77757F]">Estimated Size</div>
@@ -44,7 +44,7 @@ export function BottomBar({ controller }: { controller: WorkspaceController }) {
           type="button"
           title={controller.native ? "Start export now" : "Export requires the native desktop shell."}
           disabled={controller.busy}
-          className="flex h-[42px] w-[132px] items-center justify-center gap-2 rounded-[4px] bg-[#A78BFA] text-[13px] font-semibold text-[#1B1430] hover:bg-[#B9A1FF] disabled:opacity-50"
+          className="flex h-[42px] w-[132px] items-center justify-center gap-2 rounded-[4px] bg-[#8B78D6] text-[13px] font-semibold text-[#171321] hover:bg-[#9B89E5] disabled:opacity-50"
           onClick={() => void controller.start("export")}
         >
           <Upload className="h-4 w-4" />
