@@ -1,0 +1,17 @@
+{
+  "cmd": [
+    "node",
+    "--import",
+    "tsx",
+    "--test",
+    "tests/caption-preset-plan.test.ts",
+    "tests/text-template-contract.test.ts",
+    "tests/caption-template-layers.test.ts"
+  ],
+  "exit": 0,
+  "summary": {
+    "pass": 11,
+    "fail": 0,
+    "duration_ms": 558
+  }
+}
