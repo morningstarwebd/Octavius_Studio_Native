@@ -1,0 +1,438 @@
+/*
+ * StaggeredMenu.css — adapted from the React Bits StaggeredMenu stylesheet
+ * for the Octavius timeline toolbox: compact 320px dark popover anchored to
+ * its trigger (portaled, fixed positioning), Octavius violet accent
+ * (#8B78D6 family), dense editor typography instead of display type.
+ */
+
+.staggered-menu-wrapper {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	z-index: 40;
+}
+
+/* ---------- toggle / launcher ---------- */
+
+.sm-toggle {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	background: transparent;
+	border: none;
+	cursor: pointer;
+	color: #e6e8ed;
+	font: inherit;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1;
+	padding: 4px 6px;
+	border-radius: 6px;
+	transition: background-color 0.15s ease, color 0.15s ease;
+	overflow: visible;
+	white-space: nowrap;
+}
+
+.sm-toggle:hover {
+	background: rgba(255, 255, 255, 0.04);
+}
+
+.sm-toggle:focus-visible {
+	outline: 2px solid rgba(255, 255, 255, 0.45);
+	outline-offset: 2px;
+}
+
+.staggered-menu-wrapper[data-open] .sm-toggle {
+	background: #292438;
+	box-shadow: inset 0 0 0 1px #51466f;
+}
+
+.sm-toggle-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	flex: none;
+	color: var(--sm-accent, #8b78d6);
+}
+
+.sm-toggle-icon svg {
+	width: 16px;
+	height: 16px;
+}
+
+.sm-toggle-label {
+	display: inline-flex;
+	align-items: center;
+}
+
+.sm-toggle-meta {
+	display: inline-flex;
+	align-items: center;
+}
+
+.sm-toggle-textWrap {
+	position: relative;
+	display: inline-block;
+	height: 1em;
+	overflow: hidden;
+	white-space: nowrap;
+	width: var(--sm-toggle-width, auto);
+	min-width: var(--sm-toggle-width, auto);
+}
+
+.sm-toggle-textInner {
+	display: flex;
+	flex-direction: column;
+	line-height: 1;
+}
+
+.sm-toggle-line {
+	display: block;
+	height: 1em;
+	line-height: 1;
+}
+
+.sm-icon {
+	position: relative;
+	width: 13px;
+	height: 13px;
+	flex: 0 0 13px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	will-change: transform;
+	color: var(--sm-accent, #8b78d6);
+}
+
+.sm-icon-line {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 100%;
+	height: 2px;
+	background: currentColor;
+	border-radius: 2px;
+	transform: translate(-50%, -50%);
+	will-change: transform;
+}
+
+.sm-icon-line-v {
+	transform: translate(-50%, -50%) rotate(90deg);
+}
+
+/* Vertical rail launcher: icon + plus stacked in the rail width. */
+.staggered-menu-wrapper.sm-toolbox-vertical .sm-toggle {
+	flex-direction: column;
+	gap: 2px;
+	padding: 6px 4px;
+	width: 36px;
+}
+
+.staggered-menu-wrapper.sm-toolbox-vertical .sm-toggle-label,
+.staggered-menu-wrapper.sm-toolbox-vertical .sm-toggle-meta {
+	display: none;
+}
+
+/* ---------- portaled panel + staggered underlays ---------- */
+
+.sm-portal {
+	position: fixed;
+	z-index: 10060;
+	pointer-events: none;
+}
+
+.sm-prelayers {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	opacity: 0;
+}
+
+.sm-prelayer {
+	position: absolute;
+	inset: 0;
+	border-radius: 12px;
+	opacity: 0;
+	box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+}
+
+.staggered-menu-panel {
+	/* Relative (not absolute) so the portal container takes the panel's
+     natural height; the absolutely-positioned underlays inset-cover it. */
+	position: relative;
+	width: 100%;
+	max-height: calc(100vh - 16px);
+	background: #17191e;
+	border: 1px solid #30343b;
+	border-radius: 10px;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 16px 44px
+		rgba(0, 0, 0, 0.55);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	opacity: 0;
+	pointer-events: auto;
+}
+
+.sm-panel-inner {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 14px 12px 12px;
+}
+
+/* ---------- panel head ---------- */
+
+.sm-toolbox-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 0 2px;
+}
+
+.sm-toolbox-headtext {
+	min-width: 0;
+}
+
+.sm-toolbox-title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	color: #e6e8ed;
+}
+
+.sm-toolbox-subtitle {
+	margin: 2px 0 0;
+	font-size: 11px;
+	line-height: 1.4;
+	color: #a1a6b0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.sm-toolbox-count {
+	flex: none;
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: #8b78d6;
+	background: #292438;
+	border: 1px solid #51466f;
+	border-radius: 999px;
+	padding: 2px 7px;
+	margin-top: 1px;
+}
+
+/* ---------- sections + tool rows ---------- */
+
+.sm-tool-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.sm-section-title {
+	margin: 0;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 4px;
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+	color: var(--sm-accent, #8b78d6);
+}
+
+.sm-section-index {
+	color: #777e89;
+	font-weight: 500;
+	letter-spacing: 0.06em;
+}
+
+.sm-panel-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.sm-tool-rowwrap {
+	position: relative;
+	overflow: hidden;
+	line-height: 1.2;
+}
+
+.sm-tool-row {
+	position: relative;
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	text-align: left;
+	background: transparent;
+	border: none;
+	border-radius: 8px;
+	padding: 7px 8px;
+	cursor: pointer;
+	color: #e6e8ed;
+	font: inherit;
+	text-decoration: none;
+	transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sm-tool-row:hover {
+	background: rgba(255, 255, 255, 0.045);
+}
+
+.sm-tool-row:focus-visible {
+	outline: 2px solid var(--sm-accent, #8b78d6);
+	outline-offset: -2px;
+}
+
+.sm-tool-row.is-active {
+	background: #292438;
+	box-shadow: inset 0 0 0 1px #51466f;
+}
+
+.sm-tool-icon {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+	background: #202329;
+	border: 1px solid #272b31;
+	color: #a1a6b0;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+	transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s
+		ease;
+}
+
+.sm-tool-row:hover .sm-tool-icon {
+	color: #e6e8ed;
+}
+
+.sm-tool-row.is-active .sm-tool-icon {
+	color: #b7a9e8;
+	background: #1c1f24;
+	border-color: #51466f;
+}
+
+.sm-tool-icon svg {
+	width: 16px;
+	height: 16px;
+}
+
+.sm-tool-text {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.sm-tool-labelwrap {
+	display: block;
+	overflow: hidden;
+	line-height: 1.25;
+}
+
+.sm-tool-label {
+	display: inline-block;
+	will-change: transform;
+	transform-origin: 50% 100%;
+	font-size: 12.5px;
+	font-weight: 550;
+	color: #e6e8ed;
+	white-space: nowrap;
+}
+
+.sm-tool-row.is-active .sm-tool-label {
+	color: #ffffff;
+}
+
+.sm-tool-description {
+	display: inline-block;
+	will-change: transform;
+	transform-origin: 50% 100%;
+	font-size: 11px;
+	color: #a1a6b0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
+}
+
+.sm-tool-trailing {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.sm-tool-active-mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--sm-accent, #8b78d6);
+}
+
+.sm-tool-kbd {
+	font-family: var(--font-geist-mono), "JetBrains Mono", monospace;
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 1;
+	color: #a1a6b0;
+	background: #202329;
+	border: 1px solid #30343b;
+	border-bottom-width: 2px;
+	border-radius: 4px;
+	padding: 3px 5px;
+	min-width: 20px;
+	text-align: center;
+}
+
+.sm-tool-row.is-active .sm-tool-kbd {
+	color: #b7a9e8;
+	border-color: #51466f;
+}
+
+/* ---------- footer ---------- */
+
+.sm-toolbox-footer {
+	margin-top: auto;
+	padding: 9px 8px 2px;
+	border-top: 1px solid rgba(255, 255, 255, 0.06);
+	font-size: 11px;
+	line-height: 1.5;
+	color: #777e89;
+}
+
+.sm-toolbox-footer .sm-tool-kbd {
+	font-size: 9px;
+	padding: 2px 4px;
+	vertical-align: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sm-toggle,
+	.sm-tool-row,
+	.sm-tool-icon {
+		transition: none;
+	}
+}
