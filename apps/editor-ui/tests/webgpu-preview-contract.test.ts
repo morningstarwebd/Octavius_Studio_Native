@@ -280,9 +280,10 @@ test("the canvas wires all three preview-stream bridge commands with their argum
 			src.indexOf('"octavius_preview_attach_stream"'),
 		"the channel must be registered before the attach is issued",
 	);
-	assert.ok(
-		src.includes("setActiveBinding(binding)"),
-		"the attach response must become the active binding",
+	assert.match(
+		src,
+		/setActiveBinding\(binding,\s*bindingKey\)/,
+		"the attach response must become the active binding for this canvas's monitor slot (program default preserves the original single-monitor contract)",
 	);
 
 	// Ack carries the exact identity of the frame that was uploaded, and is
@@ -301,9 +302,16 @@ test("the canvas wires all three preview-stream bridge commands with their argum
 	// scoped to this canvas's context so unmounting cannot detach another
 	// canvas's live stream (R12: octavius_preview_detach_stream takes an
 	// optional context_id).
+	// Detach selects the stream's own command by binding key, but both
+	// branches scope teardown to this canvas's context (R12).
 	assert.match(
 		src,
-		/detachHandler\.current\s*=\s*\(\)\s*=>\s*\{\s*void internals\.invoke\("octavius_preview_detach_stream",\s*\{\s*contextId:\s*boundContextId\.current\s*\?\?\s*undefined,\s*\}\s*\)\s*;\s*\};/,
+		/detachHandler\.current\s*=\s*\(\)\s*=>\s*\{[\s\S]*?"octavius_preview_detach_stream",\s*\{\s*contextId:\s*boundContextId\.current\s*\?\?\s*undefined,[\s\S]*?\};/,
 		"detach must be the cleanup handler and scope teardown to its own context",
+	);
+	assert.match(
+		src,
+		/"octavius_source_detach_stream",\s*\{\s*contextId:\s*boundContextId\.current\s*\?\?\s*undefined,/,
+		"source detach must scope teardown to its own context identically",
 	);
 });

@@ -100,12 +100,15 @@ test("text creation dispatches each native mutation once and orders clip inserti
 	assert.doesNotMatch(code, /engineStore\.dispatch\(/, "local writes must not be repeated before facade dispatch");
 });
 
-test("toolbar volume slider mirrors each coalesced sample inside one native gesture batch", () => {
+test("media toolbar no longer mounts snapshot, volume, waveform, or keyframe-strip controls", () => {
 	const code = readFileSync(join(HERE, "../src/features/editor/media-toolbar.tsx"), "utf8");
-	assert.match(code, /dispatchEditorCommand\(setVolume\(cid, clamped\)\)/);
-	assert.match(code, /nativeContentRouter\.batchBegin\(\)/);
-	assert.match(code, /nativeContentRouter\.batchEnd\(\)/);
-	assert.doesNotMatch(code, /engineStore\.dispatch\(setVolume/);
+	assert.doesNotMatch(code, /label="Snapshot"/);
+	assert.doesNotMatch(code, /label="Volume/);
+	assert.doesNotMatch(code, /label="Waveform"/);
+	assert.doesNotMatch(code, /label="Keyframes"/);
+	assert.doesNotMatch(code, /VolumeSlider|timeline-waveform-toggle/);
+	const areas = readFileSync(join(HERE, "../src/features/editor/layout/editor-areas.tsx"), "utf8");
+	assert.doesNotMatch(areas, /VerticalTimelineMeter/);
 });
 
 test("staged curve tracks reach the native preview within a matching undo batch", () => {
