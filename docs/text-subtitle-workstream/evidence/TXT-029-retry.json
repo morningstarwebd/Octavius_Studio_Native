@@ -1,0 +1,13 @@
+{
+ "fontSizeEdit": {
+  "err": "Size label not found"
+ },
+ "fillEdit": {
+  "err": "no hex input"
+ },
+ "monitor": {
+  "midX": 581.328125,
+  "timecode": "00:00:02:15 / 00:00:05:00"
+ },
+ "finishedAt": "2026-12-14T11:52:27.215Z"
+}
