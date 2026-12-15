@@ -355,7 +355,11 @@ fn produce() -> Evidence {
     });
 
     // ── L2 assertions (always enforced, both modes) ──────────────────────────
-    let dyn_at = |frame_idx: u32, clip_id: &str| {
+    // TXT-025 (N9): clip-title is gallery-consumed, so since TXT-024 the
+    // single-producer gate skips evaluate_dynamic for it (dynamic=None);
+    // its animation state lives on Producer A (WordLayout.anim_opacity).
+    // clip-type (typewriter) keeps dynamic by design (channel-gap exception).
+    let typo_at = |frame_idx: u32, clip_id: &str| {
         let ctx = FrameContext {
             frame_index: frame_idx as u64,
             time_ms: frame_idx as f64 * 1000.0 / FPS,
@@ -369,19 +373,28 @@ fn produce() -> Evidence {
         ev.clips
             .iter()
             .find(|c| c.clip_id == clip_id)
-            .and_then(|c| c.typography.as_ref())
-            .and_then(|t| t.dynamic.clone())
+            .and_then(|c| c.typography.clone())
+            .unwrap_or_else(|| panic!("{clip_id} @ {frame_idx}: no typography"))
+    };
+    let dyn_at = |frame_idx: u32, clip_id: &str| {
+        typo_at(frame_idx, clip_id)
+            .dynamic
             .unwrap_or_else(|| panic!("{clip_id} @ {frame_idx}: no dynamic state"))
     };
-    let t1 = dyn_at(1, "clip-title");
+    let title_opacity_at = |frame_idx: u32| typo_at(frame_idx, "clip-title").words[0].anim_opacity;
+    let t1 = title_opacity_at(1);
     assert!(
-        t1.container_opacity > 0.0 && t1.container_opacity < 1.0,
+        t1 > 0.0 && t1 < 1.0,
         "fadeIn mid"
     );
-    let t8 = dyn_at(8, "clip-title");
-    assert!((t8.container_opacity - 1.0).abs() < 1e-9, "settled");
-    let t19 = dyn_at(19, "clip-title");
-    assert!(t19.container_opacity < 1.0, "fadeOut end");
+    assert!(
+        typo_at(1, "clip-title").dynamic.is_none(),
+        "TXT-024 gate: clip-title dynamic skipped (single producer)"
+    );
+    let t8 = title_opacity_at(8);
+    assert!((t8 - 1.0).abs() < 1e-9, "settled");
+    let t19 = title_opacity_at(19);
+    assert!(t19 < 1.0, "fadeOut end");
     let tw = dyn_at(1, "clip-type");
     // Container wipe is consumed into per-word reveal cuts (gallery.rs).
     assert!(
@@ -452,7 +465,8 @@ fn produce() -> Evidence {
                 "encoder": "ffmpeg libx264",
             },
             "evidence": {
-                "titleContainerOpacity": dyn_at(f, "clip-title").container_opacity,
+                // TXT-025: title opacity source is Producer A since TXT-024 gate.
+                "titleContainerOpacity": title_opacity_at(f),
                 "typewriterRevealX": dyn_at(f, "clip-type")
                     .words
                     .iter()
