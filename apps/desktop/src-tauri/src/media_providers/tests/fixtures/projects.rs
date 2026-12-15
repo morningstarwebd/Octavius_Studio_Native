@@ -235,6 +235,7 @@ use super::common::*;
             storage_mode: None,
             content_hash: None,
             size_bytes: None,
+            source_review: None,
         }
     }
 
