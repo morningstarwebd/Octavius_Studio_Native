@@ -1,0 +1,10 @@
+[package]
+name = "rnnoise"
+version = "0.1.0"
+edition = "2021"
+description = "RNNoise neural noise suppression (official Xiph C sources, adopted into Octavius Audio Lab)"
+license = "BSD-3-Clause"
+publish = false
+
+[build-dependencies]
+cc = "1"
