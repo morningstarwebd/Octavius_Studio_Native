@@ -1,0 +1,124 @@
+2026-12-15T06:27:16.933187Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:16.933483Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=14
+2026-12-15T06:27:21.417704Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:21.418029Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=15
+2026-12-15T06:27:25.787429Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:25.787821Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=16
+2026-12-15T06:27:30.238537Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:30.248759Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=17
+2026-12-15T06:27:34.446326Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:34.446570Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=18
+2026-12-15T06:27:38.624567Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:38.625134Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=19
+2026-12-15T06:27:42.801805Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:42.802070Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=20
+2026-12-15T06:27:46.987732Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:46.988011Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=21
+2026-12-15T06:27:51.185019Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:51.185326Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=22
+2026-12-15T06:27:55.379579Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:55.379893Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=23
+2026-12-15T06:27:59.541004Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:27:59.541225Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=24
+2026-12-15T06:28:03.715433Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:03.715915Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=25
+2026-12-15T06:28:07.896083Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:07.896599Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=26
+2026-12-15T06:28:12.073553Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:12.074144Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=27
+2026-12-15T06:28:16.258171Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:16.258959Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=28
+2026-12-15T06:28:20.439603Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:20.439865Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=29
+2026-12-15T06:28:24.620638Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:24.621108Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=30
+2026-12-15T06:28:28.797654Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:28.798227Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=31
+2026-12-15T06:28:33.073179Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:33.100092Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=32
+2026-12-15T06:28:37.499191Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:37.499666Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=33
+2026-12-15T06:28:41.937319Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:41.937703Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=34
+2026-12-15T06:28:46.284207Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:46.284584Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=35
+2026-12-15T06:28:50.612049Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:50.612443Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=36
+2026-12-15T06:28:54.938973Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:54.939730Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=37
+2026-12-15T06:28:59.287162Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:28:59.287575Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=38
+2026-12-15T06:29:03.550378Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:29:03.550725Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=39
+2026-12-15T06:29:07.824207Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:29:07.824566Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=40
+2026-12-15T06:29:12.034580Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:29:12.034875Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=41
+2026-12-15T06:29:16.227938Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:29:16.228195Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=42
+2026-12-15T06:29:20.415282Z  INFO native_preview: [STAGE1I] seek origin=stage1h-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:29:20.415602Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1h-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=43
+2026-12-15T06:33:08.497673Z  INFO native_preview: [STAGE1I] seek origin=ruler gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:33:08.497998Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=63
+2026-12-15T06:33:08.516461Z  INFO native_preview: [STAGE1I] seek origin=rulerClick gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:33:08.516799Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=5741.276073361401ms landed=5741.276073361401ms playing=true was_playing=true audio_parked=false gen=64
+2026-12-15T06:34:32.522672Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:34:32.523202Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=74
+2026-12-15T06:34:36.701099Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:34:36.701986Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=76
+2026-12-15T06:34:40.888835Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:34:40.889182Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=78
+2026-12-15T06:34:45.071378Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:34:45.071924Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=79
+2026-12-15T06:34:49.253071Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:34:49.253320Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=81
+2026-12-15T06:34:53.426504Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:34:53.427268Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=83
+2026-12-15T06:34:57.603786Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:34:57.605227Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=85
+2026-12-15T06:35:01.806631Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:01.807413Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=87
+2026-12-15T06:35:05.990174Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:05.990661Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=88
+2026-12-15T06:35:10.162932Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:10.163563Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=90
+2026-12-15T06:35:14.333577Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:14.334039Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=92
+2026-12-15T06:35:18.522668Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:18.523151Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=94
+2026-12-15T06:35:22.707911Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:22.708159Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=96
+2026-12-15T06:35:26.882043Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:26.882918Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=97
+2026-12-15T06:35:31.060952Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:31.061523Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=99
+2026-12-15T06:35:35.245000Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:35.245504Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=101
+2026-12-15T06:35:39.417507Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:39.417870Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=103
+2026-12-15T06:35:43.595883Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:43.596776Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=104
+2026-12-15T06:35:47.799131Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:47.799752Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=106
+2026-12-15T06:35:51.983473Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:51.984047Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=108
+2026-12-15T06:35:56.155474Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:35:56.156076Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=110
+2026-12-15T06:36:00.323814Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:36:00.324317Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=112
+2026-12-15T06:36:04.492782Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:36:04.493431Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=113
+2026-12-15T06:36:08.677838Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:36:08.678577Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=115
+2026-12-15T06:36:12.843798Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:36:12.844259Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=117
+2026-12-15T06:36:17.007050Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:36:17.007873Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=119
+2026-12-15T06:36:21.188056Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:36:21.188542Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=121
+2026-12-15T06:36:25.349944Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:36:25.350776Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=122
+2026-12-15T06:36:29.528666Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:36:29.529203Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=124
+2026-12-15T06:36:33.711071Z  INFO native_preview: [STAGE1I] seek origin=stage1g-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T06:36:33.711670Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=stage1g-setup requested=0ms landed=0ms playing=false was_playing=false audio_parked=true gen=126
