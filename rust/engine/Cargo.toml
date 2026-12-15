@@ -7,7 +7,6 @@ members = [
     "crates/octavius-app",
     "crates/octavius-media",
     "crates/octavius-playback",
-    "crates/octavius-compat",
     "crates/octavius-preview-cache",
     # Transit system (vendored 0.7.2 snapshot + Octavius-owned integration crates).
     # The vendored crates live under vendor/ as a self-contained tree: upstream
@@ -16,9 +15,15 @@ members = [
     "vendor/transit/crates/transit-*",
     "vendor/transit/crates/craft-docpath",
     # Octavius-owned integration crates (MIT, not part of the vendored set).
-    "crates/octavius-audio-session",
-    "crates/octavius-audio-transit",
-    "crates/octavius-plugins",
+    # Audio Lab voice-cleanup (vendored from Octavius-Audio-Lab; see
+    # crates/audio-lab-core — the Tauri shell drives process_buffer by path,
+    # the standalone :8787 server stays in the Audio Lab repo).
+    "crates/soundcraft-dsp",
+    "crates/craft-media",
+    "crates/craft-xml",
+    "crates/craft-audio",
+    "crates/rnnoise",
+    "crates/octavius-audio-lab-core",
     "crates/octavius-captions",
     "crates/octavius-clipping",
 ]
