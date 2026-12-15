@@ -47,7 +47,7 @@ test("every native caption command has a literal bridge caller", () => {
 test("generation call sites use whisper.cpp, not the Python backend", () => {
 	const sites = [
 		"apps/editor-ui/src/features/editor/timeline/header.tsx",
-		"apps/editor-ui/src/features/editor/hooks/use-auto-caption.ts",
+		// use-auto-caption.ts quarantined in dead-code Phase 1 (zero src importers).
 		"apps/editor-ui/src/features/editor/ai/utils/transcribe.ts",
 	];
 	for (const file of sites) {

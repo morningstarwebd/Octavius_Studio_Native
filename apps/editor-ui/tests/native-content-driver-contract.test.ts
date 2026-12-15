@@ -365,10 +365,9 @@ test("facade-backed sites route once; nothing outside the bridge mirrors", () =>
 	const FACADE_SITES: Array<{ file: string; label: string }> = [
 		{ file: "src/features/editor/panels/effects-tab", label: "effects tab" },
 		{ file: "src/features/editor/panels/transition-panel.tsx", label: "transition panel" },
-		{ file: "src/features/editor/timeline-toolbar.tsx", label: "timeline toolbar" },
+		// timeline-toolbar.tsx and scene/droppable.tsx quarantined in dead-code Phase 1.
 		{ file: "src/features/editor/editing-toolbar.tsx", label: "editing toolbar" },
 		{ file: "src/features/editor/menu-bar.tsx", label: "menu bar" },
-		{ file: "src/features/editor/scene/droppable.tsx", label: "scene droppable" },
 		{ file: "src/features/editor/ai/tools/transition-tools.ts", label: "AI transition tools" },
 	];
 
@@ -389,11 +388,10 @@ test("facade-backed sites route once; nothing outside the bridge mirrors", () =>
 	// locally and replays them through an explicit native batch, which is a
 	// different (documented) pattern, not a bypass.
 	const NO_RAW_DISPATCH_SITES: Array<{ file: string; label: string }> = [
-		{ file: "src/features/editor/scene/droppable.tsx", label: "scene droppable" },
+		// scene/droppable.tsx and timeline-toolbar.tsx quarantined in dead-code Phase 1.
 		{ file: "src/features/editor/ai/tools/transition-tools.ts", label: "AI transition tools" },
 		{ file: "src/features/editor/panels/effects-tab", label: "effects tab" },
 		{ file: "src/features/editor/panels/transition-panel.tsx", label: "transition panel" },
-		{ file: "src/features/editor/timeline-toolbar.tsx", label: "timeline toolbar" },
 		{ file: "src/features/editor/editing-toolbar.tsx", label: "editing toolbar" },
 	];
 
@@ -412,10 +410,9 @@ test("facade-backed sites route once; nothing outside the bridge mirrors", () =>
 	// UI-only state (setSelection), but CONTENT commands must go through the
 	// facade — asserted here so the bypass cannot silently return.
 	const TEXT_CAPTION_SITES: Array<{ file: string; label: string }> = [
-		{ file: "src/features/editor/hooks/use-tool-behavior.ts", label: "text/rectangle tools" },
+		// use-tool-behavior.ts + use-auto-caption.ts quarantined in dead-code Phase 1.
 		{ file: "src/features/editor/media-toolbar.tsx", label: "media toolbar" },
 		{ file: "src/features/editor/menu-item/captions.tsx", label: "captions menu" },
-		{ file: "src/features/editor/hooks/use-auto-caption.ts", label: "auto-caption hook" },
 		{ file: "src/features/editor/timeline/header.tsx", label: "timeline header captions" },
 		{ file: "src/features/editor/ai/utils/transcribe.ts", label: "AI transcribe" },
 		{ file: "src/features/editor/ai/tools/caption-tools.ts", label: "AI caption tools" },

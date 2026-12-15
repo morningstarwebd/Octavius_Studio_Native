@@ -63,8 +63,8 @@ const READBACK = "src/features/editor/preview-readback/preview-readback.ts";
 const SCOPES = "src/features/editor/panels/video-scopes/compute-scopes.ts";
 
 const SCOPE_CONSUMERS = [
-	"src/features/editor/panels/color-workspace/scopes-grid.tsx",
-	"src/features/editor/panels/color-workspace/embedded-scopes.tsx",
+	// color-workspace/scopes-grid + embedded-scopes quarantined in dead-code
+	// Phase 1 (dead color workspace shell, never mounted).
 	"src/features/editor/panels/video-scopes-panel.tsx",
 ];
 
