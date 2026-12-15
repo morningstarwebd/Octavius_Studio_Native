@@ -50,7 +50,7 @@ import {
   deleteClips,
   removeTransition,
 } from "./engine/commands";
-import { setClipboard, getClipboard } from "./timeline/clip-clipboard";
+import { setClipboard, getClipboard, hasClipboard } from "./timeline/clip-clipboard";
 import { nanoid } from "./engine/engine-core";
 import type { Clip, EditorCommand } from "./engine/engine-core";
 import { nativeContentRouter } from "./bridge/native-content-driver";
@@ -85,12 +85,14 @@ interface MenuDropdownProps {
   label: string;
   items: MenuItem[];
   isOpen: boolean;
+  /** True when any menu is currently open — hover only switches between menus then. */
+  anyMenuOpen?: boolean;
   onToggle: () => void;
   onClose: () => void;
   onRightClick?: (e: React.MouseEvent) => void;
 }
 
-const MenuDropdown: React.FC<MenuDropdownProps> = ({ label, items, isOpen, onToggle, onClose, onRightClick }) => {
+const MenuDropdown: React.FC<MenuDropdownProps> = ({ label, items, isOpen, anyMenuOpen, onToggle, onClose, onRightClick }) => {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -115,7 +117,7 @@ const MenuDropdown: React.FC<MenuDropdownProps> = ({ label, items, isOpen, onTog
         onClick={onToggle}
         onContextMenu={handleContextMenu}
         onMouseEnter={() => {
-          if (!isOpen) onToggle();
+          if (!isOpen && anyMenuOpen) onToggle();
         }}
         className={cn(
           "px-2.5 py-1 text-[11px] whitespace-nowrap rounded-sm transition-colors select-none pointer-events-auto",
@@ -180,6 +182,7 @@ const MenuItemRow: React.FC<{ item: MenuItem; onClose?: () => void }> = ({ item,
   return (
     <div
       ref={ref}
+      title={item.tooltip}
       className={cn(
         "flex items-center justify-between px-3 py-1.5 text-xs cursor-pointer select-none transition-colors relative",
         subOpen ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-white/10 hover:text-white"
@@ -248,16 +251,15 @@ export function getMenuItems(
     onUnlink: () => void;
     onLink: () => void;
     onSpeedDuration: () => void;
-    onNest: () => void;
     // Phase 5: `onRestoreUnrendered` is gone with the WebM segment cache.
     onToggleEnable: () => void;
     onLabel: (color: string) => void;
     onRotoscope: () => void;
-    onAddTrack: () => void;
   },
   editActions?: {
     hasActiveClip: boolean;
     hasSelection: boolean;
+    hasClipboard: boolean;
     onCut: () => void;
     onCopy: () => void;
     onPaste: () => void;
@@ -297,10 +299,10 @@ export function getMenuItems(
     onAddTrack: () => void;
     onDeleteTrack: () => void;
     /**
-     * Remove Edit / Remove All Edits are disabled placeholders in the current
-     * Sequence menu, so these two have no producer yet. Declared optional so the
+     * Add Edit / Add Edit to All Tracks rows live in the adopted Sequence
+     * section, so these two have no base producer. Declared optional so the
      * real `sequenceActions` object (which intentionally omits them) still
-     * satisfies the contract, and wiring them later is additive.
+     * satisfies the contract.
      */
     onAddEdit?: () => void;
     onAddAllEdits?: () => void;
@@ -314,67 +316,36 @@ export function getMenuItems(
   onSequenceSettings?: () => void,
   onProjectSettings?: () => void,
   onPreferences?: (category?: string) => void,
+  canUndo?: boolean,
+  canRedo?: boolean,
 ): Record<string, MenuItem[]> {
   return {
     File: [
-      { label: "New", submenu: [
-        { label: "Project…", disabled: true, tooltip: na },
-        { label: "Production…", disabled: true, tooltip: na },
-        { label: "Team Project…", disabled: true, tooltip: na },
-        { label: "Sequence…", disabled: true, tooltip: na },
-        { separator: true },
-        { label: "Add Track…", onClick: onCreateTrack },
-      ]},
+      // Anchor row only: the adopted New submenu (Project…/Sequence…) replaces this at merge time.
+      { label: "New", submenu: [] },
       { separator: true },
       { label: "Open Project…", shortcut: "Ctrl+O", onClick: onOpen },
-      { label: "Open Production…", disabled: true, tooltip: na },
-      { label: "Open Team Project…", disabled: true, tooltip: na },
-      { label: "Open Recent", submenu: [
-        { label: "No recent files", disabled: true, tooltip: na },
-      ]},
-      { separator: true },
-      { label: "Close", disabled: true, tooltip: na },
-      { label: "Close Project", disabled: true, tooltip: na },
-      { label: "Close All Projects", disabled: true, tooltip: na },
       { separator: true },
       { label: "Save", shortcut: "Ctrl+S", onClick: onSave },
       { label: "Save As…", onClick: onSaveAs },
-      { label: "Save a Copy…", disabled: true, tooltip: na },
-      { label: "Save as Template…", disabled: true, tooltip: na },
-      { label: "Save All", disabled: true, tooltip: na },
-      { label: "Revert", disabled: true, tooltip: na },
-      { separator: true },
-      { label: "Link Media", disabled: true, tooltip: na },
-      { label: "Make Offline", disabled: true, tooltip: na },
       { separator: true },
       { label: "Import…", shortcut: "Ctrl+I", onClick: onImport },
-      { label: "Import Recent File", disabled: true, tooltip: na },
       { label: "Export", submenu: [
         { label: "Media…", shortcut: "Ctrl+M", onClick: onExport },
         // The full export workspace lives at its own route so the inspector,
         // preview and queue fit a post-production layout instead of a popover.
         { label: "Export Workspace…", onClick: () => window.location.assign("/export") },
-        { label: "Captions", disabled: true, tooltip: na },
-        { label: "EDL", disabled: true, tooltip: na },
-        { label: "OMF", disabled: true, tooltip: na },
-        { label: "AAF", disabled: true, tooltip: na },
-        { label: "Final Cut Pro XML", disabled: true, tooltip: na },
         { separator: true },
         { label: "Octavius → Premiere Pro…", onClick: () => onConnectorExport?.("premiere") },
         { label: "Octavius → DaVinci Resolve…", onClick: () => onConnectorExport?.("resolve") },
       ]},
       { separator: true },
       { label: "Get Media File Properties", disabled: true, tooltip: na },
-      { label: "Sequence Settings…", onClick: onSequenceSettings },
       { label: "Project Settings…", onClick: onProjectSettings },
-      { label: "Production Settings", disabled: true, tooltip: na },
-      { label: "Project Manager", disabled: true, tooltip: na },
-      { separator: true },
-      { label: "Exit", disabled: true, tooltip: na },
     ],
     Edit: [
-      { label: "Undo", shortcut: "Ctrl+Z", onClick: onUndo },
-      { label: "Redo", shortcut: "Ctrl+Shift+Z", onClick: onRedo },
+      { label: "Undo", shortcut: "Ctrl+Z", onClick: onUndo, disabled: canUndo === false, tooltip: canUndo === false ? "Nothing to undo" : undefined },
+      { label: "Redo", shortcut: "Ctrl+Shift+Z", onClick: onRedo, disabled: canRedo === false, tooltip: canRedo === false ? "Nothing to redo" : undefined },
       { separator: true },
       {
         label: "Cut",
@@ -394,8 +365,8 @@ export function getMenuItems(
         label: "Paste",
         shortcut: "Ctrl+V",
         onClick: editActions?.onPaste,
-        disabled: !editActions,
-        tooltip: !editActions ? na : undefined,
+        disabled: !editActions?.hasClipboard,
+        tooltip: !editActions?.hasClipboard ? "Copy or cut a clip first" : undefined,
       },
       {
         label: "Clear",
@@ -488,13 +459,6 @@ export function getMenuItems(
       },
       { separator: true },
       {
-        label: "Nest…",
-        onClick: clipActions?.onNest,
-        disabled: !clipActions?.activeClipId,
-        tooltip: !clipActions?.activeClipId ? na : undefined,
-      },
-      { separator: true },
-      {
         label: "Enable",
         onClick: clipActions?.onToggleEnable,
         checked: clipActions?.isClipEnabled,
@@ -503,6 +467,8 @@ export function getMenuItems(
       },
       {
         label: "Label",
+        disabled: !clipActions?.activeClipId,
+        tooltip: !clipActions?.activeClipId ? "Select a clip in the timeline first" : undefined,
         submenu: ["Aqua", "Blue", "Cyan", "Green", "Magenta", "Olive", "Orange", "Purple", "Red", "Rose", "Sky Blue", "Tan", "Yellow", "None"]
           .map((label) => ({
             label,
@@ -514,10 +480,6 @@ export function getMenuItems(
         onClick: clipActions?.onRotoscope,
         disabled: !clipActions?.activeClipId,
         tooltip: !clipActions?.activeClipId ? na : undefined,
-      },
-      {
-        label: "Add Track…",
-        onClick: clipActions?.onAddTrack,
       },
     ],
     Sequence: [
@@ -538,15 +500,17 @@ export function getMenuItems(
         label: "Render Previews In-to-Out",
         shortcut: "Enter",
         onClick: () => window.dispatchEvent(new CustomEvent("preview-render-in-to-out")),
-        tooltip: "Render preview segments over the mark range (or the whole sequence)",
+        disabled: !isNativeShell(),
+        tooltip: !isNativeShell()
+          ? "Desktop app only"
+          : "Render preview segments over the mark range (or the whole sequence)",
       },
       {
         label: "Cancel Preview Render",
         onClick: () => window.dispatchEvent(new CustomEvent("preview-render-cancel")),
+        disabled: !isNativeShell(),
+        tooltip: !isNativeShell() ? "Desktop app only" : undefined,
       },
-      { separator: true },
-      { label: "Remove Edit", disabled: true, tooltip: na },
-      { label: "Remove All Edits", disabled: true, tooltip: na },
     ],
     Markers: [
       {
@@ -587,24 +551,10 @@ export function getMenuItems(
         disabled: !markerActions?.hasSelectedMarker,
         tooltip: !markerActions?.hasSelectedMarker ? "No marker selected" : undefined,
       },
-      {
-        label: "Delete Selected Marker",
-        shortcut: "Delete",
-        onClick: markerActions?.onClearSelected,
-        disabled: !markerActions?.hasSelectedMarker,
-        tooltip: !markerActions?.hasSelectedMarker ? "No marker selected" : undefined,
-      },
     ],
     "Graphics & Titles": [
-      { label: "New Layer", submenu: [
-        { label: "Text", disabled: true, tooltip: na },
-        { label: "Rectangle", disabled: true, tooltip: na },
-        { label: "Ellipse", disabled: true, tooltip: na },
-        { label: "Legacy Titler", disabled: true, tooltip: na },
-      ]},
-      { separator: true },
-      { label: "Track Matte Key", disabled: true, tooltip: na },
-      { label: "Essential Graphics", disabled: true, tooltip: na },
+      // Anchor row only: the adopted New Layer submenu (Text only) replaces this at merge time.
+      { label: "New Layer", submenu: [] },
       { separator: true },
       { label: "Captions", disabled: true, tooltip: na },
     ],
@@ -640,20 +590,9 @@ export function getMenuItems(
       },
     ],
     Window: [
-      { label: "Workspace", submenu: [
-        { label: "Editing", checked: activeWorkspace === "edit" || !activeWorkspace, onClick: () => onShowEdit?.() },
-        { label: "Agenting", checked: activeWorkspace === "agenting", onClick: () => onShowAgenting?.() },
-        { label: "Color", checked: activeWorkspace === "color", onClick: () => onShowColor?.() },
-        { label: "Effects", disabled: true, tooltip: na },
-        { label: "Assembly", disabled: true, tooltip: na },
-        { label: "Audio", checked: activeWorkspace === "audio", onClick: () => onShowAudio?.() },
-        { label: "Learning", disabled: true, tooltip: na },
-        { separator: true },
-        { label: "Reset to Saved Layout", disabled: true, tooltip: na },
-      ]},
-      { label: "Source Monitor", checked: !!panelVisibility?.sourceMonitor, onClick: () => togglePanel?.("sourceMonitor") },
       { label: "Project Panel", checked: !!panelVisibility?.projectPanel, onClick: () => togglePanel?.("projectPanel") },
       { label: "Preview", checked: !!panelVisibility?.preview, onClick: () => togglePanel?.("preview") },
+      { label: "Source Monitor", checked: !!panelVisibility?.sourceMonitor, onClick: () => togglePanel?.("sourceMonitor") },
       { label: "Effect Controls", checked: !!panelVisibility?.effectControls, onClick: () => togglePanel?.("effectControls") },
       { label: "Keyframe Panel", checked: !!panelVisibility?.keyframePanel, onClick: () => togglePanel?.("keyframePanel") },
       { label: "Timeline", checked: !!panelVisibility?.timeline, onClick: () => togglePanel?.("timeline") },
@@ -666,10 +605,6 @@ export function getMenuItems(
     ],
     Help: [
       { label: "Keyboard Shortcuts", shortcut: "Ctrl+Alt+K", onClick: openShortcutsDialog },
-      { label: "User Guide", disabled: true, tooltip: na },
-      { label: "System Requirements", disabled: true, tooltip: na },
-      { separator: true },
-      { label: "About", disabled: true, tooltip: na },
     ],
   };
 }
@@ -700,6 +635,8 @@ export default function MenuBar({
   onPreferences,
   projectName,
   onProjectNameChange,
+  canUndo,
+  canRedo,
 }: {
   onImport?: () => void;
   onUndo?: () => void;
@@ -717,6 +654,8 @@ export default function MenuBar({
   onPreferences?: (category?: string) => void;
   projectName?: string;
   onProjectNameChange?: (name: string) => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
   fileInputRef?: React.RefObject<HTMLInputElement | null>;
   panelVisibility?: PanelVisibility;
   togglePanel?: (panel: any) => void;
@@ -822,9 +761,6 @@ export default function MenuBar({
         onSpeedDuration: () => {
           showEditorNotice("Speed/Duration: open a clip in the timeline to adjust speed.");
         },
-        onNest: () => {
-          showEditorNotice("Nest: nesting is not yet supported in this build.");
-        },
         onToggleEnable: () => {
           const newEnabled = !activeClip.details?.enabled;
           const ids = activeClip.linkGroupId
@@ -844,7 +780,6 @@ export default function MenuBar({
         onRotoscope: () => {
           dispatch(setRotoscopePanelOpen(true));
         },
-        onAddTrack: onCreateTrack ?? (() => window.dispatchEvent(new CustomEvent("opentrackmodal"))),
       }
     : undefined;
 
@@ -901,6 +836,7 @@ export default function MenuBar({
   const editActions = {
     hasActiveClip: !!activeClipId,
     hasSelection: selectedIds.length > 0,
+    hasClipboard: hasClipboard(),
     onCut: () => {
       const s = engineStore.getState();
       const sel = (s.ui?.selection ?? []) as string[];
@@ -1153,6 +1089,8 @@ export default function MenuBar({
       setPreferencesCategory(category);
       setPreferencesOpen(true);
     }),
+    canUndo,
+    canRedo,
   );
 
   // FilmCraft menu adoption: typed rows replace dead labels, with real
@@ -1161,6 +1099,10 @@ export default function MenuBar({
     onSave,
     onFind: () => setFindOpen(true),
     onCreateTrack,
+    onPreferences: onPreferences ?? ((category?: string) => {
+      setPreferencesCategory(category);
+      setPreferencesOpen(true);
+    }),
     panelVisibility: panelVisibility as any,
     setPanelVisible,
     projectName,
@@ -1190,6 +1132,7 @@ export default function MenuBar({
             label={name}
             items={menuItems[name]}
             isOpen={openMenu === name}
+            anyMenuOpen={openMenu !== null}
             onToggle={() => toggleMenu(name)}
             onClose={closeAllMenus}
             onRightClick={() => openMenuByName(name)}
@@ -1227,7 +1170,14 @@ export default function MenuBar({
         onOpenChange={setShortcutsOpen}
       />
       <SequenceSettingsDialog open={sequenceSettingsOpen} onOpenChange={setSequenceSettingsOpen} />
-      <ProjectSettingsDialog open={projectSettingsOpen} onOpenChange={setProjectSettingsOpen} />
+      <ProjectSettingsDialog
+        open={projectSettingsOpen}
+        onOpenChange={setProjectSettingsOpen}
+        onOpenSequenceSettings={() => {
+          setProjectSettingsOpen(false);
+          setSequenceSettingsOpen(true);
+        }}
+      />
       <PreferencesDialog
         open={preferencesOpen}
         onOpenChange={setPreferencesOpen}
@@ -1235,6 +1185,10 @@ export default function MenuBar({
         onOpenShortcuts={() => {
           setShortcutsTick((t) => t + 1);
           setShortcutsOpen(true);
+        }}
+        onOpenProjectSettings={() => {
+          setPreferencesOpen(false);
+          setProjectSettingsOpen(true);
         }}
       />
       {dialogs}
