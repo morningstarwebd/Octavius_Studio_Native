@@ -526,6 +526,7 @@ fn d001_speed_reverse_and_freeze_preserve_keyframe_time() {
             trim: None,
             name: None,
             appliedEffects: None,
+            assetId: None,
         }
     ));
     assert_eq!(key_id_times(p.keyframes_by_clip.get("base-1")), original);

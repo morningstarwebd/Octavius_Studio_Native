@@ -31,6 +31,7 @@ pub mod silence_types;
 pub mod text;
 pub mod time;
 pub mod timebase;
+pub mod source_edit;
 pub mod timeline_ops;
 pub mod transitions;
 pub mod transitions_registry;
