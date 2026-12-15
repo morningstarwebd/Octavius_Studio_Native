@@ -1,0 +1,557 @@
+{
+  "started": "2026-12-15T12:23:14.516Z",
+  "navigateIssued": false,
+  "trials": [
+    {
+      "rep": 0,
+      "freeMBStart": 1698,
+      "setupStartMs": 10000,
+      "frac": 0.25,
+      "startedMs": 6,
+      "clockAdvanceMs": 936,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial0-playA",
+        "startedAt": "2026-12-15T12:23:17.751Z",
+        "startedEpochMs": 1797337397751,
+        "freeMBBefore": 1402,
+        "ok": true,
+        "bytes": 232818,
+        "hash": "085ad03a92667e0a",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337398073,
+        "durMs": 322,
+        "freeMBAfter": 1346
+      },
+      "playingCaptureB": {
+        "label": "trial0-playB",
+        "startedAt": "2026-12-15T12:23:18.579Z",
+        "startedEpochMs": 1797337398579,
+        "freeMBBefore": 1343,
+        "ok": true,
+        "bytes": 162737,
+        "hash": "fb2ad6af329df980",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337398833,
+        "durMs": 254,
+        "freeMBAfter": 1328
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial0-pre",
+        "startedAt": "2026-12-15T12:23:18.833Z",
+        "startedEpochMs": 1797337398833,
+        "freeMBBefore": 1328,
+        "ok": true,
+        "bytes": 162413,
+        "hash": "0b5a08a1fff15168",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337399101,
+        "durMs": 268,
+        "freeMBAfter": 1314
+      },
+      "point": {
+        "x": 682.2250061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 13969.6098,
+      "genBase": {
+        "published": 16,
+        "consumed": 16,
+        "requested": 16
+      },
+      "clickEpochMs": 1797337405755,
+      "clickAt": "2026-12-15T12:23:25.755Z",
+      "corrMs": 5907,
+      "corrPerf": {
+        "publishedGen": 18,
+        "consumedGen": 18,
+        "requestedGen": 18,
+        "lastConsumedPts": 19069,
+        "lastProducedPts": 19102,
+        "lastRequestFrame": 614,
+        "lastPublishedFrame": 613
+      },
+      "landedMs": 237,
+      "playheadAfter": 18214.010551757812,
+      "requestedMs": 18214.010551757812,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 3489.89999999851,
+        "queued_ms": 0,
+        "at_ms": 45650.70000000298
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial0-post",
+        "startedAt": "2026-12-15T12:23:39.889Z",
+        "startedEpochMs": 1797337419889,
+        "freeMBBefore": 1159,
+        "ok": true,
+        "bytes": 303326,
+        "hash": "de2da50b23a237d6",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337420534,
+        "durMs": 645,
+        "freeMBAfter": 1136
+      },
+      "freeMBEnd": 1083
+    },
+    {
+      "rep": 1,
+      "freeMBStart": 1062,
+      "setupStartMs": 30000,
+      "frac": 0.4,
+      "startedMs": 92,
+      "clockAdvanceMs": 621,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial1-playA",
+        "startedAt": "2026-12-15T12:23:49.347Z",
+        "startedEpochMs": 1797337429347,
+        "freeMBBefore": 1439,
+        "ok": true,
+        "bytes": 277263,
+        "hash": "da9d77838d257a7e",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337430008,
+        "durMs": 661,
+        "freeMBAfter": 1428
+      },
+      "playingCaptureB": {
+        "label": "trial1-playB",
+        "startedAt": "2026-12-15T12:23:50.514Z",
+        "startedEpochMs": 1797337430514,
+        "freeMBBefore": 1380,
+        "ok": true,
+        "bytes": 370120,
+        "hash": "a78f968607c57706",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337431660,
+        "durMs": 1146,
+        "freeMBAfter": 1302
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial1-pre",
+        "startedAt": "2026-12-15T12:23:51.660Z",
+        "startedEpochMs": 1797337431660,
+        "freeMBBefore": 1302,
+        "ok": true,
+        "bytes": 368532,
+        "hash": "d78cfc4ac01ddcdf",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337432348,
+        "durMs": 688,
+        "freeMBAfter": 1282
+      },
+      "point": {
+        "x": 790.9000061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 35673.6995,
+      "genBase": {
+        "published": 22,
+        "consumed": 22,
+        "requested": 22
+      },
+      "clickEpochMs": 1797337438690,
+      "clickAt": "2026-12-15T12:23:58.690Z",
+      "corrMs": 4610,
+      "corrPerf": {
+        "publishedGen": 24,
+        "consumedGen": 24,
+        "requestedGen": 24,
+        "lastConsumedPts": 29033,
+        "lastProducedPts": 29145,
+        "lastRequestFrame": 936,
+        "lastPublishedFrame": 937
+      },
+      "landedMs": 166,
+      "playheadAfter": 31571.27383105469,
+      "requestedMs": 31571.27383105469,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 3658,
+        "queued_ms": 0,
+        "at_ms": 78737.60000000149
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial1-post",
+        "startedAt": "2026-12-15T12:24:08.071Z",
+        "startedEpochMs": 1797337448071,
+        "freeMBBefore": 1289,
+        "ok": true,
+        "bytes": 369416,
+        "hash": "62f8a74dcaef5cc7",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337449051,
+        "durMs": 980,
+        "freeMBAfter": 1251
+      },
+      "freeMBEnd": 1231
+    },
+    {
+      "rep": 2,
+      "freeMBStart": 1265,
+      "setupStartMs": 50000,
+      "frac": 0.55,
+      "startedMs": 164,
+      "clockAdvanceMs": 879,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial2-playA",
+        "startedAt": "2026-12-15T12:24:21.330Z",
+        "startedEpochMs": 1797337461330,
+        "freeMBBefore": 1144,
+        "ok": true,
+        "bytes": 237393,
+        "hash": "8228cc5b807f7f68",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337462138,
+        "durMs": 808,
+        "freeMBAfter": 1081
+      },
+      "playingCaptureB": {
+        "label": "trial2-playB",
+        "startedAt": "2026-12-15T12:24:22.645Z",
+        "startedEpochMs": 1797337462645,
+        "freeMBBefore": 1053,
+        "ok": true,
+        "bytes": 242331,
+        "hash": "e395c779c0468e82",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337463202,
+        "durMs": 557,
+        "freeMBAfter": 1040
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial2-pre",
+        "startedAt": "2026-12-15T12:24:23.202Z",
+        "startedEpochMs": 1797337463202,
+        "freeMBBefore": 1040,
+        "ok": true,
+        "bytes": 239555,
+        "hash": "d27c9449c3488496",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337463924,
+        "durMs": 722,
+        "freeMBAfter": 1020
+      },
+      "point": {
+        "x": 899.5750061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 59781.8946,
+      "genBase": {
+        "published": 28,
+        "consumed": 28,
+        "requested": 28
+      },
+      "clickEpochMs": 1797337475326,
+      "clickAt": "2026-12-15T12:24:35.326Z",
+      "corrMs": 5533,
+      "corrPerf": {
+        "publishedGen": 30,
+        "consumedGen": 30,
+        "requestedGen": 30,
+        "lastConsumedPts": 77811,
+        "lastProducedPts": 77911,
+        "lastRequestFrame": 2370,
+        "lastPublishedFrame": 2371
+      },
+      "landedMs": 182,
+      "playheadAfter": 75609.49462070313,
+      "requestedMs": 75609.49462070313,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 3107.2000000029802,
+        "queued_ms": 0,
+        "at_ms": 114801.20000000298
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial2-post",
+        "startedAt": "2026-12-15T12:24:51.214Z",
+        "startedEpochMs": 1797337491214,
+        "freeMBBefore": 947,
+        "ok": true,
+        "bytes": 68069,
+        "hash": "9c56437a6595807e",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337491604,
+        "durMs": 390,
+        "freeMBAfter": 926
+      },
+      "freeMBEnd": 801
+    },
+    {
+      "rep": 3,
+      "freeMBStart": 967,
+      "setupStartMs": 70000,
+      "frac": 0.7,
+      "startedMs": 120,
+      "clockAdvanceMs": 1255,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial3-playA",
+        "startedAt": "2026-12-15T12:25:01.859Z",
+        "startedEpochMs": 1797337501859,
+        "freeMBBefore": 1419,
+        "ok": true,
+        "bytes": 339612,
+        "hash": "18a1e19c665fbe65",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337502847,
+        "durMs": 988,
+        "freeMBAfter": 1356
+      },
+      "playingCaptureB": {
+        "label": "trial3-playB",
+        "startedAt": "2026-12-15T12:25:03.359Z",
+        "startedEpochMs": 1797337503359,
+        "freeMBBefore": 1380,
+        "ok": true,
+        "bytes": 345596,
+        "hash": "75363f8bf160d98d",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337504145,
+        "durMs": 786,
+        "freeMBAfter": 1348
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial3-pre",
+        "startedAt": "2026-12-15T12:25:04.146Z",
+        "startedEpochMs": 1797337504146,
+        "freeMBBefore": 1348,
+        "ok": true,
+        "bytes": 69448,
+        "hash": "cc1f1914cb4580c2",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337504450,
+        "durMs": 304,
+        "freeMBAfter": 1319
+      },
+      "point": {
+        "x": 1008.2500061035156,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 76875.0854,
+      "genBase": {
+        "published": 34,
+        "consumed": 34,
+        "requested": 34
+      },
+      "clickEpochMs": 1797337511187,
+      "clickAt": "2026-12-15T12:25:11.187Z",
+      "corrMs": 4638,
+      "corrPerf": {
+        "publishedGen": 36,
+        "consumedGen": 36,
+        "requestedGen": 36,
+        "lastConsumedPts": 86119,
+        "lastProducedPts": 86236,
+        "lastRequestFrame": 2664,
+        "lastPublishedFrame": 2661
+      },
+      "landedMs": 176,
+      "playheadAfter": 86811.6312,
+      "requestedMs": 86811.6312,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 2911.199999999255,
+        "queued_ms": 0,
+        "at_ms": 150490.90000000224
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial3-post",
+        "startedAt": "2026-12-15T12:25:22.045Z",
+        "startedEpochMs": 1797337522046,
+        "freeMBBefore": 1349,
+        "ok": true,
+        "bytes": 60515,
+        "hash": "efb4452b0d4a4f0c",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337522413,
+        "durMs": 367,
+        "freeMBAfter": 1322
+      },
+      "freeMBEnd": 1337
+    },
+    {
+      "rep": 4,
+      "freeMBStart": 1434,
+      "setupStartMs": 90000,
+      "frac": 0.85,
+      "startedMs": 173,
+      "clockAdvanceMs": 1264,
+      "playingConfirmed": true,
+      "playingCaptureA": {
+        "label": "trial4-playA",
+        "startedAt": "2026-12-15T12:25:33.784Z",
+        "startedEpochMs": 1797337533784,
+        "freeMBBefore": 1474,
+        "ok": true,
+        "bytes": 55157,
+        "hash": "ef48b1099cf002f1",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337534287,
+        "durMs": 503,
+        "freeMBAfter": 1453
+      },
+      "playingCaptureB": {
+        "label": "trial4-playB",
+        "startedAt": "2026-12-15T12:25:34.793Z",
+        "startedEpochMs": 1797337534793,
+        "freeMBBefore": 1438,
+        "ok": true,
+        "bytes": 54356,
+        "hash": "2c219b1b0743d6ef",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337535126,
+        "durMs": 333,
+        "freeMBAfter": 1425
+      },
+      "framesChangingDuringPlay": true,
+      "capturePre": {
+        "label": "trial4-pre",
+        "startedAt": "2026-12-15T12:25:35.126Z",
+        "startedEpochMs": 1797337535126,
+        "freeMBBefore": 1425,
+        "ok": true,
+        "bytes": 61260,
+        "hash": "87302157ffc6120f",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337535588,
+        "durMs": 462,
+        "freeMBAfter": 1411
+      },
+      "point": {
+        "x": 1116.9250061035154,
+        "y": 634.7999877929688,
+        "rect": {
+          "x": 501.1000061035156,
+          "y": 620.7999877929688,
+          "w": 724.5,
+          "h": 28
+        }
+      },
+      "playheadBefore": 97062.0999,
+      "genBase": {
+        "published": 40,
+        "consumed": 40,
+        "requested": 40
+      },
+      "clickEpochMs": 1797337543956,
+      "clickAt": "2026-12-15T12:25:43.956Z",
+      "corrMs": 3990,
+      "corrPerf": {
+        "publishedGen": 42,
+        "consumedGen": 42,
+        "requestedGen": 42,
+        "lastConsumedPts": 107991,
+        "lastProducedPts": 108007,
+        "lastRequestFrame": 3445,
+        "lastPublishedFrame": 3444
+      },
+      "landedMs": 134,
+      "playheadAfter": 110545.2153828125,
+      "requestedMs": 110545.2153828125,
+      "clampedToEnd": false,
+      "seekInvokeSample": {
+        "execution_ms": 2398,
+        "queued_ms": 0,
+        "at_ms": 182709.6000000015
+      },
+      "playingAfter": true,
+      "capturePost": {
+        "label": "trial4-post",
+        "startedAt": "2026-12-15T12:25:57.515Z",
+        "startedEpochMs": 1797337557515,
+        "freeMBBefore": 1140,
+        "ok": true,
+        "bytes": 226179,
+        "hash": "dd81357ff44a5d26",
+        "pngW": 711,
+        "pngH": 400,
+        "endedEpochMs": 1797337557815,
+        "durMs": 300,
+        "freeMBAfter": 1080
+      },
+      "freeMBEnd": 1049
+    }
+  ],
+  "boot": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "n": 3,
+    "hasFocus": false,
+    "preview": {
+      "x": 382.7375183105469,
+      "y": 90.66875457763672,
+      "width": 569,
+      "height": 320.0625
+    },
+    "backing": [
+      2400,
+      1350
+    ]
+  },
+  "project": {
+    "name": "Stage1O Fixture",
+    "clips": {
+      "clip-v1": "video"
+    }
+  },
+  "durationMs": 120000,
+  "freeMBBoot": 1738,
+  "focusAfterClick": true,
+  "doneAt": "2026-12-15T12:25:58.128Z"
+}

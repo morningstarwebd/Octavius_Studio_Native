@@ -1,0 +1,50 @@
+== startup log octavius-startup-27468.log ==
+epoch_ms=1797337343956 pid=27468 probe-installed
+epoch_ms=1797337343961 pid=27468 stage=process-entry t_ms=4
+epoch_ms=1797337343966 pid=27468 stage=run-enter t_ms=9
+epoch_ms=1797337343971 pid=27468 stage=builder t_ms=13
+epoch_ms=1797337343976 pid=27468 stage=plugin-dialog t_ms=18
+epoch_ms=1797337343981 pid=27468 stage=plugin-fs t_ms=24
+epoch_ms=1797337343984 pid=27468 stage=state-new-enter t_ms=28
+epoch_ms=1797337343988 pid=27468 stage=state-new-exit t_ms=32
+epoch_ms=1797337343992 pid=27468 stage=handler-registered t_ms=36
+epoch_ms=1797337343996 pid=27468 stage=event-loop-enter t_ms=40
+epoch_ms=1797337344971 pid=27468 stage=setup-enter t_ms=1014
+epoch_ms=1797337345350 pid=27468 stage=gst-configured t_ms=1394
+epoch_ms=1797337345355 pid=27468 stage=app-data-ready t_ms=1400
+epoch_ms=1797337345357 pid=27468 stage=governor-started t_ms=1403
+epoch_ms=1797337347581 pid=27468 stage=preview-service-bound t_ms=3627
+epoch_ms=1797337347585 pid=27468 stage=workers-spawned t_ms=3630
+epoch_ms=1797337347586 pid=27468 stage=setup-exit t_ms=3633
+epoch_ms=1797337347600 pid=27468 stage=window-shown t_ms=3642
+epoch_ms=1797337348275 pid=27468 stage=ipc-ready t_ms=4321
+epoch_ms=1797337364172 pid=27468 stage=ipc-ready t_ms=20218
+== stage1o-app-stdout.log filtered lines ==
+2026-12-15T12:23:14.995462Z  INFO native_preview: [STAGE1I] seek origin=stage1o-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=1 total_ms=1
+2026-12-15T12:23:16.199947Z  INFO ner_decoder: window.rebuild consumer="http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5C6cd86c351150ad2a.mp4\u{1}clip-v1" target_ms=10033.333333333334 prior_ended=false prior_dead=false prior_insufficient=false victim=None close_us=0 build_us=516832
+2026-12-15T12:23:16.249186Z  INFO ner_decoder: window.first-frame first_frame_ms=203 pts_ms=5238.566666
+2026-12-15T12:23:28.094379Z  INFO native_preview: [STAGE1I] seek origin=ruler gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:23:28.095042Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=18112.503051757813ms landed=18112.503051757813ms playing=true was_playing=true audio_parked=false gen=17
+2026-12-15T12:23:28.159414Z  INFO native_preview: [STAGE1I] seek origin=rulerClick gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:23:28.159751Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=18112.503051757813ms landed=18112.503051757813ms playing=true was_playing=true audio_parked=false gen=18
+2026-12-15T12:23:47.085437Z  INFO native_preview: [STAGE1I] seek origin=stage1o-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:24:00.383205Z  INFO native_preview: [STAGE1I] seek origin=ruler gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=1 total_ms=1
+2026-12-15T12:24:00.384624Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=28980.001831054688ms landed=28980.001831054688ms playing=true was_playing=true audio_parked=false gen=23
+2026-12-15T12:24:00.419499Z  INFO native_preview: [STAGE1I] seek origin=rulerClick gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:24:00.422026Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=28980.001831054688ms landed=28980.001831054688ms playing=true was_playing=true audio_parked=false gen=24
+2026-12-15T12:24:18.546231Z  INFO native_preview: [STAGE1I] seek origin=stage1o-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:24:36.917310Z  INFO native_preview: [STAGE1I] seek origin=ruler gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:24:36.919005Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=75607.50122070313ms landed=75607.50122070313ms playing=true was_playing=true audio_parked=false gen=29
+2026-12-15T12:24:36.924719Z  INFO native_preview: [STAGE1I] seek origin=rulerClick gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:24:36.925157Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=75607.50122070313ms landed=75607.50122070313ms playing=true was_playing=true audio_parked=false gen=30
+2026-12-15T12:24:58.219402Z  INFO native_preview: [STAGE1I] seek origin=stage1o-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:25:13.126525Z  INFO native_preview: [STAGE1I] seek origin=ruler gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:25:13.127030Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=86475ms landed=86475ms playing=true was_playing=true audio_parked=false gen=35
+2026-12-15T12:25:13.134961Z  INFO native_preview: [STAGE1I] seek origin=rulerClick gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:25:13.138471Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=86475ms landed=86475ms playing=true was_playing=true audio_parked=false gen=36
+2026-12-15T12:25:30.141084Z  INFO native_preview: [STAGE1I] seek origin=stage1o-setup gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:25:46.349862Z  INFO native_preview: [STAGE1I] seek origin=ruler gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=0 total_ms=0
+2026-12-15T12:25:46.351181Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=ruler requested=110142.5048828125ms landed=110142.5048828125ms playing=true was_playing=true audio_parked=false gen=41
+2026-12-15T12:25:46.369893Z  INFO native_preview: [STAGE1I] seek origin=rulerClick gate_wait_ms=0 audio_session_ms=0 audio_total_ms=0 hold_ms=12 total_ms=12
+2026-12-15T12:25:46.370627Z  INFO native_preview: [NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=110142.5048828125ms landed=110142.5048828125ms playing=true was_playing=true audio_parked=false gen=42
+RESOURCE lines: 33
