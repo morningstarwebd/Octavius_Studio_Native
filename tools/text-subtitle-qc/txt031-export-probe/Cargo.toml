@@ -1,0 +1,14 @@
+[package]
+name = "txt031-export-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+ner-runtime = { path = "../../../rust/export/crates/runtime" }
+ner-protocol = { path = "../../../rust/export/crates/protocol" }
+ner-snapshot = { path = "../../../rust/export/crates/snapshot" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio-util = "0.7"
