@@ -1,0 +1,11 @@
+{
+ "stage": "preregen->postTSrefresh",
+ "count": 1,
+ "diffs": [
+  {
+   "path": "$.templates[23].details.effects.stroke.layers[0].width",
+   "old": 3.24,
+   "new": 3.2399999999999998
+  }
+ ]
+}
