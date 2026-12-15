@@ -144,6 +144,28 @@ macro_rules! octavius_registered_commands {
         #[cfg(not(test))]
         octavius_preview_fetched,
         #[cfg(not(test))]
+        octavius_source_open,
+        #[cfg(not(test))]
+        octavius_source_close,
+        #[cfg(not(test))]
+        octavius_source_play,
+        #[cfg(not(test))]
+        octavius_source_pause,
+        #[cfg(not(test))]
+        octavius_source_seek,
+        #[cfg(not(test))]
+        octavius_source_step_frame,
+        #[cfg(not(test))]
+        octavius_source_status,
+        #[cfg(not(test))]
+        octavius_source_attach_stream,
+        #[cfg(not(test))]
+        octavius_source_detach_stream,
+        #[cfg(not(test))]
+        octavius_source_ack,
+        #[cfg(not(test))]
+        octavius_source_fetched,
+        #[cfg(not(test))]
         octavius_preview_presentation_status,
         octavius_preview_render_set_enabled,
         octavius_preview_render_generate,
@@ -189,6 +211,10 @@ macro_rules! octavius_registered_commands {
         octavius_audio_waveform_peaks,
         octavius_audio_analyze,
         #[cfg(not(test))]
+        octavius_audio_lab_process,
+        #[cfg(not(test))]
+        octavius_audio_lab_apply,
+        #[cfg(not(test))]
         octavius_captions_probe,
         #[cfg(not(test))]
         octavius_captions_status,
@@ -210,9 +236,6 @@ macro_rules! octavius_registered_commands {
         octavius_clipping_delete,
         #[cfg(not(test))]
         octavius_clipping_import,
-    octavius_transit_bounce_check,
-        octavius_transit_live_devices,
-        octavius_transit_live_session_info,
         octavius_preview_perf_snapshot,
         #[cfg(not(test))]
         octavius_preview_perf_export,
