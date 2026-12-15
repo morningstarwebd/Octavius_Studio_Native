@@ -15,7 +15,7 @@ import {
 import { setSelection, splitClip } from "../engine/commands";
 import { trackForwardSelection } from "../engine/track-forward-selection";
 import { startClipTrimDrag } from "./timeline-trim-handler";
-import { toggleLinkedSelection } from "./clip-selection";
+import { selectionAfterClipClick, toggleLinkedSelection } from "./clip-selection";
 
 interface ClipInteractionsParams {
   activeTool: string;
@@ -146,7 +146,19 @@ export function useTimelineClipInteractions({
       } else if (effectiveTool === "rippleEdit") {
         dispatch(setSelection(getLinkedClipIds(engineStore.getState(), clipId)));
       } else if (effectiveTool !== "pen" && effectiveTool !== "rectangle") {
-        dispatch(setSelection([clipId]));
+        // TXT-008: modifier clicks multi-select (linked-group toggle,
+        // same as the Select branch); plain clicks keep the existing
+        // single-clip behaviour. The placement tool stays active.
+        dispatch(
+          setSelection(
+            selectionAfterClipClick(
+              engineStore.getState().ui?.selection ?? [],
+              clipId,
+              getLinkedClipIds(engineStore.getState(), clipId),
+              e,
+            ),
+          ),
+        );
       }
     },
     [dispatch, activeTool, getPlayheadTime, setClipContextMenu, audioToolOverride],
