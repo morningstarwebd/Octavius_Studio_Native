@@ -1,0 +1,451 @@
+{
+  "started": "2026-12-15T20:38:11.537Z",
+  "navigateIssued": false,
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T20:38:13.819Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-trim-B",
+      "at": "2026-12-15T20:39:07.537Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-undo-trim",
+      "at": "2026-12-15T20:39:08.318Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-split-C",
+      "at": "2026-12-15T20:39:17.870Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-undo-split",
+      "at": "2026-12-15T20:39:18.685Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-ripple-trim-B",
+      "at": "2026-12-15T20:40:13.358Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-undo-ripple",
+      "at": "2026-12-15T20:40:14.171Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    }
+  ],
+  "trimHandlesFound": [
+    {
+      "x": -418.1000061035156,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute left-0 top-0 w-1.5 h-full cursor-ew-resize z-20 hov"
+    },
+    {
+      "x": 574.2999877929688,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    },
+    {
+      "x": -418.1000061035156,
+      "y": 728.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute left-0 top-0 w-1.5 h-full cursor-ew-resize z-20 hov"
+    },
+    {
+      "x": 574.2999877929688,
+      "y": 728.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    },
+    {
+      "x": 581.9000244140625,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute left-0 top-0 w-1.5 h-full cursor-ew-resize z-20 hov"
+    },
+    {
+      "x": 1574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    },
+    {
+      "x": 2581.900146484375,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute left-0 top-0 w-1.5 h-full cursor-ew-resize z-20 hov"
+    },
+    {
+      "x": 3574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    }
+  ],
+  "trimOp": {
+    "handle": {
+      "x": 1574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    },
+    "pressPoint": {
+      "x": 1577,
+      "y": 705
+    }
+  },
+  "razorButton": null,
+  "toolboxButton": {
+    "x": 369.1000061035156,
+    "y": 542,
+    "w": 135.97500610351562,
+    "h": 26.399999618530273
+  },
+  "razorMenuItem": {
+    "x": 62,
+    "y": 489,
+    "w": 294,
+    "h": 55,
+    "text": "Razor ToolClick a clip to cut · C again "
+  },
+  "splitClick": {
+    "x": 914,
+    "y": 706
+  },
+  "rippleButton": {
+    "x": 62,
+    "y": 432,
+    "w": 294,
+    "h": 55,
+    "title": null
+  },
+  "rippleTrimHandles": [
+    {
+      "x": -418.1000061035156,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 574.2999877929688,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": -418.1000061035156,
+      "y": 728.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 574.2999877929688,
+      "y": 728.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 581.9000244140625,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 1574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 2581.900146484375,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 3574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    }
+  ],
+  "rippleTrimPress": {
+    "x": 1577,
+    "y": 705
+  },
+  "doneAt": "2026-12-15T20:40:14.179Z"
+}

@@ -1,0 +1,432 @@
+{
+  "started": "2026-12-15T20:35:30.571Z",
+  "navigateIssued": false,
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T20:35:35.586Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-trim-B",
+      "at": "2026-12-15T20:36:29.709Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-undo-trim",
+      "at": "2026-12-15T20:36:30.569Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-split-C",
+      "at": "2026-12-15T20:36:37.841Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-undo-split",
+      "at": "2026-12-15T20:36:38.627Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-ripple-trim-B",
+      "at": "2026-12-15T20:37:32.693Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    },
+    {
+      "label": "after-undo-ripple",
+      "at": "2026-12-15T20:37:33.475Z",
+      "state": {
+        "can_undo": false,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": {
+          "track": "track-v1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-aa": {
+          "track": "track-a1",
+          "from": 0,
+          "to": 20000,
+          "trimFrom": 0,
+          "trimTo": 20000,
+          "link": "grp1"
+        },
+        "clip-b": {
+          "track": "track-v1",
+          "from": 20000,
+          "to": 40000,
+          "trimFrom": 20000,
+          "trimTo": 40000,
+          "link": null
+        },
+        "clip-c": {
+          "track": "track-v1",
+          "from": 60000,
+          "to": 80000,
+          "trimFrom": 60000,
+          "trimTo": 80000,
+          "link": null
+        }
+      }
+    }
+  ],
+  "trimHandlesFound": [
+    {
+      "x": -418.1000061035156,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute left-0 top-0 w-1.5 h-full cursor-ew-resize z-20 hov"
+    },
+    {
+      "x": 574.2999877929688,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    },
+    {
+      "x": -418.1000061035156,
+      "y": 728.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute left-0 top-0 w-1.5 h-full cursor-ew-resize z-20 hov"
+    },
+    {
+      "x": 574.2999877929688,
+      "y": 728.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    },
+    {
+      "x": 581.9000244140625,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute left-0 top-0 w-1.5 h-full cursor-ew-resize z-20 hov"
+    },
+    {
+      "x": 1574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    },
+    {
+      "x": 2581.900146484375,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute left-0 top-0 w-1.5 h-full cursor-ew-resize z-20 hov"
+    },
+    {
+      "x": 3574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    }
+  ],
+  "trimOp": {
+    "handle": {
+      "x": 3574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906,
+      "cls": "absolute right-0 top-0 w-1.5 h-full cursor-ew-resize z-20 ho"
+    },
+    "pressPoint": {
+      "x": 3577,
+      "y": 705
+    }
+  },
+  "razorButton": null,
+  "splitClick": {
+    "x": 914,
+    "y": 706
+  },
+  "rippleButton": null,
+  "rippleTrimHandles": [
+    {
+      "x": -418.1000061035156,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 574.2999877929688,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": -418.1000061035156,
+      "y": 728.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 574.2999877929688,
+      "y": 728.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 581.9000244140625,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 1574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 2581.900146484375,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    },
+    {
+      "x": 3574.300048828125,
+      "y": 688.6000366210938,
+      "w": 6,
+      "h": 33.400001525878906
+    }
+  ],
+  "rippleTrimPress": {
+    "x": 3577,
+    "y": 705
+  },
+  "doneAt": "2026-12-15T20:37:33.483Z"
+}

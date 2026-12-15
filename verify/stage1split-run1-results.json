@@ -1,0 +1,75 @@
+{
+  "started": "2026-12-15T20:43:19.632Z",
+  "steps": [
+    {
+      "label": "baseline",
+      "at": "2026-12-15T20:43:20.927Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      }
+    },
+    {
+      "label": "after-razor-click",
+      "at": "2026-12-15T20:43:30.530Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": false
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      }
+    },
+    {
+      "label": "after-undo-split",
+      "at": "2026-12-15T20:43:31.346Z",
+      "state": {
+        "can_undo": true,
+        "can_redo": true
+      },
+      "project": {
+        "clip-a": "track-v1@0-20000",
+        "clip-aa": "track-a1@0-20000",
+        "clip-b": "track-v1@20000-40000",
+        "clip-c": "track-v1@60000-80000"
+      }
+    }
+  ],
+  "toolboxButton": {
+    "x": 369.1000061035156,
+    "y": 542,
+    "w": 143.3000030517578,
+    "h": 26.399999618530273,
+    "text": "Ripple Edit\nB"
+  },
+  "menuText": [
+    {
+      "text": "Razor ToolClick a clip to cut · C again splits at playheadC",
+      "x": 62,
+      "y": 489,
+      "w": 294,
+      "h": 55
+    }
+  ],
+  "toolboxLabelAfter": "Razor\nC",
+  "clipCRect": {
+    "x": 653,
+    "y": 688,
+    "w": 563,
+    "h": 35
+  },
+  "splitClick": {
+    "x": 841,
+    "y": 706
+  },
+  "doneAt": "2026-12-15T20:43:31.358Z"
+}
