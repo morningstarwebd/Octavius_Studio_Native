@@ -1,0 +1,12 @@
+{
+  "samplesPerTiming": 20,
+  "cases": [
+    {"id":"TYPO-F01","chars":19,"shapedGlyphs":19,"rms":19.21,"sigPercent":0.729,"currentMsAvg":0.29,"newMsAvg":5.21},
+    {"id":"TYPO-F02","chars":19,"shapedGlyphs":19,"rms":25.49,"sigPercent":1.183,"currentMsAvg":0.38,"newMsAvg":5.62},
+    {"id":"TYPO-F03","chars":12,"shapedGlyphs":12,"rms":31.97,"sigPercent":1.751,"currentMsAvg":0.34,"newMsAvg":5.28},
+    {"id":"TYPO-F08","chars":13,"shapedGlyphs":11,"rms":11.18,"sigPercent":0.300,"currentMsAvg":7.28,"newMsAvg":7.01},
+    {"id":"TYPO-F09","chars":14,"shapedGlyphs":10,"rms":20.21,"sigPercent":0.785,"currentMsAvg":4.52,"newMsAvg":5.54},
+    {"id":"TYPO-F10","chars":26,"shapedGlyphs":26,"rms":4.91,"sigPercent":0.231,"currentMsAvg":4.37,"newMsAvg":4.29},
+    {"id":"TYPO-F01-4K","newMsAvg":19.36}
+  ]
+}
