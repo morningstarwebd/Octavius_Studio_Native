@@ -1,0 +1,143 @@
+{
+  "background": {
+    "type": "color",
+    "value": "#000000"
+  },
+  "clips": [
+    {
+      "applied_effects": [],
+      "details": {
+        "borderColor": "transparent",
+        "borderWidth": 0.0,
+        "color": "#FFFFFF",
+        "effects": {
+          "stroke": {
+            "enabled": true,
+            "layers": [
+              {
+                "color": "#000000",
+                "opacity": 1,
+                "width": 2.0
+              }
+            ]
+          }
+        },
+        "fontFamily": "Inter",
+        "fontSize": 48.0,
+        "fontStyle": "normal",
+        "fontWeight": 400,
+        "text": "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT",
+        "wordBehavior": {
+          "mode": "plain"
+        },
+        "words": [
+          {
+            "end": 500.0,
+            "start": 0.0,
+            "word": "ONE"
+          },
+          {
+            "end": 1100.0,
+            "start": 600.0,
+            "word": "TWO"
+          },
+          {
+            "end": 1700.0,
+            "start": 1200.0,
+            "word": "THREE"
+          },
+          {
+            "end": 2300.0,
+            "start": 1800.0,
+            "word": "FOUR"
+          },
+          {
+            "end": 2900.0,
+            "start": 2400.0,
+            "word": "FIVE"
+          },
+          {
+            "end": 3500.0,
+            "start": 3000.0,
+            "word": "SIX"
+          },
+          {
+            "end": 4100.0,
+            "start": 3600.0,
+            "word": "SEVEN"
+          },
+          {
+            "end": 4700.0,
+            "start": 4200.0,
+            "word": "EIGHT"
+          }
+        ]
+      },
+      "display": {
+        "from": 0.0,
+        "to": 5000.0
+      },
+      "id": "clip-longline",
+      "is_merged": false,
+      "keyframe_ids": [],
+      "merged_clip_data": null,
+      "name": "Longline",
+      "source_duration": null,
+      "source_fps": null,
+      "track_id": "t1",
+      "transform": {
+        "anchor_x": 0.5,
+        "anchor_y": 0.5,
+        "flip_x": false,
+        "flip_y": false,
+        "opacity": 1.0,
+        "rotate": 0.0,
+        "scale_x": 1.0,
+        "scale_y": 1.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "trim": {
+        "from": 0.0,
+        "to": 5000.0
+      },
+      "type": "caption"
+    }
+  ],
+  "duration_ms": 5000.0,
+  "end_frame": 149,
+  "evaluator_version": 2,
+  "fonts": [],
+  "fps": 30.0,
+  "global_grading": {
+    "enabled": false,
+    "params": {}
+  },
+  "height": 360,
+  "id": "txt048-longline",
+  "keyframes_by_clip": {},
+  "master_volume": 1.0,
+  "name": "txt048-longline",
+  "scene_revision": 1,
+  "start_frame": 0,
+  "total_frames": 150,
+  "tracks": [
+    {
+      "clip_ids": [
+        "clip-longline"
+      ],
+      "group": "",
+      "hidden": false,
+      "id": "t1",
+      "locked": false,
+      "muted": false,
+      "name": "T1",
+      "order": 0,
+      "solo": false,
+      "type": "video"
+    }
+  ],
+  "transitions": [],
+  "version": 2,
+  "width": 640
+}
