@@ -60,8 +60,11 @@ import {
 import { noteNativePreviewTransport } from "./native-preview-scrub";
 import {
 	adoptTransportAnchor,
+	freezeAnchorAtCurrentPosition,
 	installNativeAnchor,
+	restoreFrozenAnchor,
 	uninstallNativeAnchor,
+	type FrozenAnchorSnapshot,
 } from "./native-playhead-anchor";
 import {
 	beginNativeSeekSession,
@@ -558,6 +561,11 @@ export function driveNativeTransport(
 				((intent.type === "seek" || intent.type === "stepFrames") && hadPendingPlay)
 			? false
 			: null;
+	// Freeze the extrapolated playhead at pause intent time: the anchor
+	// otherwise keeps advancing until the authoritative pause response
+	// arrives. Rolled back together with the optimistic state on failure.
+	const frozenAnchor: FrozenAnchorSnapshot | null =
+		optimisticPlaying === false ? freezeAnchorAtCurrentPosition() : null;
 	if (
 		optimisticPlaying !== null &&
 		(engineStore.getState().ui?.isPlaying ?? false) !== optimisticPlaying
@@ -616,6 +624,7 @@ export function driveNativeTransport(
 			if (currentPlaying === optimisticPlaying) {
 				engineStore.dispatch(setPlaying(!optimisticPlaying), { skipHistory: true });
 			}
+			restoreFrozenAnchor(frozenAnchor);
 		}
 		return t;
 	});

@@ -77,8 +77,10 @@ import {
 	clearPreviewAuthority,
 	type FrameIdentity,
 	type PreviewStreamBinding,
+	type MonitorBindingKey,
 } from "./preview-context";
 import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
+import { notePresentedFrame } from "./native-playhead-anchor";
 import {
 	getHistoricalPreviewSnapshot,
 	isHistoricalPreviewActive,
@@ -118,6 +120,13 @@ export interface WebGPUPreviewCanvasProps {
 	className?: string;
 	/** Playhead-independent readiness ping; used for diagnostics. */
 	onCanvasReady?: (canvas: HTMLCanvasElement) => void;
+	/**
+	 * Which monitor this canvas serves. "program" (default) is the Sequence
+	 * preview stream; "source" attaches the independent Source Monitor
+	 * stream (own binding slot, own attach/ack/fetched commands, own
+	 * SourceLive frames). Captured at mount — remount (React key) to switch.
+	 */
+	stream?: MonitorBindingKey;
 }
 
 interface ParsedFrame {
@@ -189,7 +198,15 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 	customScale,
 	className,
 	onCanvasReady,
+	stream,
 }) => {
+	const bindingKey: MonitorBindingKey = stream ?? "program";
+	const isProgramStream = bindingKey === "program";
+	// The shared preview-status singleton describes the PROGRAM monitor;
+	// a source canvas must never overwrite it.
+	const notePreviewStatus = (...args: Parameters<typeof setWebGPUPreviewStatus>) => {
+		if (isProgramStream) setWebGPUPreviewStatus(...args);
+	};
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	// Display inputs change per render; the painter reads them through refs
 	// so the renderer never has to be torn down and rebuilt mid-playback.
@@ -219,7 +236,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 		if (!canvas) return;
 
 		if (!isNativeShell()) {
-			setWebGPUPreviewStatus("idle", "The preview is available in the desktop app");
+			notePreviewStatus("idle", "The preview is available in the desktop app");
 			return;
 		}
 
@@ -239,7 +256,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 				if (gpu && (await probeWebGPU())) {
 					try {
 						renderer = await createWebGPURenderer(canvas, (message) => {
-							setWebGPUPreviewStatus("failed", `WebGPU device lost: ${message}`);
+							notePreviewStatus("failed", `WebGPU device lost: ${message}`);
 						});
 					} catch (error) {
 						console.warn("[webgpu-preview] WebGPU unavailable, using WebGL2:", error);
@@ -249,7 +266,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 				if (!renderer && !cancelled) {
 					try {
 						renderer = createWebGL2Renderer(canvas, (message) => {
-							setWebGPUPreviewStatus("failed", message);
+							notePreviewStatus("failed", message);
 						});
 					} catch (error) {
 						console.error("[webgpu-preview] WebGL2 unavailable:", error);
@@ -258,7 +275,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 				}
 				if (cancelled) return;
 				if (!renderer) {
-					setWebGPUPreviewStatus(
+					notePreviewStatus(
 						"failed",
 						"No GPU backend for the preview: WebGPU is not executing on this driver and WebGL2 is unavailable.",
 					);
@@ -285,13 +302,19 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					}
 				).__TAURI_INTERNALS__;
 				if (!internals) {
-					setWebGPUPreviewStatus("failed", "Tauri bridge unavailable");
+					notePreviewStatus("failed", "Tauri bridge unavailable");
 					return;
 				}
 				detachHandler.current = () => {
-					void internals.invoke("octavius_preview_detach_stream", {
-						contextId: boundContextId.current ?? undefined,
-					});
+					if (bindingKey === "source") {
+						void internals.invoke("octavius_source_detach_stream", {
+							contextId: boundContextId.current ?? undefined,
+						});
+					} else {
+						void internals.invoke("octavius_preview_detach_stream", {
+							contextId: boundContextId.current ?? undefined,
+						});
+					}
 				};
 
 				// F-10: one-frame latest-wins mailbox between channel receipt
@@ -324,7 +347,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 						// authority may have moved (detach, historical switch,
 						// newer binding) while this frame sat pending. A frame
 						// that no longer passes is dropped, never painted.
-						if (!evaluateFrame(frame.identity)) {
+						if (!evaluateFrame(frame.identity, bindingKey)) {
 							noteFrameRejectedStale();
 							if (sample) notePresentationTraceIncomplete();
 							return;
@@ -346,14 +369,21 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 							if (sample) sample.enqueue_us = (performance.now() - uploadT0) * 1000;
 							noteUploaded();
 							// Liveness advances only after a successful presentation.
-							noteFramePresented(frame.identity);
-							noteFramePresentedToState(frame.identity.frame_index);
+							noteFramePresented(frame.identity, bindingKey);
+							notePresentedFrame(frame.identity.timestamp_us);
+							if (isProgramStream) noteFramePresentedToState(frame.identity.frame_index);
 							noteDiagnosticsPresented();
 							// Phase 5: acknowledge ONLY after a successful upload,
 							// carrying the exact (context_id, sequence) pair. Unknown,
 							// duplicate or expired acks are harmless natively.
 							// Track B diagnostics: time the existing invoke (no new
 							// call) into the trace sample when sampling.
+							if (bindingKey === "source") {
+								void internals.invoke("octavius_source_ack", {
+									contextId: frame.identity.context_id,
+									sequence: frame.identity.sequence,
+								});
+							} else {
 							const ackT0 = sample ? performance.now() : 0;
 							void internals
 								.invoke<{
@@ -371,11 +401,12 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 								})
 								.then((verdict) => {
 									if (sample) sample.ack_rtt_us = (performance.now() - ackT0) * 1000;
-									applyNativePresentationVerdict(verdict);
+									if (isProgramStream) applyNativePresentationVerdict(verdict);
 								})
 								.catch(() => {
 									if (sample) sample.ack_rtt_us = (performance.now() - ackT0) * 1000;
 								});
+							}
 							// Later rAF observation: a proxy, NOT proof of physical display.
 							if (sample) {
 								requestAnimationFrame((rafTs) => {
@@ -386,7 +417,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 						} catch (error) {
 							setPaddingTimingSink(null);
 							if (sample) notePresentationTraceIncomplete();
-							setWebGPUPreviewStatus("failed", `upload: ${String(error)}`);
+							notePreviewStatus("failed", `upload: ${String(error)}`);
 							noteMonitorFailed(`upload: ${String(error)}`);
 						}
 					},
@@ -408,13 +439,22 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					// budget for this payload now (fetch completed), even if
 					// admission below rejects it. The upload ack after a
 					// successful present stays the presentation verdict.
-					void internals
-						.invoke("octavius_preview_fetched", {
-							contextId: frame.identity.context_id,
-							sequence: frame.identity.sequence,
-						})
-						.catch(() => {});
-					if (!evaluateFrame(frame.identity)) {
+					if (bindingKey === "source") {
+						void internals
+							.invoke("octavius_source_fetched", {
+								contextId: frame.identity.context_id,
+								sequence: frame.identity.sequence,
+							})
+							.catch(() => {});
+					} else {
+						void internals
+							.invoke("octavius_preview_fetched", {
+								contextId: frame.identity.context_id,
+								sequence: frame.identity.sequence,
+							})
+							.catch(() => {});
+					}
+					if (!evaluateFrame(frame.identity, bindingKey)) {
 						noteFrameRejectedStale();
 						return;
 					}
@@ -439,10 +479,14 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 				const callbackId = internals.transformCallback(onFrame);
 				frameHandler.current = () => internals.unregisterCallback(callbackId);
 				try {
-					const binding = await internals.invoke<PreviewStreamBinding>(
-						"octavius_preview_attach_stream",
-						{ channel: `__CHANNEL__:${callbackId}` },
-					);
+					const binding = await (bindingKey === "source"
+						? internals.invoke<PreviewStreamBinding>("octavius_source_attach_stream", {
+								channel: `__CHANNEL__:${callbackId}`,
+							})
+						: internals.invoke<PreviewStreamBinding>(
+								"octavius_preview_attach_stream",
+								{ channel: `__CHANNEL__:${callbackId}` },
+							));
 					// A newer init (StrictMode remount / retry) may have started
 					// while this attach was in flight. Its context must win; a
 					// stale response fencing the canvas to a dead context would
@@ -452,23 +496,23 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 						return;
 					}
 					// The attach result is the ONLY active-context authority.
-					setActiveBinding(binding);
+					setActiveBinding(binding, bindingKey);
 					boundContextId.current = binding.context_id;
 					// Phase 5: a new composition context changes the expected
 					// structure; previously painted pixels are retained but are
 					// OBSOLETE until a frame of the new composition is accepted.
-					noteCompositionObsolete();
+					if (isProgramStream) noteCompositionObsolete();
 					// A canvas remount during historical preview must not hand
 					// authority back to the live attachment while the banner is
 					// still active.
-					if (isHistoricalPreviewActive()) {
+					if (isProgramStream && isHistoricalPreviewActive()) {
 						const view = getHistoricalPreviewSnapshot();
 						if (view) setHistoricalPreviewContext(view.contextId);
 					}
-					setWebGPUPreviewStatus("waiting");
+					notePreviewStatus("waiting");
 				} catch (error) {
 					console.error("[webgpu-preview] attach stream failed:", error);
-					setWebGPUPreviewStatus(
+					notePreviewStatus(
 						"failed",
 						`attach stream failed: ${String(error)}`,
 					);
@@ -478,7 +522,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 				onCanvasReady?.(canvas);
 			} catch (error) {
 				console.error("[webgpu-preview] init failed:", error);
-				setWebGPUPreviewStatus(
+				notePreviewStatus(
 					"failed",
 					`Initialisation failed: ${String(error)}`,
 				);
@@ -519,7 +563,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 			boundContextId.current = null;
 			detachHandler.current = null;
 			noteDetached();
-			clearPreviewAuthority();
+			clearPreviewAuthority(bindingKey);
 			rendererRef.current?.destroy();
 			rendererRef.current = null;
 			void initPromise;
