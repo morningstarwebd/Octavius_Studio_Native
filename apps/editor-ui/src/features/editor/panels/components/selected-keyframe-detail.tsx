@@ -244,7 +244,7 @@ export const SelectedKeyframeDetail: React.FC<{ clipId: string; clipFromMs: numb
               disabled={!target}
               value={target?.interpolation ?? "linear"}
               onChange={(e) => commitInterpolation(e.target.value)}
-              className="h-7 w-[92px] shrink-0 cursor-pointer appearance-none rounded border border-[#34343E] bg-[#202027] px-1.5 text-[10px] text-white/70 outline-none transition-colors focus:border-[rgba(167,139,250,0.6)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-7 w-[92px] shrink-0 cursor-pointer appearance-none rounded border border-[#30343B] bg-[#202329] px-1.5 text-[10px] text-white/70 outline-none transition-colors focus:border-[rgba(139,120,214,0.6)] disabled:cursor-not-allowed disabled:opacity-40"
               title={target ? "Keyframe interpolation" : "Move the playhead onto a keyframe to edit interpolation"}
             >
               {!INTERPOLS.some((i) => i.id === (target?.interpolation ?? "")) && target && (

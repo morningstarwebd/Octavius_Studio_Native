@@ -42,7 +42,7 @@ const TYPOGRAPHY_PRESETS: QuickStyle[] = [
 	{ label: "Subtitle", chip: "Subtitle", preview: { fontWeight: 500, color: "#aaaaaa" }, isActive: (d) => String(d.fontWeight) === "500" && d.color === "#aaaaaa", apply: (_d, cb) => { cb("color", "#aaaaaa"); cb("fontWeight", "500"); cb("textTransform", "none"); } },
 	{ label: "Body", chip: "Body", preview: { fontWeight: 400 }, isActive: (d) => String(d.fontWeight ?? "400") === "400" && d.color === "#ffffff" && (d.textTransform ?? "none") === "none", apply: (_d, cb) => { cb("color", "#ffffff"); cb("fontWeight", "400"); cb("textTransform", "none"); } },
 	{ label: "Impact", chip: "Impact", preview: { fontWeight: 900, textTransform: "uppercase" }, isActive: (d) => String(d.fontWeight) === "900" && d.textTransform === "uppercase", apply: (_d, cb) => { cb("color", "#ffffff"); cb("fontWeight", "900"); cb("textTransform", "uppercase"); } },
-	{ label: "Elegant", chip: "Elegant", preview: { fontWeight: 300, color: "#d4af37", fontStyle: "italic" }, isActive: (d) => String(d.fontWeight) === "300" && d.color === "#d4af37", apply: (_d, cb) => { cb("color", "#d4af37"); cb("fontWeight", "300"); cb("fontStyle", "normal"); cb("textTransform", "none"); } },
+	{ label: "Elegant", chip: "Elegant", preview: { fontWeight: 300, color: "#d4af37", fontStyle: "italic" }, isActive: (d) => String(d.fontWeight) === "300" && d.color === "#d4af37", apply: (_d, cb) => { cb("color", "#d4af37"); cb("fontWeight", "300"); cb("fontStyle", "italic"); cb("textTransform", "none"); } },
 ];
 
 /** Decorative treatments — strokes, boxes, transforms only. */
@@ -209,7 +209,7 @@ export const TextSection: React.FC<TextSectionProps> = ({
 								onPropertyChange("lineBreaks", lineBreaks);
 							}}
 							className={cn(
-								"resize-none border border-white/[0.06] bg-[#1C1C21] px-2 py-1.5 text-[11px] leading-4 transition-colors focus-visible:border-[rgba(167,139,250,0.5)] focus-visible:ring-0",
+								"resize-none border border-white/[0.06] bg-[#1C1C21] px-2 py-1.5 text-[11px] leading-4 transition-colors focus-visible:border-[rgba(139,120,214,0.5)] focus-visible:ring-0",
 								editorExpanded ? "min-h-[180px]" : "min-h-[84px]",
 							)}
 							placeholder="Enter text"
@@ -226,7 +226,7 @@ export const TextSection: React.FC<TextSectionProps> = ({
 								<PopoverTrigger asChild>
 									<Button
 										variant="secondary"
-										className="flex h-7 w-full items-center justify-between rounded-md border border-white/[0.06] bg-[#202027] px-2 text-[11px] text-white/85 transition-colors hover:border-white/[0.14]"
+										className="flex h-7 w-full items-center justify-between rounded-md border border-white/[0.06] bg-[#202329] px-2 text-[11px] text-white/85 transition-colors hover:border-white/[0.14]"
 									>
 										<span className="truncate">{currentFontName}</span>
 										<ChevronDown className="w-2 h-2 text-muted-foreground" />
@@ -308,7 +308,7 @@ export const TextSection: React.FC<TextSectionProps> = ({
 											aria-pressed={isFavorite(font.id)}
 											aria-label={isFavorite(font.id) ? "Remove from favorites" : "Add to favorites"}
 										>
-											<Star className={cn("h-3.5 w-3.5", isFavorite(font.id) && "fill-[#A78BFA] text-[#A78BFA]")} strokeWidth={1.8} />
+											<Star className={cn("h-3.5 w-3.5", isFavorite(font.id) && "fill-[#8B78D6] text-[#8B78D6]")} strokeWidth={1.8} />
 										</button>
 											</div>
 										))}
@@ -328,7 +328,7 @@ export const TextSection: React.FC<TextSectionProps> = ({
 								<PopoverTrigger asChild>
 									<Button
 										variant="secondary"
-										className="flex h-7 w-full items-center justify-between rounded-md border border-white/[0.06] bg-[#202027] px-2 text-[11px] text-white/85 transition-colors hover:border-white/[0.14]"
+										className="flex h-7 w-full items-center justify-between rounded-md border border-white/[0.06] bg-[#202329] px-2 text-[11px] text-white/85 transition-colors hover:border-white/[0.14]"
 									>
 										<span className="truncate">{fontWeight}</span>
 										<ChevronDown className="w-2 h-2 text-muted-foreground" />
@@ -374,7 +374,7 @@ export const TextSection: React.FC<TextSectionProps> = ({
 								<PopoverTrigger asChild>
 									<Button
 										variant="secondary"
-										className="flex h-7 w-full items-center justify-between rounded-md border border-white/[0.06] bg-[#202027] px-2 text-[11px] text-white/85 transition-colors hover:border-white/[0.14]"
+										className="flex h-7 w-full items-center justify-between rounded-md border border-white/[0.06] bg-[#202329] px-2 text-[11px] text-white/85 transition-colors hover:border-white/[0.14]"
 									>
 										<span className="truncate">{currentFaceLabel}</span>
 										<ChevronDown className="w-2 h-2 text-muted-foreground" />
@@ -391,8 +391,9 @@ export const TextSection: React.FC<TextSectionProps> = ({
 											<div
 												key={base}
 												onClick={() => {
+													// TXT-046: weight pick writes weight only;
+													// it must not silently clear italic.
 													onPropertyChange("fontWeight", w);
-													onPropertyChange("fontStyle", "normal");
 												}}
 												className={
 													"flex h-6 cursor-pointer items-center px-2 text-[10px] text-zinc-200 hover:bg-zinc-800/50 justify-between " +
@@ -506,7 +507,7 @@ export const TextSection: React.FC<TextSectionProps> = ({
 												className={cn(
 													"h-7 rounded-[5px] border px-1.5 text-[10px] font-medium transition-colors",
 													active
-														? "border-[rgba(167,139,250,0.55)] bg-[rgba(167,139,250,0.14)] text-white"
+														? "border-[rgba(139,120,214,0.55)] bg-[rgba(139,120,214,0.14)] text-white"
 														: "border-white/[0.06] bg-white/[0.03] text-white/65 hover:border-white/[0.12] hover:bg-white/[0.05] hover:text-white",
 												)}
 												style={preset.preview}
@@ -533,7 +534,7 @@ export const TextSection: React.FC<TextSectionProps> = ({
 												className={cn(
 													"h-7 rounded-[5px] border px-2 text-[10px] font-medium transition-colors",
 													active
-														? "border-[rgba(167,139,250,0.55)] bg-[rgba(167,139,250,0.14)] text-white"
+														? "border-[rgba(139,120,214,0.55)] bg-[rgba(139,120,214,0.14)] text-white"
 														: "border-white/[0.06] bg-white/[0.03] text-white/65 hover:border-white/[0.12] hover:bg-white/[0.05] hover:text-white",
 												)}
 												style={treatment.preview}

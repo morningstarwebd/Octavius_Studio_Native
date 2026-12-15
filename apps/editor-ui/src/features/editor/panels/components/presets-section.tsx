@@ -11,18 +11,23 @@ import {
 } from "../../control-item/floating-controls/text-preset-picker";
 
 interface PresetsSectionProps {
-	clipId: string;
-	clip: any;
+	/** TXT-001: every target clip — presets broadcast to the same set the
+	 * sibling sections edit, not just the displayed (first) clip. */
+	clipIds: string[];
 	details: Record<string, any>;
 	onPropertyChange: (property: string, value: any) => void;
 }
 
 export const PresetsSection: React.FC<PresetsSectionProps> = ({
-	clipId,
-	clip,
+	clipIds,
 	details,
 	onPropertyChange,
 }) => {
+	const applyToTargets = (preset: any) => {
+		for (const id of clipIds) {
+			applyPreset(preset, { id });
+		}
+	};
 	const [isOpen, setIsOpen] = useState(false);
 	const presetNames = [
 		"Clean",
@@ -61,7 +66,7 @@ export const PresetsSection: React.FC<PresetsSectionProps> = ({
 						<div className="grid gap-2 py-1">
 							<button
 								type="button"
-								onClick={() => applyPreset(NONE_PRESET, clip)}
+								onClick={() => applyToTargets(NONE_PRESET)}
 								className="flex h-[52px] cursor-pointer items-center justify-center gap-2 rounded-md border border-white/[0.06] bg-white/[0.03] transition-colors text-[10px] hover:border-white/[0.12] hover:bg-white/[0.05]"
 							>
 								<CircleOff className="w-3.5 h-3.5" />
@@ -71,7 +76,7 @@ export const PresetsSection: React.FC<PresetsSectionProps> = ({
 								<button
 									type="button"
 									key={index}
-									onClick={() => applyPreset(preset, clip)}
+									onClick={() => applyToTargets(preset)}
 									className="group flex h-[72px] cursor-pointer flex-col items-stretch justify-between rounded-md border border-white/[0.06] bg-white/[0.03] transition-colors p-2 text-left hover:border-white/[0.12] hover:bg-white/[0.05]"
 								>
 									<span className="text-[9px] text-muted-foreground truncate">
