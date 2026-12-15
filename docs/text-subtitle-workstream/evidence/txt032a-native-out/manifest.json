@@ -1,0 +1,163 @@
+{
+  "canvas": [
+    1920,
+    1080
+  ],
+  "fontNote": "engine default face; browser leg used Inter/Inter-Bold CSS",
+  "frames": [
+    {
+      "checksum": 5664404347225659582,
+      "file": "f1-migrated-t0.rgba",
+      "inkPx": 399,
+      "label": "f1-migrated",
+      "timeMs": 0.0,
+      "width": 1920
+    },
+    {
+      "checksum": 5664404347225659582,
+      "file": "f1-migrated-t1000.rgba",
+      "inkPx": 399,
+      "label": "f1-migrated",
+      "timeMs": 1000.0,
+      "width": 1920
+    },
+    {
+      "checksum": 5664404347225659582,
+      "file": "f1-migrated-t2500.rgba",
+      "inkPx": 399,
+      "label": "f1-migrated",
+      "timeMs": 2500.0,
+      "width": 1920
+    },
+    {
+      "checksum": 5664404347225659582,
+      "file": "f1-migrated-t4900.rgba",
+      "inkPx": 399,
+      "label": "f1-migrated",
+      "timeMs": 4900.0,
+      "width": 1920
+    },
+    {
+      "checksum": 13932726196401560576,
+      "file": "f1-migrated-t5500.rgba",
+      "inkPx": 0,
+      "label": "f1-migrated",
+      "timeMs": 5500.0,
+      "width": 1920
+    },
+    {
+      "checksum": 13932726196401560576,
+      "file": "f1-softfocus-t0.rgba",
+      "inkPx": 0,
+      "label": "f1-softfocus",
+      "timeMs": 0.0,
+      "width": 1920
+    },
+    {
+      "checksum": 2419571211182864831,
+      "file": "f1-softfocus-t100.rgba",
+      "inkPx": 104,
+      "label": "f1-softfocus",
+      "timeMs": 100.0,
+      "width": 1920
+    },
+    {
+      "checksum": 555385017536737794,
+      "file": "f1-softfocus-t200.rgba",
+      "inkPx": 199,
+      "label": "f1-softfocus",
+      "timeMs": 200.0,
+      "width": 1920
+    },
+    {
+      "checksum": 5664404347225659582,
+      "file": "f1-softfocus-t400.rgba",
+      "inkPx": 399,
+      "label": "f1-softfocus",
+      "timeMs": 400.0,
+      "width": 1920
+    },
+    {
+      "checksum": 5664404347225659582,
+      "file": "f1-softfocus-t1000.rgba",
+      "inkPx": 399,
+      "label": "f1-softfocus",
+      "timeMs": 1000.0,
+      "width": 1920
+    },
+    {
+      "checksum": 11248368908368321452,
+      "file": "typo-grid-t1000.rgba",
+      "inkPx": 843,
+      "label": "typo-grid",
+      "timeMs": 1000.0,
+      "width": 1920
+    },
+    {
+      "checksum": 2209143712596411500,
+      "file": "typo-grid-desc-t1000.rgba",
+      "inkPx": 843,
+      "label": "typo-grid-desc",
+      "timeMs": 1000.0,
+      "width": 1920
+    },
+    {
+      "clipId": "c",
+      "label": "ir-grid-asc",
+      "strokeLayers": [
+        {
+          "color": [
+            0,
+            0,
+            255,
+            255
+          ],
+          "width": 3.0
+        },
+        {
+          "color": [
+            255,
+            255,
+            0,
+            255
+          ],
+          "width": 6.0
+        }
+      ],
+      "strokeSlot": null
+    },
+    {
+      "clipId": "c",
+      "label": "ir-grid-desc",
+      "strokeLayers": [
+        {
+          "color": [
+            255,
+            255,
+            0,
+            255
+          ],
+          "width": 6.0
+        },
+        {
+          "color": [
+            0,
+            0,
+            255,
+            255
+          ],
+          "width": 3.0
+        }
+      ],
+      "strokeSlot": null
+    },
+    {
+      "checksum": 13932726196401560576,
+      "file": "control-empty-t1000.rgba",
+      "inkPx": 0,
+      "label": "control-empty",
+      "timeMs": 1000.0,
+      "width": 1920
+    }
+  ]
+}
