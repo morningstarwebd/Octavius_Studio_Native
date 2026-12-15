@@ -200,7 +200,7 @@ mod tests {
     fn native() -> EncoderCapability {
         EncoderCapability {
             codec: "h264".into(),
-            backend: "ner-h264enc".into(),
+            backend: "test-backend".into(),
             evidence: EvidenceLevel::Verified,
             profiles: vec!["high".into(), "main".into(), "baseline".into()],
             pixel_formats: vec!["yuv420p".into()],
@@ -226,7 +226,7 @@ mod tests {
         registry.register(detected);
         let verified = native();
         registry.register(verified);
-        assert_eq!(registry.select("h264", &request(), None).unwrap().backend, "ner-h264enc");
+        assert_eq!(registry.select("h264", &request(), None).unwrap().backend, "test-backend");
     }
 
     #[test]

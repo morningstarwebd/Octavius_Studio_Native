@@ -497,10 +497,13 @@ pub fn typography_to_canonical_with_details(
     t.background_color = det_str("backgroundColor").map(|s| s.to_string());
     t.background_opacity = det_num("backgroundOpacity").unwrap_or(0.0);
     t.border_radius = det_num("borderRadius").unwrap_or(0.0);
-    t.padding = det_num("padding")
+    // TXT-016 (D4): derived from the same canonical resolution as the IR
+    // scalar (resolved padX) — box ?? container ?? legacy scalar ?? 16.
+    t.padding = det_num("boxPaddingX")
+        .or_else(|| det_num("box_padding_x"))
         .or_else(|| det_num("containerPaddingX"))
-        .or_else(|| det_num("containerPaddingY"))
-        .unwrap_or(0.0);
+        .or_else(|| det_num("padding"))
+        .unwrap_or(16.0);
 
     // Legacy boxShadow only (boxShadow2 is word-scoped, gated on `enabled`).
     t.box_shadow = details
