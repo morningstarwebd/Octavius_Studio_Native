@@ -12,7 +12,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 
 const CONTROL =
-  "h-8 w-full rounded-[4px] border border-[#303039] bg-[#22222A] px-2.5 text-[12px] text-[#E6E6EC] outline-none transition-colors hover:border-[#4A4A55] focus:border-[#A78BFA] disabled:cursor-not-allowed disabled:opacity-40 appearance-none";
+  "h-8 w-full rounded-[4px] border border-[#303039] bg-[#22222A] px-2.5 text-[12px] text-[#E6E8ED] outline-none transition-colors hover:border-[#4A4A55] focus:border-[#8B78D6] disabled:cursor-not-allowed disabled:opacity-40 appearance-none";
 
 export function Section({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) {
   return (
@@ -40,7 +40,7 @@ export function Field({
   return (
     <div className="grid grid-cols-[128px_minmax(0,1fr)] items-center gap-3">
       <div className="min-w-0">
-        <div className="truncate text-[12px] text-[#A5A3AE]" title={reason ?? hint ?? label}>
+        <div className="truncate text-[12px] text-[#A1A6B0]" title={reason ?? hint ?? label}>
           {label}
         </div>
         {hint ? <div className="truncate text-[10px] text-[#77757F]">{hint}</div> : null}
@@ -137,7 +137,7 @@ export function NumberInput({
           if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)));
         }}
       />
-      {suffix ? <span className="w-8 shrink-0 text-[11px] text-[#A5A3AE]">{suffix}</span> : null}
+      {suffix ? <span className="w-8 shrink-0 text-[11px] text-[#A1A6B0]">{suffix}</span> : null}
     </div>
   );
 }
@@ -175,7 +175,7 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="flex h-8 w-full gap-1 rounded-[4px] border border-[#303039] bg-[#1B1B21] p-0.5">
+    <div className="flex h-8 w-full gap-1 rounded-[4px] border border-[#303039] bg-[#1C1F24] p-0.5">
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -186,7 +186,7 @@ export function Segmented<T extends string>({
             disabled={Boolean(option.reason)}
             aria-pressed={active}
             className={`flex-1 rounded-[3px] text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              active ? "bg-[#383846] text-[#F4F3F8]" : "text-[#A5A3AE] hover:bg-[#282832]"
+              active ? "bg-[#383846] text-[#F4F3F8]" : "text-[#A1A6B0] hover:bg-[#282832]"
             }`}
             onClick={() => onChange(option.value)}
           >
@@ -218,12 +218,12 @@ export function Toggle({
       title={reason}
       disabled={Boolean(reason)}
       className={`relative h-[18px] w-8 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-        checked ? "bg-[#A78BFA]" : "bg-[#3A3A45]"
+        checked ? "bg-[#8B78D6]" : "bg-[#3A3A45]"
       }`}
       onClick={() => onChange(!checked)}
     >
       <span
-        className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-[#101014] transition-[left] ${
+        className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-[#101114] transition-[left] ${
           checked ? "left-[16px]" : "left-[2px]"
         }`}
       />
@@ -253,7 +253,7 @@ export function Range({
   return (
     <input
       aria-label={ariaLabel}
-      className="h-1 w-full cursor-pointer accent-[#A78BFA] disabled:cursor-not-allowed disabled:opacity-40"
+      className="h-1 w-full cursor-pointer accent-[#8B78D6] disabled:cursor-not-allowed disabled:opacity-40"
       type="range"
       min={min}
       max={max}
@@ -289,7 +289,7 @@ export function Expandable({
           {subtitle ? <span className="ml-2 text-[10px] text-[#77757F]">{subtitle}</span> : null}
         </span>
         <ChevronRight
-          className={`h-3.5 w-3.5 text-[#A5A3AE] transition-transform ${open ? "rotate-90" : ""}`}
+          className={`h-3.5 w-3.5 text-[#A1A6B0] transition-transform ${open ? "rotate-90" : ""}`}
         />
       </button>
       {open ? <div className="flex flex-col gap-2.5 px-5 pb-4">{children}</div> : null}
