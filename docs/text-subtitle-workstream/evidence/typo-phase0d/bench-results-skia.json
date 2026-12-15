@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {"id":"TYPO-F01","glyphs":19,"skiaMs":3.43,"skiaP50":3.17,"skiaP95":5.43},
+    {"id":"TYPO-F03","glyphs":12,"skiaMs":3.25,"skiaP50":3.08,"skiaP95":4.93},
+    {"id":"TYPO-F09","glyphs":10,"skiaMs":5.05,"skiaP50":3.97,"skiaP95":11.81},
+    {"id":"TYPO-F06","skiaMs":6.51,"skiaP50":5.67,"skiaP95":12.71},
+  ]
+}
