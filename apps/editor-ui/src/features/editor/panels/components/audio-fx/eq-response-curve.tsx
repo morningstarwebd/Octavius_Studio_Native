@@ -121,9 +121,9 @@ export function EqResponseCurve({
     if (activeBands.length > 0) {
       const step = Math.max(1, Math.floor(w / 160));
       const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, "rgba(167,139,250,0.30)");
-      grad.addColorStop(0.5, "rgba(167,139,250,0.10)");
-      grad.addColorStop(1, "rgba(167,139,250,0.30)");
+      grad.addColorStop(0, "rgba(139,120,214,0.30)");
+      grad.addColorStop(0.5, "rgba(139,120,214,0.10)");
+      grad.addColorStop(1, "rgba(139,120,214,0.30)");
       ctx.beginPath();
       ctx.moveTo(0, dbToY(0, h, rangeDb));
       for (let x = 0; x <= w; x += step) {
@@ -144,7 +144,7 @@ export function EqResponseCurve({
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
-      ctx.strokeStyle = "#A78BFA";
+      ctx.strokeStyle = "#8B78D6";
       ctx.lineWidth = 1.5;
       ctx.stroke();
     } else {
@@ -167,7 +167,7 @@ export function EqResponseCurve({
       ctx.arc(x, y, 4.5, 0, Math.PI * 2);
       ctx.fillStyle = "#0B0C10";
       ctx.fill();
-      ctx.strokeStyle = "#A78BFA";
+      ctx.strokeStyle = "#8B78D6";
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
