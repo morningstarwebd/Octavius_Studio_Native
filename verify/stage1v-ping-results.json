@@ -1,0 +1,459 @@
+{
+  "started": "2026-12-15T16:51:13.293Z",
+  "navigateIssued": false,
+  "boot": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "hasFocus": true,
+    "preview": {
+      "x": 382.7375183105469,
+      "y": 90.66875457763672,
+      "width": 569,
+      "height": 320.0625
+    }
+  },
+  "project": {
+    "name": "Stage1O Fixture",
+    "clips": [
+      "clip-v1"
+    ]
+  },
+  "durationMs": 120000,
+  "freeMBBoot": 1488,
+  "pingIdle": [
+    {
+      "durMs": 7.5,
+      "epoch": 1797353473756,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.7999999970197678,
+      "epoch": 1797353473964,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.600000001490116,
+      "epoch": 1797353474169,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.299999997019768,
+      "epoch": 1797353474373,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.600000001490116,
+      "epoch": 1797353474581,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.5,
+      "epoch": 1797353474788,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4,
+      "epoch": 1797353474997,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.899999998509884,
+      "epoch": 1797353475202,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.100000001490116,
+      "epoch": 1797353475408,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.199999995529652,
+      "epoch": 1797353475613,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.6999999955296516,
+      "epoch": 1797353475818,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.899999998509884,
+      "epoch": 1797353476025,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.200000002980232,
+      "epoch": 1797353476234,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 5.0999999940395355,
+      "epoch": 1797353476438,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.4000000059604645,
+      "epoch": 1797353476645,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.700000002980232,
+      "epoch": 1797353476851,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3.399999998509884,
+      "epoch": 1797353477059,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.700000002980232,
+      "epoch": 1797353477268,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.799999997019768,
+      "epoch": 1797353477475,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.5,
+      "epoch": 1797353477680,
+      "result": "octavius-ok"
+    }
+  ],
+  "playbackStartedMs": 47,
+  "pingDuringPlayback": [
+    {
+      "durMs": 8.100000001490116,
+      "epoch": 1797353479538,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 10.600000001490116,
+      "epoch": 1797353479749,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 10.700000002980232,
+      "epoch": 1797353479963,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 202.39999999850988,
+      "epoch": 1797353480186,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 287.19999999552965,
+      "epoch": 1797353480602,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 614.8000000044703,
+      "epoch": 1797353481104,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 734.7000000029802,
+      "epoch": 1797353481931,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1325.3000000044703,
+      "epoch": 1797353482869,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 761.5999999940395,
+      "epoch": 1797353484411,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3468.60000000149,
+      "epoch": 1797353485373,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2174.5,
+      "epoch": 1797353489096,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 460.20000000298023,
+      "epoch": 1797353491485,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1898.2999999970198,
+      "epoch": 1797353492160,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4247,
+      "epoch": 1797353494302,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 361.3999999985099,
+      "epoch": 1797353498769,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1335,
+      "epoch": 1797353499341,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1949.3999999985099,
+      "epoch": 1797353500911,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3148.0999999940395,
+      "epoch": 1797353503070,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1949.5999999940395,
+      "epoch": 1797353506427,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2719,
+      "epoch": 1797353508586,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1788.5,
+      "epoch": 1797353511520,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2025.6000000014901,
+      "epoch": 1797353513519,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2550.8000000044703,
+      "epoch": 1797353515800,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2532,
+      "epoch": 1797353518557,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1949.6999999955297,
+      "epoch": 1797353521407,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2236.60000000149,
+      "epoch": 1797353523600,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2347.89999999851,
+      "epoch": 1797353526052,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1968.1999999955297,
+      "epoch": 1797353528638,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1997.0999999940395,
+      "epoch": 1797353530818,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2230.7000000029802,
+      "epoch": 1797353533061,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1960.1000000014901,
+      "epoch": 1797353535497,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2382.39999999851,
+      "epoch": 1797353537657,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3871.6999999955297,
+      "epoch": 1797353540386,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1704.6000000014901,
+      "epoch": 1797353544463,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 266.3999999985099,
+      "epoch": 1797353546418,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2322.89999999851,
+      "epoch": 1797353546900,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4234.5,
+      "epoch": 1797353549430,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 217.89999999850988,
+      "epoch": 1797353553884,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 973.3999999985099,
+      "epoch": 1797353554316,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1586.7000000029802,
+      "epoch": 1797353555507,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 3726.60000000149,
+      "epoch": 1797353557314,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1755.3000000044703,
+      "epoch": 1797353561251,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2035.6999999955297,
+      "epoch": 1797353563218,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2037.6999999955297,
+      "epoch": 1797353565464,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2006.3999999985099,
+      "epoch": 1797353567708,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2240.2000000029802,
+      "epoch": 1797353569936,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2419.89999999851,
+      "epoch": 1797353572379,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 1447,
+      "epoch": 1797353575004,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 2212,
+      "epoch": 1797353576663,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 534.4000000059605,
+      "epoch": 1797353579087,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 6.100000001490116,
+      "epoch": 1797353579828,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 5.699999995529652,
+      "epoch": 1797353580038,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 5.399999998509884,
+      "epoch": 1797353580244,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.799999997019768,
+      "epoch": 1797353580451,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.100000001490116,
+      "epoch": 1797353580661,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 5.100000001490116,
+      "epoch": 1797353580869,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.600000001490116,
+      "epoch": 1797353581078,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 4.600000001490116,
+      "epoch": 1797353581286,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 5.199999995529652,
+      "epoch": 1797353581494,
+      "result": "octavius-ok"
+    },
+    {
+      "durMs": 5.100000001490116,
+      "epoch": 1797353581703,
+      "result": "octavius-ok"
+    }
+  ],
+  "presentedDeltaDuringPing": 1530,
+  "perfBefore": {
+    "presented": 1,
+    "pushed": 15,
+    "consumed": 2
+  },
+  "perfAfter": {
+    "presented": 1531,
+    "pushed": 4706,
+    "consumed": 2399
+  },
+  "longtaskCounts": {
+    "before": {
+      "lt": 0,
+      "rg": 0,
+      "pageNow": 65148.69999999553
+    },
+    "after": {
+      "lt": 274,
+      "rg": 6
+    }
+  },
+  "transportAfter": {
+    "sequence": 3,
+    "playing": false,
+    "playhead_ms": 120000,
+    "playback_rate": 1,
+    "loop_enabled": false,
+    "loop_in_ms": 0,
+    "loop_out_ms": 0
+  }
+}
