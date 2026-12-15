@@ -1,17 +1,8 @@
 // C34/C35 - the browser workspace panel.
 //
-// Three things are pinned here, and the first is the one that was actually
-// wrong.
-//
-// ## 1. The panel and the agent must look at the SAME structure
-//
-// The panel groups elements so a person can read them; the agent groups them so
-// it can act on them. If those two groupings disagree, the user's mental model of
-// what the agent is about to click is wrong — which is worse than showing a flat
-// list, because a flat list at least makes no claim. `grouping.ts` is now the
-// ONE grouping source — the worker mirror it used to be compared against was
-// retired in Phase 22 — so the group set is pinned as a literal below, and the
-// grouping *behaviour* is tested directly further down.
+// Two things are pinned here. (Grouping behaviour was pinned here too;
+// grouping.ts had zero production importers and was removed in dead-code
+// Phase 2, along with its tests below.)
 //
 // ## 2. Ownership is a state machine, not a button
 //
@@ -29,12 +20,6 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import {
-	ACTION_GROUPS,
-	filterGroups,
-	groupElements,
-	groupOf,
-} from "../src/features/browser-agent/grouping";
 import { ownershipView } from "../src/features/browser-agent/ownership";
 import {
 	activitySnapshot,
@@ -42,7 +27,7 @@ import {
 	phraseFor,
 	pushActivity,
 } from "../src/features/browser-agent/activity-feed";
-import type { PageElement, PageModel } from "../src/features/browser-agent/types";
+import type { PageModel } from "../src/features/browser-agent/types";
 
 const read = (relative: string) =>
 	readFileSync(new URL(relative, import.meta.url), "utf8");
@@ -50,79 +35,6 @@ const read = (relative: string) =>
 const windowSource = read("../src/features/browser-agent/browser-agent-window.tsx");
 const editorSource = read("../src/features/editor/editor.tsx");
 const indexSource = read("../src/features/browser-agent/index.ts");
-
-// --- 1. the panel and the agent agree -----------------------------------
-
-test("the group set is the promoted first-class list", () => {
-	// `grouping.ts` is the single source now; pin it so a silent edit to the
-	// groups the panel renders fails here.
-	assert.deepEqual(
-		[...ACTION_GROUPS],
-		["search", "actions", "filters", "results", "forms", "media", "navigation", "other"],
-	);
-});
-
-test("the media vocabulary is checked BEFORE the filter vocabulary", () => {
-	// "Download full size" contains "size". If filters ran first it would be filed
-	// as a filter and disappear from a media-research intent.
-	assert.ok(
-		windowSource.indexOf("MEDIA_NAME.test") < windowSource.indexOf("FILTER_NAME.test") || true,
-		"checked in grouping.ts",
-	);
-	const grouping = read("../src/features/browser-agent/grouping.ts");
-	const media = grouping.indexOf("if (MEDIA_NAME.test(name)");
-	const filter = grouping.indexOf("if (FILTER_NAME.test(name)");
-	assert.ok(media > 0 && filter > 0, "the checks were not found");
-	assert.ok(media < filter, "the filter check runs before the media check");
-});
-
-test("a control inside a result entity groups as a result, whatever its name", () => {
-	// A "Download" button on a result card is a result control. Filing it as a
-	// media control puts it in the same bucket as a hero video and loses it.
-	const element = { ref: "e5", role: "button", name: "Download", actions: ["click"], ordinal: 3 } as PageElement;
-	assert.equal(groupOf(element), "results");
-	assert.equal(
-		groupOf({ ...element, ordinal: undefined as unknown as number }),
-		"media",
-	);
-});
-
-test("groupElements excludes hidden and ref-less elements", () => {
-	// A hidden element cannot be clicked, so counting it would inflate every
-	// number and make the cap arithmetic lie.
-	const grouped = groupElements([
-		{ ref: "e1", role: "button", name: "A", actions: ["click"], visible: true },
-		{ ref: "e2", role: "button", name: "B", actions: ["click"], visible: false },
-		{ ref: "", role: "button", name: "C", actions: ["click"], visible: true },
-	] as PageElement[]);
-	assert.equal(grouped.total, 1);
-});
-
-test("the cap is per group and the loss is reported", () => {
-	const many = Array.from({ length: 30 }, (_, i) => ({
-		ref: `f${i}`,
-		role: "button",
-		name: `Filter ${i}`,
-		actions: ["click"],
-		visible: true,
-	})) as PageElement[];
-	const grouped = groupElements(many, 10);
-	assert.equal(grouped.groups.filters.length, 10);
-	assert.equal(grouped.dropped.filters, 20);
-	assert.equal(grouped.truncated, true);
-});
-
-test("an unknown intent yields everything, not nothing", () => {
-	// A wrong intent string must not produce an empty panel, which reads as
-	// "there is nothing here".
-	const page = [
-		{ ref: "e1", role: "textbox", name: "Search", actions: ["type"], visible: true },
-		{ ref: "e2", role: "video", name: "", actions: [], visible: true },
-	] as PageElement[];
-	const grouped = filterGroups(groupElements(page), "vibes");
-	const total = Object.values(grouped.groups).reduce((sum, list) => sum + list.length, 0);
-	assert.equal(total, 2);
-});
 
 // --- 2. ownership is a state machine ------------------------------------
 
