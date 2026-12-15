@@ -5,7 +5,8 @@
 | Item | Status |
 |---|---|
 | Libclang dependency resolution | PASS |
-| Rust focused transport tests main tree | BLOCKED |
+| Rust focused transport tests main tree | PASS |
+| Rust full lib suite | FAIL |
 | Rust focused transport tests clean tree | BLOCKED |
 | Frontend relevant regression suites | PASS |
 | Frontend typecheck | PASS |
@@ -134,7 +135,7 @@
 ## Final Disposition
 
 81. Frontend verification equals PASS overall.
-82. Rust verification equals BLOCKED overall.
+82. Rust focused verification equals PASS overall.
 83. Build verification equals PASS overall.
 84. Desktop verification equals BLOCKED overall.
 85. Remediation correctness remains partially proven.
@@ -156,3 +157,27 @@
 98. Test compile reached shell test crate later.
 99. Test compile errors name source_review fields.
 100. Missing field sites sit outside transport code.
+
+## Continuation Results
+
+101. Source review fields patched in four sites.
+102. Field patches landed in commit 858419ce8.
+103. Transport filter passes sixty-seven cases.
+104. Preroll filter passes sixteen cases.
+105. Worker clock filter passes forty-six cases.
+106. Full lib suite passes 1291 cases.
+107. Full lib suite fails five unrelated cases.
+108. Failures sit in browser research plus perception.
+109. Failure five sits in media slot dissolve.
+110. Frontend build retry passes exit zero.
+111. Shell build passes exit zero duration 2m35s.
+112. Bare launch without GStreamer PATH dies pre-probe.
+113. Bare launch with GStreamer PATH reaches window.
+114. Window shown stage time equals 10489 ms.
+115. IPC ready stage never arrives in log.
+116. Process exits near fifty-five seconds mark.
+117. CDP endpoint stays down during bare launch.
+118. CDP launch earlier showed identical window pattern.
+119. Desktop transition tests remain BLOCKED status.
+120. Desktop latency measurements remain NOT TESTED.
+121. Operator verification remains required for closure.
