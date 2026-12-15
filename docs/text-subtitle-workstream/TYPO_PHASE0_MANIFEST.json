@@ -1,0 +1,59 @@
+{
+  "schema": "octavius-typography-phase0-manifest/v1",
+  "phase": 0,
+  "status": "fixtures-frozen-captures-partial",
+  "productionCodeModified": false,
+  "basis": {
+    "existingFixtureCount": 21,
+    "existingFixtureRoot": "specs/canonical-text-schema/fixtures",
+    "existingGoldenRoot": "specs/canonical-text-schema/goldens",
+    "perfBudgets": "specs/canonical-text-schema/perf-budgets.json",
+    "coverageAuditTest": "rust/export/tests/tests/text_caption_coverage_audit.rs",
+    "parityHarnessTest": "rust/export/crates/evaluation/tests/torture_pipeline.rs"
+  },
+  "baselineRuns": {
+    "coverageAudit": {
+      "command": "cargo test -p integration-tests --test text_caption_coverage_audit -- --nocapture",
+      "result": "ok 1 passed in 0.27s",
+      "matrix": { "OK": 82, "DEGRADED": 5, "BROKEN": 8 },
+      "artifact": "docs/text-subtitle-workstream/evidence/typo-phase0/coverage-report.json"
+    },
+    "monsterParity": {
+      "command": "cargo test -p ner-evaluation --test torture_pipeline torture_browser_preview_parity -- --nocapture",
+      "result": "ok 1 passed in 0.92s",
+      "artifacts": [
+        "docs/text-subtitle-workstream/evidence/typo-phase0/monster_final_frame_256.png",
+        "docs/text-subtitle-workstream/evidence/typo-phase0/monster_project.json",
+        "docs/text-subtitle-workstream/evidence/typo-phase0/monster_summary_256.json"
+      ],
+      "notableLog": "FONT_FALLBACK family=Arial weight=700 style=italic not in store, bundled Inter used"
+    }
+  },
+  "parityThresholdsProposed": {
+    "significantPixelDelta": 4.0,
+    "solidTextMaxRms": 2.0,
+    "effectTextMaxRms": 6.0,
+    "maxSignificantFractionPercent": 1.0
+  },
+  "fixtures": [
+    { "id": "TYPO-F01", "text": "The quick brown fox", "script": "Latin", "weight": 400, "fontSize": 64, "fill": "solid #ffffff", "effects": [], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": "specs/canonical-text-schema/goldens/layout/single-line-left.json", "captureStatus": "details-frozen" },
+    { "id": "TYPO-F02", "text": "The quick brown fox", "script": "Latin", "weight": 600, "fontSize": 72, "fill": "solid #ffffff", "effects": [], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": null, "captureStatus": "details-frozen-new-weight-case" },
+    { "id": "TYPO-F03", "text": "IMPACT TITLE", "script": "Latin", "weight": 700, "fontSize": 96, "fill": "solid #ffffff", "effects": ["stroke 1 layer"], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": "specs/canonical-text-schema/goldens/typography/stroke-glow.json", "captureStatus": "details-frozen" },
+    { "id": "TYPO-F04", "text": "Small caption line one\nSmall caption line two", "script": "Latin", "weight": 500, "fontSize": 32, "fill": "solid #ffffff", "effects": [], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": "specs/canonical-text-schema/goldens/layout/multiline-center.json", "captureStatus": "details-frozen" },
+    { "id": "TYPO-F05", "text": "Gradient headline", "script": "Latin", "weight": 700, "fontSize": 120, "fill": "gradient 2-stop linear 90deg", "effects": [], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": "specs/canonical-text-schema/goldens/typography/gradient.json", "captureStatus": "details-frozen" },
+    { "id": "TYPO-F06", "text": "Three stop gradient", "script": "Latin", "weight": 700, "fontSize": 96, "fill": "gradient 3-stop linear 90deg", "effects": [], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": null, "captureStatus": "details-frozen-defect-case-stops-dropped-in-export" },
+    { "id": "TYPO-F07", "text": "Glow shadow stroke", "script": "Latin", "weight": 800, "fontSize": 88, "fill": "solid #ffffff", "effects": ["glow 1", "shadow 1", "stroke 2 layers"], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": "specs/canonical-text-schema/goldens/effects/multi-layer.json", "captureStatus": "details-frozen" },
+    { "id": "TYPO-F08", "text": "नमस्ते दुनिया", "script": "Devanagari", "weight": 400, "fontSize": 64, "fill": "solid #ffffff", "effects": [], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": null, "captureStatus": "details-frozen-new-script-case" },
+    { "id": "TYPO-F09", "text": "हिंदी क्षत्रिय", "script": "Devanagari conjunct and matra", "weight": 700, "fontSize": 96, "fill": "solid #ffffff", "effects": ["stroke 1 layer"], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": null, "captureStatus": "details-frozen-new-script-case" },
+    { "id": "TYPO-F10", "text": "Hello दोस्तों welcome back", "script": "Latin plus Devanagari mix", "weight": 500, "fontSize": 64, "fill": "solid #ffffff", "effects": [], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": null, "captureStatus": "details-frozen-new-script-case" },
+    { "id": "TYPO-F11", "text": "Fractional edges", "script": "Latin", "weight": 600, "fontSize": 63.5, "fill": "solid #ffffff", "effects": ["shadow fractional offset"], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": "specs/canonical-text-schema/goldens/word-level/transform-overrides.json", "captureStatus": "details-frozen" },
+    { "id": "TYPO-F12", "text": "Power WORDS styled", "script": "Latin", "weight": 700, "fontSize": 80, "fill": "per-word colors", "effects": ["per-word strokes"], "resolutions": ["1920x1080", "3840x2160"], "basisGolden": "specs/canonical-text-schema/goldens/color-opacity/keyword-highlight.json", "captureStatus": "details-frozen" }
+  ],
+  "pendingCaptures": [
+    "Editor preview PNG at 1920x1080 per fixture (manual capture, monster_project.json pattern)",
+    "Editor preview PNG at 3840x2160 per fixture (manual capture)",
+    "Export FINAL_FRAME PNG at 1920x1080 and 3840x2160 per fixture (extend torture harness canvas, test code change in Phase 1 gate)",
+    "BROWSER_PREVIEW_PNG diff runs per fixture",
+    "Skia and Vello benchmark prototype (isolated crate, dependency fetch needs approval)"
+  ]
+}

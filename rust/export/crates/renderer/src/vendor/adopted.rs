@@ -1084,7 +1084,9 @@ pub fn burn_text(
     let Ok(font) = FontRef::try_from_slice(font_bytes) else {
         return;
     };
-    let scale = PxScale::from(size);
+    let upem = font.units_per_em().unwrap_or(2048.0);
+    let range = font.ascent_unscaled() - font.descent_unscaled();
+    let scale = PxScale::from(size * range / upem);
     let scaled = font.as_scaled(scale);
     let ascent = scaled.ascent();
     let descent = scaled.descent();

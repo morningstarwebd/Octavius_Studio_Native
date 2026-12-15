@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "Frame evaluation engine — computes clip visibility, transforms, effects"
 
+[features]
+default = ["skia-paint"]
+skia-paint = ["dep:skia-safe", "dep:rustybuzz", "dep:ttf-parser"]
+
 [dependencies]
 ner-protocol.workspace = true
 ner-snapshot.workspace = true
@@ -17,6 +21,9 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 ab_glyph.workspace = true
+skia-safe = { version = "0.159", optional = true }
+rustybuzz = { workspace = true, optional = true }
+ttf-parser = { workspace = true, optional = true }
 sha2.workspace = true
 hex.workspace = true
 

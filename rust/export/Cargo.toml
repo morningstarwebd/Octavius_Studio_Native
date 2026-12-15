@@ -77,6 +77,8 @@ wgpu = "0.19"
 
 # Font rendering
 ab_glyph = "0.2"
+rustybuzz = "0.20"
+ttf-parser = "0.25"
 
 # MP4 muxing
 mp4 = "0.14"
