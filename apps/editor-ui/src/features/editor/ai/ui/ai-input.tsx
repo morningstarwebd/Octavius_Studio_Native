@@ -389,7 +389,7 @@ export function AIInput({
 			{/* Thin chat box â€” auto-grows with content */}
 			<div
 				className={cn(
-					"flex flex-col rounded-[10px] border p-2 transition-colors",
+					"flex flex-col rounded-[6px] border p-2 transition-colors",
 					disabled
 						? "border-white/[0.04] bg-[#111116] opacity-60"
 						: "border-white/[0.05] bg-[#17171E] focus-within:border-white/[0.08] focus-within:bg-[#1C1C24]",
@@ -407,7 +407,7 @@ export function AIInput({
 							? "Configure a provider firstâ€¦"
 							: "Message Agent Xâ€¦  (type /model to switch models)"
 					}
-					className="min-h-[22px] w-full resize-none bg-transparent text-[13px] leading-[1.5] text-[#F4F2FA] outline-none placeholder:text-[#6E6A79]"
+					className="min-h-[22px] w-full resize-none bg-transparent text-[13px] leading-[1.5] text-[#F0F1F4] outline-none placeholder:text-[#6E6A79]"
 				/>
 
 				<div
@@ -418,7 +418,7 @@ export function AIInput({
 						<button
 							type="button"
 							onClick={onStop}
-							className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/[0.06] bg-white/[0.06] text-[#F4F2FA] hover:bg-white/[0.10]"
+							className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/[0.06] bg-white/[0.06] text-[#F0F1F4] hover:bg-white/[0.10]"
 							title="Stop"
 							aria-label="Stop generation"
 						>
@@ -433,7 +433,7 @@ export function AIInput({
 								"flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-[color,background-color,border-color] duration-150",
 								disabled || !hasText
 									? "bg-white/[0.06] text-[#6E6A79] border border-white/[0.04]"
-									: "bg-[#A78BFA] text-[#0D0D11] border border-[#A78BFA] hover:bg-[#D1B8FF] active:scale-[0.97]",
+									: "bg-[#8B78D6] text-[#0D0D11] border border-[#8B78D6] hover:bg-[#9B89E5] active:scale-[0.97]",
 							)}
 							title="Send"
 							aria-label="Send message"
@@ -463,7 +463,7 @@ export function AIInput({
 				createPortal(
 					<div
 						ref={paletteRef}
-						className="fixed z-[1000] max-h-60 overflow-auto rounded-[10px] border border-white/[0.07] bg-[#18181B] p-1 shadow-lg shadow-black/40"
+						className="fixed z-[1000] max-h-60 overflow-auto rounded-[6px] border border-white/[0.07] bg-[#18181B] p-1 shadow-lg shadow-black/40"
 						style={{
 							top: Math.max(8, rect.top - 8),
 							left: rect.left,
@@ -484,12 +484,12 @@ export function AIInput({
 								className={cn(
 									"flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px]",
 									i === active
-										? "bg-[#A78BFA]/15 text-[#F4F2FA]"
+										? "bg-[#8B78D6]/15 text-[#F0F1F4]"
 										: "text-[#C7C7CF] hover:bg-white/[0.04]",
 								)}
 							>
-								<span className="font-medium text-[#A78BFA]">{m.alias}</span>
-								<span className="truncate text-[#A5A1B5]">{m.description}</span>
+								<span className="font-medium text-[#8B78D6]">{m.alias}</span>
+								<span className="truncate text-[#A1A6B0]">{m.description}</span>
 							</button>
 						))}
 					</div>,
@@ -503,7 +503,7 @@ export function AIInput({
 				createPortal(
 					<div
 						ref={modelPickerRef}
-						className="fixed z-[1000] max-h-[320px] overflow-auto rounded-[12px] border border-white/[0.07] bg-[#18181B] p-1.5 shadow-lg shadow-black/50"
+						className="fixed z-[1000] max-h-[320px] overflow-auto rounded-[7px] border border-white/[0.07] bg-[#18181B] p-1.5 shadow-lg shadow-black/50"
 						style={{
 							top: Math.max(8, rect.top - 8),
 							left: rect.left,
@@ -513,10 +513,10 @@ export function AIInput({
 					>
 						<div className="sticky top-0 z-10 -mx-1.5 -mt-1.5 border-b border-white/[0.06] bg-[#18181B] px-2.5 py-2">
 							<div className="flex items-center justify-between gap-2">
-								<span className="text-[11px] font-semibold tracking-wide text-[#F4F2FA]">
+								<span className="text-[11px] font-semibold tracking-wide text-[#F0F1F4]">
 									Select model
 								</span>
-								<span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#A5A1B5]">
+								<span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#A1A6B0]">
 									{fullConnection?.label ?? "No provider"}{" "}
 									{liveLoading
 										? "Â· loadingâ€¦"
@@ -537,25 +537,25 @@ export function AIInput({
 								placeholder="Search models…"
 								aria-label="Search models"
 								ref={(el) => el?.focus()}
-								className="mt-2 h-8 w-full rounded-md border border-white/[0.06] bg-[#101014] px-2.5 text-[12px] text-[#F4F2FA] outline-none placeholder:text-[#6E6A79] focus:border-white/[0.12]"
+								className="mt-2 h-8 w-full rounded-md border border-white/[0.06] bg-[#101114] px-2.5 text-[12px] text-[#F0F1F4] outline-none placeholder:text-[#6E6A79] focus:border-white/[0.12]"
 							/>
 						</div>
 
 						{liveLoading ? (
-							<div className="flex items-center gap-2 px-2 py-6 text-[12px] text-[#A5A1B5]">
-								<Loader2 className="h-3.5 w-3.5 animate-spin text-[#A78BFA]" />
+							<div className="flex items-center gap-2 px-2 py-6 text-[12px] text-[#A1A6B0]">
+								<Loader2 className="h-3.5 w-3.5 animate-spin text-[#8B78D6]" />
 								Fetching latest models from{" "}
 								{fullConnection?.label ?? "provider"}â€¦
 							</div>
 						) : filteredModels.length === 0 ? (
 							<div className="px-2 py-4 text-center">
-								<div className="text-[12px] text-[#A5A1B5]">
+								<div className="text-[12px] text-[#A1A6B0]">
 									{liveError ?? "No models match your search."}
 								</div>
 								{!fullConnection && (
 									<button
 										onClick={() => onManageModels?.()}
-										className="mt-2 rounded-md bg-white/[0.06] px-2 py-1 text-[11px] text-[#F4F2FA] hover:bg-white/[0.10]"
+										className="mt-2 rounded-md bg-white/[0.06] px-2 py-1 text-[11px] text-[#F0F1F4] hover:bg-white/[0.10]"
 									>
 										Connect provider
 									</button>
@@ -564,7 +564,7 @@ export function AIInput({
 						) : (
 							<div className="space-y-0.5 py-1">
 								{liveError && (
-									<div className="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-[#A5A1B5]">
+									<div className="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-[#A1A6B0]">
 										Note: {liveError.slice(0, 120)}
 									</div>
 								)}
@@ -584,7 +584,7 @@ export function AIInput({
 											className={cn(
 												"flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left",
 												isActive
-													? "bg-white/[0.06] text-[#F4F2FA]"
+													? "bg-white/[0.06] text-[#F0F1F4]"
 													: "text-[#C7C7CF] hover:bg-white/[0.04]",
 												isCurrent && "bg-white/[0.04]",
 											)}
@@ -593,7 +593,7 @@ export function AIInput({
 												{m}
 											</span>
 											{isCurrent && (
-												<span className="shrink-0 text-[10px] text-[#A5A1B5]">
+												<span className="shrink-0 text-[10px] text-[#A1A6B0]">
 													current
 												</span>
 											)}
@@ -604,7 +604,7 @@ export function AIInput({
 									<button
 										type="button"
 										onClick={() => setShowAllZen((v) => !v)}
-										className="flex w-full items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] text-[#A5A1B5] hover:bg-white/[0.04] hover:text-[#C7C7CF]"
+										className="flex w-full items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] text-[#A1A6B0] hover:bg-white/[0.04] hover:text-[#C7C7CF]"
 									>
 										{showAllZen
 											? "Show compatible only"
@@ -619,7 +619,7 @@ export function AIInput({
 								<span>â†‘â†“ navigate Â· Enter select Â· Esc dismiss</span>
 								<button
 									onClick={() => onManageModels?.()}
-									className="rounded px-1.5 py-0.5 text-[#A5A1B5] hover:bg-white/[0.06] hover:text-[#F4F2FA]"
+									className="rounded px-1.5 py-0.5 text-[#A1A6B0] hover:bg-white/[0.06] hover:text-[#F0F1F4]"
 								>
 									Manage providers
 								</button>
