@@ -7,7 +7,7 @@ use super::perf::*;
 /// pump is never buried under dozens of queued frame fetches ahead
 /// of command invokes. At 1.08 MiB/frame this admits roughly seven
 /// frames in flight; newest-wins ring coalescing covers the drops.
-const DELIVERY_INFLIGHT_GATE_BYTES: usize = 8 * 1024 * 1024;
+const DELIVERY_INFLIGHT_GATE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Phase 5: build the composition identity for a live frame from the current
 /// snapshot's required sources (every visible media dependency).
