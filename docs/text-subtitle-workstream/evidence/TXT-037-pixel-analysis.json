@@ -1,0 +1,601 @@
+{
+ "L1": {
+  "layers": [
+   {
+    "color": "#0000FF",
+    "width": 7,
+    "opacity": 1
+   }
+  ],
+  "glow": false,
+  "dockChildCopies": null,
+  "cardWord": {
+   "text": "B1",
+   "stroke": "7px rgb(0, 0, 255)",
+   "color": "rgb(255, 0, 0)",
+   "fill": "rgb(255, 0, 0)",
+   "fontSize": 13,
+   "textShadow": "none",
+   "x": 1428,
+   "y": 325,
+   "w": 25,
+   "h": 20
+  },
+  "cardChildren": [
+   {
+    "text": "B1",
+    "stroke": "7px rgb(0, 0, 255)",
+    "color": "rgb(255, 0, 0)",
+    "fill": "rgb(255, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1428,
+    "y": 325,
+    "w": 25,
+    "h": 20
+   }
+  ],
+  "tileRect": {
+   "x": 1291,
+   "y": 293,
+   "w": 300,
+   "h": 84
+  },
+  "animVaried": false,
+  "animFrames": [
+   {
+    "t": "none",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "none",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "none",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "none",
+    "o": "1",
+    "cp": "none"
+   }
+  ],
+  "error": null,
+  "tilePx": {
+   "blue#0000FF": 236,
+   "yellow#FFFF00": 0,
+   "magenta#FF00FF": 0,
+   "green#00FF00": 0,
+   "orange#FF8800": 0,
+   "cyanGlow#00FFFF": 0,
+   "redFill#FF0000": 65
+  },
+  "tileNonBlackPx": 25200,
+  "screenshot": {
+   "file": "TXT-037-cards-L1.png",
+   "w": 1600,
+   "h": 1000,
+   "sha256_16": "1B6E2955BAA58D35"
+  }
+ },
+ "L2": {
+  "layers": [
+   {
+    "color": "#0000FF",
+    "width": 7,
+    "opacity": 1
+   },
+   {
+    "color": "#FFFF00",
+    "width": 5.5,
+    "opacity": 1
+   }
+  ],
+  "glow": false,
+  "dockChildCopies": 3,
+  "cardWord": {
+   "text": "B1B1B1",
+   "stroke": "7px rgb(0, 0, 255)",
+   "color": "rgb(255, 0, 0)",
+   "fill": "rgb(255, 0, 0)",
+   "fontSize": 13,
+   "textShadow": "none",
+   "x": 1428,
+   "y": 325,
+   "w": 25,
+   "h": 20
+  },
+  "cardChildren": [
+   {
+    "text": "B1",
+    "stroke": "1.1375px rgb(0, 0, 255)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0.89375px rgb(255, 255, 0)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0px rgba(0, 0, 0, 0)",
+    "color": "rgb(255, 0, 0)",
+    "fill": "rgb(255, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   }
+  ],
+  "tileRect": {
+   "x": 1291,
+   "y": 293,
+   "w": 300,
+   "h": 84
+  },
+  "animVaried": false,
+  "animFrames": [
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   }
+  ],
+  "error": null,
+  "tilePx": {
+   "blue#0000FF": 0,
+   "yellow#FFFF00": 27,
+   "magenta#FF00FF": 0,
+   "green#00FF00": 0,
+   "orange#FF8800": 72,
+   "cyanGlow#00FFFF": 0,
+   "redFill#FF0000": 65
+  },
+  "tileNonBlackPx": 25200,
+  "screenshot": {
+   "file": "TXT-037-cards-L2.png",
+   "w": 1600,
+   "h": 1000,
+   "sha256_16": "F0E215ECB3AB80C4"
+  }
+ },
+ "L3": {
+  "layers": [
+   {
+    "color": "#0000FF",
+    "width": 7,
+    "opacity": 1
+   },
+   {
+    "color": "#FFFF00",
+    "width": 5.5,
+    "opacity": 1
+   },
+   {
+    "color": "#FF00FF",
+    "width": 4,
+    "opacity": 1
+   }
+  ],
+  "glow": false,
+  "dockChildCopies": 4,
+  "cardWord": {
+   "text": "B1B1B1B1",
+   "stroke": "7px rgb(0, 0, 255)",
+   "color": "rgb(255, 0, 0)",
+   "fill": "rgb(255, 0, 0)",
+   "fontSize": 13,
+   "textShadow": "none",
+   "x": 1428,
+   "y": 325,
+   "w": 25,
+   "h": 20
+  },
+  "cardChildren": [
+   {
+    "text": "B1",
+    "stroke": "1.1375px rgb(0, 0, 255)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0.89375px rgb(255, 255, 0)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0.65px rgb(255, 0, 255)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0px rgba(0, 0, 0, 0)",
+    "color": "rgb(255, 0, 0)",
+    "fill": "rgb(255, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   }
+  ],
+  "tileRect": {
+   "x": 1291,
+   "y": 293,
+   "w": 300,
+   "h": 84
+  },
+  "animVaried": false,
+  "animFrames": [
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   }
+  ],
+  "error": null,
+  "tilePx": {
+   "blue#0000FF": 0,
+   "yellow#FFFF00": 0,
+   "magenta#FF00FF": 0,
+   "green#00FF00": 0,
+   "orange#FF8800": 1,
+   "cyanGlow#00FFFF": 0,
+   "redFill#FF0000": 72
+  },
+  "tileNonBlackPx": 25200,
+  "screenshot": {
+   "file": "TXT-037-cards-L3.png",
+   "w": 1600,
+   "h": 1000,
+   "sha256_16": "EEC5C4CC66EFB94B"
+  }
+ },
+ "L5": {
+  "layers": [
+   {
+    "color": "#0000FF",
+    "width": 7,
+    "opacity": 1
+   },
+   {
+    "color": "#FFFF00",
+    "width": 5.5,
+    "opacity": 1
+   },
+   {
+    "color": "#FF00FF",
+    "width": 4,
+    "opacity": 1
+   },
+   {
+    "color": "#00FF00",
+    "width": 2.5,
+    "opacity": 1
+   },
+   {
+    "color": "#FF8800",
+    "width": 1.2,
+    "opacity": 1
+   }
+  ],
+  "glow": false,
+  "dockChildCopies": 6,
+  "cardWord": {
+   "text": "B1B1B1B1B1B1",
+   "stroke": "7px rgb(0, 0, 255)",
+   "color": "rgb(255, 0, 0)",
+   "fill": "rgb(255, 0, 0)",
+   "fontSize": 13,
+   "textShadow": "none",
+   "x": 1428,
+   "y": 325,
+   "w": 25,
+   "h": 20
+  },
+  "cardChildren": [
+   {
+    "text": "B1",
+    "stroke": "1.1375px rgb(0, 0, 255)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0.89375px rgb(255, 255, 0)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0.65px rgb(255, 0, 255)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0.40625px rgb(0, 255, 0)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0.195px rgb(255, 136, 0)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0px rgba(0, 0, 0, 0)",
+    "color": "rgb(255, 0, 0)",
+    "fill": "rgb(255, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "none",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   }
+  ],
+  "tileRect": {
+   "x": 1291,
+   "y": 293,
+   "w": 300,
+   "h": 84
+  },
+  "animVaried": false,
+  "animFrames": [
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   }
+  ],
+  "error": null,
+  "tilePx": {
+   "blue#0000FF": 0,
+   "yellow#FFFF00": 0,
+   "magenta#FF00FF": 0,
+   "green#00FF00": 0,
+   "orange#FF8800": 20,
+   "cyanGlow#00FFFF": 0,
+   "redFill#FF0000": 75
+  },
+  "tileNonBlackPx": 25200,
+  "screenshot": {
+   "file": "TXT-037-cards-L5.png",
+   "w": 1600,
+   "h": 1000,
+   "sha256_16": "C9A6501FF1799230"
+  }
+ },
+ "L2glow": {
+  "layers": [
+   {
+    "color": "#0000FF",
+    "width": 7,
+    "opacity": 1
+   },
+   {
+    "color": "#FFFF00",
+    "width": 5.5,
+    "opacity": 1
+   }
+  ],
+  "glow": true,
+  "dockChildCopies": 4,
+  "cardWord": {
+   "text": "B1B1B1",
+   "stroke": "7px rgb(0, 0, 255)",
+   "color": "rgb(255, 0, 0)",
+   "fill": "rgb(255, 0, 0)",
+   "fontSize": 13,
+   "textShadow": "rgba(0, 255, 255, 0.9) 0px 0px 1.3px, rgba(0, 255, 255, 0.9) 0px 0px 0.52px",
+   "x": 1428,
+   "y": 325,
+   "w": 25,
+   "h": 20
+  },
+  "cardChildren": [
+   {
+    "text": "B1",
+    "stroke": "1.1375px rgb(0, 0, 255)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "rgba(0, 255, 255, 0.9) 0px 0px 1.3px, rgba(0, 255, 255, 0.9) 0px 0px 0.52px",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0.89375px rgb(255, 255, 0)",
+    "color": "rgba(0, 0, 0, 0)",
+    "fill": "rgba(0, 0, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "rgba(0, 255, 255, 0.9) 0px 0px 1.3px, rgba(0, 255, 255, 0.9) 0px 0px 0.52px",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   },
+   {
+    "text": "B1",
+    "stroke": "0px rgba(0, 0, 0, 0)",
+    "color": "rgb(255, 0, 0)",
+    "fill": "rgb(255, 0, 0)",
+    "fontSize": 13,
+    "textShadow": "rgba(0, 255, 255, 0.9) 0px 0px 1.3px, rgba(0, 255, 255, 0.9) 0px 0px 0.52px",
+    "x": 1432,
+    "y": 327,
+    "w": 17,
+    "h": 16
+   }
+  ],
+  "tileRect": {
+   "x": 1291,
+   "y": 293,
+   "w": 300,
+   "h": 84
+  },
+  "animVaried": false,
+  "animFrames": [
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   },
+   {
+    "t": "matrix(1, 0, 0, 1, 0, 0)",
+    "o": "1",
+    "cp": "none"
+   }
+  ],
+  "error": null,
+  "tilePx": {
+   "blue#0000FF": 0,
+   "yellow#FFFF00": 0,
+   "magenta#FF00FF": 0,
+   "green#00FF00": 0,
+   "orange#FF8800": 11,
+   "cyanGlow#00FFFF": 0,
+   "redFill#FF0000": 65
+  },
+  "tileNonBlackPx": 25200,
+  "screenshot": {
+   "file": "TXT-037-cards-L2glow.png",
+   "w": 1600,
+   "h": 1000,
+   "sha256_16": "C33A0A559BAC148E"
+  }
+ }
+}
