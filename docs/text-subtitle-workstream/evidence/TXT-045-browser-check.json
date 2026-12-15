@@ -1,0 +1,33 @@
+{
+ "initial": {
+  "fontSize": null,
+  "canUndo": true,
+  "canRedo": false
+ },
+ "clipId": null,
+ "afterDispatch81": {
+  "fontSize": null,
+  "canUndo": true,
+  "canRedo": false
+ },
+ "afterCtrlZ": {
+  "fontSize": null,
+  "canUndo": false,
+  "canRedo": true
+ },
+ "afterCtrlShiftZ": {
+  "fontSize": null,
+  "canUndo": true,
+  "canRedo": false
+ },
+ "afterCtrlZ2": {
+  "fontSize": null,
+  "canUndo": false,
+  "canRedo": true
+ },
+ "afterCtrlY": {
+  "fontSize": null,
+  "canUndo": true,
+  "canRedo": false
+ }
+}
