@@ -227,6 +227,11 @@ impl AppState {
             if let Some(session) = self.audio_session.lock().as_mut() {
                 session.play_at(t.playhead_ms);
             }
+            // Phase 1b exclusivity: Program play pauses any Source
+            // Monitor audition so exactly one session is audible.
+            if let Some(src) = self.source_audio_session.lock().as_mut() {
+                src.pause();
+            }
             let mut a = self.audio.lock();
             a.seek(t.playhead_ms);
             a.play();
