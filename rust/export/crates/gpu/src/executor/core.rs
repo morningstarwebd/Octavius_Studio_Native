@@ -265,6 +265,32 @@ impl RenderGraphExecutor {
                 anyhow::bail!("GPU execution cancelled");
             }
             let node = node_map[node_id];
+            // Executed early by adjustment-accumulator injection below;
+            // running the same pure node again would only repeat work.
+            if outputs.contains_key(node_id) {
+                continue;
+            }
+            // Issue #3 (Phase 2): Adjustment nodes carry the builder's
+            // "__composite_accumulator" placeholder input, meaning "the
+            // composite of every layer below this adjustment". Nothing ever
+            // inserted that texture, so every adjustment graph failed GPU
+            // execution ("input not found") and preview fell back to a CPU
+            // frame presented shrunk in the monitor. Materialize it here.
+            if let RenderNode::Adjustment { input, .. } = node {
+                if input.node_id == "__composite_accumulator"
+                    && !outputs.contains_key("__composite_accumulator")
+                {
+                    self.inject_adjustment_accumulator(
+                        node_id,
+                        graph,
+                        &node_map,
+                        &mut outputs,
+                        frame_providers,
+                        frame_idx,
+                        exec_idx,
+                    )?;
+                }
+            }
             let texture =
                 self.execute_node(node, &outputs, graph, frame_providers, frame_idx, exec_idx)?;
             outputs.insert(node_id.to_string(), texture);
@@ -463,6 +489,143 @@ impl RenderGraphExecutor {
         }
         bucket.push(texture);
         self.pool_accounting.set((pool_bytes + tex_bytes) as u64);
+    }
+
+    /// Materialize the builder's "__composite_accumulator" placeholder for
+    /// one Adjustment node: composite every layer below that adjustment's
+    /// layer (ensuring their nodes ran first), publish the result under the
+    /// placeholder key, and let the adjustment execute against it. Nested
+    /// adjustments resolve recursively (strictly lower layers each time).
+    #[allow(clippy::too_many_arguments)]
+    fn inject_adjustment_accumulator(
+        &mut self,
+        adj_node_id: &str,
+        graph: &RenderGraph,
+        node_map: &HashMap<&str, &RenderNode>,
+        outputs: &mut HashMap<String, Arc<wgpu::Texture>>,
+        frame_providers: &HashMap<String, Arc<dyn FrameProvider>>,
+        frame_idx: u64,
+        exec_idx: usize,
+    ) -> Result<()> {
+        let mut below_layers: Option<&[CompositeLayer]> = None;
+        for node in &graph.nodes {
+            if let RenderNode::Composite { layers, .. } = node {
+                if let Some(idx) = layers.iter().position(|l| l.input.node_id == adj_node_id) {
+                    below_layers = Some(&layers[..idx]);
+                    break;
+                }
+            }
+        }
+        let below_layers = below_layers.with_context(|| {
+            format!("Adjustment '{}' has no composite layer", adj_node_id)
+        })?;
+        for layer in below_layers {
+            let input_id = layer.input.node_id.clone();
+            self.ensure_node_executed(
+                &input_id,
+                graph,
+                node_map,
+                outputs,
+                frame_providers,
+                frame_idx,
+                exec_idx,
+            )?;
+        }
+        let tex = if below_layers.is_empty() {
+            // Nothing below: the accumulator is the scene background,
+            // matching the CPU renderer's initial canvas.
+            let bg = RenderNode::SolidColor {
+                node_id: format!("{}_accum_bg", adj_node_id),
+                color: graph.background_color,
+                width: graph.frame_width as f32,
+                height: graph.frame_height as f32,
+            };
+            self.execute_node(&bg, outputs, graph, frame_providers, frame_idx, exec_idx)?
+        } else {
+            self.render_composite(
+                &format!("{}_accum", adj_node_id),
+                below_layers,
+                outputs,
+                graph.frame_width,
+                graph.frame_height,
+                frame_idx,
+                graph.background_color,
+            )?
+        };
+        outputs.insert("__composite_accumulator".to_string(), tex);
+        Ok(())
+    }
+
+    /// Execute `node_id` (and its real dependencies) into `outputs` if it
+    /// has not run yet. Used only to prepare adjustment accumulators; the
+    /// main topo loop skips nodes this already produced.
+    #[allow(clippy::too_many_arguments)]
+    fn ensure_node_executed(
+        &mut self,
+        node_id: &str,
+        graph: &RenderGraph,
+        node_map: &HashMap<&str, &RenderNode>,
+        outputs: &mut HashMap<String, Arc<wgpu::Texture>>,
+        frame_providers: &HashMap<String, Arc<dyn FrameProvider>>,
+        frame_idx: u64,
+        exec_idx: usize,
+    ) -> Result<()> {
+        if outputs.contains_key(node_id) {
+            return Ok(());
+        }
+        let node = node_map
+            .get(node_id)
+            .with_context(|| format!("node '{}' not found", node_id))?;
+        if let RenderNode::Adjustment { input, .. } = node {
+            if input.node_id == "__composite_accumulator"
+                && !outputs.contains_key("__composite_accumulator")
+            {
+                self.inject_adjustment_accumulator(
+                    node_id,
+                    graph,
+                    node_map,
+                    outputs,
+                    frame_providers,
+                    frame_idx,
+                    exec_idx,
+                )?;
+            }
+        }
+        let deps: Vec<&str> = match node {
+            RenderNode::Transform { input, .. }
+            | RenderNode::Crop { input, .. }
+            | RenderNode::Copy { input, .. }
+            | RenderNode::EffectStack { input, .. }
+            | RenderNode::MaskNode { input, .. }
+            | RenderNode::GlobalGrading { input, .. }
+            | RenderNode::Output { input, .. }
+            | RenderNode::Adjustment { input, .. } => vec![&input.node_id],
+            RenderNode::Transition {
+                input_a, input_b, ..
+            } => vec![&input_a.node_id, &input_b.node_id],
+            RenderNode::Composite { layers, .. } => {
+                layers.iter().map(|l| l.input.node_id.as_str()).collect()
+            }
+            _ => vec![],
+        };
+        for dep in deps {
+            if dep == "__composite_accumulator" {
+                continue;
+            }
+            let dep = dep.to_string();
+            self.ensure_node_executed(
+                &dep,
+                graph,
+                node_map,
+                outputs,
+                frame_providers,
+                frame_idx,
+                exec_idx,
+            )?;
+        }
+        let tex = self.execute_node(node, outputs, graph, frame_providers, frame_idx, exec_idx)?;
+        outputs.insert(node_id.to_string(), tex);
+        Ok(())
     }
 
     /// This bypasses CPU readback entirely, enabling zero-copy GPU presentation.

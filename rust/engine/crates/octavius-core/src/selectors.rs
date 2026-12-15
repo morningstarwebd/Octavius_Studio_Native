@@ -58,13 +58,57 @@ pub fn select_playhead_time(project: &Project) -> f64 {
     project.ui.playhead_time
 }
 
-/// TS `selectDuration` — max `display.to` (= sequence duration).
-pub fn select_duration(project: &Project) -> f64 {
-    project
+/// Phase 4 D5: content end — maximum `display.to` over clips on the root
+/// sequence's tracks, rounded up to the next millisecond. Nested-sequence
+/// internal clips are not counted (their tracks are not root tracks; a
+/// nested sequence clip on a root track counts as one instance).
+pub fn content_end_ms(project: &Project) -> f64 {
+    let Some(root) = project.sequences.get(&project.root_sequence_id) else {
+        return 0.0;
+    };
+    let root_tracks: std::collections::HashSet<&str> =
+        root.track_ids.iter().map(|t| t.as_str()).collect();
+    let max_end = project
         .clips
         .values()
+        .filter(|c| root_tracks.contains(c.track_id.as_str()))
         .map(|c| c.display.to)
-        .fold(0.0, f64::max)
+        .fold(0.0, f64::max);
+    if max_end > 0.0 {
+        max_end.ceil()
+    } else {
+        0.0
+    }
+}
+
+/// Phase 4 D5 (Option A): effective sequence duration =
+/// `max(storedDuration, contentEnd)`, preserving the stored value on an
+/// empty timeline. The persisted field is grow-only (see
+/// `grow_sequence_duration`); this selector is its read-side authority.
+/// Missing root sequence or a zero result falls back to the 10000 ms
+/// creation default.
+pub fn effective_duration_ms(project: &Project) -> f64 {
+    let content = content_end_ms(project);
+    let stored = project
+        .sequences
+        .get(&project.root_sequence_id)
+        .map(|s| s.duration);
+    let eff = match stored {
+        Some(s) if s.is_finite() && s > 0.0 => s.max(content),
+        Some(_) => content,
+        None => content,
+    };
+    if eff > 0.0 {
+        eff
+    } else {
+        10_000.0
+    }
+}
+
+/// Effective sequence duration (Phase 4 D5 semantics; formerly raw
+/// max-clip-end). Work-area (mark in/out) is applied by consumers on top.
+pub fn select_duration(project: &Project) -> f64 {
+    effective_duration_ms(project)
 }
 
 /// TS `selectSelectedClips`.
@@ -164,32 +208,69 @@ pub fn select_audible_volume_targets(project: &Project) -> Vec<String> {
     out
 }
 
-/// TS `selectFps` — root sequence fps.
+/// Canonical canvas fallback (Batch 4 D6): portrait 1080×1920, applied to
+/// the pair as a whole whenever the persisted canvas is missing/invalid.
+pub const FALLBACK_CANVAS: (u32, u32) = (1080, 1920);
+
+fn valid_fps_value(fps: f64) -> bool {
+    fps.is_finite() && fps > 0.0 && fps <= crate::settings_validation::MAX_FPS
+}
+
+fn valid_canvas_pair(w: u32, h: u32) -> bool {
+    w > 0
+        && h > 0
+        && w <= crate::settings_validation::MAX_CANVAS_SIDE
+        && h <= crate::settings_validation::MAX_CANVAS_SIDE
+        && u64::from(w) * u64::from(h) <= crate::settings_validation::MAX_CANVAS_PIXELS
+}
+
+/// TS `selectFps` — root sequence fps. Batch 4 (D6): one validity table —
+/// a valid fps wins; an invalid/missing fps derives from a valid timebase;
+/// 30 remains only the no-sequence last resort (load normalization rejects
+/// persisted both-invalid pairs at decode, so that state is unreachable
+/// for loaded projects).
 pub fn select_fps(project: &Project) -> f64 {
-    project
-        .sequences
-        .get(&project.root_sequence_id)
-        .map(|s| s.fps)
-        .unwrap_or(30.0)
+    let Some(seq) = project.sequences.get(&project.root_sequence_id) else {
+        return 30.0;
+    };
+    if valid_fps_value(seq.fps) {
+        return seq.fps;
+    }
+    if let Some(tb) = seq.timebase {
+        if tb.num > 0 && tb.den > 0 {
+            let value = tb.num as f64 / tb.den as f64;
+            if valid_fps_value(value) {
+                return value;
+            }
+        }
+    }
+    30.0
 }
 
 /// The root sequence's EXACT rate — the rational timebase is the preview
 /// pipeline's authoritative frame clock.
 ///
 /// Derivation order: the sequence's persisted `timebase` (the only exact
-/// record), then the preset derivation from the persisted `fps` float, then
-/// a normalized rational approximation, and only as a last resort FPS_24
-/// (never silently inventing a different rate than 24/1 — the model's own
-/// default).
+/// record), then the normalized rational approximation from the persisted
+/// `fps` float, and only as a last resort FPS_30 — the one canonical
+/// no-sequence rate shared with TS `selectTimebase` (Batch 4 D6 unified
+/// the old FPS_24 last resort, which disagreed with every other reader).
 pub fn select_frame_rate(project: &Project) -> crate::time::FrameRate {
     let Some(seq) = project.sequences.get(&project.root_sequence_id) else {
-        return crate::time::FrameRate::FPS_24;
+        return crate::time::FrameRate::FPS_30;
     };
     // Persisted timebase (or the preset derivation from the persisted float)
     // wins. Only if that fails — e.g. an exotic rate the presets do not name —
-    // approximate rationally from the float itself. Never invent 24.
-    seq.timebase()
-        .unwrap_or_else(|_| crate::time::FrameRate::from_f64(seq.fps))
+    // approximate rationally from the float itself. `FrameRate::from_f64`
+    // falls back to FPS_24 for non-finite input, so gate on validity first
+    // and use the canonical FPS_30 last resort instead.
+    seq.timebase().unwrap_or_else(|_| {
+        if valid_fps_value(seq.fps) {
+            crate::time::FrameRate::from_f64(seq.fps)
+        } else {
+            crate::time::FrameRate::FPS_30
+        }
+    })
 }
 
 /// Root sequence canvas size.
@@ -197,14 +278,19 @@ pub fn select_frame_rate(project: &Project) -> crate::time::FrameRate {
 /// Mirrors [`select_fps`]: the root sequence is the program monitor's frame of
 /// reference, so callers that need "the canvas" (preview sizing, fallback
 /// element geometry) must not reach into `sequences` directly and pick a
-/// different one. `(0, 0)` means "no canvas known" — the same convention
-/// `render_monitor` uses to mean "derive from the sequence".
+/// different one. Batch 4 (D6): the fallback is the canonical portrait
+/// [`FALLBACK_CANVAS`] applied to the PAIR as a whole — any missing/invalid
+/// part (zero, over-bound side/area, or no root sequence) replaces both
+/// sides; a valid landscape pair is preserved verbatim. (The pre-Batch-4
+/// `(0, 0)` "unknown" sentinel disagreed with TS/playback and is retired;
+/// no production caller consumed it as a sentinel.)
 pub fn select_canvas(project: &Project) -> (u32, u32) {
-    project
-        .sequences
-        .get(&project.root_sequence_id)
-        .map(|s| (s.canvas.width, s.canvas.height))
-        .unwrap_or((0, 0))
+    match project.sequences.get(&project.root_sequence_id) {
+        Some(seq) if valid_canvas_pair(seq.canvas.width, seq.canvas.height) => {
+            (seq.canvas.width, seq.canvas.height)
+        }
+        _ => FALLBACK_CANVAS,
+    }
 }
 
 #[cfg(test)]
@@ -224,9 +310,43 @@ mod tests {
             "default project must have a canvas, got {w}x{h}"
         );
 
-        // An unknown root id degrades to "no canvas known", not a panic.
+        // An unknown root id degrades to the canonical portrait fallback
+        // (Batch 4 D6), not a panic and not (0, 0).
         project.root_sequence_id = "missing".into();
-        assert_eq!((0, 0), select_canvas(&project));
+        assert_eq!((1080, 1920), select_canvas(&project));
+    }
+
+    #[test]
+    fn select_canvas_fallback_pair_and_valid_landscape_d6() {
+        let mut project = create_empty_project("P");
+        let root = project.root_sequence_id.clone();
+        // Valid landscape preserved verbatim.
+        let seq = project.sequences.get_mut(&root).unwrap();
+        seq.canvas.width = 1920;
+        seq.canvas.height = 1080;
+        assert_eq!((1920, 1080), select_canvas(&project));
+        // One invalid side replaces the whole pair.
+        project.sequences.get_mut(&root).unwrap().canvas.height = 0;
+        assert_eq!((1080, 1920), select_canvas(&project));
+        // Over-bound area also replaces the pair.
+        let seq = project.sequences.get_mut(&root).unwrap();
+        seq.canvas.width = 16_384;
+        seq.canvas.height = 16_384;
+        assert_eq!((1080, 1920), select_canvas(&project));
+    }
+
+    #[test]
+    fn select_fps_derives_from_timebase_when_fps_invalid_d6() {
+        let mut project = create_empty_project("P");
+        let root = project.root_sequence_id.clone();
+        let seq = project.sequences.get_mut(&root).unwrap();
+        seq.fps = 0.0;
+        seq.timebase = Some(crate::model::SequenceTimebase { num: 24, den: 1 });
+        assert_eq!(select_fps(&project), 24.0);
+        assert_eq!(
+            select_frame_rate(&project),
+            crate::time::FrameRate::FPS_24
+        );
     }
 
     fn clip(id: &str, from: f64, to: f64) -> Clip {
@@ -264,7 +384,64 @@ mod tests {
     }
 
     #[test]
-    fn duration_is_max_display_to() {
+    fn effective_duration_empty_preserves_stored() {
+        let p = create_empty_project("t");
+        assert_eq!(select_duration(&p), 10_000.0);
+    }
+
+    #[test]
+    fn effective_duration_ceil_root_scoped() {
+        let mut p = create_empty_project("t");
+        let root_id = p.root_sequence_id.clone();
+        p.sequences.get_mut(&root_id).unwrap().duration = 2000.0;
+        p.sequences.get_mut(&root_id).unwrap().track_ids = vec!["t".into()];
+        p.tracks.insert(
+            "t".into(),
+            crate::model::Track {
+                id: "t".into(),
+                track_type: crate::model::TrackType::Video,
+                group: crate::model::TrackGroup::Video,
+                name: "V0".into(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+                format: None,
+                solo: false,
+                applied_effects: vec![],
+            },
+        );
+        p.clips.insert("a".into(), clip("a", 100.0, 5000.5));
+        assert_eq!(select_duration(&p), 5001.0);
+        // A clip on a non-root-sequence track must not count (Phase 4 D5 scoping).
+        p.tracks.insert(
+            "tx".into(),
+            crate::model::Track {
+                id: "tx".into(),
+                track_type: crate::model::TrackType::Video,
+                group: crate::model::TrackGroup::Video,
+                name: "VX".into(),
+                order: 1,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+                format: None,
+                solo: false,
+                applied_effects: vec![],
+            },
+        );
+        let mut stray = clip("x", 0.0, 9000.0);
+        stray.track_id = "tx".into();
+        p.clips.insert("x".into(), stray);
+        assert_eq!(select_duration(&p), 5001.0);
+    }
+
+    #[test]
+    fn effective_duration_is_max_of_stored_and_content_end() {
         let mut p = create_empty_project("t");
         reduce(
             &mut p,
@@ -299,7 +476,9 @@ mod tests {
                 trackId: Some("t".into()),
             },
         );
-        assert_eq!(select_duration(&p), 2500.0);
+        // Phase 4 D5: effective = max(stored 10000 default, contentEnd 2500).
+        assert_eq!(select_duration(&p), 10_000.0);
+        assert_eq!(content_end_ms(&p), 2500.0);
     }
 
     /// Parity contract (plan V2 Phase 1, Lock 2) — mirror of

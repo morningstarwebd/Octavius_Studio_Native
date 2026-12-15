@@ -96,6 +96,7 @@ fn make_sample_snapshot() -> ExportSnapshot {
             params: HashMap::new(),
         },
         master_volume: 1.0,
+        pixel_aspect: None,
     }
 }
 

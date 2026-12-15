@@ -337,6 +337,188 @@ mod path_tests {
             (24, 48, 24)
         );
     }
+
+    // ── Phase 4 D5: export window respects effective duration ──────────────
+    //
+    // Desktop checkpoint (2026-12-13): stored 10000ms, content ending at
+    // 5000ms, workspace Duration 00:00:10.00 — yet the worker rendered
+    // 150 frames (5s) because `resolve_export_window` clamped to the
+    // scan-all natural end. The window bound is now the D5 effective
+    // duration `max(stored, contentEnd)` (root-track scoped, ceiled),
+    // with the pre-existing fallback only when both are absent/zero.
+
+    fn d5w_track(id: &str) -> octavius_core::model::Track {
+        octavius_core::model::Track {
+            id: id.into(),
+            track_type: octavius_core::model::TrackType::Video,
+            group: octavius_core::model::TrackGroup::Video,
+            name: id.into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+            paired_track_id: None,
+            format: None,
+            solo: false,
+            applied_effects: vec![],
+        }
+    }
+
+    fn d5w_clip(id: &str, track_id: &str, to: f64) -> octavius_core::model::Clip {
+        octavius_core::model::Clip {
+            id: id.into(),
+            clip_type: octavius_core::model::ClipType::Video,
+            track_id: track_id.into(),
+            asset_id: None,
+            name: id.into(),
+            display: octavius_core::model::TimeRange { from: 0.0, to },
+            trim: octavius_core::model::TimeRange { from: 0.0, to },
+            transform: Default::default(),
+            details: serde_json::json!({}),
+            applied_effects: vec![],
+            effect_ids: vec![],
+            keyframe_ids: vec![],
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        }
+    }
+
+    /// Project with root track `v1` (registered), stored duration as given,
+    /// no marks unless the caller sets them.
+    fn d5w_project(stored_ms: f64) -> octavius_core::model::Project {
+        let mut project =
+            octavius_core::model::create_empty_project("d5-window");
+        project.tracks.clear();
+        project.tracks.insert("v1".into(), d5w_track("v1"));
+        let root_id = project.root_sequence_id.clone();
+        let seq = project.sequences.get_mut(&root_id).expect("root sequence");
+        seq.duration = stored_ms;
+        seq.track_ids = vec!["v1".into()];
+        project
+    }
+
+    #[test]
+    fn export_window_empty_sequence_uses_stored_duration_d5() {
+        // (1) Empty sequence, stored 10000ms: both the implicit window and
+        // an explicit full range resolve to the stored length.
+        let project = d5w_project(10_000.0);
+        assert_eq!(
+            resolve_export_window(&project, None, None, 30, 1, 0.0),
+            (0, 300, 300)
+        );
+        assert_eq!(
+            resolve_export_window(&project, Some(0.0), Some(10_000.0), 30, 1, 0.0),
+            (0, 300, 300)
+        );
+    }
+
+    #[test]
+    fn export_window_clips_before_stored_extend_to_effective_d5() {
+        // (2) Content ends at 5000ms, stored 10000ms (the desktop
+        // checkpoint shape): the window covers the full effective length.
+        let mut project = d5w_project(10_000.0);
+        project.clips.insert("c1".into(), d5w_clip("c1", "v1", 5_000.0));
+        assert_eq!(
+            resolve_export_window(&project, None, None, 30, 1, 0.0),
+            (0, 300, 300)
+        );
+    }
+
+    #[test]
+    fn export_window_content_beyond_stored_wins_d5() {
+        // (3) Content extends beyond stored: effective = content end.
+        let mut project = d5w_project(10_000.0);
+        project.clips.insert("c1".into(), d5w_clip("c1", "v1", 12_000.0));
+        assert_eq!(
+            resolve_export_window(&project, None, None, 30, 1, 0.0),
+            (0, 360, 360)
+        );
+    }
+
+    #[test]
+    fn export_window_explicit_range_clamps_to_effective_d5() {
+        // (4) Explicit ranges keep priority inside the window and clamp
+        // to the effective end beyond it.
+        let mut project = d5w_project(10_000.0);
+        project.clips.insert("c1".into(), d5w_clip("c1", "v1", 5_000.0));
+        assert_eq!(
+            resolve_export_window(&project, Some(0.0), Some(20_000.0), 30, 1, 0.0),
+            (0, 300, 300)
+        );
+        assert_eq!(
+            resolve_export_window(&project, Some(1_000.0), Some(3_000.0), 30, 1, 0.0),
+            (30, 90, 60)
+        );
+    }
+
+    #[test]
+    fn export_window_marks_work_area_within_effective_d5() {
+        // (5) Work-area marks win over the full effective window when no
+        // explicit range is given, and clamp to it when they exceed it.
+        let mut project = d5w_project(10_000.0);
+        project.clips.insert("c1".into(), d5w_clip("c1", "v1", 5_000.0));
+        project.ui.mark_in = Some(2_000.0);
+        project.ui.mark_out = Some(4_000.0);
+        assert_eq!(
+            resolve_export_window(&project, None, None, 30, 1, 0.0),
+            (60, 120, 60)
+        );
+        project.ui.mark_out = Some(99_999.0);
+        assert_eq!(
+            resolve_export_window(&project, None, None, 30, 1, 0.0),
+            (60, 300, 240)
+        );
+    }
+
+    #[test]
+    fn export_window_normal_case_unchanged_d5() {
+        // (6) Stored == content end: the pre-D5 result is preserved.
+        let mut project = d5w_project(5_000.0);
+        project.clips.insert("c1".into(), d5w_clip("c1", "v1", 5_000.0));
+        assert_eq!(
+            resolve_export_window(&project, None, None, 30, 1, 0.0),
+            (0, 150, 150)
+        );
+    }
+
+    #[test]
+    fn export_window_ceils_content_end_and_scopes_to_root_tracks_d5() {
+        // Content end is ceiled (5000.5 -> 5001ms -> frame 151 @30fps) and
+        // clips on non-root-sequence tracks do not extend the window.
+        let mut project = d5w_project(2_000.0);
+        project.clips.insert("c1".into(), d5w_clip("c1", "v1", 5_000.5));
+        assert_eq!(
+            resolve_export_window(&project, None, None, 30, 1, 0.0),
+            (0, 151, 151)
+        );
+        let mut stray_project = d5w_project(2_000.0);
+        stray_project
+            .tracks
+            .insert("vx".into(), d5w_track("vx"));
+        stray_project
+            .clips
+            .insert("c1".into(), d5w_clip("c1", "v1", 3_000.0));
+        stray_project
+            .clips
+            .insert("x1".into(), d5w_clip("x1", "vx", 9_000.0));
+        assert_eq!(
+            resolve_export_window(&stray_project, None, None, 30, 1, 0.0),
+            (0, 90, 90)
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -418,8 +600,13 @@ pub(crate) fn freeze_submission_project(
 /// Resolve the export frame window from ONE project revision (EA-01).
 ///
 /// Explicit caller range wins over the project's marks; both are clamped to
-/// the project's natural end. Callers pass the submitted snapshot, so range,
-/// contents and matte timing all describe the same revision.
+/// the project's effective duration (Phase 4 D5: `max(stored, contentEnd)`,
+/// root-track scoped and ceiled — the stored tail after the last clip is
+/// part of the exported timeline, and content beyond the stored value
+/// extends it). The caller-supplied fallback applies only when neither a
+/// stored duration nor any root-track content exists. Callers pass the
+/// submitted snapshot, so range, contents and matte timing all describe
+/// the same revision.
 pub(crate) fn resolve_export_window(
     project: &octavius_core::model::Project,
     range_in_ms: Option<f64>,
@@ -437,14 +624,16 @@ pub(crate) fn resolve_export_window(
         ner_protocol::messages::canonical_frame_rate(fps_num.max(1), fps_den.max(1));
     let num = i128::from(fps_num);
     let den = i128::from(fps_den);
-    let natural_end_ms = project
-        .clips
-        .values()
-        .map(|c| c.display.to)
-        .fold(0.0, f64::max)
-        .round();
-    let window_end_ms = if natural_end_ms > 0.0 {
-        natural_end_ms
+    let content_end_ms = octavius_core::selectors::content_end_ms(project);
+    let stored_ms = project
+        .sequences
+        .get(&project.root_sequence_id)
+        .map(|s| s.duration)
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .unwrap_or(0.0);
+    let effective_ms = stored_ms.max(content_end_ms);
+    let window_end_ms = if effective_ms > 0.0 {
+        effective_ms
     } else {
         fallback_duration_ms
     };
@@ -971,13 +1160,14 @@ fn spawn_export_worker(app: tauri::AppHandle) {
         };
         // G-A: honor mark-in/mark-out exactly like the WS snapshot builder
         // (editor-ui snapshot.ts:64-68): the window defaults to
-        // [0, natural end from clips] and the frame range is derived from the
-        // unified fps. The runtime loop offsets evaluation time by
-        // `start_frame` and the audio mix is sliced to the same window, so the
-        // exported duration is the marked range, not the full project.
+        // [0, effective duration] (Phase 4 D5) and the frame range is
+        // derived from the unified fps. The runtime loop offsets evaluation
+        // time by `start_frame` and the audio mix is sliced to the same
+        // window, so the exported duration is the marked range, not the
+        // full project.
         // EA-01: the window resolves from the submitted snapshot above
         // (explicit range, else that snapshot's marks, clamped to its
-        // natural end) — never from live project state.
+        // effective duration) — never from live project state.
         let (start_frame, end_frame, total) = resolve_export_window(
             &project,
             job.range_in_ms,

@@ -1,7 +1,10 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   PREVIEW_TRACK_ID,
+  getBottomAudioLaneBottomY,
   getTopVideoLaneTopY,
   computeNewVideoTrackIdentity,
   deriveFileTypeGroup,
@@ -199,6 +202,25 @@ describe("shouldActivateNewTrackPreview — precedence rule", () => {
       }),
       true,
     );
+  });
+});
+
+describe("TRK-DETECT: audio lane geometry uses the initialized segment heights", () => {
+  test("bottom of two audio lanes at the audio-only 64px default is 128", () => {
+    const tracks = [
+      { id: "a1", type: "audio", group: "audio", name: "A1", order: 0 },
+      { id: "a2", type: "audio", group: "audio", name: "A2", order: 1 },
+    ];
+    // The timeline initializes segmentHeights with { audio: 64 } in
+    // audio-only mode so detection/resolver math matches the rendered
+    // 64px lanes instead of the generic 36px fallback.
+    assert.equal(getBottomAudioLaneBottomY(tracks, { audio: 64 }), 128);
+    assert.equal(getBottomAudioLaneBottomY(tracks, {}), 72);
+  });
+
+  test("timeline seeds the audio height in audio-only mode (source pin)", () => {
+    const src = readFileSync(join(import.meta.dirname, "../src/features/editor/timeline/timeline.tsx"), "utf8");
+    assert.match(src, /if \(audioOnly\) initial\.audio = 64;/);
   });
 });
 

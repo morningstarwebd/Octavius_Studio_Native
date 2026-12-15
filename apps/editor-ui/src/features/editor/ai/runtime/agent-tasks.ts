@@ -248,7 +248,10 @@ async function defaultRestoreAgentSnapshot(
 			const { hydrateFromNativeProject } =
 				await import("../../bridge/native-authority-hydrate");
 			try {
-				await hydrateFromNativeProject(landed);
+				// Snapshots restored here come from native truth (already
+				// load-normalized), so the envelope's repair ledger is empty
+				// in practice; the project half is what hydration consumes.
+				await hydrateFromNativeProject(landed.project);
 			} catch (error) {
 				return {
 					ok: false,

@@ -1,8 +1,9 @@
 //! Sequence SubsystemAdapter conforming to Appendix B, §4 C3, and §5.4.
 //!
-//! Owns sequence identity, temporal configuration, and the shared rational timebase:
-//! `sequence.id`, `sequence.name`, `sequence.fps`, `sequence.duration`,
-//! `sequence.track_ids`, `sequence.timebase.num`, `sequence.timebase.den`.
+//! Owns sequence identity, temporal configuration, canvas, background and
+//! the shared rational timebase (Batch 5/D4): id, name, fps, duration,
+//! canvas.{width,height}, background.{type,value}, track_ids,
+//! timebase.{num,den} (merged atomically with fps), pixel_aspect.{num,den}.
 
 use crate::adapter::error::AdapterError;
 use crate::adapter::traits::{CapabilitySet, SubsystemAdapter};
@@ -12,9 +13,10 @@ use crate::adapter::types::{
 };
 use crate::merge::conflict::{ConflictKind, ConflictSide, MergeConflict};
 use crate::schema::property::{
-    CollectionKind, IdentityRule, MergePolicy, PropertySchema, SupportLevel, Unit, ValueType,
+    CollectionKind, IdentityRule, MergePolicy, PropertySchema, SupportLevel, TemporalKind,
+    TemporalSemantics, TimeDomain, Unit, ValueType,
 };
-use octavius_core::model::{CanvasSize, Project, Sequence, SequenceTimebase};
+use octavius_core::model::{Background, CanvasSize, Project, Sequence, SequenceTimebase};
 use serde_json::json;
 use std::collections::{BTreeMap, HashSet};
 
@@ -38,10 +40,45 @@ pub static SEQUENCE_SCHEMA: &[PropertySchema] = &[
         transient: false, since_schema: 1,
     },
     PropertySchema {
+        // Batch 5 (D4): temporal semantics aligned with the advisory core
+        // schema (which always carried Duration/CommonTimeline) — the
+        // authoritative adapter now says the same thing.
         path: "sequence.duration", value_type: ValueType::Number, unit: Unit::Milliseconds,
-        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        temporal: Some(TemporalSemantics {
+            kind: TemporalKind::Duration,
+            domain: TimeDomain::CommonTimeline,
+            unit: Unit::Milliseconds,
+        }),
+        collection_kind: None, merge_policy: MergePolicy::Scalar,
         support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
         transient: false, since_schema: 1,
+    },
+    // Batch 5 (D4): canvas + background ownership. Both are whole values on
+    // the Sequence struct; schema paths are per-component for coverage, and
+    // merge/resolve treat each pair atomically. `since_schema` descriptive.
+    PropertySchema {
+        path: "sequence.canvas.width", value_type: ValueType::Integer, unit: Unit::Pixels,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
+    },
+    PropertySchema {
+        path: "sequence.canvas.height", value_type: ValueType::Integer, unit: Unit::Pixels,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
+    },
+    PropertySchema {
+        path: "sequence.background.type", value_type: ValueType::String, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
+    },
+    PropertySchema {
+        path: "sequence.background.value", value_type: ValueType::String, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
     },
     PropertySchema {
         path: "sequence.track_ids", value_type: ValueType::Reference, unit: Unit::Unitless,
@@ -57,6 +94,22 @@ pub static SEQUENCE_SCHEMA: &[PropertySchema] = &[
     },
     PropertySchema {
         path: "sequence.timebase.den", value_type: ValueType::Integer, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
+    },
+    // D9 (Decision A): pixel aspect is sequence-owned temporal configuration,
+    // mirroring the timebase pair. `since_schema` is descriptive (media
+    // adapter precedent: nothing gates on it); old payloads without the key
+    // leave the candidate untouched on write.
+    PropertySchema {
+        path: "sequence.pixel_aspect.num", value_type: ValueType::Integer, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
+    },
+    PropertySchema {
+        path: "sequence.pixel_aspect.den", value_type: ValueType::Integer, unit: Unit::Unitless,
         temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
         support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
         transient: false, since_schema: 2,
@@ -82,12 +135,18 @@ impl SubsystemAdapter for SequenceAdapter {
         let mut map = BTreeMap::new();
         for (seq_id, seq) in &p.sequences {
             let tb = seq.timebase.as_ref().map(|tb| json!({ "num": tb.num, "den": tb.den }));
+            let par = seq
+                .pixel_aspect
+                .as_ref()
+                .map(|pa| json!({ "num": pa.num, "den": pa.den }));
             map.insert(
                 seq_id.clone(),
                 json!({
                     "id": seq.id, "name": seq.name, "fps": seq.fps, "duration": seq.duration,
                     "track_ids": seq.track_ids, "canvas": { "width": seq.canvas.width, "height": seq.canvas.height },
+                    "background": { "type": seq.background.bg_type, "value": seq.background.value },
                     "timebase": tb,
+                    "pixel_aspect": par,
                 }),
             );
         }
@@ -237,7 +296,10 @@ impl SubsystemAdapter for SequenceAdapter {
 
         // Mutate existing sequences from owned state; absent-from-state ids
         // are deletions; missing-from-candidate ids are created minimally.
-        // Un-owned persistent data (canvas, background) is never rebuilt.
+        // Batch 5 (D4): canvas + background are owned like timebase/PAR —
+        // absent/partial/invalid components in the payload leave the
+        // candidate's value untouched (never invented, never half-applied);
+        // a complete payload pair applies atomically.
         for (id, val) in seqs_obj {
             let name = val.get("name").and_then(|v| v.as_str()).unwrap_or("Sequence").to_string();
             let fps = val.get("fps").and_then(|v| v.as_f64());
@@ -246,10 +308,53 @@ impl SubsystemAdapter for SequenceAdapter {
                 .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect());
             let timebase: Option<Option<SequenceTimebase>> = val.get("timebase").map(|tb| {
                 if tb.is_null() { None } else {
-                    let num = tb.get("num").and_then(|v| v.as_u64()).map(|n| n as u32).unwrap_or(30);
-                    let den = tb.get("den").and_then(|v| v.as_u64()).map(|d| d as u32).unwrap_or(1);
-                    Some(SequenceTimebase { num, den })
+                    // Phase 4 D4-lite (designed alongside D1): never invent a
+                    // rate from a partial payload. Missing/out-of-range
+                    // components mean "no timebase in this payload" (None),
+                    // leaving any existing candidate timebase untouched via
+                    // the outer Option. Full ownership completion is P2.
+                    let num = tb.get("num").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+                    let den = tb.get("den").and_then(|v| v.as_u64()).and_then(|d| u32::try_from(d).ok());
+                    match (num, den) {
+                        (Some(num), Some(den)) => Some(SequenceTimebase { num, den }),
+                        _ => None,
+                    }
                 }
+            });
+            // D9: same no-invent rule as timebase — a missing key leaves the
+            // candidate untouched; explicit null clears; partial/invalid
+            // components mean "no PAR in this payload".
+            let pixel_aspect: Option<Option<octavius_core::model::PixelAspect>> =
+                val.get("pixel_aspect").map(|pa| {
+                    if pa.is_null() {
+                        None
+                    } else {
+                        let num = pa.get("num").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+                        let den = pa.get("den").and_then(|v| v.as_u64()).and_then(|d| u32::try_from(d).ok());
+                        match (num, den) {
+                            (Some(num), Some(den)) => {
+                                Some(octavius_core::model::PixelAspect { num, den })
+                            }
+                            _ => None,
+                        }
+                    }
+                });
+
+            let canvas: Option<CanvasSize> = val.get("canvas").and_then(|c| {
+                let w = c.get("width").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+                let h = c.get("height").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+                match (w, h) {
+                    (Some(width), Some(height)) => Some(CanvasSize { width, height }),
+                    _ => None,
+                }
+            });
+            let background: Option<Background> = val.get("background").and_then(|b| {
+                let bg_type = b.get("type").and_then(|v| v.as_str())?;
+                let value = b.get("value").and_then(|v| v.as_str())?;
+                Some(Background {
+                    bg_type: bg_type.to_string(),
+                    value: value.to_string(),
+                })
             });
 
             match candidate.sequences.get_mut(id) {
@@ -257,20 +362,25 @@ impl SubsystemAdapter for SequenceAdapter {
                     seq.name = name;
                     if let Some(v) = fps { seq.fps = v; }
                     if let Some(v) = duration { seq.duration = v; }
+                    if let Some(v) = canvas { seq.canvas = v; }
+                    if let Some(v) = background { seq.background = v; }
                     if let Some(v) = track_ids { seq.track_ids = v; }
                     if let Some(v) = timebase { seq.timebase = v; }
+                    if let Some(v) = pixel_aspect { seq.pixel_aspect = v; }
                 }
                 None => {
-                    // TS-parity defaults (createEmptyProject): vertical 1080x1920, color #000000.
+                    // Payload pair wins when present; TS-parity defaults
+                    // (createEmptyProject) only for genuinely absent pairs:
+                    // vertical 1080x1920, color #000000.
                     candidate.sequences.insert(
                         id.clone(),
                         Sequence {
                             id: id.clone(), name, duration: duration.unwrap_or(0.0), fps: fps.unwrap_or(30.0),
-                            canvas: CanvasSize { width: 1080, height: 1920 },
+                            canvas: canvas.unwrap_or(CanvasSize { width: 1080, height: 1920 }),
                             track_ids: track_ids.unwrap_or_default(),
-                            background: octavius_core::model::Background { bg_type: "color".to_string(), value: "#000000".to_string() },
+                            background: background.unwrap_or(Background { bg_type: "color".to_string(), value: "#000000".to_string() }),
                             timebase: timebase.flatten(),
-                            pixel_aspect: None,
+                            pixel_aspect: pixel_aspect.flatten(),
                         },
                     );
                 }
@@ -282,38 +392,8 @@ impl SubsystemAdapter for SequenceAdapter {
     }
 
     fn validate(&self, p: &Project) -> Result<Vec<Violation>, AdapterError> {
-        let mut violations = Vec::new();
-        for (id, seq) in &p.sequences {
-            if seq.fps <= 0.0 {
-                violations.push(Violation {
-                    code: "INVALID_FPS".to_string(),
-                    path: format!("sequence.{}.fps", id),
-                    message: format!("Sequence '{}' has non-positive fps: {}", id, seq.fps),
-                    severity: ViolationSeverity::Fatal,
-                });
-            }
-            if seq.duration < 0.0 {
-                violations.push(Violation {
-                    code: "NEGATIVE_DURATION".to_string(),
-                    path: format!("sequence.{}.duration", id),
-                    message: format!("Sequence '{}' has negative duration: {}", id, seq.duration),
-                    severity: ViolationSeverity::Fatal,
-                });
-            }
-            if let Some(tb) = &seq.timebase {
-                if tb.num == 0 || tb.den == 0 {
-                    violations.push(Violation {
-                        code: "ZERO_TIMEBASE".to_string(),
-                        path: format!("sequence.{}.timebase", id),
-                        message: format!("Sequence '{}' has invalid zero timebase {}/{}", id, tb.num, tb.den),
-                        severity: ViolationSeverity::Fatal,
-                    });
-                }
-            }
-        }
-        Ok(violations)
+        Ok(super::sequence_validation::validate_sequences(p))
     }
-
     fn dependencies(&self, _p: &Project) -> Result<Vec<Dependency>, AdapterError> {
         Ok(Vec::new())
     }

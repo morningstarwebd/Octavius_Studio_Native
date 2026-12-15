@@ -21,6 +21,8 @@ import { getFamily } from "../../transitions/family-map";
 import { resolveUniformBag } from "../../transitions/params";
 import { getTransitionDef } from "../../data/video-transitions";
 import { TRANSITION_DEFAULT_UNIFORMS } from "../../transitions/uniform-defaults";
+import { rationalFromFpsInput, DEFAULT_SEQUENCE_SETTINGS } from "../../settings/sequence-settings-model";
+import { validCanvasPair } from "../../settings/load-sequence-repair";
 
 const FONT_WEIGHT_SUFFIXES = [
   "regular", "bold", "light", "medium", "semibold", "demibold",
@@ -80,6 +82,13 @@ function sequenceFrameRate(seq: {
   if (!Number.isFinite(fpsFloat) || fpsFloat <= 0) {
     return { fps: 30, fpsNum: 30, fpsDen: 1 };
   }
+  // Phase 4 D7: snap standard broadcast rates to their exact rationals
+  // (23.976 -> 24000/1001) instead of millihertz (2997/125), matching the
+  // Rust protocol derivation on every export route.
+  const derived = rationalFromFpsInput(String(fpsFloat));
+  if (derived) {
+    return { fps: derived.num / derived.den, fpsNum: derived.num, fpsDen: derived.den };
+  }
   const scaled = Math.round(fpsFloat * 1000);
   const g = gcd(scaled, 1000);
   return { fps: fpsFloat, fpsNum: scaled / g, fpsDen: 1000 / g };
@@ -91,7 +100,14 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
   if (!rootSeq) throw new Error("No root sequence found");
 
   const { fps, fpsNum, fpsDen } = sequenceFrameRate(rootSeq);
-  const { width, height } = rootSeq.canvas ?? { width: 1080, height: 1920 };
+  // Batch 4 (D6): validate the canvas pair — a malformed pair (0×0, partial,
+  // over-bound) exports at the canonical portrait fallback, never at 0-huge
+  // dims. Loaded projects are already normalized; this is defense for
+  // snapshot builds from unnormalized in-memory states.
+  const { width, height } = validCanvasPair(rootSeq.canvas) ?? {
+    width: DEFAULT_SEQUENCE_SETTINGS.width,
+    height: DEFAULT_SEQUENCE_SETTINGS.height,
+  };
 
   // Compute frame range from mark in/out — use natural end (from clips) like the player does
   const markIn = project.ui?.markIn ?? null;
@@ -502,7 +518,29 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
     fpsDen,
     width,
     height,
-    durationMs: rootSeq.duration,
+    // D9: carry the sequence pixel aspect (gcd-canonicalized). Absent =
+    // square; invalid components degrade to absent, never a bogus ratio.
+    pixelAspect: (() => {
+      const pa = rootSeq.pixelAspect;
+      if (!pa || !Number.isInteger(pa.num) || !Number.isInteger(pa.den) || pa.num <= 0 || pa.den <= 0) return undefined;
+      const g = gcd(pa.num, pa.den);
+      return { num: pa.num / g, den: pa.den / g };
+    })(),
+    // Phase 4 D5: wire carries the effective duration (max of stored and
+    // ceiled root-track content end), never the raw stored field alone.
+    durationMs: (() => {
+      const rootTracks = new Set(rootSeq.trackIds ?? []);
+      let maxEnd = 0;
+      for (const c of Object.values(project.clips ?? {})) {
+        if (!rootTracks.has(c?.trackId)) continue;
+        const to = c?.display?.to;
+        if (typeof to === "number" && to > maxEnd) maxEnd = to;
+      }
+      const contentEnd = maxEnd > 0 ? Math.ceil(maxEnd) : 0;
+      const stored = typeof rootSeq.duration === "number" && Number.isFinite(rootSeq.duration) && rootSeq.duration > 0 ? rootSeq.duration : 0;
+      const eff = Math.max(stored, contentEnd);
+      return eff > 0 ? eff : 10000;
+    })(),
     startFrame,
     endFrame,
     totalFrames,

@@ -40,6 +40,7 @@ function useZoom(
   size: ISize,
   mode: DisplayMode = "fit",
   onModeSwitch?: (next: DisplayMode) => void,
+  pixelAspect?: { num: number; den: number },
 ): UseZoomResult {
   const [zoom, setZoomState] = useState(0.5);
   const currentZoomRef = useRef(0.5);
@@ -86,6 +87,8 @@ function useZoom(
       width,
       height,
       dpr,
+      pixelAspect?.num ?? 1,
+      pixelAspect?.den ?? 1,
     );
     const finalZoom = Math.max(0.1, Math.min(desiredZoom, 8));
     if (previewDiagEnabled()) {
@@ -105,7 +108,7 @@ function useZoom(
       );
     }
     setZoom(finalZoom);
-  }, [containerRef, size, setZoom]);
+  }, [containerRef, size, setZoom, pixelAspect?.num, pixelAspect?.den]);
 
   // Sync the mode ref and recompute when the mode changes.
   useEffect(() => {

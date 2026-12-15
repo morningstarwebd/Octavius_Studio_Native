@@ -43,6 +43,7 @@ import { showEditorNotice } from "./editor-notice";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
 import { runProjectSwitch } from "./bridge/project-switch";
 import { hydrateFromNativeProject } from "./bridge/native-authority-hydrate";
+import { formatLoadRepairs } from "./settings/load-sequence-repair";
 import { performUndo, performRedo } from "./bridge/native-history-actions";
 import { cn } from "@/lib/utils";
 import { GitBranch, History as HistoryIcon, Plus as PlusIcon, Circle as CircleIcon } from "lucide-react";
@@ -225,7 +226,7 @@ export default function Navbar({
       // One switch transition: the load IPC is mailbox-ordered behind pending
       // commands, and editor dispatches are refused until the TS store has
       // adopted the loaded project (see bridge/project-switch.ts).
-      const project = await runProjectSwitch(async () => {
+      const loaded = await runProjectSwitch(async () => {
         const loaded = await nativePersistenceClient.loadProject(begun.token);
         // Hydration is TS-LOCAL by design: octavius_project_load already
         // swapped the native store (history dropped with the previous file),
@@ -233,15 +234,21 @@ export default function Navbar({
         // be a pointless IPC returning false. Shared helper: skipHistory
         // (Open is not undoable) + resetHistory + keyframe mirror +
         // clock/audio/history.
-        if (loaded) await hydrateFromNativeProject(loaded);
+        if (loaded) await hydrateFromNativeProject(loaded.project);
         return loaded;
       });
-      if (!project) {
+      if (!loaded) {
         showEditorNotice("Open is unavailable outside the desktop app.");
         return;
       }
       // The path stays in Rust; only a display label crosses the boundary.
-      showEditorNotice(`Project opened (${begun.display}).`);
+      // Batch 4 (D6/D10): decode-time repairs ride the load envelope and
+      // are surfaced in the same notice — never silently applied.
+      const repairsNote =
+        loaded.repairs.length > 0
+          ? ` Repairs applied on load: ${formatLoadRepairs(loaded.repairs)}`
+          : "";
+      showEditorNotice(`Project opened (${begun.display}).${repairsNote}`);
     } catch (error) {
       console.error("[navbar] project open failed", error);
       showEditorNotice(`Open failed: ${error instanceof Error ? error.message : error}`);

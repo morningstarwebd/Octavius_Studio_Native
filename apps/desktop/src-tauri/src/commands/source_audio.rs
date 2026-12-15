@@ -68,6 +68,7 @@ pub(crate) fn install_source_audio(
         fps,
         width,
         height,
+        pixel_aspect: None,
         duration_ms,
         start_frame: 0,
         end_frame: total_frames,

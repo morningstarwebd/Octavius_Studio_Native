@@ -282,10 +282,29 @@ let nativePlayPending = false;
 /** Monotonic sequence of routed transport intents. Guards optimistic local
  * acknowledgement rollback: only the newest intent may roll back state. */
 let transportIntentSeq = 0;
+const nativePlayPendingListeners = new Set<() => void>();
+
+function setNativePlayPending(value: boolean): void {
+	if (nativePlayPending === value) return;
+	nativePlayPending = value;
+	for (const listener of [...nativePlayPendingListeners]) listener();
+}
 
 export function isNativeTransportPlayPending(): boolean {
 	return nativePlayPending;
 }
+
+/** Subscribe to nativePlayPending changes (preroll pending UI state). */
+export function subscribeNativePlayPending(listener: () => void): () => void {
+	nativePlayPendingListeners.add(listener);
+	return () => {
+		nativePlayPendingListeners.delete(listener);
+	};
+}
+
+// Monotonic stamp of the latest driveNativeTransport intent, for the
+// transition-applied log's intent-age readout (Issue #1 latency instrumentation).
+let lastTransportIntentAtMs = 0;
 
 function transportSequence(t: NativePlaybackTransport): number | null {
 	return typeof t.sequence === "number" && Number.isFinite(t.sequence) ? t.sequence : null;
@@ -362,9 +381,12 @@ export function applyNativeTransport(
 	const transitioned =
 		sequenceAdvanced || sequence === null || t.playing !== wasPlaying;
 	if (isNativeShell() && transitioned) {
+		const intentAgeMs =
+			lastTransportIntentAtMs > 0 ? Math.round(performance.now() - lastTransportIntentAtMs) : -1;
 		pvLog(
-			`transport applied src=${source} seq=${sequence ?? "-"} playing=${t.playing} playhead=${t.playhead_ms}ms`,
+			`transport applied src=${source} seq=${sequence ?? "-"} playing=${t.playing} playhead=${t.playhead_ms}ms intent_age_ms=${intentAgeMs}`,
 		);
+		lastTransportIntentAtMs = 0;
 	}
 	lastAppliedPlayheadMs = t.playhead_ms;
 	lastAppliedPlaying = t.playing;
@@ -373,7 +395,7 @@ export function applyNativeTransport(
 		inMs: t.loop_in_ms,
 		outMs: t.loop_out_ms,
 	};
-	if (t.playing) nativePlayPending = false;
+	if (t.playing) setNativePlayPending(false);
 	adoptTransportAnchor({
 		sequence: sequence ?? 0,
 		anchor_playhead_ms: t.playhead_ms,
@@ -519,8 +541,9 @@ export function driveNativeTransport(
 			: intent.type === "loop" ? ` in=${intent.inMs} out=${intent.outMs}`
 			: intent.type === "toggle" ? ` currentlyPlaying=${intent.currentlyPlaying}`
 			: "";
+		lastTransportIntentAtMs = performance.now();
 		pvLog(
-			`transport intent=${intent.type}${detail} rev=${NATIVE_BUILD_REV} installed=${installed}`,
+			`transport intent=${intent.type}${detail} rev=${NATIVE_BUILD_REV} installed=${installed} t=${Math.round(lastTransportIntentAtMs)}`,
 		);
 	}
 	if (!installed) {
@@ -545,8 +568,8 @@ export function driveNativeTransport(
 		intent.type === "seek" ||
 		intent.type === "stepFrames";
 	const hadPendingPlay = nativePlayPending;
-	if (startsPlayback) nativePlayPending = true;
-	else if (abandonsPendingPlay) nativePlayPending = false;
+	if (startsPlayback) setNativePlayPending(true);
+	else if (abandonsPendingPlay) setNativePlayPending(false);
 	// Local acknowledgement: fundamental interactions update local playing state
 	// synchronously at intent time. Rust preroll returns a paused snapshot
 	// until promotion (bounded 500 ms), so authoritative apply alone made the
@@ -615,7 +638,7 @@ export function driveNativeTransport(
 		// A paused response is expected while preroll is rendering. Only a
 		// missing/failed dispatch releases the pending intent; the first
 		// authoritative playing event clears it in applyNativeTransport.
-		if (startsPlayback && !t) nativePlayPending = false;
+		if (startsPlayback && !t) setNativePlayPending(false);
 		// Roll back the optimistic local acknowledgement when this intent
 		// failed/refused AND no newer intent superseded it meanwhile. A stale
 		// failure must never overwrite a newer user action (rapid toggle).
@@ -713,7 +736,7 @@ export function uninstallNativeTransportDriver(): void {
 	lastAppliedPlayheadMs = 0;
 	lastAppliedPlaying = false;
 	lastAppliedLoop = null;
-	nativePlayPending = false;
+	setNativePlayPending(false);
 	transportIntentSeq += 1;
 	uninstallNativePlayheadClock();
 	unsubscribeAuthority?.();

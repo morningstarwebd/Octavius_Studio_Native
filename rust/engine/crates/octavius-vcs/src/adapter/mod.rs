@@ -31,6 +31,7 @@ pub mod error;
 pub mod project;
 pub mod registry;
 pub mod sequence;
+pub(crate) mod sequence_validation;
 pub mod track;
 pub mod traits;
 pub mod types;

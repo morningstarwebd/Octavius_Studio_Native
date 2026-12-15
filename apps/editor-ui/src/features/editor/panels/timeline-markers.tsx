@@ -31,6 +31,8 @@ import {
 import { zoomToPixelsPerMs } from "../engine/time-scale";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import { markerDeleteIntent } from "../timeline/timeline-delete-ownership";
+import { markerShortcutAction } from "./marker-shortcut-action";
+import { usePanelSelection } from "../layout/editor-context";
 
 // â”€â”€â”€ Premium Marker Colors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Designed for dark UI â€” high saturation, strong contrast, accessible on #0B0B0E
@@ -495,31 +497,48 @@ export const TimelineMarkersLayer: React.FC<{ scrollLeft: number }> = ({ scrollL
 // â”€â”€â”€ Keyboard Shortcuts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export function useMarkerShortcuts(
-  onOpenEditor?: (marker: TimelineMarker) => void
+  // Retained for caller compatibility (NAV-02): the editor now opens from
+  // the marker pin / Edit Marker menu; Shift+M is Go To Next Marker.
+  _onOpenEditor?: (marker: TimelineMarker) => void
 ): void {
   const { addMarker } = useMarkerStore();
   const playheadTime = useEnginePlayhead();
+  const { selectedPanel } = usePanelSelection();
 
   React.useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (!canHandleSurfaceShortcut(e)) return;
-      if (e.key === "m" || e.key === "M") {
+      const action = markerShortcutAction(e);
+      if (!action) return;
+      if (action === "previous") {
+        // Ctrl+Shift+M: the shared surface guard rejects every Ctrl chord,
+        // so replicate its text-target / repeat / surface rules for this
+        // one combo instead of bypassing arbitration wholesale.
+        if (e.repeat || selectedPanel === "source") return;
+        const t = e.target as HTMLElement | null;
+        if (t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
         e.preventDefault();
-        const marker = addMarker({
+        goToPreviousMarker();
+        return;
+      }
+      // A source marker belongs to the Source Monitor's own scrub bar. The
+      // sequence marker shortcut must stay silent while Source owns the keys.
+      if (!canHandleSurfaceShortcut(e, "program", selectedPanel)) return;
+      e.preventDefault();
+      if (action === "add") {
+        addMarker({
           timeMs: playheadTime,
           label: "Marker",
           color: "color1",
           type: "sequence",
         });
-        if (e.shiftKey && onOpenEditor) {
-          onOpenEditor(marker);
-        }
+      } else {
+        goToNextMarker();
       }
     };
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [addMarker, playheadTime, onOpenEditor]);
+  }, [addMarker, playheadTime, selectedPanel]);
 }
 
 // â”€â”€â”€ Navigation Helpers (used by menu bar) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

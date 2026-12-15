@@ -38,6 +38,7 @@ import PanelAnimationLayer from "./panels/panel-animation-layer";
 import { BrowserAgentWindow } from "@/features/browser-agent";
 
 import { validateProjectLumetri, saveProjectToStorage, loadProjectFromStorage, commitPendingSave, subscribeProjectSaveResult, autosaveNoticeFor, stateToFlushOnUnload, PROJECT_SAVE_DEBOUNCE_MS } from "./layout/editor-storage";
+import { normalizeSequenceSettingsOnLoad, formatLoadRepairs } from "./settings/load-sequence-repair";
 import { showEditorNotice } from "./editor-notice";
 import { FullscreenProvider, usePanelSelection } from "./layout/editor-context";
 import { GENIE_STYLE } from "./layout/genie-panel";
@@ -96,6 +97,27 @@ function EditorShell() {
 		const stored = loadProjectFromStorage();
 		let project = stored ?? createEmptyProject();
 		project = validateProjectLumetri(project);
+
+		// Batch 4 (D6+D10): the session restore is a load — run the same
+		// sequence-settings policy the reducer applies, but HERE so repairs
+		// reach the user as a notice (the pure reducer cannot toast) and an
+		// unrepresentable saved project is refused by name instead of being
+		// silently masked by selector fallbacks. A fresh empty project is
+		// valid by construction and never triggers either branch.
+		if (stored) {
+			const restored = normalizeSequenceSettingsOnLoad(project);
+			if ("error" in restored) {
+				showEditorNotice(`Saved project could not be loaded: ${restored.error}`);
+				project = createEmptyProject();
+			} else {
+				project = restored.project;
+				if (restored.repairs.length > 0) {
+					showEditorNotice(
+						`Saved project repaired on load: ${formatLoadRepairs(restored.repairs)}`,
+					);
+				}
+			}
+		}
 
 		// D6: in the desktop shell Rust owns undo/redo; the local stacks are a
 		// preview mirror and must not grow (web and tests keep recording).

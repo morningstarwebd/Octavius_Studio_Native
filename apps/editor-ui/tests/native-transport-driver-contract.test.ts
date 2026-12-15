@@ -32,6 +32,7 @@ import {
 	installNativeTransportDriver,
 	isNativeTransportPlayPending,
 	isNativeTransportDriving,
+	subscribeNativePlayPending,
 	uninstallNativeTransportDriver,
 	type NativeInvoke,
 } from "../src/features/editor/player/native-transport-driver";
@@ -902,6 +903,50 @@ test("timeline-events audio toggle leg is pending-aware", () => {
 		src.includes("isPlaying || isNativeTransportPlayPending()"),
 		"the audio leg of TOGGLE_PLAY must pause (not play) during native preroll",
 	);
+});
+
+// ---------------------------------------------------------------------------
+// Phase 1 (Issue #1) — pending-state subscription + surface labelling
+// ---------------------------------------------------------------------------
+
+test("play-pending subscription notifies on latch set and release", async () => {
+	uninstallNativeTransportDriver();
+	const host = installFakeHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen(1);
+		await flush();
+		const seen: boolean[] = [];
+		const unsubscribe = subscribeNativePlayPending(() => {
+			seen.push(isNativeTransportPlayPending());
+		});
+		host.setResponse({ ...SAMPLE, sequence: 21, playing: false, playhead_ms: 800 });
+		await driveNativeTransport({ type: "play" });
+		assert.equal(isNativeTransportPlayPending(), true, "paused play response latches pending");
+
+		host.deliver({ ...SAMPLE, sequence: 22, playing: true, playhead_ms: 800 });
+		assert.equal(isNativeTransportPlayPending(), false, "playing tick releases pending");
+		assert.deepEqual(seen, [true, false], "subscribers observe latch set, then release");
+		unsubscribe();
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
+
+test("preview-transport surface renders pending-aware buffering state", () => {
+	const src = readFileSync(join(HERE, "../src/features/editor/scene/preview-transport.tsx"), "utf8");
+	assert.ok(src.includes("subscribeNativePlayPending"), "monitor transport must subscribe to the pending latch");
+	assert.ok(src.includes("LoaderCircle"), "monitor transport must show a buffering indicator while preroll is pending");
+	assert.ok(src.includes("Buffering playback"), "pending state must be labelled, not silent");
+	assert.ok(src.includes("isPlaying || playPending"), "monitor toggle + audio leg must branch on pending");
+});
+
+test("header transport surface labels the pending state", () => {
+	const src = readFileSync(join(HERE, "../src/features/editor/timeline/header.tsx"), "utf8");
+	assert.ok(src.includes("subscribeNativePlayPending"), "header must subscribe to the pending latch");
+	assert.ok(src.includes("Buffering playback"), "header play button must label preroll pending");
 });
 
 // ---------------------------------------------------------------------------

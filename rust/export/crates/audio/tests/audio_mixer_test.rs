@@ -31,6 +31,7 @@ fn empty_snapshot() -> ExportSnapshot {
         fonts: vec![],
         global_grading: Default::default(),
         master_volume: 1.0,
+        pixel_aspect: None,
     }
 }
 

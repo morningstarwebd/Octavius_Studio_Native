@@ -193,7 +193,14 @@ export function buildXmeml(
   const formatXml = (() => {
     const w = snapshot.width;
     const h = snapshot.height;
-    return `<format><samplecharacteristics><rate><timebase>${tb}</timebase><ntsc>${ntsc}</ntsc></rate><width>${w}</width><height>${h}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance><colordepth>24</colordepth></samplecharacteristics></format>`;
+    // D9: declare the sequence PAR; square stays the historical literal.
+    const pa = snapshot.pixelAspect;
+    const par =
+      pa && Number.isInteger(pa.num) && Number.isInteger(pa.den) && pa.num > 0 && pa.den > 0 && pa.num !== pa.den
+        ? `${pa.num}:${pa.den}`
+        : "square";
+    const anamorphic = par === "square" ? "FALSE" : "TRUE";
+    return `<format><samplecharacteristics><rate><timebase>${tb}</timebase><ntsc>${ntsc}</ntsc></rate><width>${w}</width><height>${h}</height><anamorphic>${anamorphic}</anamorphic><pixelaspectratio>${par}</pixelaspectratio><fielddominance>none</fielddominance><colordepth>24</colordepth></samplecharacteristics></format>`;
   })();
 
   const mediaXml = `<media><video>${formatXml}${videoTracksInlined}</video><audio>${formatXml}${audioTracksInlined}</audio></media>`;

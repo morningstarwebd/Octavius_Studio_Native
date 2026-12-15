@@ -39,7 +39,7 @@ export function QueuePanel({ controller }: { controller: WorkspaceController }) 
     <div className="absolute bottom-[116px] right-5 z-20 flex max-h-[440px] w-[min(480px,calc(100%-40px))] flex-col overflow-hidden rounded-[4px] border border-[#3A3A44] bg-[#17191E] shadow-2xl">
       <div className="flex h-11 shrink-0 items-center border-b border-[#303039] px-4">
         <span className="text-[13px] font-semibold text-[#F2F1F6]">Export Queue</span>
-        <span className="ml-2 text-[11px] text-[#77757F]">{controller.jobs.length}</span>
+        <span className="ml-2 text-[11px] text-[#77757F]">{controller.jobs.length + controller.queuedJobs.length}</span>
         <button
           type="button"
           aria-label="Close queue"
@@ -50,7 +50,32 @@ export function QueuePanel({ controller }: { controller: WorkspaceController }) 
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {controller.jobs.length === 0 ? (
+        {controller.queuedJobs.map((queued) => (
+          <div key={queued.id} className="border-b border-[#26262E] px-4 py-3 last:border-b-0">
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-[12px] text-[#E4E3EA]">{queued.name}</span>
+              <span className="shrink-0 text-[10px] text-[#A5A3AE]">Queued</span>
+              <button
+                type="button"
+                className="ml-1 shrink-0 text-[10px] text-[#A78BFA] hover:underline"
+                onClick={() => void controller.startQueued(queued.id)}
+              >
+                Start
+              </button>
+              <button
+                type="button"
+                className="ml-1 shrink-0 text-[10px] text-[#F0BFC1] hover:underline"
+                onClick={() => controller.removeQueued(queued.id)}
+              >
+                Remove
+              </button>
+            </div>
+            <div className="mt-1 text-[10px] text-[#77757F]">
+              Waiting — press Start to render with these settings
+            </div>
+          </div>
+        ))}
+        {controller.jobs.length === 0 && controller.queuedJobs.length === 0 ? (
           <p className="px-4 py-6 text-center text-[12px] text-[#77757F]">
             No export jobs. Use Queue or Export to start one.
           </p>

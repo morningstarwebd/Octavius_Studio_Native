@@ -345,6 +345,10 @@ export async function tryNativeExport(
       width: snapshot.width,
       height: snapshot.height,
       fps: Math.round(snapshot.fps),
+      // Phase 4 D7: carry the exact pair so NTSC rates never collapse to
+      // the rounded integer legacy mirror on the WS route.
+      fps_num: snapshot.fpsNum ?? 0,
+      fps_den: snapshot.fpsDen ?? 0,
       codec: "h264",
       container: "mp4",
       quality: "high",

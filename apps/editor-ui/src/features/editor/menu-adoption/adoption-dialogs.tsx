@@ -14,7 +14,6 @@ import {
   AttributesDialog,
   AudioGainDialog,
   NewProjectDialog,
-  ProjectSettingsDialog,
   PropertiesDialog,
   SimpleInfoDialog,
   SpeedDialog,
@@ -25,8 +24,7 @@ import { transitionCommand } from "./actions";
 
 export type DialogState =
   | null
-  | { kind: "new" }
-  | { kind: "settings" }
+  | { kind: "new"; variant: "project" | "sequence" }
   | { kind: "attributes"; title: "Paste Attributes" | "Remove Attributes"; remove: boolean }
   | { kind: "transition" }
   | { kind: "gain"; clipId: string; initial: number }
@@ -57,21 +55,6 @@ export function AdoptionDialogs({ dialog, setDialog, ctx, dispatch, projectName,
             dispatch(setFps(draft.fps));
             onProjectNameChange?.(draft.name);
             showEditorNotice(`Project created: ${draft.name}`);
-          }}
-        />
-      )}
-      {dialog?.kind === "settings" && (
-        <ProjectSettingsDialog
-          name={projectName ?? ""}
-          fps={ctx.fps}
-          canvas={ctx.canvas}
-          onClose={close}
-          onConfirm={(draft) => {
-            dispatch(setCanvas(draft.width, draft.height));
-            dispatch(setFps(draft.fps));
-            if (draft.name.trim()) onProjectNameChange?.(draft.name.trim());
-            close();
-            showEditorNotice("Project settings updated.");
           }}
         />
       )}

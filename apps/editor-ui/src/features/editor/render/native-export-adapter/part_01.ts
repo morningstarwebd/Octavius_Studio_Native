@@ -320,6 +320,8 @@ export interface ExportSubmitMsg {
     width: number;
     height: number;
     fps: number;
+    fps_num?: number;
+    fps_den?: number;
     codec: string;
     container: string;
     quality: string;

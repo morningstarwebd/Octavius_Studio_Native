@@ -15,6 +15,7 @@ import {
 	computeDestination,
 	DEFAULT_DISPLAY_SETTINGS,
 	displayModeZoom,
+	effectiveWidth,
 	sequenceNormalizedToSurface,
 	squarePixels,
 	surfaceToSequenceNormalized,
@@ -162,5 +163,29 @@ describe("displayModeZoom (DOM twin)", () => {
 		// (3x), actual maps 1:1 physical (2x at dpr=2) — the modes are not aliases.
 		assert.equal(displayModeZoom("actual", 1920, 1080, 640, 360, 2), 2);
 		assert.equal(displayModeZoom("fit", 1920, 1080, 640, 360, 2), 3);
+	});
+});
+
+describe("D9 pixel aspect in preview geometry", () => {
+	test("squarePixels carries real PAR; invalid degrades to square", () => {
+		const r = squarePixels(DEFAULT_DISPLAY_SETTINGS, 720, 480, 8, 9);
+		assert.equal(r.pixelAspectNum, 8);
+		assert.equal(r.pixelAspectDen, 9);
+		assert.equal(effectiveWidth(r), 640);
+		const sq = squarePixels(DEFAULT_DISPLAY_SETTINGS, 720, 480, 0, 9);
+		assert.equal(sq.pixelAspectNum, 1);
+		assert.equal(sq.pixelAspectDen, 1);
+	});
+
+	test("computeDestination stretches 720x480 @8:9 into a 640x480 box", () => {
+		const r = squarePixels(DEFAULT_DISPLAY_SETTINGS, 720, 480, 8, 9);
+		const d = computeDestination(640, 480, r);
+		assert.equal(Math.round(d.destination.width), 640);
+		assert.equal(Math.round(d.destination.height), 480);
+	});
+
+	test("displayModeZoom honors PAR", () => {
+		assert.equal(displayModeZoom("fit", 640, 480, 720, 480, 1, 8, 9), 1);
+		assert.equal(displayModeZoom("fit", 640, 480, 720, 480, 1), 640 / 720);
 	});
 });

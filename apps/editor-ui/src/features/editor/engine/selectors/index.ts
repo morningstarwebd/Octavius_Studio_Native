@@ -39,6 +39,7 @@ export {
 	selectSequenceTracks,
 	selectRootSequence,
 	selectDuration,
+	selectContentEndMs,
 	selectFps,
 	selectCanvasSize,
 	selectTimebase,

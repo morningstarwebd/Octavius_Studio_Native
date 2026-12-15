@@ -428,12 +428,14 @@ fn project_state_exactness_matches_ts_guards_and_clamps() {
     assert!(p.global_grading.enabled);
     assert_eq!(p.global_grading.params["kept"], 1);
 
+    // Phase 4 D11: factory no longer clamps to 120; the unified bound
+    // (<=1000, enforced in the reducer) accepts 500 verbatim.
     let EditorCommand::SetFps { fps } = crate::commands::set_fps(500.0) else {
         panic!("wrong factory")
     };
-    assert_eq!(fps, 120.0);
+    assert_eq!(fps, 500.0);
     assert!(reduce(&mut p, EditorCommand::SetFps { fps }));
-    assert_eq!(p.sequences[&p.root_sequence_id].fps, 120.0);
+    assert_eq!(p.sequences[&p.root_sequence_id].fps, 500.0);
 }
 
 #[test]
@@ -895,7 +897,10 @@ fn remaining_n36_gaps_have_direct_parity_evidence() {
         &mut p,
         EditorCommand::SetPlayhead { timeMs: 5000.0 }
     ));
-    assert_eq!(p.ui.playhead_time, 1000.0);
+    // Phase 4 D5: playhead bound is the effective duration
+    // max(stored 10000, contentEnd 1000) = 10000, so 5000 stands.
+    // (Pre-D5 min-bound clamped to the 1000 content end.)
+    assert_eq!(p.ui.playhead_time, 5000.0);
 
     let before_duration = p.sequences[&p.root_sequence_id].duration;
     assert!(reduce(

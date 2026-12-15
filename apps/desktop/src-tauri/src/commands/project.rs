@@ -56,7 +56,7 @@ pub(crate) fn octavius_project_io_begin(
     let operation = ProjectIoOperation::from_command(&operation)?;
     let dialog = rfd::FileDialog::new().add_filter("Octavius project", &["octavius", "json"]);
     let selected = match operation {
-        ProjectIoOperation::Save => dialog.save_file(),
+        ProjectIoOperation::Save | ProjectIoOperation::SaveCopy => dialog.save_file(),
         ProjectIoOperation::Load => dialog.pick_file(),
     };
     let Some(selected) = selected else {
@@ -64,7 +64,9 @@ pub(crate) fn octavius_project_io_begin(
     };
 
     let validated = match operation {
-        ProjectIoOperation::Save => validate_save_target(&selected)?,
+        ProjectIoOperation::Save | ProjectIoOperation::SaveCopy => {
+            validate_save_target(&selected)?
+        }
         ProjectIoOperation::Load => validate_load_target(&selected)?,
     };
     Ok(Some(state.project_io_caps.lock().issue(validated, operation)))
@@ -129,7 +131,26 @@ pub(crate) async fn octavius_project_save(
         .project_io_caps
         .lock()
         .consume(&token, ProjectIoOperation::Save)?;
-    save_project_to_path_async(&state, path).await
+    save_project_to_path_async(&state, path, true).await
+}
+
+/// NAV-01: Save a Copy. Writes the same authoritative project snapshot to
+/// the dialog-selected path WITHOUT retaining it as the current project:
+/// the active project's working path, recovery-dirty marker and cached
+/// VCS engine all stay bound to the original file, so a later ordinary
+/// Save still targets the original. The copy keeps the project identity
+/// (id/assets key off it) — independence is the file/save-target, not a
+/// minted identity.
+#[tauri::command]
+pub(crate) async fn octavius_project_save_copy(
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<ProjectIo, String> {
+    let path = state
+        .project_io_caps
+        .lock()
+        .consume(&token, ProjectIoOperation::SaveCopy)?;
+    save_project_to_path_async(&state, path, false).await
 }
 
 /// Repeat-save without a second dialog. The destination is the path Rust
@@ -142,10 +163,14 @@ pub(crate) async fn octavius_project_save_current(
     let Some(path) = state.current_project_path.lock().clone() else {
         return Ok(None);
     };
-    save_project_to_path_async(&state, path).await.map(Some)
+    save_project_to_path_async(&state, path, true).await.map(Some)
 }
 
-async fn save_project_to_path_async(state: &AppState, path: PathBuf) -> Result<ProjectIo, String> {
+async fn save_project_to_path_async(
+    state: &AppState,
+    path: PathBuf,
+    retain_as_current: bool,
+) -> Result<ProjectIo, String> {
     let project = {
         let store = state.store.lock();
         store.project.clone()
@@ -166,9 +191,11 @@ async fn save_project_to_path_async(state: &AppState, path: PathBuf) -> Result<P
     // here would make unversioned edits look committed, and a later
     // branch switch could then discard them without any warning. Only
     // real VCS writes (save_version / restore / combine / …) advance it.
-    *state.current_project_path.lock() = Some(path.clone());
-    *state.recovery_first_dirty.lock() = None;
-    *state.vcs_engine.lock() = None; // Invalidate cached engine so it resolves to the new project dir
+    if retain_as_current {
+        *state.current_project_path.lock() = Some(path.clone());
+        *state.recovery_first_dirty.lock() = None;
+        *state.vcs_engine.lock() = None; // Invalidate cached engine so it resolves to the new project dir
+    }
 
     Ok(ProjectIo {
         path: path.to_string_lossy().into_owned(),
@@ -191,7 +218,7 @@ pub(crate) fn octavius_project_load(
         .project_io_caps
         .lock()
         .consume(&token, ProjectIoOperation::Load)?;
-    let (mut project, _meta) =
+    let (mut project, meta) =
         persistence_ops::load_project_from_file(&path).map_err(|e| format!("{e:#}"))?;
     // RS-2: File Open is a load path into live state — run the full
     // publication gate so an invalid project file fails closed instead
@@ -226,7 +253,14 @@ pub(crate) fn octavius_project_load(
     // Play-critical path (no-op when already warm or CPU-forced).
     state.kick_gpu_warm();
     let store = state.store.lock();
-    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+    let project_value = serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))?;
+    drop(store);
+    // Batch 4 (D6/D10): the repair ledger rides the return envelope so the
+    // UI surfaces it as a load notice instead of hiding applied repairs.
+    Ok(serde_json::json!({
+        "project": project_value,
+        "repairs": meta.load_repairs,
+    }))
 }
 
 /// Boot hydrate: swap the managed store to a project object pushed by the UI
@@ -251,7 +285,7 @@ pub(crate) fn octavius_project_hydrate(
     state: State<'_, AppState>,
     project: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let (mut project, _meta) =
+    let (mut project, meta) =
         persistence_ops::load_project_from_value(&project).map_err(|e| format!("{e:#}"))?;
     materialize_loaded_project(&state, &mut project);
     super::media::allow_linked_video_sources(&app, &project);
@@ -275,7 +309,12 @@ pub(crate) fn octavius_project_hydrate(
     // the GPU off the Play-critical path (no-op when already warm).
     state.kick_gpu_warm();
     let store = state.store.lock();
-    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+    let project_value = serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))?;
+    drop(store);
+    Ok(serde_json::json!({
+        "project": project_value,
+        "repairs": meta.load_repairs,
+    }))
 }
 
 /// F3 step 2 legacy materialization, shared by File Open and boot hydrate:

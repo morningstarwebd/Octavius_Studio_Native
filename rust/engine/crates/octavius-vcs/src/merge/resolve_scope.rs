@@ -15,7 +15,9 @@
 //!    entity arms (whole-entity + one flat scalar arm each);
 //!  - `project.global_grading.enabled|params` and nested params sub-keys
 //!    (dotted path with literal-remainder fallback — see `json_path`);
-//!  - sequences (`sequence`, `sequence.name|duration|fps`);
+//!  - sequences (`sequence`, `sequence.name|duration`, the atomic rate pair
+//!    `sequence.fps`/`sequence.timebase`, `sequence.canvas`,
+//!    `sequence.background`, `sequence.pixel_aspect`);
 //!  - media assets and timeline markers (Vec-backed into `Vec<T>`);
 //!  - UI work-area marks (`ui.markIn` / `ui.markOut`).
 //!
@@ -150,7 +152,17 @@ pub(super) fn apply_project_scope_resolution(
         match path {
             "sequence.name" => match side_seq { Some(s) => target.name = s.name.clone(), None => return ScopeOutcome::Unsupported },
             "sequence.duration" => match side_seq { Some(s) => target.duration = s.duration, None => return ScopeOutcome::Unsupported },
-            "sequence.fps" => match side_seq { Some(s) => target.fps = s.fps, None => return ScopeOutcome::Unsupported },
+            // Batch 5 (D4): fps and timebase are one atomic rate. Resolving
+            // EITHER path applies the chosen side's WHOLE pair, so a mixed
+            // fps/timebase resolution can never Frankenstein a rate neither
+            // side wrote — the last-applied pair wins wholesale.
+            "sequence.fps" | "sequence.timebase" => match side_seq {
+                Some(s) => { target.fps = s.fps; target.timebase = s.timebase; }
+                None => return ScopeOutcome::Unsupported,
+            },
+            "sequence.canvas" => match side_seq { Some(s) => target.canvas = s.canvas, None => return ScopeOutcome::Unsupported },
+            "sequence.background" => match side_seq { Some(s) => target.background = s.background.clone(), None => return ScopeOutcome::Unsupported },
+            "sequence.pixel_aspect" => match side_seq { Some(s) => target.pixel_aspect = s.pixel_aspect, None => return ScopeOutcome::Unsupported },
             _ => return ScopeOutcome::Unsupported,
         }
         return ScopeOutcome::Applied;

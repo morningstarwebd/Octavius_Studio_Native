@@ -193,6 +193,17 @@ pub fn project_with_audio_clip(
         applied_effects: vec![],
         },
     );
+    // Phase 4 D5 fixture repair: register `a1` on the root sequence.
+    // Content-end/duration selectors are root-track scoped; without this
+    // the clip was invisible to them (pre-D5 selectors scanned all clips).
+    {
+        let root_id = p.root_sequence_id.clone();
+        if let Some(seq) = p.sequences.get_mut(&root_id) {
+            if !seq.track_ids.iter().any(|t| t == "a1") {
+                seq.track_ids.push("a1".into());
+            }
+        }
+    }
     p.clips.insert(
         "c1".into(),
         octavius_core::model::Clip {

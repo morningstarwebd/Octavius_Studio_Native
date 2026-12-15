@@ -23,6 +23,7 @@
 
 import { Slider } from "@/components/ui/slider";
 import {
+	LoaderCircle,
 	Pause,
 	Play,
 	StepBack,
@@ -31,7 +32,7 @@ import {
 	Volume2,
 	VolumeX,
 } from "lucide-react";
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import {
 	setPlayhead,
 	setPlaying,
@@ -56,8 +57,10 @@ import {
 	beginNativeSeek,
 	driveNativeTransport,
 	finishNativeSeek,
+	isNativeTransportPlayPending,
 	isNativeTransportDriving,
 	noteNativeSeek,
+	subscribeNativePlayPending,
 } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 
@@ -82,6 +85,13 @@ const PreviewTransport: React.FC<{
 		skipPlayhead: false,
 	});
 	const isPlaying = useEngineSelector((s) => s.ui?.isPlaying ?? false);
+	// Issue #1: while native preroll is armed the store still reads paused;
+	// surface that pending window on the button instead of a silent Play icon.
+	const playPending = useSyncExternalStore(
+		subscribeNativePlayPending,
+		isNativeTransportPlayPending,
+		() => false,
+	);
 	const fps = useEngineSelector(selectFps);
 	const duration = useEngineSelector(selectDuration);
 	const naturalEndMs = useEngineSelector(selectNaturalEndMs);
@@ -268,18 +278,26 @@ const PreviewTransport: React.FC<{
 						<button
 							type="button"
 							onClick={() => {
-								if (!isNativeTransportDriving()) dispatch(setPlaying(!isPlaying));
-								driveNativeTransport({ type: "toggle", currentlyPlaying: isPlaying });
-								driveNativeAudio(isPlaying ? { type: "pause" } : { type: "play" });
+								// Issue #1: during native preroll the store still reads
+								// paused, so branch on pending too — a press inside the
+								// window means "cancel the pending start" for BOTH the
+								// transport toggle and its paired audio leg.
+								const effectivePlaying = isPlaying || playPending;
+								if (!isNativeTransportDriving()) dispatch(setPlaying(!effectivePlaying));
+								driveNativeTransport({ type: "toggle", currentlyPlaying: effectivePlaying });
+								driveNativeAudio(effectivePlaying ? { type: "pause" } : { type: "play" });
 							}}
-							title={isPlaying ? "Pause" : "Play"}
-							className="flex h-8 w-8 flex-none items-center justify-center rounded-[7px] text-[var(--pc-text-primary)] transition-colors hover:bg-white/[0.07] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(139,120,214,0.55)]"
+							title={playPending && !isPlaying ? "Buffering playback — press to cancel start" : isPlaying ? "Pause" : "Play"}
+							aria-label={playPending && !isPlaying ? "Buffering playback — press to cancel start" : isPlaying ? "Pause" : "Play"}
+							className="flex h-8 w-8 flex-none items-center justify-center rounded-[7px] text-[var(--pc-text-primary)] transition-colors hover:bg-white/[0.07] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(167,139,250,0.55)]"
 							style={{
 								background: isPlaying ? "rgba(139,120,214,0.14)" : "var(--pc-surface-1)",
 							}}
 						>
 							{isPlaying ? (
 								<Pause className="h-[15px] w-[15px]" />
+							) : playPending ? (
+								<LoaderCircle className="h-[15px] w-[15px] animate-spin" />
 							) : (
 								<Play className="h-[15px] w-[15px]" />
 							)}

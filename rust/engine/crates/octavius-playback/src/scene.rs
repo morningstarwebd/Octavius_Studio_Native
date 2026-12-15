@@ -15,7 +15,8 @@
 //!   `[display.from - eps, display.to + hold + eps)`, `BOUNDARY_EPSILON_MS =
 //!   0.5`, IN/OUT edge windows, canonical BETWEEN overlap.
 //! - `render/shared/evaluation-input.ts` (`LiveEvaluationInput`) — fps `??
-//!   30`, canvas `?? 1920x1080`, background + globalGrading pass-through,
+//!   30`, canvas `?? 1080x1920` (Batch 4 canonical fallback), background +
+//!   globalGrading pass-through,
 //!   active clips `from <= t < to` sorted by `display.from`, duration `seq
 //!   ?? 0`, track order sorted by `order`, transitions + keyframesByClip +
 //!   fonts pass-through.

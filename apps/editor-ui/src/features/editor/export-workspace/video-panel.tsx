@@ -26,7 +26,7 @@ import {
   type RateControl,
 } from "../render/export/export-config";
 import { containersFor, hasCapabilities } from "../render/export/export-capabilities";
-import { Field, NumberInput, Section, Segmented, Select, TextInput } from "./ui";
+import { Field, NumberInput, Section, Segmented, Select, TextInput, UnsupportedRow } from "./ui";
 import type { WorkspaceController } from "./use-export-workspace";
 
 function patchVideo(controller: WorkspaceController, patch: Partial<ExportConfiguration["video"]>) {
@@ -243,16 +243,20 @@ export function VideoPanel({ controller }: { controller: WorkspaceController }) 
                 onChange={(maxBitrateKbps) => patchVideo(controller, { maxBitrateKbps })}
               />
             </Field>
-            <Field label="Buffer Size">
-              <NumberInput
-                ariaLabel="Buffer size"
-                value={v.bufferSizeKb ?? 32000}
-                min={0}
-                max={1_000_000}
-                suffix="Kb"
-                onChange={(bufferSizeKb) => patchVideo(controller, { bufferSizeKb })}
-              />
-            </Field>
+            {v.backend === "native-h264" ? (
+              <UnsupportedRow label="Buffer Size" reason="Not supported by the native H.264 encoder." />
+            ) : (
+              <Field label="Buffer Size">
+                <NumberInput
+                  ariaLabel="Buffer size"
+                  value={v.bufferSizeKb ?? 32000}
+                  min={0}
+                  max={1_000_000}
+                  suffix="Kb"
+                  onChange={(bufferSizeKb) => patchVideo(controller, { bufferSizeKb })}
+                />
+              </Field>
+            )}
           </>
         ) : null}
         {v.rateControl === "cq" ? (

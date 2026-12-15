@@ -134,6 +134,25 @@ test("duration: empty project falls back to sequence duration, then 10000", () =
 	assert.equal(selectDuration(p), 10000);
 });
 
+test("duration D5: effective = max(stored, ceil(contentEnd)) root-track scoped", () => {
+	const p = fixture();
+	(p.sequences as Record<string, any>)["root"].duration = 2000;
+	p.clips["c1"] = clip("c1", "video", "v1", 0, 5000.5) as never;
+	assert.equal(selectDuration(p), 5001);
+	// A clip on a non-root-sequence track must not count.
+	(p.clips as Record<string, unknown>)["x1"] = clip("x1", "video", "tx", 0, 9000);
+	(p.tracks as Record<string, unknown>)["tx"] = track("tx", "video", 9, ["x1"]);
+	assert.equal(selectDuration(p), 5001);
+});
+
+test("duration D5: clampPlayheadToContent allows reaching effective duration", async () => {
+	const { clampPlayheadToContent } = await import("../src/features/editor/engine/engine-core/factories");
+	const p = fixture();
+	(p.sequences as Record<string, any>)["root"].duration = 2000;
+	p.clips["c1"] = clip("c1", "video", "v1", 0, 5000) as never;
+	assert.equal(clampPlayheadToContent(p, 4500), 4500);
+});
+
 test("canvas: sequence canvas when present, portrait 1080x1920 fallback otherwise", () => {
 	const p = fixture();
 	(p.sequences as Record<string, unknown>)["root"] = {

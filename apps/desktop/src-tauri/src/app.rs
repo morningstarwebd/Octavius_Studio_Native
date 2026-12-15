@@ -77,6 +77,7 @@ macro_rules! octavius_registered_commands {
         octavius_pick_media,
         octavius_project_io_begin,
         octavius_project_save,
+        octavius_project_save_copy,
         octavius_project_save_current,
         #[cfg(not(test))]
         octavius_project_load,

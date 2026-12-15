@@ -30,7 +30,14 @@ import {
 } from "./export-client";
 import { readSourceMetadata, type SourceMetadata } from "./source-metadata";
 import { loadSavedPresets, persistSavedPresets, type SavedPreset } from "./saved-presets";
-import { mergeProgress, mergeStatus, type JobMeta } from "./job-tracking";
+import {
+  dequeueJob,
+  enqueueJob,
+  mergeProgress,
+  mergeStatus,
+  type JobMeta,
+  type QueuedJob,
+} from "./job-tracking";
 
 export type { SavedPreset } from "./saved-presets";
 export type { JobMeta } from "./job-tracking";
@@ -45,6 +52,7 @@ export interface WorkspaceController {
   capabilities: ExportCapabilities | null;
   source: SourceMetadata;
   jobs: ExportJobWire[];
+  queuedJobs: QueuedJob[];
   jobMeta: Record<string, JobMeta>;
   activePreset: string;
   savedPresets: SavedPreset[];
@@ -62,6 +70,8 @@ export interface WorkspaceController {
   chooseSavedPreset: (index: number) => void;
   savePreset: () => void;
   start: (kind: "export" | "queue") => Promise<void>;
+  startQueued: (id: string) => Promise<void>;
+  removeQueued: (id: string) => void;
   cancel: (jobId: string) => Promise<void>;
   refreshJobs: () => Promise<void>;
   seek: (ms: number) => void;
@@ -76,6 +86,7 @@ export function useExportWorkspace(): WorkspaceController {
   );
   const [capabilities, setCapabilities] = useState<ExportCapabilities | null>(null);
   const [jobs, setJobs] = useState<ExportJobWire[]>([]);
+  const [queuedJobs, setQueuedJobs] = useState<QueuedJob[]>([]);
   const [jobMeta, setJobMeta] = useState<Record<string, JobMeta>>({});
   const [activePreset, setActivePreset] = useState("custom");
   const [savedPresets, setSavedPresets] = useState<SavedPreset[]>(() => loadSavedPresets());
@@ -88,6 +99,7 @@ export function useExportWorkspace(): WorkspaceController {
   const [preview, setPreview] = useState<WorkspaceController["preview"]>(null);
   const [frameError, setFrameError] = useState<string | null>(null);
   const metaRef = useRef<Record<string, JobMeta>>({});
+  const queueSeqRef = useRef(0);
   const configRef = useRef(config);
   configRef.current = config;
 
@@ -211,16 +223,10 @@ export function useExportWorkspace(): WorkspaceController {
     [savedPresets, capabilities],
   );
 
-  const start = useCallback(
-    async (kind: "export" | "queue") => {
-      if (!native) {
-        setError("Export requires the native desktop shell.");
-        setQueueOpen(true);
-        return;
-      }
+  const launchExport = useCallback(
+    async (chosen: ExportConfiguration, openQueueAfter: boolean) => {
       setBusy(true);
       setError(null);
-      const chosen = coerceConfig(config, capabilities);
       const meta: JobMeta = {
         startedAt: Date.now(),
         lastProgressAt: Date.now(),
@@ -233,7 +239,7 @@ export function useExportWorkspace(): WorkspaceController {
         if (!jobId) throw new Error("The shell did not return an export job id.");
         metaRef.current = { ...metaRef.current, [jobId]: meta };
         setJobMeta((previous) => ({ ...previous, [jobId]: meta }));
-        setQueueOpen(kind === "queue");
+        setQueueOpen(openQueueAfter);
         await refreshJobs();
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : String(reason));
@@ -241,8 +247,52 @@ export function useExportWorkspace(): WorkspaceController {
         setBusy(false);
       }
     },
-    [native, config, capabilities, source, refreshJobs],
+    [capabilities, source, refreshJobs],
   );
+
+  const start = useCallback(
+    async (kind: "export" | "queue") => {
+      if (!native) {
+        setError("Export requires the native desktop shell.");
+        setQueueOpen(true);
+        return;
+      }
+      const chosen = coerceConfig(config, capabilities);
+      if (kind === "queue") {
+        // Issue #11: Queue defers rendering. The settings snapshot is held
+        // locally (status "Queued" in the panel) and only reaches the native
+        // exporter when the user presses Start on that entry — matching the
+        // Resolve Deliver-page model. Previously Queue started the render
+        // immediately and merely opened the panel afterwards.
+        queueSeqRef.current += 1;
+        const entry: QueuedJob = {
+          id: `local-${Date.now()}-${queueSeqRef.current}`,
+          name: `${chosen.container.toUpperCase()} · ${chosen.video.codec.toUpperCase()} ${chosen.video.width}×${chosen.video.height}`,
+          config: chosen,
+          queuedAt: Date.now(),
+        };
+        setQueuedJobs((previous) => enqueueJob(previous, entry));
+        setQueueOpen(true);
+        return;
+      }
+      await launchExport(chosen, false);
+    },
+    [native, config, capabilities, launchExport],
+  );
+
+  const startQueued = useCallback(
+    async (id: string) => {
+      const entry = queuedJobs.find((job) => job.id === id);
+      if (!entry) return;
+      setQueuedJobs((previous) => dequeueJob(previous, id));
+      await launchExport(coerceConfig(entry.config, capabilities), true);
+    },
+    [queuedJobs, capabilities, launchExport],
+  );
+
+  const removeQueued = useCallback((id: string) => {
+    setQueuedJobs((previous) => dequeueJob(previous, id));
+  }, []);
 
   const cancel = useCallback(async (jobId: string) => {
     try {
@@ -280,6 +330,7 @@ export function useExportWorkspace(): WorkspaceController {
     capabilities,
     source,
     jobs,
+    queuedJobs,
     jobMeta,
     activePreset,
     savedPresets,
@@ -297,6 +348,8 @@ export function useExportWorkspace(): WorkspaceController {
     chooseSavedPreset,
     savePreset,
     start,
+    startQueued,
+    removeQueued,
     cancel,
     refreshJobs,
     seek,

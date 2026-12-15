@@ -38,6 +38,12 @@ describe("M1 hard gate — frame rounding & NTSC", () => {
     }
   });
 
+  it("NTSC 59.94 → timebase 60 ntsc TRUE (Phase 4 D7)", () => {
+    const s = snap({ fps: 59.94, tracks: [{ id: "T1", type: "video", group: "video", name: "V1", order: 0, locked: false, muted: false, hidden: false, clipIds: ["C1"] }], clips: [{ id: "C1", type: "video", trackId: "T1", name: "a.mp4", display: { from: 0, to: 1000 }, trim: { from: 0, to: 1000 }, transform: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotate: 0, opacity: 1, flipX: false, flipY: false, anchorX: 0.5, anchorY: 0.5 }, details: {}, appliedEffects: [], keyframeIds: [] }] });
+    const xml = buildXmeml(s, classify(s, { destination: "premiere" }));
+    assert.ok(xml.includes("<timebase>60</timebase><ntsc>TRUE</ntsc>"), "59.94 must map to 60 TRUE");
+  });
+
   it("ms→frames rounding is Math.round", () => {
     assert.equal(msToFrames(16, 30), 0); // 0.48 →0
     assert.equal(msToFrames(17, 30), 1); // 0.51 →1

@@ -1055,6 +1055,12 @@ export default function MenuBar({
   useBrowserWorkspaceOpen();
   useBrowserWorkspaceMinimized();
   useBrowserWorkspaceVisible();
+  const openSequenceSettings = onSequenceSettings ?? (() => setSequenceSettingsOpen(true));
+  const openProjectSettings = onProjectSettings ?? (() => setProjectSettingsOpen(true));
+  const openPreferences = onPreferences ?? ((category?: string) => {
+    setPreferencesCategory(category);
+    setPreferencesOpen(true);
+  });
   const baseMenuItems = getMenuItems(
     onImport,
     onUndo,
@@ -1083,12 +1089,9 @@ export default function MenuBar({
     },
     onShowAudio,
     onShowAgenting,
-    onSequenceSettings ?? (() => setSequenceSettingsOpen(true)),
-    onProjectSettings ?? (() => setProjectSettingsOpen(true)),
-    onPreferences ?? ((category?: string) => {
-      setPreferencesCategory(category);
-      setPreferencesOpen(true);
-    }),
+    openSequenceSettings,
+    openProjectSettings,
+    openPreferences,
     canUndo,
     canRedo,
   );
@@ -1099,10 +1102,8 @@ export default function MenuBar({
     onSave,
     onFind: () => setFindOpen(true),
     onCreateTrack,
-    onPreferences: onPreferences ?? ((category?: string) => {
-      setPreferencesCategory(category);
-      setPreferencesOpen(true);
-    }),
+    onSequenceSettings: openSequenceSettings,
+    onPreferences: openPreferences,
     panelVisibility: panelVisibility as any,
     setPanelVisible,
     projectName,

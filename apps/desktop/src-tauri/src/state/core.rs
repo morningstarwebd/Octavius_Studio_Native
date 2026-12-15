@@ -770,6 +770,15 @@ impl AppState {
             }
             *slot = None;
         }
+        // Phase 1 (Issue #1) latency instrumentation: one line per promotion,
+        // transition-only — the armed age is the preroll segment of the
+        // gesture-to-playing budget (deadline is PREROLL_MAX_WAIT).
+        tracing::info!(
+            target: "native_preview",
+            elapsed_ms = expected.started.elapsed().as_millis() as u64,
+            start_ms = expected.time_ms,
+            "[NATIVE-PREVIEW][TRANSPORT] preroll promoted"
+        );
         self.transport_play_prepared(upper);
     }
 

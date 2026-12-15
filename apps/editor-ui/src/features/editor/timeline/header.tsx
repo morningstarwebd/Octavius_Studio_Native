@@ -3,15 +3,16 @@ import { LAYER_DELETE, ACTIVE_SPLIT, LAYER_CLONE, PLAYER_PAUSE, PLAYER_PLAY } fr
 import { getCurrentTime, formatTimecode } from "../utils/time";
 import { Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle, Scissors, Copy, Captions, Upload, Magnet, Bookmark } from "lucide-react";
 import { fitZoom, ZOOM_MAX, ZOOM_MIN } from "../engine/time-scale";
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from "react";
 import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { useTimelineOffsetX } from "../hooks/use-timeline-offset";
 import { useEngineSelection, useEngineSelector, useEngineDispatch, useEngineZoom, useEnginePlayhead } from "../engine/engine-provider";
+import { usePanelSelection } from "../layout/editor-context";
 import { selectDuration, selectFps, selectNaturalEndMs, selectActiveClip } from "../engine/selectors";
 import { deleteClips, cloneClip, setZoom, clearAll, setPlayhead, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
 import { firstSelectedClipId, guardedSplitClip } from "../engine/split-guard";
 import { engineStore } from "../engine/engine-core";
-import { driveNativeTransport, isNativeTransportDriving, isNativeTransportPlayPending } from "../player/native-transport-driver";
+import { driveNativeTransport, isNativeTransportDriving, isNativeTransportPlayPending, subscribeNativePlayPending } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { loadFonts } from "../utils/fonts";
 import { createTrack, nanoid, type Clip, type EditorCommand } from "../engine/engine-core";
@@ -115,6 +116,7 @@ interface HeaderProps {
 
 const Header = ({ snapEnabled, onToggleSnap, onAddMarker }: HeaderProps = {}) => {
   const engineSelection = useEngineSelection();
+  const { selectedPanel } = usePanelSelection();
   const engineDispatch = useEngineDispatch();
   const engineZoom = useEngineZoom();
   const sequenceDuration = useEngineSelector(selectDuration);
@@ -133,6 +135,13 @@ const Header = ({ snapEnabled, onToggleSnap, onAddMarker }: HeaderProps = {}) =>
   
   // Derive playing state from engine store
   const isPlaying = useEngineSelector((s) => s.ui?.isPlaying ?? false);
+  // Issue #1: surface the native preroll window on the transport button
+  // instead of looking identical to an idle Play button for up to ~500 ms+.
+  const playPending = useSyncExternalStore(
+    subscribeNativePlayPending,
+    isNativeTransportPlayPending,
+    () => false,
+  );
   const markIn = useEngineSelector((s) => s.ui?.markIn ?? null);
   const markOut = useEngineSelector((s) => s.ui?.markOut ?? null);
   const [showAutoCaption, setShowAutoCaption] = useState(false);
@@ -564,7 +573,7 @@ const handleFrameBack = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const repeatable = key === "arrowleft" || key === "arrowright";
-      if (!canHandleSurfaceShortcut(e, repeatable)) return;
+      if (!canHandleSurfaceShortcut(e, "program", selectedPanel, repeatable)) return;
 
       switch (key) {
         case "arrowleft":
@@ -598,7 +607,7 @@ const handleFrameBack = () => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleFrameBack, handleFrameForward, handlePlay, handlePause, handleMarkIn, handleMarkOut, safeFps, isPlaying]);
+  }, [handleFrameBack, handleFrameForward, handlePlay, handlePause, handleMarkIn, handleMarkOut, safeFps, isPlaying, selectedPanel]);
 
   // Mark In/Out loop for the live Remotion path.
   // The cached <video> path handles this inside useCachedPlayheadAdvance.
@@ -800,11 +809,15 @@ return (
                 onClick={() => (isPlaying || isNativeTransportPlayPending()) ? handlePause() : handlePlay()}
                 variant={"ghost"}
                 size={"icon"}
-                className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#A1A6B0]"
-                title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+                className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+                title={playPending && !isPlaying ? "Buffering playback… press Space to cancel start" : isPlaying ? "Pause (Space)" : "Play (Space)"}
               >
                 {isPlaying ? (
                   <IconPlayerPauseFilled size={14} />
+                ) : playPending ? (
+                  <span className="inline-flex animate-pulse">
+                    <IconPlayerPlayFilled size={14} />
+                  </span>
                 ) : (
                   <IconPlayerPlayFilled size={14} />
                 )}

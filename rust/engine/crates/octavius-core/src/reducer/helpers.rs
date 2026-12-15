@@ -4,24 +4,18 @@ use crate::commands::EditorCommand;
 use crate::model::{Clip, Project};
 use serde_json::{Map, Value};
 
-/// TS `clampPlayheadToContent` (engine-core.ts:654) — the single playhead
-/// clamp authority. N5 transport reuses this; do not duplicate the rule.
+/// TS `clampPlayheadToContent` — the single playhead clamp authority.
+/// Phase 4 D5: the bound is the effective duration
+/// (`max(stored, contentEnd)`), never `min(stored, contentEnd)` — a stale
+/// stored value must not cap scrubbing below real content. Empty
+/// timelines keep free movement.
 pub fn clamp_playhead_to_content(project: &Project, time_ms: f64) -> f64 {
-    let seq_duration = project
-        .sequences
-        .get(&project.root_sequence_id)
-        .map(|s| s.duration)
-        .unwrap_or(10_000.0);
-    let mut natural_end: f64 = 0.0;
-    let mut has_clips = false;
-    for clip in project.clips.values() {
-        has_clips = true;
-        natural_end = natural_end.max(clip.display.to);
-    }
-    if !has_clips || natural_end == 0.0 {
+    let content_end = crate::selectors::content_end_ms(project);
+    if content_end == 0.0 {
         return time_ms.max(0.0);
     }
-    time_ms.max(0.0).min(seq_duration.min(natural_end))
+    let upper = crate::selectors::effective_duration_ms(project);
+    time_ms.max(0.0).min(upper)
 }
 
 /// Cascade delete: remove the typed keyframe tracks (`keyframes_by_clip`)
@@ -210,15 +204,17 @@ pub(crate) fn deep_merge_value(target: &Value, source: &Value) -> Value {
     }
 }
 
-pub(crate) fn refresh_sequence_duration(project: &mut Project) {
-    let max_end = project
-        .clips
-        .values()
-        .map(|c| c.display.to)
-        .fold(0.0, f64::max);
+/// Phase 4 D5 (Option A): grow-only maintenance of the persisted root
+/// duration. The stored value never shrinks automatically (deleting clips
+/// must not shrink it); it only grows to cover new content end. This
+/// replaces the former delete-shrink `refresh_sequence_duration`.
+pub(crate) fn grow_sequence_duration(project: &mut Project) {
+    let content_end = crate::selectors::content_end_ms(project);
     let root = project.root_sequence_id.clone();
     if let Some(seq) = project.sequences.get_mut(&root) {
-        seq.duration = max_end;
+        if content_end > seq.duration {
+            seq.duration = content_end;
+        }
     }
 }
 
