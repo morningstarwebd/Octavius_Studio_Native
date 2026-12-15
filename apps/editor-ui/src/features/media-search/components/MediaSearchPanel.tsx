@@ -24,7 +24,7 @@ function TypedQuery({ text, active }: { text: string; active: boolean }) {
   return (
     <span className="font-mono text-[12px] text-white">
       {shown}
-      {active && shown.length < text.length ? <span className="ml-0.5 animate-pulse text-[#B9A3FF]">▌</span> : null}
+      {active && shown.length < text.length ? <span className="ml-0.5 animate-pulse text-[#A99BDD]">▌</span> : null}
     </span>
   );
 }
