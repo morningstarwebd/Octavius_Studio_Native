@@ -7,11 +7,10 @@ export type { MediaDragPayload };
 export const MEDIA_POINTER_ACTIVATION_PX = 6;
 export const TIMELINE_DROP_SELECTOR = "[data-timeline]";
 export const TRACK_LANE_SELECTOR = "[data-track-id]";
-export const SOURCE_DROP_SELECTOR = '[data-media-drop-zone="source"]';
 
 export type MediaPointerStatus = "idle" | "pending" | "active";
-export type MediaPointerSource = "project" | "source" | "menu" | "unknown";
-export type MediaPointerZone = "timeline" | "source" | null;
+export type MediaPointerSource = "project" | "menu" | "unknown";
+export type MediaPointerZone = "timeline" | null;
 
 export interface MediaPointerDropHit {
   zone: MediaPointerZone;
@@ -152,7 +151,7 @@ class PointerMediaDragSession {
     }
     this.snapshot = { ...session, x, y };
     const hit = this.resolveHit(x, y);
-    const target = hit.zone === "timeline" || hit.zone === "source" ? this.targetForZone(hit.zone) : undefined;
+    const target = hit.zone === "timeline" ? this.targetForZone(hit.zone) : undefined;
     if (target && target.canAccept(session.payload)) {
       target.onDrop(hit, session.payload);
     }
@@ -198,7 +197,7 @@ class PointerMediaDragSession {
       return;
     }
     const hit = this.resolveHit(x, y);
-    const target = hit.zone === "timeline" || hit.zone === "source" ? this.targetForZone(hit.zone) : undefined;
+    const target = hit.zone === "timeline" ? this.targetForZone(hit.zone) : undefined;
     const targetId = target && target.canAccept(payload) ? target.id : null;
     const previous = this.activeTargetId ? this.targets.get(this.activeTargetId) : undefined;
     if (previous && previous.id !== targetId && payload) {
@@ -212,10 +211,6 @@ class PointerMediaDragSession {
 
   resolveHit(x: number, y: number): MediaPointerDropHit {
     const element = this.elementFromPoint(x, y);
-    const sourceZone = element?.closest?.(SOURCE_DROP_SELECTOR) ?? null;
-    if (sourceZone) {
-      return { zone: "source", trackId: null, x, y };
-    }
     const timeline = element?.closest?.(TIMELINE_DROP_SELECTOR) ?? null;
     if (!timeline) {
       // PRA-05 D1: the intentional new-video-track band lies strictly
