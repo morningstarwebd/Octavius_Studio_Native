@@ -67,7 +67,7 @@ const ShapeRow: React.FC<{
         value={Math.round(value * 100) / 100}
         onChange={handleInput}
         disabled={disabled}
-        className="w-[46px] @[760px]:w-[56px] shrink-0 h-5 @[760px]:h-6 text-[10px] @[760px]:text-[11px] tabular-nums px-1 @[760px]:px-1.5 text-right bg-[#0E0E12] border-white/[0.06] rounded-[6px] text-white/80 focus-visible:border-[#A78BFA]/30 focus-visible:ring-0"
+        className="w-[46px] @[760px]:w-[56px] shrink-0 h-5 @[760px]:h-6 text-[10px] @[760px]:text-[11px] tabular-nums px-1 @[760px]:px-1.5 text-right bg-[#0C0D0F] border-white/[0.06] rounded-[6px] text-white/80 focus-visible:border-[#8B78D6]/30 focus-visible:ring-0"
       />
     </div>
   );
@@ -89,7 +89,7 @@ export const CurveShapeControls: React.FC<CurveShapeControlsProps> = ({ k0, k1, 
   );
 
   return (
-    <div className="rounded-[7px] border border-white/[0.06] bg-[#0E0E12]/50 px-3 py-2 min-w-0">
+    <div className="rounded-[7px] border border-white/[0.06] bg-[#0C0D0F]/50 px-3 py-2 min-w-0">
       <div className="flex items-center justify-between mb-1.5">
         <span className="text-[10px] tracking-[0.08em] font-medium text-white/30 uppercase">Curve shape</span>
         <span className="text-[9px] tracking-wide text-white/20">time · speed</span>

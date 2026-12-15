@@ -236,7 +236,8 @@ export const applyPreset = (preset: any, trackItem: any) => {
   // Presets define the whole look: clear per-word overrides so leftover
   // wordBackgrounds / per-word effects can't fight the new preset.
   details.wordBackgrounds = {};
-  details.wordBoxes = {};
+  // TXT-002: dropped the orphan `wordBoxes` write — no reader exists for
+  // that key in the text/caption panels, preview or Rust pipeline.
   details.wordShadows = {};
   details.wordGlows = {};
   details.wordStrokes = {};
