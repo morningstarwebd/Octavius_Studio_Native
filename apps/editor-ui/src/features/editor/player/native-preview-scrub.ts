@@ -167,6 +167,14 @@ export interface PreviewRefreshOpts {
 	hardCancel?: boolean;
 	reason?: PreviewRequestReason;
 	/**
+	 * PLAY-001: explicit target for `refreshNow` only. The caller that just
+	 * committed a position (e.g. playhead-drag release) knows the exact
+	 * final ms, while `livePlayheadRef` still lags until the seek response
+	 * lands — overriding here requests the drop frame, not a stale one.
+	 * `refreshAt` ignores it (its positional argument is the target).
+	 */
+	timeMs?: number;
+	/**
 	 * Native project revision this request renders. Known only on the
 	 * revision path (the revision module attaches it); seeks/transports
 	 * leave it undefined and always render. Used solely to skip an
@@ -177,8 +185,14 @@ export interface PreviewRefreshOpts {
 }
 
 export interface NativePreviewScrubber {
-	/** Request a frame at `timeMs`, coalescing with anything in flight. */
-	refreshAt(timeMs: number, opts?: PreviewRefreshOpts): void;
+	/**
+	 * Request a frame at `timeMs`, coalescing with anything in flight.
+	 * Returns whether the request was accepted (issued or queued). A gate
+	 * drop (disabled / not installed / playing / matte staging) returns
+	 * `false` so callers can avoid consuming dedup state for a frame that
+	 * was never requested (PLAY-001B).
+	 */
+	refreshAt(timeMs: number, opts?: PreviewRefreshOpts): boolean;
 	/**
 	 * React to an applied transport snapshot. Requests a frame **only when it is
 	 * not playing**, which is the whole trigger rule.
@@ -291,6 +305,10 @@ export function createNativePreviewScrubber(
 					pvWarn(`req=${requestId} reason=${reason} FAILED age=${Math.round(performance.now() - issuedAt)}ms`, err);
 				}
 				lastRequested = null;
+				// PLAY-001B: a failed render never landed, so it must not leave
+				// the paused-sequence watermark consumed — the duplicate final
+				// tick (same sequence) has to be able to re-request the frame.
+				lastPausedSequence = null;
 				deps.onError?.(err);
 				deps.onRequestFailed?.({ reason, ms: targetMs });
 				break;
@@ -349,7 +367,7 @@ export function createNativePreviewScrubber(
 	 * publish time via the epoch check, and the queued latest target renders
 	 * next — continuous slider edits no longer starve the renderer.
 	 */
-	function refreshAt(timeMs: number, opts?: PreviewRefreshOpts): void {
+	function refreshAt(timeMs: number, opts?: PreviewRefreshOpts): boolean {
 		const reason: PreviewRequestReason = opts?.reason ?? "seek";
 		// Two cheap gates. Without the enabled check the scrub would render frames
 		// the user switched off; without the installed check it would render into
@@ -358,7 +376,7 @@ export function createNativePreviewScrubber(
 			if (isNativeShell()) {
 				pvLog(`reason=${reason} ignored t=${timeMs}ms (enabled=${deps.isEnabled()} installed=${deps.isInstalled()})`);
 			}
-			return;
+			return false;
 		}
 		// Play owns pixels through the live stream. Invalidate a paused request
 		// before leaving, so its late response cannot overwrite live playback.
@@ -367,7 +385,7 @@ export function createNativePreviewScrubber(
 				pvLog(`reason=${reason} invalidated t=${timeMs}ms (playing took pixels)`);
 			}
 			invalidateRequests();
-			return;
+			return false;
 		}
 		// A matte revision must exist on disk before a render resolves it. While
 		// staging is in flight, drop the request without touching the epoch: the
@@ -376,7 +394,7 @@ export function createNativePreviewScrubber(
 			if (isNativeShell()) {
 				pvLog(`reason=${reason} deferred t=${timeMs}ms (matte staging in flight)`);
 			}
-			return;
+			return false;
 		}
 		// Latest-value dedup, checked BEFORE the epoch bump below: while idle,
 		// an identical (playhead, revision, output size, quality) request
@@ -406,7 +424,9 @@ export function createNativePreviewScrubber(
 			if (isNativeShell()) {
 				pvLog(`reason=${reason} dedup-skipped t=${timeMs}ms rev=${rev} (already rendered while idle)`);
 			}
-			return;
+			// Already rendered for identical state: served, so callers may
+			// consume their dedup watermark.
+			return true;
 		}
 		// Every accepted target is its own epoch. A later Play, scrub, refresh,
 		// or disable invalidates earlier responses before they can publish.
@@ -435,9 +455,10 @@ export function createNativePreviewScrubber(
 				}
 				deps.cancelInFlight?.();
 			}
-			return;
+			return true;
 		}
 		void drain(timeMs, nextPreviewRequestId(), reason);
+		return true;
 	}
 
 	return {
@@ -493,16 +514,22 @@ export function createNativePreviewScrubber(
 				}
 				return;
 			}
-			lastPausedSequence = transport.sequence ?? null;
 			if (isNativeShell()) {
 				pvLog(`transport paused seq=${transport.sequence} playhead=${transport.playhead_ms}ms → on-demand request`);
 			}
-			refreshAt(transport.playhead_ms, { reason: "transport" });
+			// PLAY-001B: consume the watermark ONLY when the refresh is
+			// accepted. A gate drop (lagging isPlaying mirror, matte staging,
+			// disabled) leaves the sequence unserved so the duplicate final
+			// tick — or the bounded failure retry — can still land the frame
+			// instead of the monitor parking on the previous frame forever.
+			if (refreshAt(transport.playhead_ms, { reason: "transport" })) {
+				lastPausedSequence = transport.sequence ?? null;
+			}
 		},
 
 		refreshNow(opts?: PreviewRefreshOpts): void {
 			if (deps.isPlaying?.() ?? false) return;
-			refreshAt(deps.playheadMs(), { ...opts, reason: opts?.reason ?? "manual" });
+			refreshAt(opts?.timeMs ?? deps.playheadMs(), { ...opts, reason: opts?.reason ?? "manual" });
 		},
 
 		isBusy: () => inFlight,
@@ -544,7 +571,7 @@ export const nativePreviewScrubber: NativePreviewScrubber =
 		onRequestFailed: (failed) => {
 			if (!isNativeShell()) return;
 			void import("./native-preview-revision").then(
-				(revision) => revision.noteNativePreviewRequestFailed(failed.reason),
+				(revision) => revision.noteNativePreviewRequestFailed(failed.reason, failed.ms),
 				() => {},
 			);
 		},

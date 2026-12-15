@@ -289,15 +289,21 @@ export function __setFailureRetryIssueForTests(fn: RevisionIssueFn | null): void
  * Bounded recovery for a failed on-demand request (called from the
  * scrubber's `onRequestFailed`, which owns no timers by architecture).
  *
- * Only same-playhead failures (revision / drag / manual) retry: a failed
- * seek or transport may have moved on, and re-rendering a stale position
- * would violate the latest-value invariant. The retry fires only while the
- * scrubber is idle, so any newer user request wins outright; the cooldown
- * makes a permanent failure cost at most one extra request per burst — a
- * retry never schedules another retry.
+ * Same-playhead failures (revision / drag / manual) retry at the current
+ * playhead. PLAY-001B: seek/transport failures retry at their FAILED
+ * position (`failedMs`) — but only while that position is still the native
+ * transport's playhead when the retry fires, so a newer user seek always
+ * wins outright and a stale position never re-renders (the latest-value
+ * invariant). A seek/transport failure without a position never retries.
+ * The cooldown makes a permanent failure cost at most one extra request
+ * per burst — a retry never schedules another retry.
  */
-export function noteNativePreviewRequestFailed(reason: PreviewRequestReason): void {
-	if (reason !== "revision" && reason !== "drag" && reason !== "manual") return;
+export function noteNativePreviewRequestFailed(
+	reason: PreviewRequestReason,
+	failedMs?: number,
+): void {
+	const positioned = reason === "transport" || reason === "seek";
+	if (positioned && (typeof failedMs !== "number" || !Number.isFinite(failedMs))) return;
 	if (getNativeTransport()?.playing === true) return;
 	const now = clock();
 	if (now - lastFailureRetryAt < PREVIEW_FAILURE_RETRY_COOLDOWN_MS) return;
@@ -309,9 +315,21 @@ export function noteNativePreviewRequestFailed(reason: PreviewRequestReason): vo
 	failureRetryTimer = setTimeout(() => {
 		failureRetryTimer = null;
 		if (nativePreviewScrubber.isBusy()) return;
+		if (positioned) {
+			// Latest-value guard: only retry if the transport still sits at
+			// the failed position. A mirror that has not reported yet (null)
+			// cannot contradict it; a moved playhead means a newer seek owns
+			// the monitor and its own request is already in flight/landed.
+			const current = getNativeTransport();
+			if (current && Math.abs(current.playhead_ms - (failedMs as number)) > 0.5) return;
+		}
 		if (isNativeShell()) {
 			pvLog(`failure-retry firing (reason=${reason})`);
 		}
-		(failureRetryIssue ?? defaultIssue)({ hardCancel: false, reason });
+		(failureRetryIssue ?? defaultIssue)({
+			hardCancel: false,
+			reason,
+			...(positioned ? { timeMs: failedMs } : {}),
+		});
 	}, PREVIEW_FAILURE_RETRY_MS);
 }
