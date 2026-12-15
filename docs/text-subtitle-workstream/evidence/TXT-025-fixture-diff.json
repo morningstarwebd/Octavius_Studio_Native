@@ -1,0 +1,195 @@
+{
+ "added": [],
+ "removed": [],
+ "changed": [
+  {
+   "file": "canonical-eval.json",
+   "old_sha256": "C9F54C25AD160C7DAE24E50D671BDCFCA6DFAE8B8F63485E55BEA57D1EF6C228",
+   "new_sha256": "D541D6A7F3B4F3AA197E8EF68BD5C667DA9F9D905BBC319B3C49D7E4BD4D9171",
+   "old_bytes": 4236,
+   "new_bytes": 2660
+  },
+  {
+   "file": "final.mp4",
+   "old_sha256": "EDD78A97FBE0F2C15ADF6CE856584EB5415100D3C53EA1710D500AA549C3D35E",
+   "new_sha256": "FB9FA8445C0B6A5B5B9FECB49595BF546BFF6BE1B02B852AB6856236C8CE9F4A",
+   "old_bytes": 27247,
+   "new_bytes": 24570
+  },
+  {
+   "file": "forensic-trace.json",
+   "old_sha256": "0F83A7C61F296AA94FE92FCF28B98A6D1EF4BC90FAFA222CF0CBABE7A0393F2A",
+   "new_sha256": "9742BB45E008D7A4719ED7BA0E41C7C793FE3636DFAE81476ACD6A717DC42437",
+   "old_bytes": 2047,
+   "new_bytes": 2047
+  },
+  {
+   "file": "manifest.json",
+   "old_sha256": "62333C9ECEF957F38FF80DD6A3E536B41F9E10DE3D9464450CA94ED06E623F41",
+   "new_sha256": "C4D1D9E9FE76CED31A68A38B0FA9D70A8A5609F6C060DE54367A90241A771898",
+   "old_bytes": 1393,
+   "new_bytes": 1393
+  },
+  {
+   "file": "native/frame-008.png",
+   "old_sha256": "7111393BB2AAA3014F8852B4B39D2DFFA54FA92BCFA2DCEFB01E086381BFF56F",
+   "new_sha256": "E61521ABE51B5E59657DF66A9FDE27803A75D1126061EEF9AADEA7F4921EAB16",
+   "old_bytes": 12764,
+   "new_bytes": 13863
+  },
+  {
+   "file": "native/frame-019.png",
+   "old_sha256": "9A1425CD8DEA40615B5239460A16709D4512CC45AED40C47719DFB6D481A942A",
+   "new_sha256": "90BED69537ACF31DD6CE4EA53FB462F8125F4816767E816D87B2BBB05E24B532",
+   "old_bytes": 15721,
+   "new_bytes": 16977
+  },
+  {
+   "file": "project.snapshot.json",
+   "old_sha256": "1E607781BBE802D6F566BF97216D55F2F5D0EE395562D1C9C9ADCBC33B3D77DD",
+   "new_sha256": "0F01C8EE627049D5E3CD4767C97714EB9C7175DB05032D7693D31040A01B6E95",
+   "old_bytes": 5818,
+   "new_bytes": 5905
+  }
+ ],
+ "unchanged": [
+  "README.md",
+  "capability-report.json",
+  "gallery-golden.json",
+  "native/frame-000.png",
+  "preview/frame-000.json",
+  "preview/frame-008.json",
+  "preview/frame-019.json"
+ ],
+ "semantic": {
+  "project.snapshot.json": {
+   "diff_count": 4,
+   "diffs": [
+    {
+     "path": "$.master_volume",
+     "old": "<absent>",
+     "new": "1.0"
+    },
+    {
+     "path": "$.tracks[0].solo",
+     "old": "<absent>",
+     "new": "False"
+    },
+    {
+     "path": "$.tracks[1].solo",
+     "old": "<absent>",
+     "new": "False"
+    },
+    {
+     "path": "$.tracks[2].solo",
+     "old": "<absent>",
+     "new": "False"
+    }
+   ],
+   "truncated": false
+  },
+  "canonical-eval.json": {
+   "diff_count": 3,
+   "diffs": [
+    {
+     "path": "$[0].clips[0].dynamic",
+     "old": "{'container_opacity': 0.0, 'container_reveal_x': None, 'container_rotation_deg': 0.0, 'container_sca",
+     "new": "None"
+    },
+    {
+     "path": "$[1].clips[0].dynamic",
+     "old": "{'container_opacity': 1.0, 'container_reveal_x': None, 'container_rotation_deg': 0.0, 'container_sca",
+     "new": "None"
+    },
+    {
+     "path": "$[2].clips[0].dynamic",
+     "old": "{'container_opacity': 0.48762199940581874, 'container_reveal_x': None, 'container_rotation_deg': 0.0",
+     "new": "None"
+    }
+   ],
+   "truncated": false
+  },
+  "forensic-trace.json": {
+   "diff_count": 2,
+   "diffs": [
+    {
+     "path": "$.frames[1].evidence.renderedLuma",
+     "old": 3079394,
+     "new": 2776315
+    },
+    {
+     "path": "$.frames[2].evidence.renderedLuma",
+     "old": 3442445,
+     "new": 3145121
+    }
+   ],
+   "truncated": false
+  },
+  "capability-report.json": {
+   "diff_count": 0,
+   "diffs": [],
+   "truncated": false
+  },
+  "manifest.json": {
+   "diff_count": 11,
+   "diffs": [
+    {
+     "path": "$.artifacts.canonical-eval.json.bytes",
+     "old": 4236,
+     "new": 2660
+    },
+    {
+     "path": "$.artifacts.canonical-eval.json.sha256",
+     "old": "c9f54c25ad160c7dae24e50d671bdcfca6dfae8b8f63485e55bea57d1ef6c228",
+     "new": "d541d6a7f3b4f3aa197e8ef68bd5c667da9f9d905bbc319b3c49d7e4bd4d9171"
+    },
+    {
+     "path": "$.artifacts.final.mp4.bytes",
+     "old": 27247,
+     "new": 24570
+    },
+    {
+     "path": "$.artifacts.final.mp4.sha256",
+     "old": "edd78a97fbe0f2c15adf6ce856584eb5415100d3c53ea1710d500aa549c3d35e",
+     "new": "fb9fa8445c0b6a5b5b9fecb49595bf546bff6be1b02b852ab6856236c8ce9f4a"
+    },
+    {
+     "path": "$.artifacts.forensic-trace.json.sha256",
+     "old": "0f83a7c61f296aa94fe92fcf28b98a6d1ef4bc90fafa222cf0cbabe7a0393f2a",
+     "new": "9742bb45e008d7a4719ed7ba0e41c7c793fe3636dfae81476acd6a717dc42437"
+    },
+    {
+     "path": "$.artifacts.native/frame-008.png.bytes",
+     "old": 12764,
+     "new": 13863
+    },
+    {
+     "path": "$.artifacts.native/frame-008.png.sha256",
+     "old": "7111393bb2aaa3014f8852b4b39d2dffa54fa92bcfa2dcefb01e086381bff56f",
+     "new": "e61521abe51b5e59657df66a9fde27803a75d1126061eef9aadea7f4921eab16"
+    },
+    {
+     "path": "$.artifacts.native/frame-019.png.bytes",
+     "old": 15721,
+     "new": 16977
+    },
+    {
+     "path": "$.artifacts.native/frame-019.png.sha256",
+     "old": "9a1425cd8dea40615b5239460a16709d4512cc45aed40c47719dfb6d481a942a",
+     "new": "90bed69537acf31dd6ce4ea53fb462f8125f4816767e816d87b2bbb05e24b532"
+    },
+    {
+     "path": "$.artifacts.project.snapshot.json.bytes",
+     "old": 5818,
+     "new": 5905
+    },
+    {
+     "path": "$.artifacts.project.snapshot.json.sha256",
+     "old": "1e607781bbe802d6f566bf97216d55f2f5d0ee395562d1c9c9adcbc33b3d77dd",
+     "new": "0f01c8ee627049d5e3cd4767c97714eb9c7175db05032d7693d31040a01b6e95"
+    }
+   ],
+   "truncated": false
+  }
+ }
+}
