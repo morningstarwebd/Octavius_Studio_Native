@@ -32,14 +32,15 @@
 
 #![cfg(windows)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetAncestor, GetForegroundWindow, GetParent, GetWindowThreadProcessId,
-    SetWindowsHookExW, UnhookWindowsHookEx, GA_ROOT, HHOOK, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT,
-    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEHWHEEL,
-    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
+    SetForegroundWindow, SetWindowsHookExW, UnhookWindowsHookEx, GA_ROOT, HHOOK, KBDLLHOOKSTRUCT,
+    MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
+    WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
 };
 
 /// HHOOK is a raw pointer and therefore not Send; the hooks are only ever
@@ -57,6 +58,45 @@ struct HookState {
 }
 
 static STATE: Mutex<Option<HookState>> = Mutex::new(None);
+
+/// Last deliberate pointer-down landed inside the hosted browser. This is the
+/// keyboard-attribution truth for a WS_CHILD surface: `GetForegroundWindow`
+/// always names the root (the editor), never the Chromium PID, so the old
+/// foreground check could never attribute keystrokes to the browser.
+static USER_IN_BROWSER: AtomicBool = AtomicBool::new(false);
+
+/// Move OS keyboard focus into the hosted Chromium window.
+///
+/// The browser is a cross-process `WS_CHILD`: a click reaches Chrome (mouse
+/// works) but keyboard focus stays on the editor's WebView2, so every
+/// keystroke went to the editor. `SetFocus` alone cannot cross threads —
+/// the input queues must be attached first (`AttachThreadInput`), and the
+/// foreground window must be the root ancestor for the rules to allow it.
+/// This is the standard hosted-browser focus transfer; without it the
+/// browser can never receive typing.
+pub(crate) fn focus_hosted_browser(hwnd: isize) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        let child = HWND(hwnd as *mut _);
+        let root = GetAncestor(child, GA_ROOT);
+        if !root.0.is_null() {
+            let _ = SetForegroundWindow(root);
+        }
+        let chrome_tid = GetWindowThreadProcessId(child, None);
+        let my_tid = GetCurrentThreadId();
+        let attached = chrome_tid != 0
+            && chrome_tid != my_tid
+            && AttachThreadInput(my_tid, chrome_tid, true).as_bool();
+        let _ = SetFocus(Some(child));
+        if attached {
+            let _ = AttachThreadInput(my_tid, chrome_tid, false);
+        }
+    }
+}
 
 /// Marker stamped into `dwExtraInfo` of every OS-level input event Agent X
 /// injects via `SendInput` (cursor moves/clicks in `cursor.rs`, e2e driver in
@@ -151,10 +191,10 @@ fn hook_thread(host: Arc<crate::browser::chromium_host::Shared>, hwnd: isize, pi
         unsafe { CallNextHookEx(None, ncode, wparam, lparam) }
     }
     unsafe {
-        let mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0)
-            .unwrap_or_default();
-        let key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0)
-            .unwrap_or_default();
+        let mouse_hook =
+            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0).unwrap_or_default();
+        let key_hook =
+            SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), None, 0).unwrap_or_default();
         if mouse_hook.is_invalid() && key_hook.is_invalid() {
             crate::ai::trace::ai_trace(
                 "browser-launch",
@@ -264,10 +304,26 @@ fn classify_mouse(msg: u32, lparam: LPARAM) {
         return;
     }
     match msg {
-        m if m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MBUTTONDOWN
+        m if m == WM_LBUTTONDOWN
+            || m == WM_RBUTTONDOWN
+            || m == WM_MBUTTONDOWN
             || m == WM_XBUTTONDOWN =>
         {
-            emit_for_point(InputSignal::Deliberate, info.pt.x, info.pt.y);
+            // Click-to-focus: a deliberate press inside the browser surface
+            // transfers OS keyboard focus to the hosted window (mouse
+            // already lands there; without this, typing goes to the editor).
+            // A press anywhere else returns typing ownership to the editor.
+            let inside_hwnd = {
+                let guard = state();
+                guard.as_ref().and_then(|s| {
+                    point_in_browser(s.hwnd, s.pid, info.pt.x, info.pt.y).then_some(s.hwnd)
+                })
+            };
+            USER_IN_BROWSER.store(inside_hwnd.is_some(), Ordering::Relaxed);
+            if let Some(hwnd) = inside_hwnd {
+                focus_hosted_browser(hwnd);
+                emit_for_point(InputSignal::Deliberate, info.pt.x, info.pt.y);
+            }
         }
         m if m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL => {
             emit_for_point(InputSignal::Incidental, info.pt.x, info.pt.y);
@@ -286,7 +342,10 @@ fn classify_key(msg: u32, lparam: LPARAM) {
             return;
         }
         with_host(|host, _, pid| {
-            if chromium_foreground(pid) {
+            // WS_CHILD surfaces never own the foreground window (the root —
+            // the editor — does), so the click-tracked flag is the primary
+            // signal; the foreground check still covers top-level popups.
+            if USER_IN_BROWSER.load(Ordering::Relaxed) || chromium_foreground(pid) {
                 crate::browser::chromium_host::observe_native_input(host, InputSignal::Deliberate);
             }
         });

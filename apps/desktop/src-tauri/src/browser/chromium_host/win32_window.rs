@@ -527,13 +527,12 @@ pub fn native_window_state(host: &Arc<Shared>) -> NativeWindowState {
 
 #[cfg(windows)]
 pub(crate) fn focus_child(child: isize) {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
-    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
-    unsafe {
-        let _: windows::core::BOOL = SetForegroundWindow(HWND(child as *mut _));
-        let _: Result<HWND, _> = SetFocus(Some(HWND(child as *mut _)));
-    }
+    // Cross-process child: a bare SetFocus is rejected by Windows (focus may
+    // only be set within the owning thread's input queue). The shared
+    // helper attaches queues + foregrounds the root first — the same path
+    // the native-input click-to-focus uses, so command-driven focus
+    // (`octavius_browser_window_front`) actually lands.
+    crate::browser::native_input::focus_hosted_browser(child);
 }
 
 // ---------------------------------------------------------------------------
