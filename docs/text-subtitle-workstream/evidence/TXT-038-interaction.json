@@ -1,0 +1,36 @@
+{
+ "method": "typed 48->96 in Font size NumericField; watcher on dock word computed fontSize change (rAF poll); latency = watcher internal ms from watcher start (includes ~170ms setup+click before insertText; page stamps recorded for orientation)",
+ "runs": [
+  {
+   "rep": 1,
+   "before": "17px",
+   "after": "33px",
+   "timeout": null,
+   "changeTs": 180277.7,
+   "latencyFromTypeMs": 31.5,
+   "pageMsBeforeType": 179393.70000000298,
+   "pageMsAtType": 180246.20000000298
+  },
+  {
+   "rep": 2,
+   "before": "17px",
+   "after": "33px",
+   "timeout": null,
+   "changeTs": 184570.8,
+   "latencyFromTypeMs": 40.2,
+   "pageMsBeforeType": 183655.10000000894,
+   "pageMsAtType": 184530.60000000894
+  },
+  {
+   "rep": 3,
+   "before": "17px",
+   "after": "33px",
+   "timeout": null,
+   "changeTs": 188786.5,
+   "latencyFromTypeMs": 15.5,
+   "pageMsBeforeType": 187928.79999999702,
+   "pageMsAtType": 188771
+  }
+ ],
+ "finishedAt": "2026-12-14T16:11:23.412Z"
+}
