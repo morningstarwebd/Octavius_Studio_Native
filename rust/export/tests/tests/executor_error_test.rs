@@ -110,6 +110,9 @@ fn unknown_transition_graph() -> RenderGraph {
                 progress: 0.5,
                 kind: "teleport".into(),
                 params: HashMap::new(),
+            
+                dest_rect_a: None,
+                dest_rect_b: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
