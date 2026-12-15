@@ -1,0 +1,6 @@
+{
+  "purpose": "TXT-038 artifact preservation (no rebuild planned)",
+  "buildId": "nWT_lcJBA7sdkj8EZ5D5-",
+  "outIndexSha256": "7F1A630724A2514BC581D4D2FC9D25E122105313AB42110F5D7AD026CE6EB5ED",
+  "note": "Serve preserved .next via next start :3100. hot: run1 warm-up in analysis."
+}
