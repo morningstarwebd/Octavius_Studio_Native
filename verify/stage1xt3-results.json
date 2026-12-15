@@ -1,0 +1,165 @@
+{
+  "started": "2026-12-15T19:52:09.876Z",
+  "steps": [
+    {
+      "step": "menu-open",
+      "items": []
+    },
+    {
+      "step": "menu-open",
+      "items": []
+    },
+    {
+      "step": "menu-open",
+      "items": []
+    }
+  ],
+  "before": [
+    {
+      "name": "ClipA",
+      "x": 501,
+      "y": 688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0
+    },
+    {
+      "name": "ClipB",
+      "x": 1501,
+      "y": 688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1000
+    },
+    {
+      "name": "ClipC",
+      "x": 2321,
+      "y": 724,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1819
+    },
+    {
+      "name": "ClipAA",
+      "x": 501,
+      "y": 836,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0
+    }
+  ],
+  "undo1": {
+    "error": "menu item not found",
+    "items": []
+  },
+  "afterUndo1": [
+    {
+      "name": "ClipA",
+      "x": 501,
+      "y": 688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0
+    },
+    {
+      "name": "ClipB",
+      "x": 1501,
+      "y": 688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1000
+    },
+    {
+      "name": "ClipC",
+      "x": 2321,
+      "y": 724,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1819
+    },
+    {
+      "name": "ClipAA",
+      "x": 501,
+      "y": 836,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0
+    }
+  ],
+  "undo2": {
+    "error": "menu item not found",
+    "items": []
+  },
+  "afterUndo2": [
+    {
+      "name": "ClipA",
+      "x": 501,
+      "y": 688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0
+    },
+    {
+      "name": "ClipB",
+      "x": 1501,
+      "y": 688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1000
+    },
+    {
+      "name": "ClipC",
+      "x": 2321,
+      "y": 724,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1819
+    },
+    {
+      "name": "ClipAA",
+      "x": 501,
+      "y": 836,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0
+    }
+  ],
+  "redo1": {
+    "error": "menu item not found",
+    "items": []
+  },
+  "afterRedo1": [
+    {
+      "name": "ClipA",
+      "x": 501,
+      "y": 688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0
+    },
+    {
+      "name": "ClipB",
+      "x": 1501,
+      "y": 688,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1000
+    },
+    {
+      "name": "ClipC",
+      "x": 2321,
+      "y": 724,
+      "w": 1000,
+      "h": 35,
+      "contentX": 1819
+    },
+    {
+      "name": "ClipAA",
+      "x": 501,
+      "y": 836,
+      "w": 1000,
+      "h": 35,
+      "contentX": 0
+    }
+  ]
+}
