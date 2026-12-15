@@ -1,0 +1,23 @@
+{
+  "slice": "TLPB-001",
+  "head": "1b45ba323787fa8beaf7aa337e97a1b06266a785",
+  "generatedAtUtc": "2026-12-14T00:00:00Z",
+  "isolation": "New workstream docs/timeline-playback-workstream with its own append-only ledger.jsonl. TXT-042-048 implementation docs, TXT ledger and TRACK_REPORT untouched by this slice (hashes recorded at slice close).",
+  "files": [
+    { "path": "apps/editor-ui/src/features/editor/timeline/timeline-follow.ts", "sha256": "cb6fa754219233f38d502208bc6b4724a97d03a76949cee39489727be8ad5b2c" },
+    { "path": "apps/editor-ui/src/features/editor/timeline/timeline-scroll-sync-hook.ts", "sha256": "814ff9dae7606b1d92424536ba36ffe41d9d3a952608fcc1bbc052b9d6df5af4" },
+    { "path": "apps/editor-ui/tests/timeline-playback-follow.test.ts", "sha256": "2b4df3c7915223825768c04edcabb82665faf05c5ca4a1454b3a43166e4fe408" },
+    { "path": "docs/timeline-playback-workstream/evidence/TLPB-001-runtime-trace.json", "sha256": "327983154e1f3bf9a926cefdea800bbfa8fff796b071865cb210819dad8ec66e" }
+  ],
+  "txtPreservation": [
+    { "path": "docs/text-subtitle-workstream/ledger.jsonl", "sha256": "1bee19fd04e32f0d933d6236e09515a9a3f4c19ce5f166a91842e294d236cee9" },
+    { "path": "docs/text-subtitle-workstream/TRACK_REPORT.md", "sha256": "94a5029222a6c7c70151374a8765ac540ceea98b1d4abdb792dd273fc5408bae" },
+    { "path": "docs/text-subtitle-workstream/TXT-042_IMPLEMENTATION.md", "sha256": "308ea1ded63e71836d0bbef1c766f6d35af753d2f0ba7a46e99c52e3a5fd5e06" },
+    { "path": "docs/text-subtitle-workstream/TXT-043_IMPLEMENTATION.md", "sha256": "bf1de0d46e9c70868bb4f755bcdbec4179b6404f69cdcda3c1ee36ba3a3f0697" },
+    { "path": "docs/text-subtitle-workstream/TXT-044_IMPLEMENTATION.md", "sha256": "55cac1f337e30c0034b0b3d35895f6fead7116adfd16287ef4723189c3d350b6" },
+    { "path": "docs/text-subtitle-workstream/TXT-045_IMPLEMENTATION.md", "sha256": "b43593ee05b73b3fdbb093688fcdaf3412f3737e3860e1f8660386e6cf533075" },
+    { "path": "docs/text-subtitle-workstream/TXT-046_IMPLEMENTATION.md", "sha256": "cd7b35fa0fc1ecfbb6edfeb6a3aac40d311b9788b377e58b2714630315198190" },
+    { "path": "docs/text-subtitle-workstream/TXT-047_IMPLEMENTATION.md", "sha256": "b5e17313db35a5ef879b48f2a771e810bf82a06e3ffe95c6a37cfcbe1d7997f1" },
+    { "path": "docs/text-subtitle-workstream/TXT-048_IMPLEMENTATION.md", "sha256": "b1f3ba54e79880114d42d1cc367a33ec018ea20b750c66223ddb0dbbf2d2f4ed" }
+  ]
+}
