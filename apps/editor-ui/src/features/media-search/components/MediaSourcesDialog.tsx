@@ -78,7 +78,7 @@ export function MediaSourcesDialog({ open, onOpenChange, initialProvider = "pexe
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="border-white/[0.06] bg-[#101014] shadow-2xl sm:max-w-md">
+      <DialogContent className="border-white/[0.06] bg-[#101114] shadow-2xl sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-[15px] font-medium text-[#EAEAEA]">Media Sources — {cfg.label}</DialogTitle>
           <DialogDescription className="text-[11px] text-[#6F6F78]">
@@ -89,20 +89,20 @@ export function MediaSourcesDialog({ open, onOpenChange, initialProvider = "pexe
         <div className="space-y-4">
           <div className="rounded-md border border-white/[0.06] bg-white/[0.02] px-3 py-2">
             <div className="text-[12px] font-medium text-[#EAEAEA]">{cfg.label}</div>
-            <div className="mt-1 text-[11px] leading-relaxed text-[#9A9AA3]">{cfg.hint}</div>
+            <div className="mt-1 text-[11px] leading-relaxed text-[#A1A6B0]">{cfg.hint}</div>
             <div className="mt-2 flex gap-3 text-[11px]">
-              <a href={cfg.keyHelpUrl} target="_blank" rel="noreferrer" className="text-[#B9A3FF] hover:underline">
+              <a href={cfg.keyHelpUrl} target="_blank" rel="noreferrer" className="text-[#A99BDD] hover:underline">
                 Get API key
               </a>
               <span className="text-white/20">·</span>
-              <a href={cfg.tutorialUrl} target="_blank" rel="noreferrer" className="text-[#B9A3FF] hover:underline">
+              <a href={cfg.tutorialUrl} target="_blank" rel="noreferrer" className="text-[#A99BDD] hover:underline">
                 Tutorial
               </a>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-[11px] font-medium text-[#9A9AA3]">API Key</Label>
+            <Label className="text-[11px] font-medium text-[#A1A6B0]">API Key</Label>
             <Input
               type="password"
               value={localKey}
@@ -121,7 +121,7 @@ export function MediaSourcesDialog({ open, onOpenChange, initialProvider = "pexe
           <Button variant="outline" size="sm" onClick={onTest} disabled={testing} className="text-[12px]">
             {testing ? "Testing…" : "Test Connection"}
           </Button>
-          <Button size="sm" onClick={onSave} className="bg-[#B9A3FF] text-[#14121F] text-[12px] hover:bg-[#C5AEFF]">
+          <Button size="sm" onClick={onSave} className="bg-[#A99BDD] text-[#14121F] text-[12px] hover:bg-[#C5AEFF]">
             Save for session
           </Button>
         </DialogFooter>
