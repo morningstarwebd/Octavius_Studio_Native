@@ -170,12 +170,12 @@ export const RoomResponseRadar: React.FC<{
       />
       {/* Parameter readouts — actual native values, not measurements. */}
       <div className="grid grid-cols-3 gap-x-2 gap-y-0.5 px-0.5 text-[8px] ui-monospace text-[#85849a]">
-        <span>Decay <b className="text-[#e7d8ff] tabular-nums">{decaySec.toFixed(1)} s</b></span>
-        <span>Size <b className="text-[#e7d8ff]">{roomSize}</b></span>
-        <span>Damping <b className="text-[#e7d8ff] tabular-nums">{damping.toFixed(0)}%</b></span>
-        <span>Pre-delay <b className="text-[#e7d8ff] tabular-nums">{preDelayMs.toFixed(0)} ms</b></span>
-        <span>Wet <b className="text-[#e7d8ff] tabular-nums">{wetPct.toFixed(0)}%</b></span>
-        <span>Dry <b className="text-[#e7d8ff] tabular-nums">{dryPct.toFixed(0)}%</b></span>
+        <span>Decay <b className="text-[#B7A9E8] tabular-nums">{decaySec.toFixed(1)} s</b></span>
+        <span>Size <b className="text-[#B7A9E8]">{roomSize}</b></span>
+        <span>Damping <b className="text-[#B7A9E8] tabular-nums">{damping.toFixed(0)}%</b></span>
+        <span>Pre-delay <b className="text-[#B7A9E8] tabular-nums">{preDelayMs.toFixed(0)} ms</b></span>
+        <span>Wet <b className="text-[#B7A9E8] tabular-nums">{wetPct.toFixed(0)}%</b></span>
+        <span>Dry <b className="text-[#B7A9E8] tabular-nums">{dryPct.toFixed(0)}%</b></span>
       </div>
     </div>
   );
