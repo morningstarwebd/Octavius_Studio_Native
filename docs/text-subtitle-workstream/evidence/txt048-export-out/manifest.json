@@ -1,0 +1,81 @@
+{
+  "canvas": [
+    640,
+    360
+  ],
+  "fps": 30.0,
+  "results": [
+    {
+      "audioWarnings": [],
+      "bytes": 6233,
+      "durationMs": 27054,
+      "fixture": "f1-migrated",
+      "frameCount": 150,
+      "output": "f1-migrated.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 10578,
+      "durationMs": 12013,
+      "fixture": "f1-softfocus",
+      "frameCount": 150,
+      "output": "f1-softfocus.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 8604,
+      "durationMs": 12271,
+      "fixture": "typo-grid",
+      "frameCount": 150,
+      "output": "typo-grid.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 8604,
+      "durationMs": 12372,
+      "fixture": "typo-grid-desc",
+      "frameCount": 150,
+      "output": "typo-grid-desc.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 130201,
+      "durationMs": 12648,
+      "fixture": "f1-audio",
+      "frameCount": 150,
+      "output": "f1-audio.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 61516,
+      "durationMs": 40364,
+      "fixture": "txt048-longline",
+      "frameCount": 150,
+      "output": "txt048-longline.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 14111,
+      "durationMs": 15977,
+      "fixture": "txt048-emptywords",
+      "frameCount": 150,
+      "output": "txt048-emptywords.mp4",
+      "status": "ok"
+    },
+    {
+      "audioWarnings": [],
+      "bytes": 6032,
+      "durationMs": 10496,
+      "fixture": "txt048-absentstyle",
+      "frameCount": 150,
+      "output": "txt048-absentstyle.mp4",
+      "status": "ok"
+    }
+  ]
+}
