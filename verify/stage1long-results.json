@@ -1,0 +1,1644 @@
+{
+  "started": "2026-12-15T18:03:14.287Z",
+  "navigateIssued": false,
+  "checkpoints": [
+    {
+      "iter": 0,
+      "at": "2026-12-15T18:03:15.319Z",
+      "elapsedS": 0,
+      "freeMB": 896,
+      "playingBefore": true,
+      "playheadBefore": 5124,
+      "pings": [
+        143,
+        187.5,
+        46.6
+      ],
+      "perf": {
+        "presented": 13,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "30083da5dc45ec71",
+      "hashChangedFromPrev": false
+    },
+    {
+      "iter": 1,
+      "at": "2026-12-15T18:03:30.944Z",
+      "elapsedS": 16,
+      "freeMB": 734,
+      "playingBefore": true,
+      "playheadBefore": 20553,
+      "pings": [
+        129,
+        50.2,
+        86.3
+      ],
+      "perf": {
+        "presented": 209,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 2,
+      "at": "2026-12-15T18:03:46.532Z",
+      "elapsedS": 31,
+      "freeMB": 811,
+      "playingBefore": true,
+      "playheadBefore": 35656,
+      "pings": [
+        131.7,
+        96,
+        47
+      ],
+      "perf": {
+        "presented": 434,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 3,
+      "at": "2026-12-15T18:04:02.033Z",
+      "elapsedS": 47,
+      "freeMB": 806,
+      "playingBefore": true,
+      "playheadBefore": 50636,
+      "pings": [
+        110.4,
+        132.9,
+        40.8
+      ],
+      "perf": {
+        "presented": 646,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "seekFrac": 0.25,
+      "seekLandedMs": 19306,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1654
+    },
+    {
+      "iter": 4,
+      "at": "2026-12-15T18:04:19.462Z",
+      "elapsedS": 64,
+      "freeMB": 816,
+      "playingBefore": true,
+      "playheadBefore": 33311,
+      "pings": [
+        82.3,
+        85.8,
+        88.2
+      ],
+      "perf": {
+        "presented": 844,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "ccb705c4b20ccb90",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 5,
+      "at": "2026-12-15T18:04:35.425Z",
+      "elapsedS": 80,
+      "freeMB": 871,
+      "playingBefore": true,
+      "playheadBefore": 48841,
+      "pings": [
+        92.6,
+        58.1,
+        123.8
+      ],
+      "perf": {
+        "presented": 1070,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 6,
+      "at": "2026-12-15T18:04:50.896Z",
+      "elapsedS": 96,
+      "freeMB": 899,
+      "playingBefore": true,
+      "playheadBefore": 63746,
+      "pings": [
+        86.3,
+        94.9,
+        69.7
+      ],
+      "perf": {
+        "presented": 1296,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 7,
+      "at": "2026-12-15T18:05:06.357Z",
+      "elapsedS": 111,
+      "freeMB": 792,
+      "playingBefore": true,
+      "playheadBefore": 78672,
+      "pings": [
+        142.6,
+        123.7,
+        68.7
+      ],
+      "perf": {
+        "presented": 1521,
+        "inflightBytes": 1137672,
+        "inflightCount": 1
+      },
+      "seekFrac": 0.45,
+      "seekLandedMs": 69551,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1367
+    },
+    {
+      "iter": 8,
+      "at": "2026-12-15T18:05:23.166Z",
+      "elapsedS": 128,
+      "freeMB": 694,
+      "playingBefore": true,
+      "playheadBefore": 83300,
+      "pings": [
+        99.8,
+        212.8,
+        158.6
+      ],
+      "perf": {
+        "presented": 1701,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "frameHash": "a9eef05c47c7e22a",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 9,
+      "at": "2026-12-15T18:05:39.281Z",
+      "elapsedS": 144,
+      "freeMB": 654,
+      "playingBefore": true,
+      "playheadBefore": 98925,
+      "pings": [
+        390.8,
+        99,
+        103
+      ],
+      "perf": {
+        "presented": 1905,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 10,
+      "at": "2026-12-15T18:05:55.232Z",
+      "elapsedS": 160,
+      "freeMB": 730,
+      "playingBefore": true,
+      "playheadBefore": 114453,
+      "pings": [
+        134.6,
+        53.7,
+        43.4
+      ],
+      "perf": {
+        "presented": 2095,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 11,
+      "at": "2026-12-15T18:06:10.675Z",
+      "elapsedS": 175,
+      "freeMB": 981,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 148,
+      "pings": [
+        63.5,
+        59.6,
+        47.8
+      ],
+      "perf": {
+        "presented": 2188,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "seekFrac": 0.65,
+      "seekLandedMs": 96834,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1493,
+      "pausePollMs": 85,
+      "resumePollMs": 120
+    },
+    {
+      "iter": 12,
+      "at": "2026-12-15T18:06:29.588Z",
+      "elapsedS": 194,
+      "freeMB": 744,
+      "playingBefore": true,
+      "playheadBefore": 110718,
+      "pings": [
+        99,
+        119.7,
+        138.4
+      ],
+      "perf": {
+        "presented": 2462,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "frameHash": "3e0ad428978fc388",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 13,
+      "at": "2026-12-15T18:06:45.457Z",
+      "elapsedS": 210,
+      "freeMB": 986,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 102,
+      "pings": [
+        50.2,
+        47.7,
+        53.8
+      ],
+      "perf": {
+        "presented": 2633,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 14,
+      "at": "2026-12-15T18:07:00.764Z",
+      "elapsedS": 225,
+      "freeMB": 843,
+      "playingBefore": true,
+      "playheadBefore": 14878,
+      "pings": [
+        409.8,
+        126.1,
+        175
+      ],
+      "perf": {
+        "presented": 2875,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 15,
+      "at": "2026-12-15T18:07:16.420Z",
+      "elapsedS": 241,
+      "freeMB": 856,
+      "playingBefore": true,
+      "playheadBefore": 30011,
+      "pings": [
+        155.7,
+        111.7,
+        115.1
+      ],
+      "perf": {
+        "presented": 3078,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "seekFrac": 0.35,
+      "seekLandedMs": 75074,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1337
+    },
+    {
+      "iter": 16,
+      "at": "2026-12-15T18:07:33.233Z",
+      "elapsedS": 258,
+      "freeMB": 880,
+      "playingBefore": true,
+      "playheadBefore": 88624,
+      "pings": [
+        80.8,
+        124.9,
+        96
+      ],
+      "perf": {
+        "presented": 3312,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "frameHash": "e7efca4078a999a7",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 17,
+      "at": "2026-12-15T18:07:48.936Z",
+      "elapsedS": 274,
+      "freeMB": 806,
+      "playingBefore": true,
+      "playheadBefore": 103744,
+      "pings": [
+        188.1,
+        109.3,
+        80.9
+      ],
+      "perf": {
+        "presented": 3537,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 18,
+      "at": "2026-12-15T18:08:04.446Z",
+      "elapsedS": 289,
+      "freeMB": 848,
+      "playingBefore": true,
+      "playheadBefore": 118783,
+      "pings": [
+        116.8,
+        99.2,
+        106.7
+      ],
+      "perf": {
+        "presented": 3739,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 19,
+      "at": "2026-12-15T18:08:19.855Z",
+      "elapsedS": 305,
+      "freeMB": 1176,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 90,
+      "pings": [
+        105.3,
+        115.7,
+        47.5
+      ],
+      "perf": {
+        "presented": 3763,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "seekFrac": 0.55,
+      "seekLandedMs": 89603,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1418
+    },
+    {
+      "iter": 20,
+      "at": "2026-12-15T18:08:36.655Z",
+      "elapsedS": 321,
+      "freeMB": 846,
+      "playingBefore": true,
+      "playheadBefore": 103241,
+      "pings": [
+        136.7,
+        95.3,
+        300.8
+      ],
+      "perf": {
+        "presented": 4027,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "frameHash": "30874bd46201dfc0",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 21,
+      "at": "2026-12-15T18:08:53.283Z",
+      "elapsedS": 338,
+      "freeMB": 904,
+      "playingBefore": true,
+      "playheadBefore": 119399,
+      "pings": [
+        201.7,
+        33.5,
+        4.5
+      ],
+      "perf": {
+        "presented": 4225,
+        "inflightBytes": 0,
+        "inflightCount": 0
+      }
+    },
+    {
+      "iter": 22,
+      "at": "2026-12-15T18:09:08.637Z",
+      "elapsedS": 353,
+      "freeMB": 1306,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 101,
+      "pings": [
+        168.1,
+        35.7,
+        95.2
+      ],
+      "perf": {
+        "presented": 4245,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 23,
+      "at": "2026-12-15T18:09:24.031Z",
+      "elapsedS": 369,
+      "freeMB": 1069,
+      "playingBefore": true,
+      "playheadBefore": 14911,
+      "pings": [
+        100.3,
+        40.6,
+        41.3
+      ],
+      "perf": {
+        "presented": 4474,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "seekFrac": 0.25,
+      "seekLandedMs": 67868,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1463,
+      "pausePollMs": 124,
+      "resumePollMs": 215
+    },
+    {
+      "iter": 24,
+      "at": "2026-12-15T18:09:43.089Z",
+      "elapsedS": 388,
+      "freeMB": 1189,
+      "playingBefore": true,
+      "playheadBefore": 81945,
+      "pings": [
+        72.9,
+        61.1,
+        75.2
+      ],
+      "perf": {
+        "presented": 4733,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "750e2513c018fd4d",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 25,
+      "at": "2026-12-15T18:09:58.424Z",
+      "elapsedS": 403,
+      "freeMB": 1150,
+      "playingBefore": true,
+      "playheadBefore": 96760,
+      "pings": [
+        70.1,
+        98.2,
+        205.6
+      ],
+      "perf": {
+        "presented": 4993,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 26,
+      "at": "2026-12-15T18:10:14.018Z",
+      "elapsedS": 419,
+      "freeMB": 1155,
+      "playingBefore": true,
+      "playheadBefore": 111815,
+      "pings": [
+        44.9,
+        116.4,
+        115.1
+      ],
+      "perf": {
+        "presented": 5244,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 27,
+      "at": "2026-12-15T18:10:29.365Z",
+      "elapsedS": 434,
+      "freeMB": 1176,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 51,
+      "pings": [
+        16.3,
+        106.2,
+        26.4
+      ],
+      "perf": {
+        "presented": 5359,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "seekFrac": 0.45,
+      "seekLandedMs": 82360,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1483
+    },
+    {
+      "iter": 28,
+      "at": "2026-12-15T18:10:46.069Z",
+      "elapsedS": 451,
+      "freeMB": 1193,
+      "playingBefore": true,
+      "playheadBefore": 95962,
+      "pings": [
+        80,
+        103.5,
+        70.3
+      ],
+      "perf": {
+        "presented": 5660,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "f2ad60a1b7eb36cb",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 29,
+      "at": "2026-12-15T18:11:01.547Z",
+      "elapsedS": 466,
+      "freeMB": 1175,
+      "playingBefore": true,
+      "playheadBefore": 110815,
+      "pings": [
+        77.8,
+        84.3,
+        70.5
+      ],
+      "perf": {
+        "presented": 5933,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 30,
+      "at": "2026-12-15T18:11:16.772Z",
+      "elapsedS": 481,
+      "freeMB": 1121,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 51,
+      "pings": [
+        19.6,
+        82.7,
+        86.3
+      ],
+      "perf": {
+        "presented": 6073,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 31,
+      "at": "2026-12-15T18:11:32.053Z",
+      "elapsedS": 497,
+      "freeMB": 1191,
+      "playingBefore": true,
+      "playheadBefore": 14802,
+      "pings": [
+        62.8,
+        52.5,
+        85.9
+      ],
+      "perf": {
+        "presented": 6290,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "seekFrac": 0.65,
+      "seekLandedMs": 96870,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1417
+    },
+    {
+      "iter": 32,
+      "at": "2026-12-15T18:11:48.704Z",
+      "elapsedS": 513,
+      "freeMB": 1207,
+      "playingBefore": true,
+      "playheadBefore": 110415,
+      "pings": [
+        96.1,
+        104.6,
+        83.3
+      ],
+      "perf": {
+        "presented": 6569,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "143e31d27abbf4d5",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 33,
+      "at": "2026-12-15T18:12:04.536Z",
+      "elapsedS": 529,
+      "freeMB": 1304,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 81,
+      "pings": [
+        118,
+        27.4,
+        72
+      ],
+      "perf": {
+        "presented": 6736,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 34,
+      "at": "2026-12-15T18:12:19.783Z",
+      "elapsedS": 544,
+      "freeMB": 1298,
+      "playingBefore": true,
+      "playheadBefore": 14765,
+      "pings": [
+        87.7,
+        105.6,
+        73
+      ],
+      "perf": {
+        "presented": 6965,
+        "inflightBytes": 1137672,
+        "inflightCount": 1
+      }
+    },
+    {
+      "iter": 35,
+      "at": "2026-12-15T18:12:35.167Z",
+      "elapsedS": 560,
+      "freeMB": 1123,
+      "playingBefore": true,
+      "playheadBefore": 29637,
+      "pings": [
+        75.8,
+        132.7,
+        97
+      ],
+      "perf": {
+        "presented": 7188,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "seekFrac": 0.35,
+      "seekLandedMs": 75102,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1364,
+      "pausePollMs": 22,
+      "resumePollMs": 108
+    },
+    {
+      "iter": 36,
+      "at": "2026-12-15T18:12:53.833Z",
+      "elapsedS": 579,
+      "freeMB": 1118,
+      "playingBefore": true,
+      "playheadBefore": 89033,
+      "pings": [
+        175.6,
+        182.8,
+        330.1
+      ],
+      "perf": {
+        "presented": 7374,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "9bb6a25314cb142a",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 37,
+      "at": "2026-12-15T18:13:10.298Z",
+      "elapsedS": 595,
+      "freeMB": 1234,
+      "playingBefore": true,
+      "playheadBefore": 105168,
+      "pings": [
+        79.2,
+        104.8,
+        74
+      ],
+      "perf": {
+        "presented": 7591,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 38,
+      "at": "2026-12-15T18:13:25.731Z",
+      "elapsedS": 610,
+      "freeMB": 1132,
+      "playingBefore": true,
+      "playheadBefore": 119801,
+      "pings": [
+        122,
+        3.7,
+        3.5
+      ],
+      "perf": {
+        "presented": 7816,
+        "inflightBytes": 0,
+        "inflightCount": 0
+      }
+    },
+    {
+      "iter": 39,
+      "at": "2026-12-15T18:13:40.654Z",
+      "elapsedS": 625,
+      "freeMB": 1398,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 178,
+      "pings": [
+        145.1,
+        89.9,
+        34.6
+      ],
+      "perf": {
+        "presented": 7839,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "seekFrac": 0.55,
+      "seekLandedMs": 89596,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1388
+    },
+    {
+      "iter": 40,
+      "at": "2026-12-15T18:13:57.572Z",
+      "elapsedS": 642,
+      "freeMB": 1235,
+      "playingBefore": true,
+      "playheadBefore": 103141,
+      "pings": [
+        50.6,
+        128.9,
+        50.8
+      ],
+      "perf": {
+        "presented": 8110,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "frameHash": "9d74d7c7e79d4a7c",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 41,
+      "at": "2026-12-15T18:14:13.256Z",
+      "elapsedS": 658,
+      "freeMB": 1271,
+      "playingBefore": true,
+      "playheadBefore": 118215,
+      "pings": [
+        91.6,
+        106,
+        145.5
+      ],
+      "perf": {
+        "presented": 8393,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 42,
+      "at": "2026-12-15T18:14:28.549Z",
+      "elapsedS": 673,
+      "freeMB": 1378,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 97,
+      "pings": [
+        47.1,
+        137.8,
+        172.4
+      ],
+      "perf": {
+        "presented": 8430,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 43,
+      "at": "2026-12-15T18:14:44.134Z",
+      "elapsedS": 689,
+      "freeMB": 1277,
+      "playingBefore": true,
+      "playheadBefore": 15046,
+      "pings": [
+        114,
+        23.9,
+        36.7
+      ],
+      "perf": {
+        "presented": 8677,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "seekFrac": 0.25,
+      "seekLandedMs": 67912,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1422
+    },
+    {
+      "iter": 44,
+      "at": "2026-12-15T18:15:00.671Z",
+      "elapsedS": 705,
+      "freeMB": 1204,
+      "playingBefore": true,
+      "playheadBefore": 81432,
+      "pings": [
+        95.8,
+        79.8,
+        52.9
+      ],
+      "perf": {
+        "presented": 8944,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "025d248cad3c535f",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 45,
+      "at": "2026-12-15T18:15:16.060Z",
+      "elapsedS": 721,
+      "freeMB": 1173,
+      "playingBefore": true,
+      "playheadBefore": 96246,
+      "pings": [
+        105.1,
+        103,
+        69.4
+      ],
+      "perf": {
+        "presented": 9213,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 46,
+      "at": "2026-12-15T18:15:31.286Z",
+      "elapsedS": 736,
+      "freeMB": 1192,
+      "playingBefore": true,
+      "playheadBefore": 110870,
+      "pings": [
+        83.9,
+        121.9,
+        349.4
+      ],
+      "perf": {
+        "presented": 9475,
+        "inflightBytes": 1137672,
+        "inflightCount": 1
+      }
+    },
+    {
+      "iter": 47,
+      "at": "2026-12-15T18:15:47.134Z",
+      "elapsedS": 752,
+      "freeMB": 1217,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 96,
+      "pings": [
+        79.2,
+        50.1,
+        28
+      ],
+      "perf": {
+        "presented": 9611,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "seekFrac": 0.45,
+      "seekLandedMs": 82397,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1475,
+      "pausePollMs": 68,
+      "resumePollMs": 117
+    },
+    {
+      "iter": 48,
+      "at": "2026-12-15T18:16:05.709Z",
+      "elapsedS": 770,
+      "freeMB": 1262,
+      "playingBefore": true,
+      "playheadBefore": 96319,
+      "pings": [
+        53.3,
+        114.1,
+        79.4
+      ],
+      "perf": {
+        "presented": 9869,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "e4ddd273cb59ea47",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 49,
+      "at": "2026-12-15T18:16:21.335Z",
+      "elapsedS": 786,
+      "freeMB": 1224,
+      "playingBefore": true,
+      "playheadBefore": 111471,
+      "pings": [
+        146.8,
+        76.5,
+        56.9
+      ],
+      "perf": {
+        "presented": 10106,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 50,
+      "at": "2026-12-15T18:16:36.854Z",
+      "elapsedS": 802,
+      "freeMB": 1080,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 208,
+      "pings": [
+        69.8,
+        27.7,
+        31.6
+      ],
+      "perf": {
+        "presented": 10230,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 51,
+      "at": "2026-12-15T18:16:52.319Z",
+      "elapsedS": 817,
+      "freeMB": 1181,
+      "playingBefore": true,
+      "playheadBefore": 14913,
+      "pings": [
+        40.5,
+        73.4,
+        105.9
+      ],
+      "perf": {
+        "presented": 10495,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "seekFrac": 0.65,
+      "seekLandedMs": 96855,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1410
+    },
+    {
+      "iter": 52,
+      "at": "2026-12-15T18:17:08.984Z",
+      "elapsedS": 834,
+      "freeMB": 1101,
+      "playingBefore": true,
+      "playheadBefore": 110477,
+      "pings": [
+        119.9,
+        92.8,
+        116.9
+      ],
+      "perf": {
+        "presented": 10777,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "frameHash": "2587c5e1b3d67d94",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 53,
+      "at": "2026-12-15T18:17:24.700Z",
+      "elapsedS": 849,
+      "freeMB": 1208,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 53,
+      "pings": [
+        109.3,
+        41.9,
+        28.7
+      ],
+      "perf": {
+        "presented": 10953,
+        "inflightBytes": 0,
+        "inflightCount": 0
+      }
+    },
+    {
+      "iter": 54,
+      "at": "2026-12-15T18:17:39.754Z",
+      "elapsedS": 864,
+      "freeMB": 1208,
+      "playingBefore": true,
+      "playheadBefore": 14456,
+      "pings": [
+        101.7,
+        118.8,
+        71
+      ],
+      "perf": {
+        "presented": 11233,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    },
+    {
+      "iter": 55,
+      "at": "2026-12-15T18:17:55.032Z",
+      "elapsedS": 880,
+      "freeMB": 1238,
+      "playingBefore": true,
+      "playheadBefore": 29036,
+      "pings": [
+        90.7,
+        94.8,
+        101.9
+      ],
+      "perf": {
+        "presented": 11517,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "seekFrac": 0.35,
+      "seekLandedMs": 75104,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1362
+    },
+    {
+      "iter": 56,
+      "at": "2026-12-15T18:18:11.576Z",
+      "elapsedS": 896,
+      "freeMB": 1211,
+      "playingBefore": true,
+      "playheadBefore": 88611,
+      "pings": [
+        69.1,
+        117.7,
+        151.1
+      ],
+      "perf": {
+        "presented": 11731,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "frameHash": "6c51e29e374d08c0",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 57,
+      "at": "2026-12-15T18:18:27.173Z",
+      "elapsedS": 912,
+      "freeMB": 1235,
+      "playingBefore": true,
+      "playheadBefore": 103671,
+      "pings": [
+        64.3,
+        30.6,
+        52.5
+      ],
+      "perf": {
+        "presented": 11968,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 58,
+      "at": "2026-12-15T18:18:42.367Z",
+      "elapsedS": 927,
+      "freeMB": 1193,
+      "playingBefore": true,
+      "playheadBefore": 118298,
+      "pings": [
+        220.8,
+        90.5,
+        101.6
+      ],
+      "perf": {
+        "presented": 12182,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 59,
+      "at": "2026-12-15T18:18:57.821Z",
+      "elapsedS": 943,
+      "freeMB": 1414,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 126,
+      "pings": [
+        38.9,
+        51.1,
+        37.9
+      ],
+      "perf": {
+        "presented": 12214,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "seekFrac": 0.55,
+      "seekLandedMs": 89561,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1336,
+      "pausePollMs": 58,
+      "resumePollMs": 110
+    },
+    {
+      "iter": 60,
+      "at": "2026-12-15T18:19:16.413Z",
+      "elapsedS": 961,
+      "freeMB": 1204,
+      "playingBefore": true,
+      "playheadBefore": 103422,
+      "pings": [
+        99.5,
+        139.4,
+        58.7
+      ],
+      "perf": {
+        "presented": 12454,
+        "inflightBytes": 1137672,
+        "inflightCount": 1
+      },
+      "frameHash": "b3debce8c00a0ed1",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 61,
+      "at": "2026-12-15T18:19:32.495Z",
+      "elapsedS": 977,
+      "freeMB": 1247,
+      "playingBefore": true,
+      "playheadBefore": 118974,
+      "pings": [
+        164,
+        114.2,
+        112.9
+      ],
+      "perf": {
+        "presented": 12671,
+        "inflightBytes": 0,
+        "inflightCount": 0
+      }
+    },
+    {
+      "iter": 62,
+      "at": "2026-12-15T18:19:47.899Z",
+      "elapsedS": 993,
+      "freeMB": 1376,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 207,
+      "pings": [
+        127.4,
+        97.2,
+        55.3
+      ],
+      "perf": {
+        "presented": 12696,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 63,
+      "at": "2026-12-15T18:20:03.469Z",
+      "elapsedS": 1008,
+      "freeMB": 1299,
+      "playingBefore": true,
+      "playheadBefore": 15070,
+      "pings": [
+        115.1,
+        85.8,
+        42.9
+      ],
+      "perf": {
+        "presented": 12924,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "seekFrac": 0.25,
+      "seekLandedMs": 67915,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1497
+    },
+    {
+      "iter": 64,
+      "at": "2026-12-15T18:20:20.330Z",
+      "elapsedS": 1025,
+      "freeMB": 1332,
+      "playingBefore": true,
+      "playheadBefore": 81520,
+      "pings": [
+        79.5,
+        81.1,
+        77.1
+      ],
+      "perf": {
+        "presented": 13196,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "c56cafa4ed992dda",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 65,
+      "at": "2026-12-15T18:20:35.909Z",
+      "elapsedS": 1041,
+      "freeMB": 1248,
+      "playingBefore": true,
+      "playheadBefore": 96494,
+      "pings": [
+        156,
+        119.2,
+        118.9
+      ],
+      "perf": {
+        "presented": 13458,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 66,
+      "at": "2026-12-15T18:20:51.620Z",
+      "elapsedS": 1056,
+      "freeMB": 1325,
+      "playingBefore": true,
+      "playheadBefore": 111555,
+      "pings": [
+        110.4,
+        80.8,
+        28
+      ],
+      "perf": {
+        "presented": 13677,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 67,
+      "at": "2026-12-15T18:21:07.267Z",
+      "elapsedS": 1072,
+      "freeMB": 1338,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 167,
+      "pings": [
+        43.5,
+        11.4,
+        18.4
+      ],
+      "perf": {
+        "presented": 13828,
+        "inflightBytes": 1137672,
+        "inflightCount": 1
+      },
+      "seekFrac": 0.45,
+      "seekLandedMs": 82351,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1307
+    },
+    {
+      "iter": 68,
+      "at": "2026-12-15T18:21:23.708Z",
+      "elapsedS": 1088,
+      "freeMB": 1341,
+      "playingBefore": true,
+      "playheadBefore": 95854,
+      "pings": [
+        89.5,
+        104.3,
+        92.3
+      ],
+      "perf": {
+        "presented": 14075,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      },
+      "frameHash": "e497f84ce4b285e0",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 69,
+      "at": "2026-12-15T18:21:39.207Z",
+      "elapsedS": 1104,
+      "freeMB": 1323,
+      "playingBefore": true,
+      "playheadBefore": 110688,
+      "pings": [
+        52.6,
+        92.9,
+        74.5
+      ],
+      "perf": {
+        "presented": 14349,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      }
+    },
+    {
+      "iter": 70,
+      "at": "2026-12-15T18:21:54.526Z",
+      "elapsedS": 1119,
+      "freeMB": 1219,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 192,
+      "pings": [
+        40.6,
+        60.8,
+        16.6
+      ],
+      "perf": {
+        "presented": 14511,
+        "inflightBytes": 1137672,
+        "inflightCount": 1
+      }
+    },
+    {
+      "iter": 71,
+      "at": "2026-12-15T18:22:09.720Z",
+      "elapsedS": 1134,
+      "freeMB": 1371,
+      "playingBefore": true,
+      "playheadBefore": 14565,
+      "pings": [
+        110.4,
+        103.5,
+        48.6
+      ],
+      "perf": {
+        "presented": 14748,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "seekFrac": 0.65,
+      "seekLandedMs": 96854,
+      "seekPlayingAfter": true,
+      "seekWaitMs": 1473,
+      "pausePollMs": 97,
+      "resumePollMs": 208
+    },
+    {
+      "iter": 72,
+      "at": "2026-12-15T18:22:28.705Z",
+      "elapsedS": 1153,
+      "freeMB": 1333,
+      "playingBefore": true,
+      "playheadBefore": 110827,
+      "pings": [
+        147,
+        105.2,
+        53.2
+      ],
+      "perf": {
+        "presented": 14995,
+        "inflightBytes": 3413016,
+        "inflightCount": 3
+      },
+      "frameHash": "a9eed732f1d73f6c",
+      "hashChangedFromPrev": true
+    },
+    {
+      "iter": 73,
+      "at": "2026-12-15T18:22:44.829Z",
+      "elapsedS": 1170,
+      "freeMB": 1375,
+      "playingBefore": false,
+      "playheadBefore": 120000,
+      "resumeMs": 110,
+      "pings": [
+        110.4,
+        32.1,
+        32.8
+      ],
+      "perf": {
+        "presented": 15134,
+        "inflightBytes": 1137672,
+        "inflightCount": 1
+      }
+    },
+    {
+      "iter": 74,
+      "at": "2026-12-15T18:22:59.977Z",
+      "elapsedS": 1185,
+      "freeMB": 1340,
+      "playingBefore": true,
+      "playheadBefore": 14536,
+      "pings": [
+        145.7,
+        118.2,
+        99
+      ],
+      "perf": {
+        "presented": 15374,
+        "inflightBytes": 2275344,
+        "inflightCount": 2
+      }
+    }
+  ],
+  "events": [
+    {
+      "iter": 11,
+      "at": "2026-12-15T18:06:10.675Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 11,
+      "at": "2026-12-15T18:06:10.675Z",
+      "event": "pause-resume-cycle",
+      "pausePollMs": 85,
+      "resumePollMs": 120
+    },
+    {
+      "iter": 13,
+      "at": "2026-12-15T18:06:45.457Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 19,
+      "at": "2026-12-15T18:08:19.855Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 22,
+      "at": "2026-12-15T18:09:08.637Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 23,
+      "at": "2026-12-15T18:09:24.031Z",
+      "event": "pause-resume-cycle",
+      "pausePollMs": 124,
+      "resumePollMs": 215
+    },
+    {
+      "iter": 27,
+      "at": "2026-12-15T18:10:29.365Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 30,
+      "at": "2026-12-15T18:11:16.772Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 33,
+      "at": "2026-12-15T18:12:04.536Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 35,
+      "at": "2026-12-15T18:12:35.167Z",
+      "event": "pause-resume-cycle",
+      "pausePollMs": 22,
+      "resumePollMs": 108
+    },
+    {
+      "iter": 39,
+      "at": "2026-12-15T18:13:40.654Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 42,
+      "at": "2026-12-15T18:14:28.549Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 47,
+      "at": "2026-12-15T18:15:47.134Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 47,
+      "at": "2026-12-15T18:15:47.134Z",
+      "event": "pause-resume-cycle",
+      "pausePollMs": 68,
+      "resumePollMs": 117
+    },
+    {
+      "iter": 50,
+      "at": "2026-12-15T18:16:36.854Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 53,
+      "at": "2026-12-15T18:17:24.700Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 59,
+      "at": "2026-12-15T18:18:57.821Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 59,
+      "at": "2026-12-15T18:18:57.821Z",
+      "event": "pause-resume-cycle",
+      "pausePollMs": 58,
+      "resumePollMs": 110
+    },
+    {
+      "iter": 62,
+      "at": "2026-12-15T18:19:47.899Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 67,
+      "at": "2026-12-15T18:21:07.267Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 70,
+      "at": "2026-12-15T18:21:54.526Z",
+      "event": "unexpected-pause-resume"
+    },
+    {
+      "iter": 71,
+      "at": "2026-12-15T18:22:09.720Z",
+      "event": "pause-resume-cycle",
+      "pausePollMs": 97,
+      "resumePollMs": 208
+    },
+    {
+      "iter": 73,
+      "at": "2026-12-15T18:22:44.829Z",
+      "event": "unexpected-pause-resume"
+    }
+  ],
+  "boot": {
+    "href": "http://localhost:3000/",
+    "ready": "complete",
+    "hasFocus": false,
+    "preview": {
+      "x": 382.7375183105469,
+      "y": 90.66875457763672,
+      "width": 569,
+      "height": 320.0625
+    }
+  },
+  "project": {
+    "name": "Stage1O Fixture",
+    "clips": [
+      "clip-v1"
+    ]
+  },
+  "durationMs": 120000,
+  "startedMs": 20,
+  "doneAt": "2026-12-15T18:23:15.403Z"
+}
