@@ -72,6 +72,7 @@ import {
 	__resetNativeSeekSessionForTests,
 } from "./native-seek-session";
 import { isPreviewModeActive } from "../preview-mode";
+import { fenceObsoleteGeneration } from "./preview-context";
 import {
   applyHistoricalTransportIntent,
   getHistoricalTransportSnapshot,
@@ -562,6 +563,18 @@ export function driveNativeTransport(
 		(engineStore.getState().ui?.isPlaying ?? false) !== optimisticPlaying
 	) {
 		engineStore.dispatch(setPlaying(optimisticPlaying), { skipHistory: true });
+	}
+	// Arm the frame fence on transitions that obsolesce in-flight frames:
+	// pause and seek/step. Equal-generation frames rendered before the
+	// transition must not present after it; consecutive frames within one
+	// generation keep passing whenever no fence is armed.
+	if (
+		intent.type === "pause" ||
+		intent.type === "seek" ||
+		intent.type === "stepFrames" ||
+		(intent.type === "toggle" && intent.currentlyPlaying)
+	) {
+		fenceObsoleteGeneration();
 	}
 	recordExecution("timeline.transport", "native", `intent:${intent.type}`);
 
