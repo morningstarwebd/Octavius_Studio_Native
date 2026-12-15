@@ -97,6 +97,9 @@ impl SubsystemAdapter for MediaAdapter {
                     if bb.provenance != tt.provenance {
                         changes.push(Change { path: "media_asset.provenance".to_string(), entity_id: Some(id.to_string()), kind: ChangeKind::Modified, before: serde_json::to_value(&bb.provenance).ok(), after: serde_json::to_value(&tt.provenance).ok() });
                     }
+                    if bb.source_review != tt.source_review {
+                        changes.push(Change { path: "media_asset.source_review".to_string(), entity_id: Some(id.to_string()), kind: ChangeKind::Modified, before: serde_json::to_value(&bb.source_review).ok(), after: serde_json::to_value(&tt.source_review).ok() });
+                    }
                 }
                 _ => {}
             }
