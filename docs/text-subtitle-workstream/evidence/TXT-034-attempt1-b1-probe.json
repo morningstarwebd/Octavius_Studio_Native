@@ -1,0 +1,82 @@
+{
+ "target": {
+  "seedFontSize": 80,
+  "typedFontSize": 96,
+  "seedColor": "#FF0000",
+  "targetHex6": "00FF00",
+  "url": "http://localhost:3100/"
+ },
+ "steps": {
+  "seed": {
+   "seedResult": {
+    "ok": true
+   },
+   "stored": {
+    "type": "text",
+    "fontSize": 80,
+    "color": "#ffffff",
+    "marker": null,
+    "text": "New Text"
+   }
+  },
+  "selection_verified": {
+   "verified": false,
+   "dockWord": null,
+   "sizeInputValue": null,
+   "fillRow": {
+    "err": "no Fill span x>1100",
+    "spans": 0
+   },
+   "storage": {
+    "type": "text",
+    "fontSize": 80,
+    "color": "#ffffff",
+    "marker": null,
+    "text": "New Text"
+   }
+  },
+  "size_plus_button": {
+   "err": "plus button not found",
+   "sz": null
+  },
+  "size_minus_button": {
+   "err": "minus button not found",
+   "sz": null
+  },
+  "size_numericfield_type": {
+   "err": "Font size input not found",
+   "sz": null
+  },
+  "fill_popover_hex_ok": {
+   "err": "Fill row not found",
+   "row": {
+    "err": "no Fill span x>1100",
+    "spans": 0
+   },
+   "before": "#ffffff"
+  },
+  "reload_readback": {
+   "preReload": {
+    "type": "text",
+    "fontSize": 80,
+    "color": "#ffffff",
+    "marker": null,
+    "text": "New Text"
+   },
+   "storedAfterReload": {
+    "type": "text",
+    "fontSize": 80,
+    "color": "#ffffff",
+    "marker": null,
+    "text": "New Text"
+   },
+   "reselected": {
+    "dockWord": null,
+    "sizeInputValue": null,
+    "fillRowValue": null
+   },
+   "dockFontRatioVsSeed": null
+  }
+ },
+ "finishedAt": "2026-12-14T14:12:55.690Z"
+}
