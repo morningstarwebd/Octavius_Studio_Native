@@ -17,6 +17,12 @@
 //!
 //! Marker time is `f64` milliseconds — deliberately not rational; marker
 //! precision does not share SequenceTimebase tick semantics.
+//!
+//! Phase 2 addition: this adapter ALSO owns `project.source_markers`
+//! (asset-scoped Source Monitor markers; LibraryAdapter dual-collection
+//! precedent). Canonical order `(asset_id, position_ms, id)`. A source
+//! marker referencing an absent media asset fails publication
+//! (`SOURCE_MARKER_REFERENCE_DANGLING`), mirroring the clip rule above.
 
 use crate::adapter::error::AdapterError;
 use crate::adapter::traits::{CapabilitySet, SubsystemAdapter};
@@ -26,10 +32,27 @@ use crate::adapter::types::{
 };
 use crate::schema::markers_schema::MARKER_SCHEMA;
 use crate::schema::property::PropertySchema;
-use octavius_core::model::{Project, TimelineMarker};
+use octavius_core::model::{Project, SourceMarker, TimelineMarker};
 use serde_json::{json, Value};
 
 const FIELDS: [&str; 7] = ["label", "time_ms", "end_time_ms", "color", "type", "clip_id", "notes"];
+
+const SOURCE_FIELDS: [&str; 7] = [
+    "asset_id", "position_ms", "end_ms", "name", "comment", "color", "created_at_ms",
+];
+
+fn sort_source_markers(vec: &mut Vec<SourceMarker>) {
+    vec.sort_by(|a, b| {
+        a.asset_id
+            .cmp(&b.asset_id)
+            .then(
+                a.position_ms
+                    .partial_cmp(&b.position_ms)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
+            .then(a.id.cmp(&b.id))
+    });
+}
 
 #[derive(Debug, Default, Clone)]
 pub struct MarkerAdapter;
@@ -40,6 +63,12 @@ impl MarkerAdapter {
     fn to_vec(s: &SubsystemState) -> Vec<TimelineMarker> {
         s.payload.get("timeline_markers").and_then(|v| v.as_array()).map(|arr| {
             arr.iter().filter_map(|m| serde_json::from_value::<TimelineMarker>(m.clone()).ok()).collect()
+        }).unwrap_or_default()
+    }
+
+    fn to_source_vec(s: &SubsystemState) -> Vec<SourceMarker> {
+        s.payload.get("source_markers").and_then(|v| v.as_array()).map(|arr| {
+            arr.iter().filter_map(|m| serde_json::from_value::<SourceMarker>(m.clone()).ok()).collect()
         }).unwrap_or_default()
     }
 }
@@ -62,7 +91,13 @@ impl SubsystemAdapter for MarkerAdapter {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then(a.id.cmp(&b.id))
         });
-        Ok(SubsystemState::new(self.id(), json!({ "timeline_markers": vec }), 2))
+        let mut source_vec = p.source_markers.clone();
+        sort_source_markers(&mut source_vec);
+        Ok(SubsystemState::new(
+            self.id(),
+            json!({ "timeline_markers": vec, "source_markers": source_vec }),
+            2,
+        ))
     }
 
     fn diff(&self, base: &SubsystemState, target: &SubsystemState) -> Result<Vec<Change>, AdapterError> {
@@ -92,6 +127,39 @@ impl SubsystemAdapter for MarkerAdapter {
                         let tv = field_value(tt, f);
                         if bv != tv {
                             changes.push(Change { path: format!("timeline_marker.{}", f), entity_id: Some(id.to_string()), kind: ChangeKind::Modified, before: Some(bv), after: Some(tv) });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Source markers (Phase 2): same membership/field pattern.
+        let sb = Self::to_source_vec(base);
+        let st = Self::to_source_vec(target);
+        let sb_map: std::collections::HashMap<&str, &SourceMarker> =
+            sb.iter().map(|m| (m.id.as_str(), m)).collect();
+        let st_map: std::collections::HashMap<&str, &SourceMarker> =
+            st.iter().map(|m| (m.id.as_str(), m)).collect();
+        let mut sids: Vec<&str> = sb_map.keys().chain(st_map.keys()).copied().collect();
+        sids.sort_unstable();
+        sids.dedup();
+        for id in sids {
+            match (sb_map.get(id), st_map.get(id)) {
+                (None, Some(m)) => changes.push(Change {
+                    path: format!("project.source_markers.{}", id), entity_id: Some(id.to_string()),
+                    kind: ChangeKind::Added, before: None, after: serde_json::to_value(m).ok(),
+                }),
+                (Some(m), None) => changes.push(Change {
+                    path: format!("project.source_markers.{}", id), entity_id: Some(id.to_string()),
+                    kind: ChangeKind::Deleted, before: serde_json::to_value(m).ok(), after: None,
+                }),
+                (Some(bb), Some(tt)) => {
+                    if bb == tt { continue; }
+                    for f in SOURCE_FIELDS.iter() {
+                        let bv = source_field_value(bb, f);
+                        let tv = source_field_value(tt, f);
+                        if bv != tv {
+                            changes.push(Change { path: format!("source_marker.{}", f), entity_id: Some(id.to_string()), kind: ChangeKind::Modified, before: Some(bv), after: Some(tv) });
                         }
                     }
                 }
@@ -138,6 +206,38 @@ impl SubsystemAdapter for MarkerAdapter {
                 _ => {}
             }
         }
+        // Source markers (Phase 2): same restore planning pattern.
+        let scur_vec = Self::to_source_vec(&current);
+        let stgt_vec = Self::to_source_vec(s);
+        let scur: std::collections::HashMap<&str, &SourceMarker> =
+            scur_vec.iter().map(|m| (m.id.as_str(), m)).collect();
+        let stgt: std::collections::HashMap<&str, &SourceMarker> =
+            stgt_vec.iter().map(|m| (m.id.as_str(), m)).collect();
+        let mut sids: Vec<&str> = scur.keys().chain(stgt.keys()).copied().collect();
+        sids.sort_unstable();
+        sids.dedup();
+        for id in sids {
+            match (scur.get(id), stgt.get(id)) {
+                (None, Some(m)) => plan.mutations.push(RestoreMutation::EntityAdded {
+                    entity_type: "source_marker".to_string(), entity_id: id.to_string(),
+                    state: serde_json::to_value(m).unwrap_or(Value::Null),
+                }),
+                (Some(m), None) => plan.mutations.push(RestoreMutation::EntityRemoved {
+                    entity_type: "source_marker".to_string(), entity_id: id.to_string(),
+                    prior_state: serde_json::to_value(m).unwrap_or(Value::Null),
+                }),
+                (Some(c), Some(t)) => {
+                    if c == t { continue; }
+                    plan.mutations.push(RestoreMutation::FieldChanged {
+                        entity_type: "source_marker".to_string(), entity_id: id.to_string(),
+                        field: "project.source_markers".to_string(),
+                        before: serde_json::to_value(c).unwrap_or(Value::Null),
+                        after: serde_json::to_value(t).unwrap_or(Value::Null),
+                    });
+                }
+                _ => {}
+            }
+        }
         Ok(plan)
     }
 
@@ -150,6 +250,9 @@ impl SubsystemAdapter for MarkerAdapter {
                 .then(a.id.cmp(&b.id))
         });
         candidate.timeline_markers = vec;
+        let mut source_vec = Self::to_source_vec(s);
+        sort_source_markers(&mut source_vec);
+        candidate.source_markers = source_vec;
         Ok(())
     }
 
@@ -182,6 +285,31 @@ impl SubsystemAdapter for MarkerAdapter {
                 }
             }
         }
+        let mut seen_source = std::collections::HashSet::new();
+        for (i, m) in p.source_markers.iter().enumerate() {
+            let path = format!("project.source_markers[{}]", i);
+            if m.id.trim().is_empty() {
+                violations.push(vcode("SOURCE_MARKER_ID_EMPTY", &path, "source marker id must be non-empty".to_string(), ViolationSeverity::Error));
+            }
+            if !seen_source.insert(m.id.as_str()) {
+                violations.push(vcode("SOURCE_MARKER_ID_DUPLICATE", &path, format!("source marker id '{}' is duplicated", m.id), ViolationSeverity::Error));
+            }
+            if !m.position_ms.is_finite() || m.position_ms < 0.0 {
+                violations.push(vcode("SOURCE_MARKER_TIME_INVALID", &path, format!("source marker '{}' position_ms must be finite and >= 0, got {}", m.id, m.position_ms), ViolationSeverity::Error));
+            }
+            if let Some(end) = m.end_ms {
+                if !end.is_finite() || end < m.position_ms {
+                    violations.push(vcode("SOURCE_MARKER_TIME_INVALID", &path, format!("source marker '{}' end_ms must be finite and >= position_ms, got {}", m.id, end), ViolationSeverity::Error));
+                }
+            }
+            if !p.media_assets.iter().any(|a| a.id == m.asset_id) {
+                violations.push(vcode(
+                    "SOURCE_MARKER_REFERENCE_DANGLING", &format!("source_marker.{}.asset_id", m.id),
+                    format!("source marker '{}' references media asset '{}' which does not exist; publication blocked", m.id, m.asset_id),
+                    ViolationSeverity::Error,
+                ));
+            }
+        }
         Ok(violations)
     }
 
@@ -197,6 +325,14 @@ impl SubsystemAdapter for MarkerAdapter {
                 });
             }
         }
+        for m in &p.source_markers {
+            deps.push(Dependency {
+                id: m.asset_id.clone(),
+                kind: crate::adapter::types::DependencyKind::MediaAsset,
+                path_or_uri: format!("media_assets/{}", m.asset_id),
+                required: true,
+            });
+        }
         Ok(deps)
     }
 }
@@ -210,6 +346,19 @@ fn field_value(m: &TimelineMarker, f: &str) -> Value {
         "type" => json!(m.marker_type),
         "clip_id" => json!(m.clip_id),
         "notes" => json!(m.notes),
+        _ => Value::Null,
+    }
+}
+
+fn source_field_value(m: &SourceMarker, f: &str) -> Value {
+    match f {
+        "asset_id" => json!(m.asset_id),
+        "position_ms" => json!(m.position_ms),
+        "end_ms" => json!(m.end_ms),
+        "name" => json!(m.name),
+        "comment" => json!(m.comment),
+        "color" => json!(m.color),
+        "created_at_ms" => json!(m.created_at_ms),
         _ => Value::Null,
     }
 }

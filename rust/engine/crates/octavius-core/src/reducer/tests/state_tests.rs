@@ -19,6 +19,35 @@ fn selection_and_playhead_are_not_undoable() {
 }
 
 #[test]
+fn source_review_commands_are_not_undoable() {
+    // Phase 2 (plan §2.10): review checkpoints/markers are persisted
+    // review metadata, never timeline edits.
+    assert!(!is_undoable(&EditorCommand::UpdateMediaAssetSourceReview {
+        assetId: "a".into(),
+        sourceReview: None,
+    }));
+    assert!(!is_undoable(&EditorCommand::AddSourceMarker {
+        marker: SourceMarker {
+            id: "m".into(),
+            asset_id: "a".into(),
+            position_ms: 0.0,
+            end_ms: None,
+            name: None,
+            comment: None,
+            color: MarkerColor::Color1,
+            created_at_ms: 0,
+        },
+    }));
+    assert!(!is_undoable(&EditorCommand::UpdateSourceMarker {
+        id: "m".into(),
+        updates: json!({}),
+    }));
+    assert!(!is_undoable(&EditorCommand::RemoveSourceMarker {
+        id: "m".into(),
+    }));
+}
+
+#[test]
 fn command_state_updates_match_ts_fields_and_defaults() {
     let mut p = create_empty_project("t");
     assert!(reduce(
@@ -726,6 +755,7 @@ fn simple_state_commands_have_observable_parity_evidence() {
         storage_mode: None,
         content_hash: None,
         size_bytes: None,
+        source_review: None,
     });
     assert!(reduce(&mut p, EditorCommand::ClearUploads));
     assert!(p.uploads.is_empty() && p.folders.is_empty() && p.media_assets.is_empty());
@@ -755,6 +785,7 @@ fn remaining_n36_gaps_have_direct_parity_evidence() {
                 storage_mode: None,
                 content_hash: None,
                 size_bytes: None,
+                source_review: None,
             },
         }
     ));
@@ -892,6 +923,7 @@ fn remaining_n36_gaps_have_direct_parity_evidence() {
             trim: None,
             name: Some("renamed".into()),
             appliedEffects: None,
+            assetId: None,
         }
     ));
     assert_eq!(p.clips["a"].name, "renamed");

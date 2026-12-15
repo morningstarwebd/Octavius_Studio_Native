@@ -1796,6 +1796,28 @@ impl AudioSession {
         )
     }
 
+    /// Phase 1b (Source Monitor): build a session from a caller-supplied
+    /// snapshot (one synthetic clip) instead of a whole project. Same
+    /// decode/resample/ring/device pipeline as `create_at`.
+    pub fn create_from_snapshot(
+        snapshot: ExportSnapshot,
+        assets_dir: &Path,
+        priority_ms: f64,
+    ) -> Result<Self> {
+        let ring_blocks = std::env::var("OCTAVIUS_RING_BLOCKS")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(DEFAULT_RING_BLOCKS);
+        Self::create_snapshot_impl(
+            snapshot,
+            assets_dir,
+            ring_blocks.clamp(4, 64),
+            priority_ms,
+            DEFAULT_SYNC_PREP_BUDGET_BYTES,
+            Self::window_budget_from_env(),
+        )
+    }
+
     /// Test-only constructor with an explicit ring capacity (in blocks),
     /// avoiding process-global env var races between parallel tests.
     #[cfg(test)]
@@ -1885,8 +1907,26 @@ impl AudioSession {
         sync_budget_bytes: u64,
         window_budget_bytes: u64,
     ) -> Result<Self> {
-        ner_protocol::resource_pressure::enforce_pressure_policy(false);
         let snapshot = project_to_audio_snapshot(project);
+        Self::create_snapshot_impl(
+            snapshot,
+            assets_dir,
+            ring_blocks,
+            priority_ms,
+            sync_budget_bytes,
+            window_budget_bytes,
+        )
+    }
+
+    fn create_snapshot_impl(
+        snapshot: ExportSnapshot,
+        assets_dir: &Path,
+        ring_blocks: usize,
+        priority_ms: f64,
+        sync_budget_bytes: u64,
+        window_budget_bytes: u64,
+    ) -> Result<Self> {
+        ner_protocol::resource_pressure::enforce_pressure_policy(false);
         let mixer = ner_audio::AudioMixer::new(SESSION_RATE, SESSION_CHANNELS);
 
         // Deterministic clip order — the same ordering `render_audio` mixes in
