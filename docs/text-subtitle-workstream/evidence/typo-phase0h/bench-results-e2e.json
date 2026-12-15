@@ -1,0 +1,10 @@
+{
+  "adapter": "Intel(R) UHD Graphics",
+  "paint": {"ms": 5.43, "p50": 5.24, "p95": 8.56},
+  "readPixels": {"ms": 2.59, "p50": 2.29, "p95": 5.23},
+  "uploadWrite": {"ms": 4.73, "p50": 4.52, "p95": 7.47},
+  "uploadSync": {"ms": 4.50, "p50": 3.68, "p95": 8.56},
+  "path1TotalNoSync": 12.74,
+  "path2From0G": {"glSubmitMs": 0.37, "glReadbackMs": 11.96},
+  "path2TotalNoSync": 17.06
+}
