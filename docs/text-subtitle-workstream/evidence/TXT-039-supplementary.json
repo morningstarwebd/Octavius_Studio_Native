@@ -1,0 +1,29 @@
+{
+ "beforeCtrlY": {
+  "text": "AAA BBB",
+  "fontSize": 80,
+  "words": [
+   "AAA",
+   "BBB"
+  ]
+ },
+ "afterCtrlY": {
+  "text": "AAA BBB",
+  "fontSize": 80,
+  "words": [
+   "AAA",
+   "BBB"
+  ]
+ },
+ "wordsEmptyFallback": {
+  "attempt": 1,
+  "cur": {
+   "text": "HELLO WORLD",
+   "words": []
+  },
+  "dock": [
+   "HELLO"
+  ]
+ },
+ "finishedAt": "2026-12-14T16:22:52.916Z"
+}
