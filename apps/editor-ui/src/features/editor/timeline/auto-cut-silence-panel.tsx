@@ -22,7 +22,7 @@ import { Label } from "@/components/ui/label";
 import { AlertCircle, Scissors } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { measureClipSpeechWindows } from "../engine/silence-native";
-import { setPlayhead } from "../engine/commands";
+import { seekToTimeMs } from "../player/native-seek";
 import { engineStore } from "../engine/engine-core";
 import { applyAutoCutSilence, formatTime } from "../engine/silence-apply";
 import {
@@ -257,7 +257,9 @@ export default function AutoCutSilencePanel({
 			.sort((a, b) => a.startMs - b.startMs);
 
 		for (const region of removeRegions) {
-			engineStore.dispatch(setPlayhead(region.startMs));
+			// PLAY-001A: each audition step is a real seek — route through
+			// the pathway so transport/audio/monitor follow the playhead.
+			seekToTimeMs((cmd) => { engineStore.dispatch(cmd); }, region.startMs);
 			await new Promise((r) => setTimeout(r, 120));
 		}
 
@@ -327,13 +329,13 @@ export default function AutoCutSilencePanel({
 				   SECTION 1: Header
 				   â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
 				<DialogHeader className="px-6 pt-5 pb-3 border-b border-white/[0.05] shrink-0">
-					<DialogTitle className="flex items-center gap-2.5 text-[20px] font-semibold text-[#EAEAEA]">
-						<div className="flex items-center justify-center w-8 h-8 rounded-lg bg-[#A78BFA]/10">
-							<Scissors className="w-4 h-4 text-[#A78BFA]" />
+					<DialogTitle className="flex items-center gap-2.5 text-[15px] font-semibold text-[#E6E8ED]">
+						<div className="flex items-center justify-center w-8 h-8 rounded-[6px] bg-[#292438]">
+							<Scissors className="w-4 h-4 text-[#B7A9E8]" />
 						</div>
 						Auto Cut Silence
 					</DialogTitle>
-					<p className="text-[13px] text-[#9A9AA3] ml-[42px] -mt-1">
+					<p className="text-[13px] text-[#A1A6B0] ml-[42px] -mt-1">
 						Detect and remove silence while preserving natural pauses.
 					</p>
 				</DialogHeader>
@@ -342,16 +344,16 @@ export default function AutoCutSilencePanel({
 				<div className="flex-1 overflow-y-auto overflow-x-hidden px-6 py-4 space-y-4 min-h-0">
 					{/* â”€â”€ Progress Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
 					{isAnalyzing && (
-						<div className="space-y-2 bg-[#18181D] p-4 border border-white/[0.05] rounded-xl">
-							<div className="flex justify-between text-xs text-[#9A9AA3]">
+						<div className="space-y-2 bg-[#1C1F24] p-4 border border-[#272B31] rounded-[7px]">
+							<div className="flex justify-between text-xs text-[#A1A6B0]">
 								<span>{statusText}</span>
-								<span className="font-semibold text-[#A78BFA]">
+								<span className="font-semibold text-[#B7A9E8]">
 									{progress}%
 								</span>
 							</div>
 							<div className="w-full h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
 								<div
-									className="h-full bg-[#A78BFA] transition-[width] duration-300 rounded-full"
+									className="h-full bg-[#8B78D6] transition-[width] duration-300 rounded-full"
 									style={{ width: `${progress}%` }}
 								/>
 							</div>
@@ -371,7 +373,7 @@ export default function AutoCutSilencePanel({
 					   â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
 					{result && !isAnalyzing && (
 						<div className="grid grid-cols-4 gap-3">
-							<div className="rounded-xl p-3 border bg-[#18181D] border-white/[0.05]">
+							<div className="rounded-[7px] p-3 border bg-[#1C1F24] border-[#272B31]">
 								<div className="text-[11px] text-[#6F6F78] uppercase tracking-wider mb-1">
 									Original
 								</div>
@@ -379,23 +381,23 @@ export default function AutoCutSilencePanel({
 									{formatTime(cutPlan.originalDurationMs)}
 								</div>
 							</div>
-							<div className="rounded-xl p-3 border bg-[#A78BFA]/[0.06] border-[#A78BFA]/15">
+							<div className="rounded-[7px] p-3 border bg-[#1C1F24] border-[#272B31]">
 								<div className="text-[11px] text-[#6F6F78] uppercase tracking-wider mb-1">
 									After Cut
 								</div>
-								<div className="text-[18px] font-semibold text-[#A78BFA]">
+								<div className="text-[18px] font-semibold text-[#B7A9E8]">
 									{formatTime(cutPlan.finalDurationMs)}
 								</div>
 							</div>
-							<div className="rounded-xl p-3 border bg-[#A78BFA]/[0.06] border-[#A78BFA]/15">
+							<div className="rounded-[7px] p-3 border bg-[#1C1F24] border-[#272B31]">
 								<div className="text-[11px] text-[#6F6F78] uppercase tracking-wider mb-1">
 									Reduction
 								</div>
-								<div className="text-[18px] font-semibold text-[#A78BFA]">
+								<div className="text-[18px] font-semibold text-[#B7A9E8]">
 									{cutPlan.reductionPercentage.toFixed(0)}%
 								</div>
 							</div>
-							<div className="rounded-xl p-3 border bg-[#18181D] border-white/[0.05]">
+							<div className="rounded-[7px] p-3 border bg-[#1C1F24] border-[#272B31]">
 								<div className="text-[11px] text-[#6F6F78] uppercase tracking-wider mb-1">
 									Cuts
 								</div>
@@ -412,10 +414,10 @@ export default function AutoCutSilencePanel({
 					{result && !isAnalyzing && (
 						<div className="space-y-2">
 							<div className="flex items-center justify-between">
-								<Label className="text-[13px] font-medium text-[#9A9AA3]">
+								<Label className="text-[13px] font-medium text-[#A1A6B0]">
 									Silence Threshold
 								</Label>
-								<span className="text-[13px] text-[#A78BFA] font-mono font-semibold">
+								<span className="text-[13px] text-[#8B78D6] font-mono font-semibold">
 									{thresholdDb.toFixed(1)} dB
 								</span>
 							</div>
@@ -431,16 +433,16 @@ export default function AutoCutSilencePanel({
 									[&::-webkit-slider-thumb]:w-3.5
 									[&::-webkit-slider-thumb]:h-3.5
 									[&::-webkit-slider-thumb]:rounded-full
-									[&::-webkit-slider-thumb]:bg-[#A78BFA]
+									[&::-webkit-slider-thumb]:bg-[#8B78D6]
 									[&::-webkit-slider-thumb]:border-2
 									[&::-webkit-slider-thumb]:border-[#1B1B22]
-									[&::-webkit-slider-thumb]:shadow-[0_0_0_1px_rgba(167,139,250,0.35)]
+									[&::-webkit-slider-thumb]:shadow-[0_0_0_1px_rgba(139,120,214,0.35)]
 									[&::-webkit-slider-thumb]:transition-shadow
-									[&::-webkit-slider-thumb]:hover:shadow-[0_0_0_1px_rgba(167,139,250,0.6)]
+									[&::-webkit-slider-thumb]:hover:shadow-[0_0_0_1px_rgba(139,120,214,0.35)]
 									[&::-moz-range-thumb]:w-3.5
 									[&::-moz-range-thumb]:h-3.5
 									[&::-moz-range-thumb]:rounded-full
-									[&::-moz-range-thumb]:bg-[#A78BFA]
+									[&::-moz-range-thumb]:bg-[#8B78D6]
 									[&::-moz-range-thumb]:border-2
 									[&::-moz-range-thumb]:border-[#1B1B22]"
 							/>
@@ -457,26 +459,26 @@ export default function AutoCutSilencePanel({
 					{result && !isAnalyzing && peaks && (
 						<div className="space-y-3 min-w-0">
 							<div className="flex items-center justify-between gap-2">
-								<Label className="text-[13px] font-medium text-[#9A9AA3] shrink-0">
+								<Label className="text-[13px] font-medium text-[#A1A6B0] shrink-0">
 									Waveform
 								</Label>
 								<div className="flex items-center gap-3 text-[11px] shrink-0">
 									<span className="flex items-center gap-1">
 										<span className="w-2 h-2 rounded-sm bg-[rgba(74,222,128,0.6)]" />
-										<span className="text-[#9A9AA3]">Keep</span>
+										<span className="text-[#A1A6B0]">Keep</span>
 									</span>
 									<span className="flex items-center gap-1">
 										<span className="w-2 h-2 rounded-sm bg-[rgba(239,68,68,0.6)]" />
-										<span className="text-[#9A9AA3]">Remove</span>
+										<span className="text-[#A1A6B0]">Remove</span>
 									</span>
 									<span className="flex items-center gap-1">
-										<span className="w-2 h-2 rounded-sm bg-[rgba(167,139,250,0.5)]" />
-										<span className="text-[#9A9AA3]">Transition</span>
+										<span className="w-2 h-2 rounded-sm bg-[rgba(139,120,214,0.5)]" />
+										<span className="text-[#A1A6B0]">Transition</span>
 									</span>
 								</div>
 							</div>
 
-							<div className="rounded-xl overflow-hidden border border-white/[0.06] bg-[#0E0E12] w-full">
+							<div className="rounded-xl overflow-hidden border border-white/[0.06] bg-[#0C0D0F] w-full">
 								<InteractiveWaveform
 									peaks={peaks}
 									regions={trimmedRegions}
@@ -516,13 +518,13 @@ export default function AutoCutSilencePanel({
 												[&::-webkit-slider-thumb]:w-2.5
 												[&::-webkit-slider-thumb]:h-2.5
 												[&::-webkit-slider-thumb]:rounded-full
-												[&::-webkit-slider-thumb]:bg-[#A78BFA]
+												[&::-webkit-slider-thumb]:bg-[#8B78D6]
 												[&::-moz-range-thumb]:w-2.5
 												[&::-moz-range-thumb]:h-2.5
 												[&::-moz-range-thumb]:rounded-full
-												[&::-moz-range-thumb]:bg-[#A78BFA]"
+												[&::-moz-range-thumb]:bg-[#8B78D6]"
 										/>
-										<span className="text-[11px] text-[#9A9AA3] font-mono w-10 text-right">
+										<span className="text-[11px] text-[#A1A6B0] font-mono w-10 text-right">
 											{fadeInMs}ms
 										</span>
 									</div>
@@ -544,13 +546,13 @@ export default function AutoCutSilencePanel({
 												[&::-webkit-slider-thumb]:w-2.5
 												[&::-webkit-slider-thumb]:h-2.5
 												[&::-webkit-slider-thumb]:rounded-full
-												[&::-webkit-slider-thumb]:bg-[#A78BFA]
+												[&::-webkit-slider-thumb]:bg-[#8B78D6]
 												[&::-moz-range-thumb]:w-2.5
 												[&::-moz-range-thumb]:h-2.5
 												[&::-moz-range-thumb]:rounded-full
-												[&::-moz-range-thumb]:bg-[#A78BFA]"
+												[&::-moz-range-thumb]:bg-[#8B78D6]"
 										/>
-										<span className="text-[11px] text-[#9A9AA3] font-mono w-10 text-right">
+										<span className="text-[11px] text-[#A1A6B0] font-mono w-10 text-right">
 											{fadeOutMs}ms
 										</span>
 									</div>
@@ -561,8 +563,8 @@ export default function AutoCutSilencePanel({
 
 					{/* SECTION 5: Audio Preview (engine spliced monitor unavailable) */}
 					{result && !isAnalyzing && (
-						<div className="flex items-start gap-2 bg-[#18181D] border border-white/[0.05] text-[#9A9AA3] p-3 rounded-xl text-[11px]">
-							<AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#A78BFA]" />
+						<div className="flex items-start gap-2 bg-[#18181D] border border-white/[0.05] text-[#A1A6B0] p-3 rounded-xl text-[11px]">
+							<AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#8B78D6]" />
 							<span>
 								Edited-audio preview needs an engine-side spliced monitor, which
 								the native audio engine does not expose. Apply the cuts and use
@@ -591,7 +593,7 @@ export default function AutoCutSilencePanel({
 							variant="ghost"
 							onClick={onClose}
 							disabled={isAnalyzing}
-							className="text-[#9A9AA3] hover:text-[#EAEAEA] hover:bg-white/[0.05]"
+							className="text-[#A1A6B0] hover:text-[#EAEAEA] hover:bg-white/[0.05]"
 						>
 							Cancel
 						</Button>
@@ -599,7 +601,7 @@ export default function AutoCutSilencePanel({
 							<Button
 								variant="ghost"
 								onClick={runAnalysis}
-								className="text-[#9A9AA3] hover:text-[#EAEAEA] hover:bg-white/[0.05]"
+								className="text-[#A1A6B0] hover:text-[#EAEAEA] hover:bg-white/[0.05]"
 							>
 								Reanalyze
 							</Button>
@@ -607,7 +609,7 @@ export default function AutoCutSilencePanel({
 						<Button
 							onClick={handleApply}
 							disabled={isAnalyzing || !result || cutPlan.cutCount === 0}
-							className="bg-[#A78BFA] hover:bg-[#B9A3FF] text-[#1A1330] font-semibold flex gap-2 rounded-lg"
+							className="bg-[#8B78D6] hover:bg-[#9B89E5] text-[#171321] font-semibold flex gap-2 rounded-[6px]"
 						>
 							<Scissors className="w-4 h-4" />
 							Apply {cutPlan.cutCount} Cut{cutPlan.cutCount !== 1 ? "s" : ""}
