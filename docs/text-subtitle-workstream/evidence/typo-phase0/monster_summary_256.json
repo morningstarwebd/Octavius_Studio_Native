@@ -1,0 +1,382 @@
+{
+  "firstDivergence": {
+    "frame": 0,
+    "instance": "",
+    "reason": "ANIMATION_FROZEN: canonical hash unchanged between frame 0 and frame 0",
+    "stage": "canonical (animation contract)"
+  },
+  "frames": [
+    0
+  ],
+  "level": 4,
+  "pairs": [
+    {
+      "a": "cpu_raster",
+      "b": "gpu_upload",
+      "diffFraction": 0.0,
+      "diffPixels": 0,
+      "frame": 0,
+      "maxDelta": 0,
+      "passed": true,
+      "skipped": false,
+      "tolerance": 0.001
+    },
+    {
+      "a": "cpu_raster",
+      "b": "gpu_upload",
+      "diffFraction": 0.0,
+      "diffPixels": 0,
+      "frame": 0,
+      "maxDelta": 0,
+      "passed": true,
+      "skipped": false,
+      "tolerance": 0.001
+    },
+    {
+      "a": "cpu_raster",
+      "b": "gpu_upload",
+      "diffFraction": 0.0,
+      "diffPixels": 0,
+      "frame": 0,
+      "maxDelta": 0,
+      "passed": true,
+      "skipped": false,
+      "tolerance": 0.001
+    },
+    {
+      "a": "cpu_raster",
+      "b": "gpu_readback",
+      "diffFraction": 1.0,
+      "diffPixels": 65536,
+      "frame": 0,
+      "maxDelta": 255,
+      "passed": false,
+      "skipped": false,
+      "tolerance": 0.005
+    },
+    {
+      "a": "gpu_readback",
+      "b": "cpu_reference",
+      "diffFraction": 0.2944183349609375,
+      "diffPixels": 19295,
+      "frame": 0,
+      "maxDelta": 183,
+      "passed": false,
+      "skipped": false,
+      "tolerance": 0.005
+    },
+    {
+      "a": "gpu_readback",
+      "b": "cpu_reference",
+      "diffFraction": 0.2944183349609375,
+      "diffPixels": 19295,
+      "frame": 0,
+      "maxDelta": 183,
+      "passed": false,
+      "skipped": false,
+      "tolerance": 0.005
+    },
+    {
+      "a": "final_frame",
+      "b": "gpu_readback",
+      "diffFraction": 0.0,
+      "diffPixels": 0,
+      "frame": 0,
+      "maxDelta": 0,
+      "passed": true,
+      "skipped": false,
+      "tolerance": 0.001
+    },
+    {
+      "a": "final_frame",
+      "b": "gpu_readback",
+      "diffFraction": 0.0,
+      "diffPixels": 0,
+      "frame": 0,
+      "maxDelta": 0,
+      "passed": true,
+      "skipped": false,
+      "tolerance": 0.001
+    },
+    {
+      "a": "final_frame",
+      "b": "preview",
+      "diffFraction": 0.0,
+      "diffPixels": 0,
+      "frame": 0,
+      "maxDelta": 0,
+      "passed": true,
+      "skipped": false,
+      "tolerance": 0.01
+    },
+    {
+      "a": "final_frame",
+      "b": "preview",
+      "diffFraction": 0.0,
+      "diffPixels": 0,
+      "frame": 0,
+      "maxDelta": 0,
+      "passed": true,
+      "skipped": false,
+      "tolerance": 0.01
+    }
+  ],
+  "stageCount": 23,
+  "stages": [
+    {
+      "frame": 0,
+      "hash": "3c723bde624a19a8",
+      "instance": "clip-text",
+      "issues": [
+        {
+          "message": "missing (plain-text clips carry no canonical style)",
+          "path": "canonicalTypography",
+          "severity": "warning"
+        }
+      ],
+      "kind": "Canonical",
+      "order": 0,
+      "stage": "canonical",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "3c723bde624a19a8",
+      "instance": "clip-text",
+      "issues": [
+        {
+          "message": "missing (plain-text clips carry no canonical style)",
+          "path": "canonicalTypography",
+          "severity": "warning"
+        }
+      ],
+      "kind": "Canonical",
+      "order": 1,
+      "stage": "canonical",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "740d7ffec7977f99",
+      "instance": "clip-text",
+      "issues": [],
+      "kind": "Renderer Input",
+      "order": 2,
+      "stage": "renderer_input",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "740d7ffec7977f99",
+      "instance": "clip-text",
+      "issues": [],
+      "kind": "Renderer Input",
+      "order": 3,
+      "stage": "renderer_input",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "1ab1e563f8c67e8c",
+      "instance": "",
+      "issues": [
+        {
+          "message": "words must be an array",
+          "path": "nodes[3].words",
+          "severity": "fatal"
+        }
+      ],
+      "kind": "RenderNode",
+      "order": 4,
+      "stage": "rendernode",
+      "status": "FAIL"
+    },
+    {
+      "frame": 0,
+      "hash": "1ab1e563f8c67e8c",
+      "instance": "",
+      "issues": [
+        {
+          "message": "words must be an array",
+          "path": "nodes[3].words",
+          "severity": "fatal"
+        }
+      ],
+      "kind": "RenderNode",
+      "order": 5,
+      "stage": "rendernode",
+      "status": "FAIL"
+    },
+    {
+      "frame": 0,
+      "hash": "5df70c8a8edcee8c",
+      "instance": "__node_4",
+      "issues": [],
+      "kind": "CPU Raster",
+      "order": 6,
+      "stage": "cpu_raster",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "5df70c8a8edcee8c",
+      "instance": "__node_4",
+      "issues": [],
+      "kind": "CPU Raster",
+      "order": 7,
+      "stage": "cpu_raster",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "5df70c8a8edcee8c",
+      "instance": "__node_4",
+      "issues": [],
+      "kind": "GPU Upload",
+      "order": 8,
+      "stage": "gpu_upload",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "5df70c8a8edcee8c",
+      "instance": "__node_4",
+      "issues": [],
+      "kind": "GPU Upload",
+      "order": 9,
+      "stage": "gpu_upload",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "62af8b048d14e444",
+      "instance": "__node_5",
+      "issues": [],
+      "kind": "Transform",
+      "order": 10,
+      "stage": "gpu_transform",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "62af8b048d14e444",
+      "instance": "__node_5",
+      "issues": [],
+      "kind": "Transform",
+      "order": 11,
+      "stage": "gpu_transform",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "186ec6c8fb6d9469",
+      "instance": "__node_6",
+      "issues": [],
+      "kind": "Composite",
+      "order": 12,
+      "stage": "gpu_composite",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "186ec6c8fb6d9469",
+      "instance": "__node_6",
+      "issues": [],
+      "kind": "Composite",
+      "order": 13,
+      "stage": "gpu_composite",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "186ec6c8fb6d9469",
+      "instance": "",
+      "issues": [],
+      "kind": "GPU Readback",
+      "order": 14,
+      "stage": "gpu_readback",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "186ec6c8fb6d9469",
+      "instance": "",
+      "issues": [],
+      "kind": "GPU Readback",
+      "order": 15,
+      "stage": "gpu_readback",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "0a6c2544f1ee5c40",
+      "instance": "",
+      "issues": [],
+      "kind": "Reference",
+      "order": 16,
+      "stage": "cpu_reference",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "0a6c2544f1ee5c40",
+      "instance": "",
+      "issues": [],
+      "kind": "Reference",
+      "order": 17,
+      "stage": "cpu_reference",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "186ec6c8fb6d9469",
+      "instance": "",
+      "issues": [],
+      "kind": "Final Frame",
+      "order": 18,
+      "stage": "final_frame",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "186ec6c8fb6d9469",
+      "instance": "",
+      "issues": [],
+      "kind": "Final Frame",
+      "order": 19,
+      "stage": "final_frame",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "b6603882b17af1b3",
+      "instance": "",
+      "issues": [],
+      "kind": "GPU Upload",
+      "order": 20,
+      "stage": "gpu_upload",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "186ec6c8fb6d9469",
+      "instance": "",
+      "issues": [],
+      "kind": "GPU Readback",
+      "order": 21,
+      "stage": "preview",
+      "status": "PASS"
+    },
+    {
+      "frame": 0,
+      "hash": "b6603882b17af1b3",
+      "instance": "",
+      "issues": [],
+      "kind": "CPU Raster",
+      "order": 22,
+      "stage": "cpu_raster",
+      "status": "PASS"
+    }
+  ],
+  "verdict": "FAIL"
+}
