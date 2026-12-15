@@ -266,6 +266,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bindgen"
+version = "0.73.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "787ef8ef523575546b106a58213d6e6b06198a05c2f757258c68a74273670cfa"
+dependencies = [
+ "bitflags 2.13.2",
+ "cexpr",
+ "clang-sys",
+ "log",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "rustc-hash 2.1.3",
+ "shlex 2.0.1",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -660,6 +678,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "core_maths"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77745e017f5edba1a9c1d854f6f3a52dac8a12dd5af5d2f54aecf61e43d80d30"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "coreaudio-rs"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -988,6 +1015,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
+]
+
+[[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
 ]
 
 [[package]]
@@ -2386,10 +2423,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ner-bitstream"
-version = "0.1.0"
-
-[[package]]
 name = "ner-color"
 version = "0.1.0"
 dependencies = [
@@ -2453,10 +2486,13 @@ dependencies = [
  "ner-mask-intel",
  "ner-protocol",
  "ner-snapshot",
+ "rustybuzz",
  "serde",
  "serde_json",
  "sha2",
+ "skia-safe",
  "tracing",
+ "ttf-parser",
 ]
 
 [[package]]
@@ -2491,24 +2527,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ner-h264-backend"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "ner-encoder",
- "ner-h264enc",
-]
-
-[[package]]
-name = "ner-h264enc"
-version = "0.1.0"
-dependencies = [
- "ner-bitstream",
- "rayon",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "ner-mask-intel"
 version = "0.1.0"
 dependencies = [
@@ -2530,7 +2548,6 @@ dependencies = [
  "mp4",
  "ner-decoder",
  "ner-encoder",
- "ner-h264-backend",
  "ner-protocol",
  "serde",
  "tempfile",
@@ -2865,33 +2882,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "octavius-audio-session"
-version = "0.1.0"
-dependencies = [
- "octavius-app",
- "octavius-core",
- "octavius-format",
- "octavius-plugins",
- "serde",
- "serde_json",
- "transit-dsp",
-]
-
-[[package]]
-name = "octavius-audio-transit"
-version = "0.1.0"
-dependencies = [
- "log",
- "serde",
- "serde_json",
- "transit-audio-io",
- "transit-dsp",
- "transit-engine",
- "transit-model",
- "transit-time",
-]
-
-[[package]]
 name = "octavius-captions"
 version = "0.1.0"
 dependencies = [
@@ -2917,13 +2907,6 @@ dependencies = [
  "octavius-core",
  "serde",
  "serde_json",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "octavius-compat"
-version = "0.1.0"
-dependencies = [
  "thiserror 1.0.69",
 ]
 
@@ -2990,20 +2973,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
-]
-
-[[package]]
-name = "octavius-plugins"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "log",
- "ner-audio",
- "ner-protocol",
- "serde",
- "serde_json",
- "transit-dsp",
- "transit-time",
 ]
 
 [[package]]
@@ -3839,6 +3808,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustybuzz"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3c7c96f8a08ee34eff8857b11b49b07d71d1c3f4e88f8a88d4c9e9f90b1702"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "core_maths",
+ "log",
+ "smallvec",
+ "ttf-parser",
+ "unicode-bidi-mirroring",
+ "unicode-ccc",
+ "unicode-properties",
+ "unicode-script",
+]
+
+[[package]]
 name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4008,6 +3995,34 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "skia-bindings"
+version = "0.159.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9688e2143ad8c6f23179ce8126950904e03685f1f72508e731bab581ffb0a4a8"
+dependencies = [
+ "bindgen 0.73.2",
+ "cc",
+ "flate2",
+ "heck",
+ "pkg-config",
+ "regex",
+ "serde_json",
+ "tar",
+ "toml",
+ "web-sys",
+]
+
+[[package]]
+name = "skia-safe"
+version = "0.159.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9894562d97d380a07521ab5b8820682b23afda047daf1ee6d6c1b6f6e72fcf18"
+dependencies = [
+ "bitflags 2.13.2",
+ "skia-bindings",
+]
 
 [[package]]
 name = "slab"
@@ -4561,6 +4576,17 @@ dependencies = [
  "pkg-config",
  "toml",
  "version-compare",
+]
+
+[[package]]
+name = "tar"
+version = "0.4.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
+dependencies = [
+ "filetime",
+ "libc",
+ "xattr",
 ]
 
 [[package]]
@@ -5220,6 +5246,9 @@ name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+dependencies = [
+ "core_maths",
+]
 
 [[package]]
 name = "typed-path"
@@ -5240,10 +5269,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
 
 [[package]]
+name = "unicode-bidi-mirroring"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5dfa6e8c60bb66d49db113e0125ee8711b7647b5579dc7f5f19c42357ed039fe"
+
+[[package]]
+name = "unicode-ccc"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce61d488bcdc9bc8b5d1772c404828b17fc481c0a582b5581e95fb233aef503e"
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+
+[[package]]
+name = "unicode-properties"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
+
+[[package]]
+name = "unicode-script"
+version = "0.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa04c955db05429d464c74d495c1ee677e1866e783a4c3747f9c0cef7756cabf"
 
 [[package]]
 name = "unicode-width"
@@ -5584,7 +5637,7 @@ version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c86f1b993f216594b1ad9a9bb00a26014fb7c512e12664a2d401c7897d2ef7d"
 dependencies = [
- "bindgen",
+ "bindgen 0.71.1",
  "cfg-if",
  "cmake",
  "fs_extra",
@@ -6034,6 +6087,16 @@ name = "x11rb-protocol"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
+
+[[package]]
+name = "xattr"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
+dependencies = [
+ "libc",
+ "rustix 1.1.6",
+]
 
 [[package]]
 name = "xml-rs"
