@@ -593,14 +593,14 @@ const MeterGraph: React.FC<RendererProps> = ({ clipId }) => {
         <button
           type="button"
           onClick={() => setMode("mono")}
-          className={`px-1.5 py-0.5 text-[8px] rounded border ui-monospace ${mode === "mono" ? "border-[rgba(167,139,250,0.45)] text-[#A78BFA] bg-[rgba(167,139,250,0.12)]" : "border-white/10 text-white/45"}`}
+          className={`px-1.5 py-0.5 text-[8px] rounded border ui-monospace ${mode === "mono" ? "border-[rgba(139,120,214,0.45)] text-[#8B78D6] bg-[rgba(139,120,214,0.12)]" : "border-white/10 text-white/45"}`}
         >
           Mono
         </button>
         <button
           type="button"
           onClick={() => setMode("stereo")}
-          className={`px-1.5 py-0.5 text-[8px] rounded border ui-monospace ${mode === "stereo" ? "border-[rgba(167,139,250,0.45)] text-[#A78BFA] bg-[rgba(167,139,250,0.12)]" : "border-white/10 text-white/45"}`}
+          className={`px-1.5 py-0.5 text-[8px] rounded border ui-monospace ${mode === "stereo" ? "border-[rgba(139,120,214,0.45)] text-[#8B78D6] bg-[rgba(139,120,214,0.12)]" : "border-white/10 text-white/45"}`}
         >
           Stereo
         </button>
@@ -858,7 +858,7 @@ export const SpectrogramGraph: React.FC<RendererProps> = ({ clipId, kind, frozen
             key={z}
             type="button"
             onClick={() => setZoom(z)}
-            className={`px-1.5 py-0.5 rounded-[5px] border transition-colors ${zoom === z ? "border-[rgba(167,139,250,0.45)] text-[#A78BFA] bg-[rgba(167,139,250,0.12)]" : "border-white/10 text-white/45 hover:text-white/70"}`}
+            className={`px-1.5 py-0.5 rounded-[5px] border transition-colors ${zoom === z ? "border-[rgba(139,120,214,0.45)] text-[#8B78D6] bg-[rgba(139,120,214,0.12)]" : "border-white/10 text-white/45 hover:text-white/70"}`}
           >
             {z}×
           </button>
@@ -1023,7 +1023,7 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" | "
           <button
             type="button"
             onClick={() => setOverlay((o) => !o)}
-            className={`px-1.5 py-0.5 rounded-[5px] border transition-colors ${overlay ? "border-[rgba(167,139,250,0.45)] text-[#A78BFA] bg-[rgba(167,139,250,0.12)]" : "border-white/10 text-white/45 hover:text-white/70"}`}
+            className={`px-1.5 py-0.5 rounded-[5px] border transition-colors ${overlay ? "border-[rgba(139,120,214,0.45)] text-[#8B78D6] bg-[rgba(139,120,214,0.12)]" : "border-white/10 text-white/45 hover:text-white/70"}`}
             title="Overlay the live measured spectrum (signal context, not the response)"
           >
             {overlay ? "◉ Spectrum" : "○ Spectrum"}
@@ -1031,7 +1031,7 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" | "
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
-            className={`px-1.5 py-0.5 rounded-[5px] border transition-colors ${expanded ? "border-[rgba(167,139,250,0.45)] text-[#A78BFA] bg-[rgba(167,139,250,0.12)]" : "border-white/10 text-white/45 hover:text-white/70"}`}
+            className={`px-1.5 py-0.5 rounded-[5px] border transition-colors ${expanded ? "border-[rgba(139,120,214,0.45)] text-[#8B78D6] bg-[rgba(139,120,214,0.12)]" : "border-white/10 text-white/45 hover:text-white/70"}`}
           >
             {expanded ? "▾ Shrink" : "▴ Expand"}
           </button>
@@ -1389,7 +1389,7 @@ export const DelayTapGraph: React.FC<RendererProps> = ({ params }) => {
       const tapH = (h - 20) * amp;
       const isRight = pingPong && t % 2 === 1;
 
-      ctx.strokeStyle = isRight ? "#818CF8" : "#A78BFA";
+      ctx.strokeStyle = isRight ? "#818CF8" : "#8B78D6";
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(x, h - 8);
@@ -1583,7 +1583,7 @@ export const ChannelMatrixGraph: React.FC<RendererProps> = ({ params }) => {
           return (
             <div
               key={label}
-              className={`p-1 rounded flex items-center justify-between gap-1 ${zero ? "bg-white/[0.03] text-white/25" : "bg-[rgba(167,139,250,0.10)] text-[#D8B4FE]"}`}
+              className={`p-1 rounded flex items-center justify-between gap-1 ${zero ? "bg-white/[0.03] text-white/25" : "bg-[rgba(139,120,214,0.10)] text-[#D8B4FE]"}`}
               title={out ? "Output polarity inverted" : undefined}
             >
               <span className="text-[8px] text-white/35">{label}{out ? " Ø" : ""}</span>
@@ -1648,7 +1648,7 @@ export const DeReverbGraph: React.FC<RendererProps> = ({ params }) => {
     ctx.setLineDash([]);
 
     // Suppressed tail (purple)
-    ctx.strokeStyle = "#A78BFA";
+    ctx.strokeStyle = "#8B78D6";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let t = 0; t <= WINDOW_SEC; t += WINDOW_SEC / 90) {

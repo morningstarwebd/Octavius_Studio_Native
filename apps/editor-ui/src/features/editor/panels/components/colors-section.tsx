@@ -145,7 +145,7 @@ export const ColorsSection: React.FC<ColorsSectionProps> = ({
 		enabled: false,
 		type: "linear",
 		colorA: color,
-		colorB: "#c4b5fd",
+		colorB: "#B7A9E8",
 		angle: 90,
 	};
 
@@ -200,7 +200,7 @@ export const ColorsSection: React.FC<ColorsSectionProps> = ({
 							/>
 							<ColorRow
 								label="Color B"
-								value={gradient.colorB || "#c4b5fd"}
+								value={gradient.colorB || "#B7A9E8"}
 								open={gradientBOpen}
 								onOpenChange={setGradientBOpen}
 								onChange={(v) =>
