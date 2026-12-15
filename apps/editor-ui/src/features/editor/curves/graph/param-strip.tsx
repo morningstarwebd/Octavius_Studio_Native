@@ -69,7 +69,7 @@ export const ParamStrip: React.FC<ParamStripProps> = ({ preset, params, onParamC
   if (!preset || preset.params.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-1 rounded-[8px] border border-white/[0.06] bg-[#0E0E12]/50 px-3 py-2.5">
+    <div className="flex flex-col gap-1 rounded-[6px] border border-white/[0.06] bg-[#0C0D0F]/50 px-3 py-2.5">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-medium tracking-wide text-white/60">{preset.name}</span>
         <span className="text-[10px] tracking-wide text-white/25 uppercase">{preset.family}</span>

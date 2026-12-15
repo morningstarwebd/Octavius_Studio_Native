@@ -8,7 +8,7 @@
  * - Cards 80-95 x 62-72, bg #0B0B0E, border rgba(255,255,255,.06), radius 7
  * - Thumbnail SVG miniature curve only, muted white/gray
  * - Label 10-11px centered single line ellipsis
- * - Selected: border 1px #A78BFA + subtle outer ring, no thick glow
+ * - Selected: border 1px #8B78D6 + subtle outer ring, no thick glow
  * - Hover: brighter border + lighter surface + brighter thumb, NO scaling
  * - Grid: 3 columns expanded (4 if width supports without tiny cards), internal scroll only
  * - Category: All Basic Power Sine Expo Back Elastic Bounce — active purple text/underline
@@ -64,8 +64,8 @@ const PresetCard: React.FC<{
         "group flex flex-col items-center justify-center gap-1 rounded-[7px] border p-1.5 cursor-pointer transition-colors",
         "w-full h-[68px]",
         selected
-          ? "bg-[#A78BFA]/[0.09] border-[#A78BFA] ring-1 ring-[#A78BFA]/20"
-          : "bg-[#0B0B0E] border-white/[0.06] hover:border-white/[0.10] hover:bg-[#101014]",
+          ? "bg-[#8B78D6]/[0.09] border-[#8B78D6] ring-1 ring-[#8B78D6]/20"
+          : "bg-[#0B0B0E] border-white/[0.06] hover:border-white/[0.10] hover:bg-[#101114]",
       )}
     >
       <svg viewBox="0 0 44 34" width={44} height={28} className="block shrink-0">
@@ -75,7 +75,7 @@ const PresetCard: React.FC<{
         <path
           d={d}
           fill="none"
-          stroke={selected ? "#A78BFA" : "rgba(255,255,255,0.55)"}
+          stroke={selected ? "#8B78D6" : "rgba(255,255,255,0.55)"}
           strokeWidth={1.35}
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -85,7 +85,7 @@ const PresetCard: React.FC<{
       <span
         className={cn(
           "text-[10px] leading-none tracking-wide truncate max-w-[72px] text-center",
-          selected ? "text-[#C4B2FF] font-medium" : "text-white/45 group-hover:text-white/65",
+          selected ? "text-[#B7A9E8] font-medium" : "text-white/45 group-hover:text-white/65",
         )}
       >
         {preset.name}
@@ -129,7 +129,7 @@ export const PresetRail: React.FC<PresetRailProps> = ({ activePresetId, onSelect
             value={internalSearch}
             onChange={(e) => onFilterChange?.(e.target.value)}
             placeholder="Search presets…"
-            className="w-full h-8 pl-8 pr-2.5 text-[11px] bg-[#09090C] border border-white/[0.06] rounded-[7px] placeholder:text-white/25 text-white/80 focus:outline-none focus:border-[#A78BFA]/30 transition-colors"
+            className="w-full h-8 pl-8 pr-2.5 text-[11px] bg-[#09090C] border border-white/[0.06] rounded-[7px] placeholder:text-white/25 text-white/80 focus:outline-none focus:border-[#8B78D6]/30 transition-colors"
           />
         </div>
       </div>
@@ -146,7 +146,7 @@ export const PresetRail: React.FC<PresetRailProps> = ({ activePresetId, onSelect
                 className={cn(
                   "shrink-0 h-[26px] px-2.5 rounded-full text-[10px] font-medium tracking-wide transition-colors whitespace-nowrap border",
                   active
-                    ? "bg-[#A78BFA]/10 border-[#A78BFA]/30 text-[#C4B2FF]"
+                    ? "bg-[#8B78D6]/10 border-[#8B78D6]/30 text-[#B7A9E8]"
                     : "bg-transparent border-transparent text-white/35 hover:text-white/60 hover:bg-white/[0.04]",
                 )}
               >

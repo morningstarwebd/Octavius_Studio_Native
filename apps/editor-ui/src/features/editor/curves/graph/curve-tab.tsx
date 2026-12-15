@@ -214,7 +214,7 @@ export const CurveTab: React.FC = () => {
 
   if (!activeClip) {
     return (
-      <div className="flex flex-col h-full min-h-0 min-w-0 w-full overflow-hidden @container bg-[#101014] rounded-lg border border-white/[0.06]">
+      <div className="flex flex-col h-full min-h-0 min-w-0 w-full overflow-hidden @container bg-[#101114] rounded-lg border border-white/[0.06]">
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-6 py-16 text-center">
           <div className="w-9 h-9 rounded-full bg-white/[0.04] border border-white/[0.06] flex items-center justify-center">
             <Diamond className="w-3.5 h-3.5 text-white/25" strokeWidth={1.6} />
@@ -234,7 +234,7 @@ export const CurveTab: React.FC = () => {
 
   return (
     <div
-      className="flex flex-col h-full min-h-0 min-w-0 w-full overflow-hidden @container bg-[#101014] rounded-lg border border-white/[0.06] select-none"
+      className="flex flex-col h-full min-h-0 min-w-0 w-full overflow-hidden @container bg-[#101114] rounded-lg border border-white/[0.06] select-none"
       // preventDefault kills text-selection artifacts. No stopPropagation —
       // the dblclick bubbles to ResizablePanelWrapper so double-clicking
       // inside the Curve panel expands it. The graph (add-node dblclick)
@@ -256,7 +256,7 @@ export const CurveTab: React.FC = () => {
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <span className="text-[10px] tracking-[0.08em] font-medium text-white/30 uppercase shrink-0">Property</span>
           <Select value={effectiveProperty ?? undefined} onValueChange={handlePropertyChange}>
-            <SelectTrigger className="h-[34px] text-[13px] flex-1 min-w-0 max-w-[220px] bg-[#09090C] border-white/[0.08] rounded-[7px] truncate">
+            <SelectTrigger className="h-[34px] text-[13px] flex-1 min-w-0 max-w-[220px] bg-[#202329] border-[#272B31] rounded-[6px] truncate">
               <SelectValue placeholder="Select property" />
             </SelectTrigger>
             <SelectContent>
@@ -305,7 +305,7 @@ export const CurveTab: React.FC = () => {
               <circle cx={5.5} cy={12.5} r={1.3} fill="rgba(255,255,255,0.35)" />
               <circle cx={10} cy={8} r={1.3} fill="rgba(255,255,255,0.35)" />
               <circle cx={14.5} cy={11.5} r={1.3} fill="rgba(255,255,255,0.35)" />
-              <path d="M5.5 12.5 C7.5 10.5 8.5 9 10 8 C11.8 6.9 13 10.7 14.5 11.5" stroke="#A78BFA" strokeWidth={1.25} fill="none" strokeLinecap="round" opacity={0.9} />
+              <path d="M5.5 12.5 C7.5 10.5 8.5 9 10 8 C11.8 6.9 13 10.7 14.5 11.5" stroke="#8B78D6" strokeWidth={1.25} fill="none" strokeLinecap="round" opacity={0.9} />
             </svg>
             <p className="text-[13px] font-semibold tracking-[-0.01em] text-white/85 leading-tight">No animated properties<br />on this clip</p>
             <p className="text-[11px] leading-[17px] text-white/35 mt-2">Enable keyframing on any property (at least two keyframes) to edit its curve.</p>
@@ -316,7 +316,7 @@ export const CurveTab: React.FC = () => {
                 // listens for focus requests and switches tabs).
                 requestKeyframePanelFocus(activeClip.id, discovered[0]?.path ?? "positionX");
               }}
-              className="mt-4 h-[32px] px-4 rounded-[7px] border border-[#A78BFA]/40 bg-transparent text-[12px] font-medium text-[#C4B2FF] hover:bg-[#A78BFA]/10 hover:border-[#A78BFA]/60 transition-colors cursor-pointer"
+              className="mt-4 h-[32px] px-4 rounded-[6px] border border-[#51466F] bg-transparent text-[12px] font-medium text-[#B7A9E8] hover:bg-[#292438] hover:border-[#8B78D6]/60 transition-colors cursor-pointer"
             >
               Add Keyframes
             </button>
@@ -348,8 +348,8 @@ export const CurveTab: React.FC = () => {
 
             {/* Mode segmented — Value | Velocity | Acceleration | All (overview) */}
             {pairInfo && def && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-white/[0.04] sticky top-0 z-10 bg-[#101014]">
-                <div className="flex items-center rounded-[7px] border border-white/[0.06] bg-white/[0.03] p-0.5 h-8 w-full max-w-[340px]">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-white/[0.04] sticky top-0 z-10 bg-[#101114]">
+                <div className="flex items-center rounded-[6px] border border-[#272B31] bg-[#202329] p-0.5 h-8 w-full max-w-[340px]">
                   {MODES.map((m) => {
                     const active = viewMode === m.id;
                     return (
@@ -360,7 +360,7 @@ export const CurveTab: React.FC = () => {
                           "flex-1 min-w-0 h-7 rounded-[5px] text-[10px] @[420px]:text-[11px] font-medium tracking-wide transition-colors cursor-pointer truncate px-1",
                           active
                             ? m.id === "value"
-                              ? "bg-[#A78BFA] text-[#1B1430] shadow-none"
+                              ? "bg-[#8B78D6] text-[#171321] shadow-none"
                               : "bg-white/[0.10] text-white/90"
                             : "bg-transparent text-white/40 hover:text-white/70",
                         )}
@@ -435,7 +435,7 @@ export const CurveTab: React.FC = () => {
             {pairCount > 1 && (
               <div className="flex items-center gap-2 px-2.5 py-2 border-t border-white/[0.04] min-w-0">
                 <label className="flex items-center gap-1.5 cursor-pointer select-none min-w-0">
-                  <input type="checkbox" checked={eachPair} onChange={(e) => setEachPair(e.target.checked)} className="size-4 rounded-[4px] border-white/20 bg-transparent accent-[#A78BFA] shrink-0" />
+                  <input type="checkbox" checked={eachPair} onChange={(e) => setEachPair(e.target.checked)} className="size-4 rounded-[4px] border-white/20 bg-transparent accent-[#8B78D6] shrink-0" />
                   <span className="text-[12px] tracking-wide text-white/60 truncate">Apply to each pair</span>
                 </label>
                 <span className="text-[10px] tabular-nums text-white/25 shrink-0">{eachPair ? `${pairCount} pairs` : `pair ${activePairIndex + 1} of ${pairCount}`}</span>
@@ -446,16 +446,16 @@ export const CurveTab: React.FC = () => {
       )}
 
       {/* Footer — fixed, never scrolls away */}
-      <div className="flex items-center justify-between gap-2 px-2.5 h-[50px] min-h-[50px] border-t border-white/[0.06] shrink-0 bg-[#101014] min-w-0">
+      <div className="flex items-center justify-between gap-2 px-2.5 h-[40px] min-h-[40px] border-t border-white/[0.06] shrink-0 bg-[#101114] min-w-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <Button variant="ghost" size="sm" className="h-[34px] text-[12px] px-2.5 text-white/50 hover:text-white/80 font-medium shrink-0" onClick={staging.resetToCommitted} disabled={!staging.hasStaged}><RotateCcw className="w-3 h-3 mr-1" strokeWidth={1.75} />Reset</Button>
           <Button variant="ghost" size="sm" className="h-[34px] text-[12px] px-2.5 text-white/50 hover:text-white/80 font-medium shrink-0" onClick={staging.revert} disabled={!staging.hasStaged}>Revert</Button>
         </div>
-        <Button size="sm" className={cn("h-[34px] text-[12px] px-4 font-semibold rounded-[7px] gap-1.5 shrink-0", staging.hasStaged ? "bg-[#A78BFA] hover:bg-[#B4A0FB] text-[#1B1430]" : "bg-white/[0.06] text-white/30")} onClick={() => staging.commit("curve edit")} disabled={!staging.hasStaged}><Check className="w-3.5 h-3.5" strokeWidth={2} />Apply</Button>
+        <Button size="sm" className={cn("h-[34px] text-[12px] px-4 font-semibold rounded-[6px] gap-1.5 shrink-0", staging.hasStaged ? "bg-[#8B78D6] hover:bg-[#9B89E5] text-[#171321]" : "bg-white/[0.06] text-white/30")} onClick={() => staging.commit("curve edit")} disabled={!staging.hasStaged}><Check className="w-3.5 h-3.5" strokeWidth={2} />Apply</Button>
       </div>
     </div>
   );
 };
 
-const TRACK_CLIP_COLORS: Record<string, string> = { video: "#8B6FE8", audio: "#54B989", text: "#7c5cff", caption: "#a3a3a3", image: "#7c5cff" };
+const TRACK_CLIP_COLORS: Record<string, string> = { video: "#8B6FE8", audio: "#54B989", text: "#6C6198", caption: "#a3a3a3", image: "#6C6198" };
 export default CurveTab;
