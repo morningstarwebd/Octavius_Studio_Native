@@ -3,23 +3,21 @@
 /** Dialog host for the menu-adoption batch (kept out of the hook for line limits). */
 
 import React from "react";
-import { engineStore } from "../engine/engine-core";
-import { clearAll, setCanvas, setFps, setGuides } from "../engine/commands";
+import { clearAll, setCanvas, setFps, setPlaybackRate } from "../engine/commands";
 import { confirmEditor, showEditorNotice } from "../editor-notice";
 import { getClipboard } from "../timeline/clip-clipboard";
 import { isNativeShell } from "../bridge/native-event-bridge";
-import { setPreviewQuality } from "../player/preview-quality";
-import { perfModeEnabled, setPerfMode } from "../utils/perf-mode";
-import { attributeCommands, audioGainCommand, type AttributeFlags } from "./actions";
+import { attributeCommands, audioGainCommand, interpolationCommand, type AttributeFlags } from "./actions";
 import type { AdoptionContext } from "./plan";
 import type { NewProjectDraft } from "./dialogs";
 import {
   AttributesDialog,
   AudioGainDialog,
   NewProjectDialog,
-  PreferencesDialog,
   ProjectSettingsDialog,
+  PropertiesDialog,
   SimpleInfoDialog,
+  SpeedDialog,
   TransitionPickerDialog,
 } from "./dialogs";
 import { nanoid } from "nanoid";
@@ -27,12 +25,13 @@ import { transitionCommand } from "./actions";
 
 export type DialogState =
   | null
-  | { kind: "new"; variant: "project" | "sequence" }
+  | { kind: "new" }
   | { kind: "settings" }
-  | { kind: "preferences" }
   | { kind: "attributes"; title: "Paste Attributes" | "Remove Attributes"; remove: boolean }
   | { kind: "transition" }
   | { kind: "gain"; clipId: string; initial: number }
+  | { kind: "speed"; clipId: string }
+  | { kind: "properties"; clipId: string }
   | { kind: "info"; title: string; variant: "about" | "requirements" | "guide" };
 
 export function AdoptionDialogs({ dialog, setDialog, ctx, dispatch, projectName, onProjectNameChange }: {
@@ -48,7 +47,6 @@ export function AdoptionDialogs({ dialog, setDialog, ctx, dispatch, projectName,
     <>
       {dialog?.kind === "new" && (
         <NewProjectDialog
-          kind={dialog.variant}
           onClose={close}
           onConfirm={async (draft: NewProjectDraft) => {
             const ok = await confirmEditor("Clear the current timeline and create a new one?");
@@ -58,7 +56,7 @@ export function AdoptionDialogs({ dialog, setDialog, ctx, dispatch, projectName,
             dispatch(setCanvas(draft.width, draft.height));
             dispatch(setFps(draft.fps));
             onProjectNameChange?.(draft.name);
-            showEditorNotice(`${dialog.variant === "project" ? "Project" : "Sequence"} created: ${draft.name}`);
+            showEditorNotice(`Project created: ${draft.name}`);
           }}
         />
       )}
@@ -74,29 +72,6 @@ export function AdoptionDialogs({ dialog, setDialog, ctx, dispatch, projectName,
             if (draft.name.trim()) onProjectNameChange?.(draft.name.trim());
             close();
             showEditorNotice("Project settings updated.");
-          }}
-        />
-      )}
-      {dialog?.kind === "preferences" && (
-        <PreferencesDialog
-          onClose={close}
-          onProjectSettings={() => setDialog({ kind: "settings" })}
-          onToggleGuides={() => {
-            const guides = (engineStore.getState() as any).ui?.guides?.visible ?? false;
-            dispatch(setGuides({ visible: !guides }));
-            showEditorNotice(guides ? "Guides hidden." : "Guides shown.");
-          }}
-          onPreviewQuality={(mode) => { setPreviewQuality(mode); showEditorNotice(`Playback resolution: ${mode}`); }}
-          autoKeyframe={typeof localStorage === "undefined" || localStorage.getItem("octavius.autoKeyframe") !== "0"}
-          perfMode={perfModeEnabled()}
-          onAutoKeyframe={(v) => {
-            try { localStorage.setItem("octavius.autoKeyframe", v ? "1" : "0"); } catch { /* storage unavailable */ }
-            showEditorNotice(v ? "Auto keyframe on." : "Auto keyframe off.");
-          }}
-          onPerfMode={(v) => {
-            try { localStorage.setItem("octavius:perf-mode", v ? "1" : "0"); } catch { /* storage unavailable */ }
-            setPerfMode(v);
-            showEditorNotice(v ? "Quiet perf mode enabled for next load." : "Quiet perf mode disabled.");
           }}
         />
       )}
@@ -137,6 +112,31 @@ export function AdoptionDialogs({ dialog, setDialog, ctx, dispatch, projectName,
           }}
         />
       )}
+      {dialog?.kind === "speed" && (() => {
+        const c = ctx.clips[dialog.clipId];
+        if (!c) return null;
+        const rate = Number(c.details?.playbackRate) || 1;
+        return (
+          <SpeedDialog
+            initialRate={rate}
+            durationMs={(c.to - c.from) * rate}
+            interpolation={String(c.details?.timeInterpolation ?? "frameSampling")}
+            onClose={close}
+            onConfirm={(draft) => {
+              dispatch(setPlaybackRate(c.id, draft.rate));
+              dispatch(interpolationCommand(c, draft.interpolation));
+              close();
+              showEditorNotice(`Speed ${Math.round(draft.rate * 100)}%.`);
+            }}
+          />
+        );
+      })()}
+      {dialog?.kind === "properties" && (() => {
+        const c = ctx.clips[dialog.clipId];
+        if (!c) return null;
+        const asset = c.assetId ? (ctx.project as any)?.mediaAssets?.[c.assetId] : undefined;
+        return <PropertiesDialog clip={c} trackName={ctx.tracks.find((t) => t.id === c.trackId)?.name} asset={asset} onClose={close} />;
+      })()}
       {dialog?.kind === "info" && (
         <SimpleInfoDialog title={dialog.title} kind={dialog.variant} native={isNativeShell()} onClose={close} />
       )}
