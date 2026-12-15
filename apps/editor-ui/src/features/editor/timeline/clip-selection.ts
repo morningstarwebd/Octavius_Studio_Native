@@ -7,6 +7,32 @@
  * operate on the same group.
  */
 
+export interface SelectionModifierState {
+	shiftKey?: boolean;
+	ctrlKey?: boolean;
+	metaKey?: boolean;
+}
+
+/**
+ * TXT-008: selection result for a clip click in the non-Select tool
+ * fallthrough branch (e.g. Text Tool stays active after placing text).
+ * Modifier clicks toggle the clicked clip's linked group exactly like
+ * the Select-tool branch; a plain click keeps the existing fallthrough
+ * behaviour of selecting only the clicked clip. The active tool is
+ * never changed by this helper.
+ */
+export function selectionAfterClipClick(
+	current: string[],
+	clickedId: string,
+	linkedIds: string[],
+	modifiers: SelectionModifierState,
+): string[] {
+	if (modifiers.shiftKey || modifiers.ctrlKey || modifiers.metaKey) {
+		return toggleLinkedSelection(current, clickedId, linkedIds);
+	}
+	return [clickedId];
+}
+
 /** Toggles `clickedId`'s linked group in the current selection. */
 export function toggleLinkedSelection(
 	current: string[],
