@@ -730,3 +730,54 @@ test("playing resets the paused-sequence dedup", async () => {
 	await flush();
 	assert.deepEqual(h.requests, [500, 700]);
 });
+
+// ---------------------------------------------------------------------------
+// PLAY-001B — a gate-dropped or failed refresh must not consume the watermark
+// ---------------------------------------------------------------------------
+
+test("refreshAt reports whether the request was accepted", () => {
+	const on = createNativePreviewScrubber(harness().deps);
+	assert.equal(on.refreshAt(100), true, "enabled+installed+paused accepts");
+	const off = createNativePreviewScrubber(harness({ isEnabled: () => false }).deps);
+	assert.equal(off.refreshAt(100), false, "disabled preview drops");
+	const playing = createNativePreviewScrubber(harness({ isPlaying: () => true }).deps);
+	assert.equal(playing.refreshAt(100), false, "playing gate drops");
+});
+
+test("PLAY-001B: a gate-dropped paused refresh is retried by the duplicate final tick", () => {
+	// The isPlaying mirror can lag an applied pause (tick-only mirror), so the
+	// first paused snapshot is gate-dropped. The clock's duplicate final tick
+	// (same sequence) must be able to serve the frame once the gate clears —
+	// the watermark must only be consumed by an ACCEPTED request.
+	let playingMirror = true;
+	const h = harness({ isPlaying: () => playingMirror });
+	const scrubber = createNativePreviewScrubber(h.deps);
+	scrubber.noteTransport({ ...transport(false, 900), sequence: 31 });
+	assert.deepEqual(h.requests, [], "precondition: first attempt gate-dropped");
+	playingMirror = false;
+	scrubber.noteTransport({ ...transport(false, 900), sequence: 31 });
+	assert.deepEqual(h.requests, [900], "same sequence must retry after a dropped refresh");
+});
+
+test("PLAY-001B: a failed paused render does not consume the watermark", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+	scrubber.noteTransport({ ...transport(false, 900), sequence: 32 });
+	assert.deepEqual(h.requests, [900]);
+	h.reject(0, new Error("render superseded by generation bump"));
+	await flush();
+	// The duplicate final tick (same sequence) must re-request instead of
+	// being deduped against a frame that never landed.
+	scrubber.noteTransport({ ...transport(false, 900), sequence: 32 });
+	assert.deepEqual(h.requests, [900, 900], "failure must clear the paused watermark");
+});
+
+test("PLAY-001: refreshNow honours an explicit timeMs over the playhead ref", () => {
+	// Drag release: the store already holds the final position, but the live
+	// playhead ref still lags until the seek response lands. The caller that
+	// knows the exact drop position passes it explicitly.
+	const h = harness({ playheadMs: () => 111 });
+	const scrubber = createNativePreviewScrubber(h.deps);
+	scrubber.refreshNow({ timeMs: 999 });
+	assert.deepEqual(h.requests, [999]);
+});

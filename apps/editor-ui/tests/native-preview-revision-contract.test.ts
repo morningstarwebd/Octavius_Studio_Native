@@ -31,6 +31,7 @@ interface IssuedOpts {
 	hardCancel?: boolean;
 	reason?: string;
 	rev?: number;
+	timeMs?: number;
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -240,7 +241,7 @@ test("a failed same-playhead request retries once while idle, then stops", async
 	__resetRevisionRefreshForTests();
 });
 
-test("failed seeks and transports never retry (the playhead may have moved on)", async () => {
+test("failed seeks/transports without a position never retry (the playhead may have moved on)", async () => {
 	__resetRevisionRefreshForTests();
 	const issued: IssuedOpts[] = [];
 	__setFailureRetryIssueForTests((o) => { issued.push({ ...o }); });
@@ -249,6 +250,20 @@ test("failed seeks and transports never retry (the playhead may have moved on)",
 	noteNativePreviewRequestFailed("transport");
 	await sleep(PREVIEW_FAILURE_RETRY_MS + 120);
 	assert.equal(issued.length, 0, "stale positions must never re-render");
+	__resetRevisionRefreshForTests();
+});
+
+test("PLAY-001B: a failed transport/seek retries once at its failed position", async () => {
+	__resetRevisionRefreshForTests();
+	const issued: IssuedOpts[] = [];
+	__setFailureRetryIssueForTests((o) => { issued.push({ ...o }); });
+
+	noteNativePreviewRequestFailed("transport", 4321);
+	await sleep(PREVIEW_FAILURE_RETRY_MS + 120);
+	assert.equal(issued.length, 1, "a dropped paused still must be retried");
+	assert.equal(issued[0].reason, "transport");
+	assert.equal(issued[0].timeMs, 4321, "retry targets the failed position, not wherever the ref drifted");
+	assert.equal(issued[0].hardCancel, false);
 	__resetRevisionRefreshForTests();
 });
 
