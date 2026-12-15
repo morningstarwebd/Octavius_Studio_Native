@@ -1,7 +1,7 @@
 ﻿//! Phase 3 - Item 13 (Markers): adapter contract, validation, gate, merge.
 
 use octavius_core::fixtures::create_test_project;
-use octavius_core::model::{MarkerColor, Project, TimelineMarker};
+use octavius_core::model::{MarkerColor, Project, SourceMarker, TimelineMarker};
 use octavius_vcs::operations::VcsOperations;
 use octavius_vcs::schema::markers_schema::MARKER_SCHEMA;
 use octavius_vcs::{
@@ -31,8 +31,10 @@ fn test_canonical_registry_registers_marker_adapter() {
     assert_eq!(paths, vec![
         "project.timeline_markers", "timeline_marker.label", "timeline_marker.time_ms", "timeline_marker.end_time_ms",
         "timeline_marker.color", "timeline_marker.type", "timeline_marker.clip_id", "timeline_marker.notes",
+        "project.source_markers", "source_marker.asset_id", "source_marker.position_ms", "source_marker.end_ms",
+        "source_marker.name", "source_marker.comment", "source_marker.color", "source_marker.created_at_ms",
     ]);
-    assert_eq!(MARKER_SCHEMA.len(), 8);
+    assert_eq!(MARKER_SCHEMA.len(), 16);
 }
 
 #[test]
@@ -104,6 +106,47 @@ fn test_marker_validation_and_gate() {
     p.timeline_markers[0].label = "Edited".into();
     p.timeline_markers[0].end_time_ms = Some(5000.0);
     assert!(VcsOperations::validate_publication_gate(&p).is_ok());
+}
+
+#[test]
+fn test_source_marker_validation_and_gate() {
+    let adapter = MarkerAdapter::new();
+    let base = fixture();
+    let asset_id = base
+        .media_assets
+        .first()
+        .map(|a| a.id.clone())
+        .expect("fixture must carry a media asset");
+    let sm = |id: &str, asset: &str, pos: f64| SourceMarker {
+        id: id.to_string(),
+        asset_id: asset.to_string(),
+        position_ms: pos,
+        end_ms: None,
+        name: None,
+        comment: None,
+        color: MarkerColor::Color2,
+        created_at_ms: 1,
+    };
+    // Valid source marker passes the gate and round-trips through read.
+    let mut p = base.clone();
+    p.source_markers.push(sm("sm1", &asset_id, 100.0));
+    assert!(adapter.validate(&p).unwrap().is_empty());
+    assert!(VcsOperations::validate_publication_gate(&p).is_ok());
+    let state = adapter.read(&p).unwrap();
+    assert_eq!(state.payload["source_markers"].as_array().unwrap().len(), 1);
+    // Dangling asset -> Error + gate blocks.
+    let mut p = base.clone();
+    p.source_markers.push(sm("sm1", "asset-does-not-exist", 100.0));
+    let v = adapter.validate(&p).unwrap();
+    assert!(v.iter().any(|v| v.code == "SOURCE_MARKER_REFERENCE_DANGLING" && v.severity == ViolationSeverity::Error));
+    assert!(VcsOperations::validate_publication_gate(&p).is_err());
+    // Duplicate id + negative position.
+    let mut p = base.clone();
+    p.source_markers.push(sm("sm1", &asset_id, 100.0));
+    p.source_markers.push(sm("sm1", &asset_id, -1.0));
+    let v = adapter.validate(&p).unwrap();
+    assert!(v.iter().any(|v| v.code == "SOURCE_MARKER_ID_DUPLICATE"));
+    assert!(v.iter().any(|v| v.code == "SOURCE_MARKER_TIME_INVALID"));
 }
 
 // -- 4. Merge semantics --
