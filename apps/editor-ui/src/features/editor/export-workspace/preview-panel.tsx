@@ -53,7 +53,7 @@ export function PreviewPanel({ controller }: { controller: WorkspaceController }
   };
 
   return (
-    <section className="flex h-full min-w-0 shrink-0 basis-[43%] flex-col border-r border-[#2A2A32] bg-[#101014]">
+    <section className="flex h-full min-w-0 shrink-0 basis-[43%] flex-col border-r border-[#272B31] bg-[#101114]">
       <div className="flex min-h-0 flex-1 flex-col px-6 pb-4 pt-6">
         <div
           ref={stageRef}
@@ -91,7 +91,7 @@ export function PreviewPanel({ controller }: { controller: WorkspaceController }
           </span>
           <input
             aria-label="Preview position"
-            className="h-1 min-w-[40px] flex-1 cursor-pointer accent-[#A78BFA]"
+            className="h-1 min-w-[40px] flex-1 cursor-pointer accent-[#8B78D6]"
             type="range"
             min={0}
             max={Math.max(0, duration)}
@@ -126,7 +126,7 @@ export function PreviewPanel({ controller }: { controller: WorkspaceController }
         </div>
       </div>
 
-      <div className="grid shrink-0 grid-cols-4 gap-2 border-t border-[#2A2A32] px-6 py-5">
+      <div className="grid shrink-0 grid-cols-4 gap-2 border-t border-[#272B31] px-6 py-5">
         <MetaItem
           icon={Film}
           label="Source timeline"
