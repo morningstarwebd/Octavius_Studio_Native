@@ -1,0 +1,43 @@
+== startup log octavius-startup-26580.log ==
+epoch_ms=1797334511150 pid=26580 probe-installed
+epoch_ms=1797334511152 pid=26580 stage=process-entry t_ms=5
+epoch_ms=1797334511155 pid=26580 stage=run-enter t_ms=6
+epoch_ms=1797334511159 pid=26580 stage=builder t_ms=10
+epoch_ms=1797334511161 pid=26580 stage=plugin-dialog t_ms=14
+epoch_ms=1797334511163 pid=26580 stage=plugin-fs t_ms=16
+epoch_ms=1797334511168 pid=26580 stage=state-new-enter t_ms=18
+epoch_ms=1797334511179 pid=26580 stage=state-new-exit t_ms=27
+epoch_ms=1797334511181 pid=26580 stage=handler-registered t_ms=34
+epoch_ms=1797334511182 pid=26580 stage=event-loop-enter t_ms=35
+epoch_ms=1797334512163 pid=26580 stage=setup-enter t_ms=1016
+epoch_ms=1797334512932 pid=26580 stage=gst-configured t_ms=1784
+epoch_ms=1797334512937 pid=26580 stage=app-data-ready t_ms=1790
+epoch_ms=1797334512941 pid=26580 stage=governor-started t_ms=1792
+epoch_ms=1797334516098 pid=26580 stage=preview-service-bound t_ms=4951
+epoch_ms=1797334516102 pid=26580 stage=workers-spawned t_ms=4955
+epoch_ms=1797334516104 pid=26580 stage=setup-exit t_ms=4957
+epoch_ms=1797334516125 pid=26580 stage=window-shown t_ms=4977
+epoch_ms=1797334516723 pid=26580 stage=ipc-ready t_ms=5576
+== stage1k-app-stdout.log filtered lines 7 of 64 ==
+2026-12-15T11:35:11.531375Z  WARN wgpu_hal::vulkan::instance: InstanceFlags::VALIDATION requested, but unable to find layer: VK_LAYER_KHRONOS_validation
+2026-12-15T11:35:11.876595Z  WARN wgpu_hal::dx12::instance: Unable to enable D3D12 debug interface: 0x887A002D
+2026-12-15T11:35:11.877328Z  WARN wgpu_hal::auxil::dxgi::factory: Unable to enable DXGI debug interface: 0x887A002D
+2026-12-15T11:35:11.956817Z  WARN wgpu_hal::vulkan::adapter: Disabling robustBufferAccess2 and robustImageAccess2: IntegratedGpu Intel Driver is outdated. Found with version 0x19264D, less than the known good version 0x194843 (31.0.101.2115)
+2026-12-15T11:35:18.019786Z  INFO resource_governor: [RESOURCE] pressure tier changed from=Normal to=Elevated forced=false total_mib=8029 available_mib=714 commit_available_mib=2408 tracked_mib=0
+2026-12-15T11:35:20.556057Z  INFO resource_governor: [RESOURCE] pressure tier changed from=Elevated to=Critical forced=false total_mib=8029 available_mib=61 commit_available_mib=1102 tracked_mib=0
+2026-12-15T11:35:29.215791Z  INFO resource_governor: [RESOURCE] pressure tier changed from=Critical to=Normal forced=false total_mib=8029 available_mib=2608 commit_available_mib=4077 tracked_mib=0
+== stage1k-app-stdout.log last 5 lines ==
+2026-12-15T11:35:20.504959Z  INFO ner_evaluation::text_renderer::font_store: [FONT] Loaded font: family=poppins weight=700 style=italic glyphs=1059
+2026-12-15T11:35:20.556057Z  INFO resource_governor: [RESOURCE] pressure tier changed from=Elevated to=Critical forced=false total_mib=8029 available_mib=61 commit_available_mib=1102 tracked_mib=0
+2026-12-15T11:35:20.613870Z  INFO ner_evaluation::text_renderer::font_store: [FONT] Loaded font: family=poppins weight=800 style=italic glyphs=1059
+2026-12-15T11:35:20.727932Z  INFO ner_evaluation::text_renderer::font_store: [FONT] Loaded font: family=poppins weight=900 style=italic glyphs=1059
+2026-12-15T11:35:29.215791Z  INFO resource_governor: [RESOURCE] pressure tier changed from=Critical to=Normal forced=false total_mib=8029 available_mib=2608 commit_available_mib=4077 tracked_mib=0
+== stage1k-app-stderr.log filtered lines 2 of 25 ==
+[startup-probe] stage=window-shown t_ms=4977
+[startup-probe] stage=ipc-ready t_ms=5576
+== stage1k-app-stderr.log last 5 lines ==
+[startup-probe] stage=preview-service-bound t_ms=4951
+[startup-probe] stage=workers-spawned t_ms=4955
+[startup-probe] stage=setup-exit t_ms=4957
+[startup-probe] stage=window-shown t_ms=4977
+[startup-probe] stage=ipc-ready t_ms=5576
