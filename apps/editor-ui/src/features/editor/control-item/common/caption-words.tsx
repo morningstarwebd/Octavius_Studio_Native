@@ -23,6 +23,7 @@ import { dispatch } from "../../utils/events";
 import { ADD_ITEMS, EDIT_OBJECT, LAYER_DELETE } from "../../store/use-store";
 import { generateId } from "../../store/use-store";
 import { debounce } from "lodash";
+import { resolveCaptionEntry } from "../../../../lib/animation/alias";
 
 interface ICaption {
   id: string;
@@ -500,12 +501,21 @@ const CaptionWords = ({
   }
 
   const selectAnimation = (animation: string) => {
+    // TXT-002: write the canonical animations shape (read by the dock
+    // Animations sections, the player and the Rust renderer) instead of
+    // the legacy flat `details.animation` string, which no live renderer
+    // consumed. Legacy dropdown keys resolve through the shared alias
+    // table; timing fields (animDurationMs etc.) are left untouched.
+    const resolved = animation === "none" ? null : resolveCaptionEntry(animation);
+    const animations = resolved
+      ? { in: { name: resolved }, out: null, loop: null }
+      : { in: null, out: null, loop: null };
     const payload = captionItemIds.reduce((acc, id) => {
       return {
         ...acc,
         [id]: {
           details: {
-            animation
+            animations
           }
         }
       };
