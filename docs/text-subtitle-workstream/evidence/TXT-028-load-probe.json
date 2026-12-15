@@ -1,0 +1,77 @@
+{
+ "attempts": [
+  {
+   "attempt": 1,
+   "seeded": {
+    "ok": true
+   },
+   "final": {
+    "text": "New Text",
+    "marker": false
+   }
+  },
+  {
+   "attempt": 2,
+   "seeded": {
+    "ok": true
+   },
+   "final": {
+    "text": "I",
+    "marker": true,
+    "glow": {
+     "enabled": true,
+     "layers": [
+      {
+       "color": "#A0D83E",
+       "blur": 18,
+       "intensity": 1,
+       "spread": 0,
+       "opacity": 1
+      }
+     ]
+    },
+    "stroke": {
+     "enabled": true,
+     "layers": [
+      {
+       "width": 1.92,
+       "color": "#000000"
+      }
+     ]
+    },
+    "detailsBlur": 2,
+    "borderWidth": 0,
+    "borderColor": "transparent"
+   }
+  }
+ ],
+ "migrated": {
+  "text": "I",
+  "marker": true,
+  "glow": {
+   "enabled": true,
+   "layers": [
+    {
+     "color": "#A0D83E",
+     "blur": 18,
+     "intensity": 1,
+     "spread": 0,
+     "opacity": 1
+    }
+   ]
+  },
+  "stroke": {
+   "enabled": true,
+   "layers": [
+    {
+     "width": 1.92,
+     "color": "#000000"
+    }
+   ]
+  },
+  "detailsBlur": 2,
+  "borderWidth": 0,
+  "borderColor": "transparent"
+ },
+ "finishedAt": "2026-12-14T11:43:16.896Z"
+}
