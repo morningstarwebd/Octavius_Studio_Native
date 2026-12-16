@@ -12,20 +12,8 @@
  * named — nothing here is a fake control.
  */
 
-import React, { useEffect, useRef } from "react";
-import {
-	Film,
-	Flag,
-	Music,
-	Pause,
-	Play,
-	Settings,
-	StepBack,
-	StepForward,
-	Video,
-	Volume2,
-	X,
-} from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Film, Music } from "lucide-react";
 import WebGPUPreviewCanvas from "../../player/webgpu-preview-canvas";
 import {
 	effectiveRange,
@@ -39,7 +27,8 @@ import { useSourceMonitorStore } from "./source-monitor-store";
 import { engineStore } from "../../engine/engine-core";
 import { pointerMediaDragSession } from "../../drag/pointer-media-drag";
 import { handleFileUpload } from "@/store/upload-store";
-import { btnSm, SourceMonitorHeader, SourcePatchingPanel, SourceRuler, TransportButton } from "./source-monitor-chrome";
+import { SourceMonitorHeader, SourcePatchingPanel, SourceRuler } from "./source-monitor-chrome";
+import { SourceActionStrip, SourceInfoRow, SourceTransportRow, SourceViewportOverlays } from "./source-monitor-controls";
 import { preferredMediaSrc } from "../../bridge/native-asset-url";
 import { MEDIA_DRAG_MIME } from "@/components/shared/media-drop-contract";
 
@@ -64,6 +53,8 @@ export function SourceMonitor() {
 		)
 		.slice(0, 8);
 	const stillRequestedFor = useRef<string | null>(null);
+	const [showSafe, setShowSafe] = useState(false);
+	const [showGrid, setShowGrid] = useState(false);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const openSource = useSourceMonitorStore((s) => s.openSource);
 
@@ -260,6 +251,7 @@ export function SourceMonitor() {
 			{/* Viewport */}
 			<div className="relative min-h-0 flex-1 overflow-hidden bg-black">
 				{entry?.availability === "online" && entry.sessionId ? (
+					<>
 					<WebGPUPreviewCanvas
 						key={entry.sessionId}
 						stream="source"
@@ -268,6 +260,8 @@ export function SourceMonitor() {
 						displayMode="fit"
 						onCanvasReady={handleCanvasReady}
 					/>
+					<SourceViewportOverlays showGrid={showGrid} showSafe={showSafe} />
+					</>
 				) : entry?.availability === "audio-only" ? (
 					<div className="flex h-full flex-col items-center justify-center gap-2 text-center">
 						<Music className="h-8 w-8 text-muted-foreground/50" />
@@ -287,61 +281,27 @@ export function SourceMonitor() {
 					<div className="flex h-full flex-col items-center justify-center gap-2 text-center">
 						<Film className="h-8 w-8 text-muted-foreground/50" />
 						<div className="px-4 text-[11px] text-muted-foreground">
-							Select a media asset to open in Source — double-click it in Media,
-							right-click → Open in Source Monitor, drag it here, or drop a file here
+							Double-click a media asset to open it here,
+							or drag a file onto this panel
 						</div>
 					</div>
 				)}
 			</div>
 
-			{/* Readouts */}
-			<div className="shrink-0 px-2 pt-1.5">
-				<div className="grid grid-cols-3 items-baseline text-center font-mono text-[11px] tabular-nums text-foreground/80">
-					<span title="In point">{tc(entry?.inMs)}</span>
-					<span className="text-[13px] text-foreground" title="Source timecode">
-						{tc(entry?.positionMs)}
-					</span>
-					<span title="Out point">{tc(entry?.outMs)}</span>
-				</div>
-				<div className="mt-0.5 grid grid-cols-3 items-center">
-					<span
-						className="text-left font-mono text-[10px] tabular-nums text-muted-foreground"
-						title="Selected duration"
-					>
-						{entry ? formatSourceTimecode(rangeDurationMs(range), fps) : tc(undefined)}
-					</span>
-					<span className="flex items-center justify-center gap-1">
-						<button
-							type="button"
-							aria-pressed="true"
-							title="Fit — the preview always letterboxes to the monitor"
-							className={`${btnSm} bg-white/[0.08] text-foreground`}
-						>
-							Fit
-						</button>
-						<button
-							type="button"
-							disabled
-							title="Playback resolution — Phase 5"
-							className={btnSm}
-						>
-							1/2
-						</button>
-						<button
-							type="button"
-							disabled
-							title="Monitor settings — Phase 5"
-							className={btnSm}
-						>
-							<Settings className="h-3 w-3" />
-						</button>
-					</span>
-					<span className="text-right font-mono text-[10px] tabular-nums text-muted-foreground">
-						Frame {entry ? frameNumberAt(entry.positionMs, fps) : "--"} /{" "}
-						{entry ? totalFrames(entry.durationMs, fps) : "--"}
-					</span>
-				</div>
-			</div>
+			{/* Timecode / preview-quality row */}
+			<SourceInfoRow
+				currentTc={entry ? tc(entry.positionMs) : "00:00:00:00"}
+				durationTc={entry ? tc(entry.durationMs) : "00:00:00:00"}
+				inTc={tc(entry?.inMs)}
+				outTc={tc(entry?.outMs)}
+				selTc={entry ? formatSourceTimecode(rangeDurationMs(range), fps) : tc(undefined)}
+				frameText={`Frame ${entry ? frameNumberAt(entry.positionMs, fps) : "--"} / ${entry ? totalFrames(entry.durationMs, fps) : "--"}`}
+				hasSession={hasSession}
+				showSafe={showSafe}
+				showGrid={showGrid}
+				onToggleSafe={() => setShowSafe((v) => !v)}
+				onToggleGrid={() => setShowGrid((v) => !v)}
+			/>
 
 			{/* Ruler */}
 			<div className="shrink-0 px-2 pt-1.5">
@@ -361,42 +321,29 @@ export function SourceMonitor() {
 			</div>
 
 			{/* Transport */}
-			<div className="flex shrink-0 items-center justify-center gap-1 px-2 py-1.5">
-				<TransportButton title="Add source marker (M); Shift+M next, Shift+Alt+M previous" onClick={addMarker}>
-					<Flag className="h-3.5 w-3.5" />
-				</TransportButton>
-				<TransportButton title="Mark In (I)" disabled={!hasSession} onClick={setInPoint}>
-					<span className="text-[11px]">[</span>
-				</TransportButton>
-				<TransportButton title="Mark Out (O)" disabled={!hasSession} onClick={setOutPoint}>
-					<span className="text-[11px]">]</span>
-				</TransportButton>
-				<TransportButton
-					title="Previous frame (←)"
-					disabled={!hasSession}
-					onClick={() => void stepFrame(-1)}
-				>
-					<StepBack className="h-3.5 w-3.5" />
-				</TransportButton>
-				<TransportButton
-					title={playing ? "Pause (K)" : "Play (L)"}
-					primary
-					disabled={!hasSession}
-					onClick={() => void togglePlay()}
-				>
-					{playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-				</TransportButton>
-				<TransportButton
-					title="Next frame (→)"
-					disabled={!hasSession}
-					onClick={() => void stepFrame(1)}
-				>
-					<StepForward className="h-3.5 w-3.5" />
-				</TransportButton>
-				<TransportButton title="Clear In/Out" disabled={!hasSession} onClick={clearMarks}>
-					<X className="h-3.5 w-3.5" />
-				</TransportButton>
-			</div>
+			<SourceTransportRow
+				playing={playing}
+				hasSession={hasSession}
+				onGoToIn={() => void goToIn()}
+				onGoToOut={() => void goToOut()}
+				onStepBack={() => void stepFrame(-1)}
+				onStepFwd={() => void stepFrame(1)}
+				onPlayToggle={() => void togglePlay()}
+			/>
+
+			{/* Editing action strip */}
+			<SourceActionStrip
+				canEdit={hasSession && entry?.availability !== "offline"}
+				draggable={hasSession}
+				onInsert={() => void insertSelection()}
+				onOverwrite={() => void overwriteSelection()}
+				onSetIn={setInPoint}
+				onSetOut={setOutPoint}
+				onAddMarker={addMarker}
+				onClearMarks={clearMarks}
+				onDragStartVideo={onDragStartFor("video")}
+				onDragStartAudio={onDragStartFor("audio")}
+			/>
 
 			{/* Source patching (Phase 3) */}
 			{entry && entry.availability !== "offline" && (
@@ -407,45 +354,6 @@ export function SourceMonitor() {
 					onChange={setPatching}
 				/>
 			)}
-
-			{/* Edit row: Insert/Overwrite + stream drag handles (Phase 3) */}
-			<div className="flex shrink-0 items-center justify-center gap-2 border-t border-border/60 px-2 py-1.5">
-				<button
-					type="button"
-					disabled={!hasSession || entry?.availability === "offline"}
-					onClick={() => void insertSelection()}
-					title="Insert source selection at playhead (,)"
-					className="h-[22px] rounded px-2 text-[10px] text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
-				>
-					Insert ,
-				</button>
-				<button
-					type="button"
-					disabled={!hasSession || entry?.availability === "offline"}
-					onClick={() => void overwriteSelection()}
-					title="Overwrite at playhead (.)"
-					className="h-[22px] rounded px-2 text-[10px] text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
-				>
-					Overwrite .
-				</button>
-				<span className="h-4 w-px bg-border/60" />
-				<TransportButton
-					title="Drag video only to timeline"
-					disabled={!hasSession || entry?.availability === "offline"}
-					draggable={hasSession}
-					onDragStart={onDragStartFor("video")}
-				>
-					<Video className="h-3.5 w-3.5" />
-				</TransportButton>
-				<TransportButton
-					title="Drag audio only to timeline"
-					disabled={!hasSession || entry?.availability === "offline"}
-					draggable={hasSession}
-					onDragStart={onDragStartFor("audio")}
-				>
-					<Volume2 className="h-3.5 w-3.5" />
-				</TransportButton>
-			</div>
 
 			{error && entry?.availability === "online" && (
 				<div className="shrink-0 truncate px-2 pb-1.5 text-[10px] text-red-400" title={error}>
