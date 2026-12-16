@@ -111,8 +111,6 @@ octavius-audio-lab-core = { path = "../../../rust/engine/crates/octavius-audio-l
 craft-audio = { path = "../../../rust/engine/crates/craft-audio", features = ["encode"] }
 # Host RAM/disk facts for the capability-based model chooser in the editor.
 sysinfo = "0.40"
-transit-audio-backend = { path = "../../../rust/engine/vendor/transit/crates/transit-audio-backend" }
-transit-audio-wasapi = { path = "../../../rust/engine/vendor/transit/crates/transit-audio-wasapi" }
 
 # Matte staging + filesystem provider: browser-produced rotoscope mattes must
 # reach the renderer as real files before an export can resolve them.
@@ -157,9 +155,10 @@ tauri = { version = "2", features = ["test"] }
 vcs-test = []
 
 [patch.crates-io]
-# Same reviewed cpal fork the vendored Transit workspace uses (ADR 0046). Cargo's patch
-# tables are workspace-scoped, so the Tauri shell declares the identical patch here.
-cpal = { path = "../../../rust/engine/vendor/transit/crates/cpal" }
+# Same reviewed cpal fork the engine workspace uses (ADR 0046), now at rust/vendor/cpal.
+# Cargo's patch tables are workspace-scoped, so the Tauri shell declares the identical
+# patch here.
+cpal = { path = "../../../rust/vendor/cpal" }
 
 # This package IS its own workspace root. It has no workspace inheritance, and the
 # repository root has no Cargo.toml on purpose. Without this table, a stray empty
