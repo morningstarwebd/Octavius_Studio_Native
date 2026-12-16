@@ -1,0 +1,72 @@
+
+running 37 tests
+test scene::matte_preview_tests::matte_mask_without_a_provider_fails_loudly ... ok
+test scene::matte_preview_tests::preview_asks_the_provider_at_the_clip_local_timestamp ... ok
+test scene::matte_preview_tests::source_domain_mask_resolves_through_the_same_provider ... ok
+test scene::tests::active_clips_use_half_open_window_sorted_by_from ... ok
+test scene::tests::backend_changed_reports_only_flips ... ok
+test scene::matte_preview_tests::installed_provider_drives_preview_matte_coverage ... ok
+test scene::matte_preview_tests::unknown_matte_set_is_not_silently_ignored ... ok
+test scene::tests::bridge_maps_sequence_track_clip_like_live_input ... ok
+test scene::tests::cancelled_request_returns_no_frame_without_touching_the_gpu ... ok
+test scene::tests::duration_matches_player_computed_duration ... ok
+test scene::tests::effect_masks_canonicalize_against_scene_canvas_not_default ... ok
+test scene::tests::evaluate_scene_finds_clip_with_effects_and_background ... ok
+test scene::tests::gpu_backend_env_values_map_to_policies ... ok
+test scene::tests::gpu_policy_disabled_never_attempts_gpu_initialization ... ok
+test scene::tests::half_output_matches_full_output_downscaled_for_matte ... ok
+test scene::tests::half_raster_skips_downscale_and_reports_half_internals ... ok
+test scene::tests::monitor_frame_context_uses_font_store_measurer_not_heuristic ... ok
+test scene::tests::preview_output_reports_full_canvas_raster_workload ... ok
+test scene::tests::project_state_fps_falls_back_when_the_root_sequence_is_missing ... ok
+test scene::tests::project_state_fps_is_scene_fps_for_every_root_fps ... ok
+test scene::tests::render_monitor_produces_colored_pixels ... ok
+test scene::tests::render_monitor_with_cached_resources_matches_uncached_pixels ... ok
+test scene::tests::representative_warm_times_cover_effects_and_transition_midpoints ... ok
+test scene::tests::scalar_rate_inversion_mirrors_media_playhead ... ok
+test scene::tests::device_loss_recovers_across_the_shared_boundary ... FAILED
+test scene::tests::shared_policy_reuses_a_warm_device_without_cold_init ... FAILED
+test scene::tests::auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered ... FAILED
+test scene::tests::test_regression_cpu_backed_frame_with_valid_rgba_bytes ... ok
+test scene::tests::test_regression_empty_or_missing_frame_result ... ok
+test scene::tests::test_regression_gpu_backed_frame_with_empty_rgba_buffer ... ok
+test scene::tests::test_regression_invalid_dimensions_and_insufficient_cpu_buffer_length ... ok
+test scene::tests::test_regression_preview_and_scrub_rendering_paths_gpu_contract ... ok
+test scene::tests::the_warm_policy_covers_the_current_position_and_the_incoming_side ... ok
+test scene::tests::warm_request_queue_dedupes_drains_and_stays_bounded ... ok
+test scene::tests::first_lazy_gpu_frame_uses_live_nonblocking_media_fetch ... ok
+test scene::tests::shared_policy_without_a_warm_device_is_cpu_and_probes_nothing ... ok
+test scene::tests::superseded_render_is_dropped_after_a_successful_frame ... ok
+
+failures:
+
+---- scene::tests::device_loss_recovers_across_the_shared_boundary stdout ----
+
+thread 'scene::tests::device_loss_recovers_across_the_shared_boundary' (10752) panicked at crates\octavius-playback\src\scene\tests.rs:804:5:
+assertion `left == right` failed
+  left: (1080, 1920)
+ right: (64, 36)
+
+---- scene::tests::shared_policy_reuses_a_warm_device_without_cold_init stdout ----
+
+thread 'scene::tests::shared_policy_reuses_a_warm_device_without_cold_init' (22836) panicked at crates\octavius-playback\src\scene\tests.rs:804:5:
+assertion `left == right` failed
+  left: (1080, 1920)
+ right: (64, 36)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- scene::tests::auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered stdout ----
+
+thread 'scene::tests::auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered' (22348) panicked at crates\octavius-playback\src\scene\tests.rs:1070:5:
+assertion `left == right` failed
+  left: (1080, 1920)
+ right: (64, 36)
+
+
+failures:
+    scene::tests::auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered
+    scene::tests::device_loss_recovers_across_the_shared_boundary
+    scene::tests::shared_policy_reuses_a_warm_device_without_cold_init
+
+test result: FAILED. 34 passed; 3 failed; 0 ignored; 0 measured; 216 filtered out; finished in 1.83s
+

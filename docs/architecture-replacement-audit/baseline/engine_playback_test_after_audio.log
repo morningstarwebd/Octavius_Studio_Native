@@ -1,0 +1,271 @@
+warning: field `last_pts_ms` is never read
+    --> D:\Octavius_Studio_Native\rust\export\crates\decoder\src\gstreamer_provider.rs:1406:5
+     |
+1400 | pub struct GStreamerVideoProvider {
+     |            ---------------------- field in this struct
+...
+1406 |     last_pts_ms: f64,
+     |     ^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-decoder` (lib) generated 1 warning
+warning: unused import: `PxScale`
+ --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\word_run.rs:1:31
+  |
+1 | use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+  |                               ^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated associated function `skia_safe::surface::<impl skia_safe::RCHandle<skia_bindings::SkSurface>>::new_raster_n32_premul`: use surfaces::raster_n32_premul()
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:276:35
+    |
+276 |     let Some(mut surf) = Surface::new_raster_n32_premul((w, h)) else { return };
+    |                                   ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `skia_safe::gradient_shader::<impl skia_safe::RCHandle<skia_bindings::SkShader>>::radial_gradient`: Use gradient::shaders::radial_gradient() instead
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:330:17
+    |
+330 |         Shader::radial_gradient(Point::new(cx, cy), r, colors.as_slice(), Some(&positions[..]), TileMode::Clamp, None, None)
+    |                 ^^^^^^^^^^^^^^^
+
+warning: use of deprecated associated function `skia_safe::gradient_shader::<impl skia_safe::RCHandle<skia_bindings::SkShader>>::linear_gradient`: Use gradient::shaders::linear_gradient() instead
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:336:17
+    |
+336 |         Shader::linear_gradient(
+    |                 ^^^^^^^^^^^^^^^
+
+warning: use of deprecated associated function `skia_safe::surface::<impl skia_safe::RCHandle<skia_bindings::SkSurface>>::new_raster_n32_premul`: use surfaces::raster_n32_premul()
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:378:36
+    |
+378 |             let surface = Surface::new_raster_n32_premul((canvas_w as i32, canvas_h as i32))
+    |                                    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: `ner-evaluation` (lib) generated 5 warnings (run `cargo fix --lib -p ner-evaluation` to apply 1 suggestion)
+warning: function `clamp_trim_value` is never used
+   --> crates\octavius-core\src\reducer\clips.rs:127:15
+    |
+127 | pub(crate) fn clamp_trim_value(trim: TimeRange, lo: f64, hi: f64) -> TimeRange {
+    |               ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `octavius-core` (lib) generated 1 warning
+warning: unused import: `Resampler`
+   --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:373:17
+    |
+373 |                 Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType,
+    |                 ^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:265:13
+    |
+265 |         let mut format_reader = probed.format;
+    |             ----^^^^^^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:1013:14
+     |
+1013 |         let (mut rack, tail_seconds) = if owned.is_empty() {
+     |              ----^^^^
+     |              |
+     |              help: remove this `mut`
+
+warning: `ner-audio` (lib) generated 3 warnings (run `cargo fix --lib -p ner-audio` to apply 3 suggestions)
+warning: function `try_zeroed_f64` is never used
+  --> D:\Octavius_Studio_Native\rust\export\crates\renderer\src\types.rs:90:15
+   |
+90 | pub(crate) fn try_zeroed_f64(tag: &'static str, len: usize) -> anyhow::Result<Vec<f64>> {
+   |               ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-renderer` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 1.76s
+     Running unittests src\lib.rs (D:\octavius-tauri-target\debug\deps\octavius_playback-efcf582ed6925675.exe)
+
+running 94 tests
+test audio_chain::tests::meter_window_reads_stereo_peak_and_rms ... ok
+test audio_chain::tests::companion_without_native_path_and_dead_src_stays_silent ... ok
+test audio_chain::tests::render_project_honors_mute_zero_amplitude ... ok
+test audio_chain::tests::waveform_peaks_yields_max_per_bucket_with_padding_buckets ... ok
+test audio_chain::tests::render_project_honors_volume_percent_at_unity ... ok
+test audio_export::tests::canonical_object_track_ingests_with_all_metadata ... ok
+test audio_export::tests::keyframes_by_clip_passed_through_under_volume_property ... ok
+test audio_export::tests::legacy_array_and_canonical_object_shapes_yield_the_same_track ... ok
+test audio_export::tests::muted_audio_track_remains_in_snapshot_but_mixer_will_skip ... ok
+test audio_chain::tests::write_wav_writes_a_valid_pcm_16_header ... ok
+test audio_export::tests::remediation_a06_audio_export_preserves_typed_payload ... ok
+test audio_export::tests::sequential_clip_sort_is_deterministic ... ok
+test audio_export::tests::snapshot_default_clip_volume_is_percent_100_unity ... ok
+test audio_export::tests::snapshot_writer_emits_canonical_audio_clip_with_defaults ... ok
+test audio_export::tests::test_audio_export_snapshot_preserves_new_effects_and_bypass ... ok
+test audio_export::tests::total_frames_matches_fps_and_duration ... ok
+test audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math ... FAILED
+test audio_chain::tests::render_project_mixes_real_wav_through_runtime_audio_mixer ... ok
+test audio_chain::tests::extracted_companion_with_native_path_mixes_despite_dead_asset_src ... ok
+test audio_session::tests::acceptance_1_real_playback_latencies_and_percentiles ... ok
+test audio_session::tests::acceptance_2_continuous_effect_dragging_60s_clip ... ok
+test audio_session::tests::audio_clip_reuse_cache_bounds_entries_and_bytes_and_shares_arcs ... ok
+test audio_session::tests::acceptance_3_audio_output_quality_and_crossfade ... ok
+test audio_session::tests::acceptance_4_audio_under_simulated_video_load ... ok
+test audio_session::tests::acceptance_5_decoded_cache_correctness_and_concurrency ... ok
+test audio_session::tests::automation_beyond_the_clip_window_does_not_leak ... ok
+test audio_session::tests::automation_t_zero_is_the_clip_start_not_timeline_zero ... ok
+test audio_session::tests::batch_2b_stage_b_streaming_benchmark has been running for over 60 seconds
+test audio_session::tests::benchmark_parameter_update_durations has been running for over 60 seconds
+test audio_session::tests::clip_preview_renders_one_effect_and_measures_source_and_output has been running for over 60 seconds
+test audio_session::tests::clip_start_offset_and_trim_window_are_honored has been running for over 60 seconds
+test audio_session::tests::batch_2b_stage_b_streaming_benchmark ... FAILED
+test audio_session::tests::benchmark_parameter_update_durations ... ok
+test audio_session::tests::clip_preview_renders_one_effect_and_measures_source_and_output ... ok
+test audio_session::tests::clip_start_offset_and_trim_window_are_honored ... ok
+test audio_session::tests::deterministic_batch_7_preview_and_export_acceptance ... FAILED
+test audio_session::tests::fades_shape_the_clip_edges ... ok
+test audio_session::tests::keyframed_automation_matches_export_sample_for_sample ... ok
+test audio_session::tests::keyframed_filter_and_multiband_automation_parity_with_export ... ok
+test audio_session::tests::keyframed_gain_automation_ramps_across_the_rendered_clip ... ok
+test audio_session::tests::lane_a_mailbox_survives_lane_b_adoption ... ok
+test audio_session::tests::lane_b_fallback_swap_crossfade_max_delta ... ok
+test audio_session::tests::lane_b_postrender_supersession_drops_in_flight_render ... ok
+test audio_session::tests::lane_b_supersession_drops_stale_renders ... ok
+test audio_session::tests::live_param_change_matches_a_fresh_session_and_export_render ... ok
+test audio_session::tests::live_param_update_rerenders_one_clip_not_the_project ... ok
+test audio_session::tests::muted_track_is_not_mixed ... ok
+test audio_session::tests::overlapping_clips_evaluate_their_own_automation_independently ... ok
+test audio_session::tests::phase_a2_long_clip_windows_bounded_and_reconstruct ... ok
+test audio_session::tests::phase_a2_rapid_seeks_do_not_starve_windows ... ok
+test audio_session::tests::phase_b_rate_candidate_benchmark ... ignored
+test audio_session::tests::phase_a_failed_background_clip_is_observable ... ok
+test audio_session::tests::phase_a_installs_pending_and_prepares_in_background ... ok
+test audio_session::tests::phase_b_rate_across_a2_window_boundary ... ok
+test audio_session::tests::phase_b_seek_ratechange_pause_resume ... ok
+test audio_session::tests::phase_b_sinc_continuity_across_blocks ... ok
+test audio_session::tests::phase_b_source_cursor_progression_at_all_rates ... ok
+test audio_session::tests::session_is_send_sync_for_tauri_managed_state ... ok
+test audio_session::tests::seek_past_end_yields_silence_and_ended ... ok
+test audio_session::tests::seek_repositions_without_rerender ... ok
+test audio_session::tests::slew_classes_are_explicit_no_silent_default_regressions ... ok
+test audio_session::tests::seeking_re_evaluates_automation_at_the_destination ... ok
+test audio_session::tests::session_plays_continuously_and_advances_playhead ... ok
+test audio_session::tests::set_clip_keyframes_rerenders_only_that_clip ... ok
+test audio_session::tests::stage_b_full_drain_reaches_end_and_stays_finite ... ok
+test audio_session::tests::stage_b_live_clip_matches_fallback_sample_exact ... ok
+test audio_session::tests::stage_b_param_update_boundary_step_is_bounded ... ok
+test audio_session::tests::stage_b_pause_resume_is_gapless_and_deterministic ... ok
+test audio_session::tests::stage_b_reverb_clip_uses_fallback_and_ends_cleanly ... ok
+test audio_session::tests::stage_b_ring_capacity_and_stats ... ok
+test audio_session::tests::stage_b_seek_invalidates_queued_audio ... ok
+test audio_session::tests::stage_b_two_clips_mix_at_timeline_positions ... ok
+test audio_session::tests::stage_b_underrun_auto_pause_burst ... ok
+test audio_session::tests::stage_b_underrun_silence_is_filled_and_counted ... ok
+test audio_session::tests::stage_c_delay_update_preserves_delay_line ... ok
+test audio_session::tests::stage_c_keyframed_param_falls_back_to_rebuild ... ok
+test audio_session::tests::stage_c_mailbox_updates_never_rerender_or_republish has been running for over 60 seconds
+test audio_session::tests::stage_c_modulation_update_preserves_state has been running for over 60 seconds
+test audio_session::tests::stage_c_rapid_updates_coalesce_to_newest has been running for over 60 seconds
+test audio_session::tests::stage_c_reverb_update_preserves_convolver_state has been running for over 60 seconds
+test audio_session::tests::stage_c_mailbox_updates_never_rerender_or_republish ... ok
+test audio_session::tests::stage_c_modulation_update_preserves_state ... ok
+test audio_session::tests::stage_c_rapid_updates_coalesce_to_newest ... ok
+test audio_session::tests::stage_c_reverb_update_preserves_convolver_state ... ok
+test audio_session::tests::stage_c_structural_param_falls_back_to_rebuild ... ok
+test audio_session::tests::stage_c_update_to_audible_block_latency ... ok
+test audio_session::tests::stage_d_live_latency_is_reported ... ok
+test audio_session::tests::stage_e_alc_aligns_clips_with_different_chain_latencies ... ok
+test audio_session::tests::stage_e_pause_seek_pause_resume_matches_fresh_seek_play ... ok
+test audio_session::tests::stage_e_rapid_consecutive_seeks_land_on_the_newest_destination ... ok
+test audio_session::tests::stage_e_seek_reconstruction_is_deterministic_across_repeat_seeks ... ok
+test audio_session::tests::stage_e_seek_to_destination_matches_continuous_playback_across_chains ... FAILED
+test audio_session::tests::stage_e_seek_with_keyframed_automation_lands_on_lane_value ... ok
+test audio_session::tests::stage_e_structural_replacement_preserves_live_mode_and_position ... ok
+test audio_session::tests::tap_measures_the_mix_at_the_cursor ... ok
+test audio_session::tests::tap_tracks_lane_b_rerender_of_structural_param ... ok
+test audio_session::tests::tap_tracks_live_mix_ring_during_playback ... ok
+test engine::tests::audio_clock_trim_is_bounded_and_keeps_the_running_transition ... ok
+test fast_path::tests::audio_companions_do_not_disqualify ... ok
+test audio_session::tests::test_concurrent_audio_callback_non_blocking ... ok
+test audio_session::tests::unknown_clip_or_effect_param_is_a_typed_error ... ok
+test audio_session::tests::volume_scales_output_linearly ... ok
+
+failures:
+
+---- audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math stdout ----
+
+thread 'audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math' (5932) panicked at crates\octavius-playback\src\audio_session.rs:6051:9:
+assertion `left == right` failed: format f32 mismatch
+  left: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+ right: [0.5, -0.5, 0.5, -0.5, 0.5, -0.5, 0.5, -0.5]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- audio_session::tests::batch_2b_stage_b_streaming_benchmark stdout ----
+
+=== BATCH 2B STAGE B: 60s STREAMING BENCHMARK (PEQ+Comp+Reverb) ===
+geometry: 60.000 s stereo @ 48 kHz, 2_880_000 frames/clip, DSP quantum 128 frames
+ring config | occupancy high-water / capacity | underruns | blocks produced
+fallback(reverb) ring=8  |    1024 / 1024 frames        |      2400 | 7834
+fallback(reverb) ring=16 |    2048 / 2048 frames        |      8160 | 22500
+live(peq+comp)  ring=8   |    1024 / 1024 frames        |       992 | 5662
+live(peq+comp)  ring=16  |    2048 / 2048 frames        |     15936 | 22500
+worker per-block render time (128 frames):
+fallback(reverb) ring=8  | mean   5.80 Ã‚Âµs | p50   5.20 Ã‚Âµs | p95  11.70 Ã‚Âµs | p99  19.80 Ã‚Âµs | max 259.30 Ã‚Âµs
+fallback(reverb) ring=16 | mean   5.10 Ã‚Âµs | p50   4.30 Ã‚Âµs | p95   8.80 Ã‚Âµs | p99  15.70 Ã‚Âµs | max 144.10 Ã‚Âµs
+live(peq+comp)  ring=8   | mean   6.35 Ã‚Âµs | p50   5.80 Ã‚Âµs | p95  13.10 Ã‚Âµs | p99  21.60 Ã‚Âµs | max 148.00 Ã‚Âµs
+live(peq+comp)  ring=16  | mean   5.17 Ã‚Âµs | p50   3.90 Ã‚Âµs | p95   9.40 Ã‚Âµs | p99  20.60 Ã‚Âµs | max 491.70 Ã‚Âµs
+callback(drain) execution time:
+fallback(reverb) ring=8  | count  1003 | mean  12.87 Ã‚Âµs | max 299.40 Ã‚Âµs
+fallback(reverb) ring=16 | count  1561 | mean  22.26 Ã‚Âµs | max 285.80 Ã‚Âµs
+live(peq+comp)  ring=8   | count   715 | mean  13.19 Ã‚Âµs | max 221.10 Ã‚Âµs
+live(peq+comp)  ring=16  | count  1617 | mean  21.39 Ã‚Âµs | max 729.90 Ã‚Âµs
+wall time to drain 60 s (bounded by test harness):
+fallback(reverb) ring=8  | 1.58 s
+fallback(reverb) ring=16 | 3.09 s
+live(peq+comp)  ring=8   | 1.08 s
+live(peq+comp)  ring=16  | 3.45 s
+live vs fallback max abs diff over 10 s: 0.000e0
+
+thread 'audio_session::tests::batch_2b_stage_b_streaming_benchmark' (23372) panicked at crates\octavius-playback\src\audio_session.rs:10033:13:
+assertion `left == right` failed: "fallback(reverb) ring=8 ": underruns must be zero headless
+  left: 2400
+ right: 0
+
+---- audio_session::tests::deterministic_batch_7_preview_and_export_acceptance stdout ----
+
+thread 'audio_session::tests::deterministic_batch_7_preview_and_export_acceptance' (6300) panicked at crates\octavius-playback\src\audio_session.rs:7908:9:
+animated compressor threshold down to -24 dB must compress and dynamically shape audio energy (0.33257407 -> 0.22709937)
+
+---- audio_session::tests::stage_e_seek_to_destination_matches_continuous_playback_across_chains stdout ----
+seek equivalence gain                 max_abs_diff = 0.000e0 (tol 0e0)
+seek equivalence limiter              max_abs_diff = 0.000e0 (tol 1e-3)
+seek equivalence compressor           max_abs_diff = 0.000e0 (tol 1e-2)
+seek equivalence parametric-eq        max_abs_diff = 4.345e-5 (tol 1e-2)
+seek equivalence delay                max_abs_diff = 1.286e-3 (tol 1e-2)
+seek equivalence chorus               max_abs_diff = 0.000e0 (tol 1e-4)
+seek equivalence reverb               max_abs_diff = 8.106e-6 (tol 1e-4)
+seek equivalence multiband-compressor max_abs_diff = 1.432e-5 (tol 1e-2)
+seek equivalence loudness-normalize   max_abs_diff = 0.000e0 (tol 1e-3)
+seek equivalence fft-filter           max_abs_diff = 1.948e-2 (tol 1e-4)
+
+thread 'audio_session::tests::stage_e_seek_to_destination_matches_continuous_playback_across_chains' (9364) panicked at crates\octavius-playback\src\audio_session.rs:10489:13:
+fft-filter: seek reconstruction diverged 0.019479126 (tol 0.0001)
+
+
+failures:
+    audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math
+    audio_session::tests::batch_2b_stage_b_streaming_benchmark
+    audio_session::tests::deterministic_batch_7_preview_and_export_acceptance
+    audio_session::tests::stage_e_seek_to_destination_matches_continuous_playback_across_chains
+
+test result: FAILED. 89 passed; 4 failed; 1 ignored; 0 measured; 159 filtered out; finished in 535.63s
+
+error: test failed, to rerun pass `-p octavius-playback --lib`
+playback audio subset after exit=101

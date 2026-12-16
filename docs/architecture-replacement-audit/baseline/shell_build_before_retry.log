@@ -1,0 +1,589 @@
+   Compiling bindgen v0.73.2
+   Compiling skia-bindings v0.159.0
+warning: field `last_pts_ms` is never read
+    --> D:\Octavius_Studio_Native\rust\export\crates\decoder\src\gstreamer_provider.rs:1406:5
+     |
+1400 | pub struct GStreamerVideoProvider {
+     |            ---------------------- field in this struct
+...
+1406 |     last_pts_ms: f64,
+     |     ^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-decoder` (lib) generated 1 warning
+   Compiling skia-safe v0.159.0
+   Compiling bindgen v0.71.1
+   Compiling ner-evaluation v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\evaluation)
+warning: unused import: `PxScale`
+ --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\word_run.rs:1:31
+  |
+1 | use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+  |                               ^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated associated function `skia_safe::surface::<impl skia_safe::RCHandle<skia_bindings::SkSurface>>::new_raster_n32_premul`: use surfaces::raster_n32_premul()
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:276:35
+    |
+276 |     let Some(mut surf) = Surface::new_raster_n32_premul((w, h)) else { return };
+    |                                   ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `skia_safe::gradient_shader::<impl skia_safe::RCHandle<skia_bindings::SkShader>>::radial_gradient`: Use gradient::shaders::radial_gradient() instead
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:330:17
+    |
+330 |         Shader::radial_gradient(Point::new(cx, cy), r, colors.as_slice(), Some(&positions[..]), TileMode::Clamp, None, None)
+    |                 ^^^^^^^^^^^^^^^
+
+warning: use of deprecated associated function `skia_safe::gradient_shader::<impl skia_safe::RCHandle<skia_bindings::SkShader>>::linear_gradient`: Use gradient::shaders::linear_gradient() instead
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:336:17
+    |
+336 |         Shader::linear_gradient(
+    |                 ^^^^^^^^^^^^^^^
+
+warning: use of deprecated associated function `skia_safe::surface::<impl skia_safe::RCHandle<skia_bindings::SkSurface>>::new_raster_n32_premul`: use surfaces::raster_n32_premul()
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:378:36
+    |
+378 |             let surface = Surface::new_raster_n32_premul((canvas_w as i32, canvas_h as i32))
+    |                                    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: `ner-evaluation` (lib) generated 5 warnings (run `cargo fix --lib -p ner-evaluation` to apply 1 suggestion)
+warning: function `clamp_trim_value` is never used
+   --> D:\Octavius_Studio_Native\rust\engine\crates\octavius-core\src\reducer\clips.rs:127:15
+    |
+127 | pub(crate) fn clamp_trim_value(trim: TimeRange, lo: f64, hi: f64) -> TimeRange {
+    |               ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `octavius-core` (lib) generated 1 warning
+   Compiling whisper-rs-sys v0.13.1
+   Compiling tauri-runtime v2.11.3
+   Compiling wry v0.55.1
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling tao v0.35.3
+   Compiling zstd-sys v2.1.0+zstd.1.5.7
+   Compiling keyboard-types v0.7.0
+   Compiling ner-render-graph v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\render-graph)
+   Compiling realfft v3.5.0
+   Compiling dirs-sys v0.5.0
+   Compiling softbuffer v0.4.8
+   Compiling sha1 v0.10.7
+   Compiling inout v0.1.4
+   Compiling windows-result v0.1.2
+   Compiling multer v3.1.0
+   Compiling anstyle-query v1.1.5
+   Compiling windows-threading v0.2.1
+   Compiling serialize-to-javascript-impl v0.1.2
+   Compiling colorchoice v1.0.5
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling base64ct v1.8.3
+   Compiling fastrand v2.5.0
+   Compiling const-oid v0.10.2
+   Compiling digest v0.11.3
+   Compiling tempfile v3.14.0
+   Compiling password-hash v0.4.2
+   Compiling anstream v1.0.0
+   Compiling serialize-to-javascript v0.1.2
+   Compiling windows-future v0.3.2
+   Compiling windows-core v0.54.0
+   Compiling cipher v0.4.4
+   Compiling tauri-runtime-wry v2.11.4
+   Compiling dirs v6.0.0
+   Compiling rubato v0.14.1
+   Compiling ner-gpu v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\gpu)
+   Compiling muda v0.19.3
+   Compiling zstd-safe v5.0.2+zstd.1.5.2
+   Compiling tauri-macros v2.6.3
+   Compiling windows-sys v0.60.2
+   Compiling rand v0.8.8
+   Compiling bzip2-sys v0.1.13+1.0.8
+   Compiling getrandom v0.3.4
+   Compiling windows-numerics v0.3.1
+   Compiling windows-collections v0.3.2
+   Compiling window-vibrancy v0.6.0
+   Compiling tauri-plugin-dialog v2.7.3
+   Compiling octavius-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-media)
+   Compiling symphonia-codec-aac v0.6.1
+   Compiling symphonia-format-isomp4 v0.6.1
+   Compiling symphonia-codec-vorbis v0.6.1
+   Compiling symphonia-format-ogg v0.6.1
+   Compiling symphonia-codec-alac v0.6.1
+   Compiling symphonia-bundle-flac v0.6.1
+   Compiling symphonia-format-mkv v0.6.1
+   Compiling symphonia-format-caf v0.6.1
+   Compiling symphonia-format-riff v0.6.1
+   Compiling symphonia-codec-pcm v0.6.1
+   Compiling symphonia-codec-adpcm v0.6.1
+   Compiling symphonia-bundle-mp3 v0.6.1
+   Compiling ner-encoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\encoder)
+   Compiling hmac v0.12.1
+   Compiling mp4 v0.14.0
+   Compiling windows-sys v0.52.0
+   Compiling generic-array v0.9.1
+   Compiling rnnoise v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\rnnoise)
+   Compiling toml_datetime v0.6.3
+   Compiling serde_spanned v0.6.9
+   Compiling quick-xml v0.41.0
+   Compiling serde_repr v0.1.21
+   Compiling whisper-rs v0.14.4
+   Compiling arrayref v0.3.9
+   Compiling spin v0.9.9
+   Compiling data-encoding v2.11.1
+   Compiling winnow v0.5.40
+   Compiling utf-8 v0.7.6
+   Compiling clap_lex v1.1.1
+   Compiling rfd v0.16.0
+   Compiling cpufeatures v0.3.1
+   Compiling http-range v0.1.5
+   Compiling byte-tools v0.2.0
+   Compiling ntapi v0.4.3
+   Compiling cpal v0.16.0 (D:\Octavius_Studio_Native\rust\engine\vendor\transit\crates\cpal)
+   Compiling block-buffer v0.3.3
+   Compiling tauri v2.11.5
+   Compiling sha2 v0.11.0
+   Compiling clap_builder v4.6.7
+   Compiling tungstenite v0.24.0
+   Compiling toml_edit v0.20.2
+   Compiling craft-xml v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-xml)
+   Compiling digest v0.7.6
+   Compiling octavius-format v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-format)
+   Compiling ner-muxer v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\muxer)
+   Compiling pbkdf2 v0.11.0
+   Compiling symphonia v0.6.1
+   Compiling windows v0.62.2
+   Compiling bzip2 v0.4.4
+   Compiling zstd v0.11.2+zstd.1.5.2
+   Compiling ner-renderer v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\renderer)
+warning: function `try_zeroed_f64` is never used
+  --> D:\Octavius_Studio_Native\rust\export\crates\renderer\src\types.rs:90:15
+   |
+90 | pub(crate) fn try_zeroed_f64(tag: &'static str, len: usize) -> anyhow::Result<Vec<f64>> {
+   |               ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-renderer` (lib) generated 1 warning
+   Compiling ner-audio v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\audio)
+warning: unused import: `Resampler`
+   --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:373:17
+    |
+373 |                 Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType,
+    |                 ^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:265:13
+    |
+265 |         let mut format_reader = probed.format;
+    |             ----^^^^^^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:1013:14
+     |
+1013 |         let (mut rack, tail_seconds) = if owned.is_empty() {
+     |              ----^^^^
+     |              |
+     |              help: remove this `mut`
+
+warning: `ner-audio` (lib) generated 3 warnings (run `cargo fix --lib -p ner-audio` to apply 3 suggestions)
+   Compiling aes v0.8.4
+   Compiling windows v0.54.0
+   Compiling dirs-sys v0.4.1
+   Compiling axum-core v0.4.5
+   Compiling matchers v0.2.0
+   Compiling tracing-log v0.2.0
+   Compiling tracing-serde v0.2.0
+   Compiling sharded-slab v0.1.7
+   Compiling craft-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-media)
+   Compiling clap_derive v4.6.7
+   Compiling nu-ansi-term v0.50.3
+   Compiling serde_path_to_error v0.1.20
+   Compiling thread_local v1.1.10
+   Compiling matchit v0.7.3
+   Compiling rfd v0.14.1
+   Compiling dasp_sample v0.11.0
+   Compiling ner-runtime v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\runtime)
+   Compiling constant_time_eq v0.1.5
+   Compiling zip v0.6.6
+   Compiling axum v0.7.9
+   Compiling tracing-subscriber v0.3.23
+   Compiling clap v4.6.7
+   Compiling craft-audio v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-audio)
+warning: unexpected `cfg` condition value: `ui`
+   --> D:\Octavius_Studio_Native\rust\engine\crates\craft-audio\src\lib.rs:112:7
+    |
+112 | #[cfg(feature = "ui")]
+    |       ^^^^^^^^^^^^^^
+    |
+    = note: expected values for `feature` are: `aac-decode`, `aac-encode`, `ac3-decode`, `ac3-encode`, `adpcm`, `alac-decode`, `alac-encode`, `decode`, `decode-native`, `dsd`, `eac3-encode`, `encode`, `flac-decode`, `flac-encode`, `g722`, `g726`, `gsm`, `gsm-decode`, `gsm-encode`, `lossless-encode`, `mp3-decode`, `mp3-encode`, `mpa-decode`, `mpa-encode`, `opus-decode`, `opus-encode`, `pcm-encode`, `peaks`, `qoa`, `qoa-decode`, `qoa-encode`, `rayon`, `s302m`, `sbc`, and `serde` and 4 more
+    = help: consider adding `ui` as a feature in `Cargo.toml`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: `#[warn(unexpected_cfgs)]` on by default
+
+warning: unexpected `cfg` condition value: `screen-testing`
+   --> D:\Octavius_Studio_Native\rust\engine\crates\craft-audio\src\lib.rs:885:7
+    |
+885 | #[cfg(feature = "screen-testing")]
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: expected values for `feature` are: `aac-decode`, `aac-encode`, `ac3-decode`, `ac3-encode`, `adpcm`, `alac-decode`, `alac-encode`, `decode`, `decode-native`, `dsd`, `eac3-encode`, `encode`, `flac-decode`, `flac-encode`, `g722`, `g726`, `gsm`, `gsm-decode`, `gsm-encode`, `lossless-encode`, `mp3-decode`, `mp3-encode`, `mpa-decode`, `mpa-encode`, `opus-decode`, `opus-encode`, `pcm-encode`, `peaks`, `qoa`, `qoa-decode`, `qoa-encode`, `rayon`, `s302m`, `sbc`, and `serde` and 4 more
+    = help: consider adding `screen-testing` as a feature in `Cargo.toml`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: `craft-audio` (lib) generated 2 warnings
+   Compiling dirs v5.0.1
+   Compiling md-5 v0.7.0
+   Compiling toml v0.8.2
+   Compiling tokio-tungstenite v0.24.0
+   Compiling octavius-tauri-shell v0.1.0 (D:\Octavius_Studio_Native\apps\desktop\src-tauri)
+   Compiling tauri-plugin-fs v2.5.2
+   Compiling ner-preflight v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\preflight)
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:424:13
+    |
+394 |             "ocx-panel-wipe" => Some(TransitionKind::FiPanelWipe),
+    |             ---------------- matches all the relevant values
+...
+424 |             "ocx-panel-wipe" => Some(TransitionKind::PanelWipe),
+    |             ^^^^^^^^^^^^^^^^ no value can reach this
+    |
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:425:13
+    |
+395 |             "ocx-plateau-wipe" => Some(TransitionKind::FiPlateauWipe),
+    |             ------------------ matches all the relevant values
+...
+425 |             "ocx-plateau-wipe" => Some(TransitionKind::PlateauWipe),
+    |             ^^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:426:13
+    |
+398 |             "ocx-stretch-wipe" => Some(TransitionKind::FiStretchWipe),
+    |             ------------------ matches all the relevant values
+...
+426 |             "ocx-stretch-wipe" => Some(TransitionKind::StretchWipe),
+    |             ^^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:429:13
+    |
+380 |             "ocx-chaos" => Some(TransitionKind::FiChaos),
+    |             ----------- matches all the relevant values
+...
+429 |             "ocx-chaos" => Some(TransitionKind::Chaos),
+    |             ^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:430:13
+    |
+373 |             "ocx-earthquake" => Some(TransitionKind::FiEarthquake),
+    |             ---------------- matches all the relevant values
+...
+430 |             "ocx-earthquake" => Some(TransitionKind::Earthquake),
+    |             ^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:431:13
+    |
+374 |             "ocx-flicker" => Some(TransitionKind::FiFlicker),
+    |             ------------- matches all the relevant values
+...
+431 |             "ocx-flicker" => Some(TransitionKind::Flicker),
+    |             ^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:436:13
+    |
+376 |             "ocx-liquid-distortion" => Some(TransitionKind::FiLiquidDistortion),
+    |             ----------------------- matches all the relevant values
+...
+436 |             "ocx-liquid-distortion" => Some(TransitionKind::LiquidDistortion),
+    |             ^^^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:438:13
+    |
+377 |             "ocx-vhs-damage" => Some(TransitionKind::FiVhsDamage),
+    |             ---------------- matches all the relevant values
+...
+438 |             "ocx-vhs-damage" => Some(TransitionKind::VhsDamage),
+    |             ^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:443:13
+    |
+386 |             "ocx-shape-flow" => Some(TransitionKind::FiShapeFlow),
+    |             ---------------- matches all the relevant values
+...
+443 |             "ocx-shape-flow" => Some(TransitionKind::ShapeFlow),
+    |             ^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:444:13
+    |
+387 |             "ocx-text-animator" => Some(TransitionKind::FiTextAnimator),
+    |             ------------------- matches all the relevant values
+...
+444 |             "ocx-text-animator" => Some(TransitionKind::TextAnimator),
+    |             ^^^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:446:13
+    |
+379 |             "ocx-burn-chroma" => Some(TransitionKind::FiBurnChroma),
+    |             ----------------- matches all the relevant values
+...
+446 |             "ocx-burn-chroma" => Some(TransitionKind::BurnChroma),
+    |             ^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:483:13
+    |
+390 |             "ocx-film-roll" => Some(TransitionKind::FiFilmRoll),
+    |             --------------- matches all the relevant values
+...
+483 |             "ocx-film-roll" => Some(TransitionKind::FilmRoll),
+    |             ^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:485:13
+    |
+365 |             "ocx-block-motion" => Some(TransitionKind::FiBlockMotion),
+    |             ------------------ matches all the relevant values
+...
+485 |             "ocx-block-motion" => Some(TransitionKind::BlockMotion),
+    |             ^^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:486:13
+    |
+366 |             "ocx-flip-motion" => Some(TransitionKind::FiFlipMotion),
+    |             ----------------- matches all the relevant values
+...
+486 |             "ocx-flip-motion" => Some(TransitionKind::FlipMotion),
+    |             ^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:489:13
+    |
+367 |             "ocx-fold-motion" => Some(TransitionKind::FiFoldMotion),
+    |             ----------------- matches all the relevant values
+...
+489 |             "ocx-fold-motion" => Some(TransitionKind::FoldMotion),
+    |             ^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:490:13
+    |
+368 |             "ocx-pop-motion" => Some(TransitionKind::FiPopMotion),
+    |             ---------------- matches all the relevant values
+...
+490 |             "ocx-pop-motion" => Some(TransitionKind::PopMotion),
+    |             ^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:491:13
+    |
+369 |             "ocx-pull-motion" => Some(TransitionKind::FiPullMotion),
+    |             ----------------- matches all the relevant values
+...
+491 |             "ocx-pull-motion" => Some(TransitionKind::PullMotion),
+    |             ^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:492:13
+    |
+370 |             "ocx-spin-motion" => Some(TransitionKind::FiSpinMotion),
+    |             ----------------- matches all the relevant values
+...
+492 |             "ocx-spin-motion" => Some(TransitionKind::SpinMotion),
+    |             ^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:493:13
+    |
+371 |             "ocx-spring-motion" => Some(TransitionKind::FiSpringMotion),
+    |             ------------------- matches all the relevant values
+...
+493 |             "ocx-spring-motion" => Some(TransitionKind::SpringMotion),
+    |             ^^^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:496:13
+    |
+391 |             "ocx-louver" => Some(TransitionKind::FiLouver),
+    |             ------------ matches all the relevant values
+...
+496 |             "ocx-louver" => Some(TransitionKind::Louver),
+    |             ^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:498:13
+    |
+396 |             "ocx-slice" => Some(TransitionKind::FiSlice),
+    |             ----------- matches all the relevant values
+...
+498 |             "ocx-slice" => Some(TransitionKind::Slice),
+    |             ^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:500:13
+    |
+384 |             "ocx-motion-camera" => Some(TransitionKind::FiMotionCamera),
+    |             ------------------- matches all the relevant values
+...
+500 |             "ocx-motion-camera" => Some(TransitionKind::MotionCamera),
+    |             ^^^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: unreachable pattern
+   --> D:\Octavius_Studio_Native\rust\export\crates\preflight\src\capability\transitions.rs:501:13
+    |
+385 |             "ocx-motion-tween" => Some(TransitionKind::FiMotionTween),
+    |             ------------------ matches all the relevant values
+...
+501 |             "ocx-motion-tween" => Some(TransitionKind::MotionTween),
+    |             ^^^^^^^^^^^^^^^^^^ no value can reach this
+
+warning: `ner-preflight` (lib) generated 23 warnings
+   Compiling soundcraft-dsp v0.21.0 (D:\Octavius_Studio_Native\rust\engine\crates\soundcraft-dsp)
+   Compiling futures v0.3.34
+   Compiling transit-rt v0.7.2 (D:\Octavius_Studio_Native\rust\engine\vendor\transit\crates\transit-rt)
+   Compiling transit-audio-backend v0.7.2 (D:\Octavius_Studio_Native\rust\engine\vendor\transit\crates\transit-audio-backend)
+   Compiling hound v3.5.1
+   Compiling octavius-captions v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-captions)
+warning: field `filename` is never read
+  --> D:\Octavius_Studio_Native\rust\engine\crates\octavius-captions\src\observability.rs:22:5
+   |
+21 | pub struct PipelineLogger {
+   |            -------------- field in this struct
+22 |     filename: String,
+   |     ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `octavius-captions` (lib) generated 1 warning
+   Compiling transit-audio-wasapi v0.7.2 (D:\Octavius_Studio_Native\rust\engine\vendor\transit\crates\transit-audio-wasapi)
+warning: function `temp_output_path` is never used
+  --> D:\Octavius_Studio_Native\rust\export\crates\runtime\src\validate.rs:41:15
+   |
+41 | pub(crate) fn temp_output_path(final_path: &Path, job_id: &str) -> PathBuf {
+   |               ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-runtime` (lib) generated 1 warning
+   Compiling octavius-audio-lab-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-audio-lab-core)
+   Compiling sysinfo v0.40.3
+warning: octavius-tauri-shell@0.1.0: browser runtime pinned: 10 files verified
+warning: octavius-tauri-shell@0.1.0: FFmpeg 9.0.2 pinned: ffmpeg=3256173f3f8bffd7 ffprobe=f0d36ecbbdd3bcfa
+warning: octavius-tauri-shell@0.1.0: GStreamer SDK present at C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64 (core + preview plugins verified)
+   Compiling octavius-clipping v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-clipping)
+   Compiling octavius-playback v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-playback)
+   Compiling octavius-app v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-app)
+   Compiling octavius-vcs v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-vcs)
+warning: unused import: `ViolationSeverity`
+  --> D:\Octavius_Studio_Native\rust\engine\crates\octavius-vcs\src\adapter\sequence.rs:12:32
+   |
+12 |     SubsystemState, Violation, ViolationSeverity,
+   |                                ^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `Track`
+ --> D:\Octavius_Studio_Native\rust\engine\crates\octavius-vcs\src\merge\entity.rs:3:45
+  |
+3 | use octavius_core::model::{Clip, TimeRange, Track};
+  |                                             ^^^^^
+
+warning: `octavius-vcs` (lib) generated 2 warnings (run `cargo fix --lib -p octavius-vcs` to apply 2 suggestions)
+   Compiling octavius-preview-cache v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-preview-cache)
+   Compiling keyring v3.6.3
+   Compiling ner-capabilities v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\capabilities)
+   Compiling base64 v0.21.7
+warning: type `preview_loop::types::StillQuality` is more private than the item `still_acquisition_provider::StillAcquiringProvider::new`
+  --> src\state\still_acquisition_provider.rs:35:5
+   |
+35 | /     pub fn new(
+36 | |         shared: Arc<dyn FrameProvider>,
+37 | |         executor: Arc<StillExecutor>,
+38 | |         provider_key: String,
+...  |
+43 | |         cancel: Arc<AtomicBool>,
+44 | |     ) -> Self {
+   | |_____________^ associated function `still_acquisition_provider::StillAcquiringProvider::new` is reachable at visibility `pub`
+   |
+note: but type `preview_loop::types::StillQuality` is only usable at visibility `pub(crate)`
+  --> src\preview_loop\types.rs:79:1
+   |
+79 | pub(crate) enum StillQuality {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `preview_loop::types::StillQuality` is more private than the item `still_acquisition_types::StillRequest::quality`
+  --> src\state\still_acquisition_types.rs:84:5
+   |
+84 |     pub quality: StillQuality,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^ field `still_acquisition_types::StillRequest::quality` is reachable at visibility `pub`
+   |
+note: but type `preview_loop::types::StillQuality` is only usable at visibility `pub(crate)`
+  --> src\preview_loop\types.rs:79:1
+   |
+79 | pub(crate) enum StillQuality {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `request_id` is never used
+   --> src\media_slot_metrics.rs:170:12
+    |
+140 | impl SlotTimer {
+    | -------------- method in this implementation
+...
+170 |     pub fn request_id(&self) -> u64 {
+    |            ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `lease` is never read
+  --> src\preview_render\reader.rs:77:5
+   |
+69 | struct SegmentSlot {
+   |        ----------- field in this struct
+...
+77 |     lease: ReaderLease,
+   |     ^^^^^
+
+warning: methods `budget_bytes`, `is_empty`, and `remove_asset` are never used
+   --> src\commands\audio.rs:827:19
+    |
+817 | impl WaveformCache {
+    | ------------------ methods in this implementation
+...
+827 |     pub(crate) fn budget_bytes(&self) -> u64 {
+    |                   ^^^^^^^^^^^^
+...
+839 |     pub(crate) fn is_empty(&self) -> bool {
+    |                   ^^^^^^^^
+...
+905 |     pub(crate) fn remove_asset(&mut self, canonical: &str) -> usize {
+    |                   ^^^^^^^^^^^^
+
+warning: function `project_ingest_source` is never used
+   --> src\commands\media.rs:331:15
+    |
+331 | pub(crate) fn project_ingest_source(
+    |               ^^^^^^^^^^^^^^^^^^^^^
+
+warning: `octavius-tauri-shell` (lib) generated 6 warnings
+    Finished `dev` profile [unoptimized] target(s) in 14m 56s
+shell build retry exit=0

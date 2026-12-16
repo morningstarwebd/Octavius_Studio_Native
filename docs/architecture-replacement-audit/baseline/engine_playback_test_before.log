@@ -1,0 +1,756 @@
+   Compiling zerocopy v0.8.57
+   Compiling half v2.7.1
+   Compiling itertools v0.14.0
+   Compiling raw-cpuid v11.6.0
+   Compiling num-derive v0.4.2
+   Compiling simd_helpers v0.1.0
+   Compiling static_assertions v1.1.0
+   Compiling winapi v0.3.9
+   Compiling weezl v0.1.12
+   Compiling imgref v1.12.3
+   Compiling equivalent v1.0.2
+   Compiling noop_proc_macro v0.3.0
+   Compiling new_debug_unreachable v1.0.6
+   Compiling hashbrown v0.17.1
+   Compiling pulp-wasm-simd-flag v0.1.1
+   Compiling zune-core v0.5.3
+   Compiling libc v0.2.190
+   Compiling reborrow v0.5.5
+   Compiling pulp v0.22.3
+   Compiling zune-jpeg v0.5.15
+   Compiling indexmap v2.14.2
+   Compiling rav1e v0.8.1
+   Compiling loop9 v0.1.5
+   Compiling gio-sys v0.22.11
+   Compiling gstreamer-base-sys v0.25.4
+   Compiling clang-sys v1.9.1
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling aho-corasick v1.1.5
+   Compiling futures-executor v0.3.34
+   Compiling zune-inflate v0.2.54
+   Compiling fdeflate v0.3.7
+   Compiling avif-serialize v0.8.9
+   Compiling glib-macros v0.22.11
+   Compiling pastey v0.2.3
+   Compiling pxfm v0.1.30
+   Compiling rgb v0.8.53
+   Compiling cfg_aliases v0.1.1
+   Compiling fax v0.2.7
+   Compiling lebe v0.5.3
+   Compiling byteorder-lite v0.1.0
+   Compiling crc32fast v1.5.2
+   Compiling minimal-lexical v0.2.1
+   Compiling syn v1.0.109
+   Compiling regex-syntax v0.8.11
+   Compiling khronos_api v3.1.0
+   Compiling filetime v0.2.30
+   Compiling bit_field v0.10.3
+   Compiling color_quant v1.1.0
+   Compiling gif v0.14.2
+   Compiling exr v1.74.2
+   Compiling regex-automata v0.4.18
+   Compiling nom v7.1.3
+   Compiling image-webp v0.2.4
+   Compiling tiff v0.11.3
+   Compiling ravif v0.13.0
+   Compiling moxcms v0.8.1
+   Compiling option-operations v0.6.1
+   Compiling glib v0.22.11
+   Compiling png v0.18.1
+   Compiling digest v0.10.7
+   Compiling kstring v2.0.2
+   Compiling tinystr v0.8.4
+   Compiling itertools v0.15.0
+   Compiling qoi v0.4.1
+   Compiling simd-adler32 v0.3.10
+   Compiling writeable v0.6.4
+   Compiling cpufeatures v0.2.17
+   Compiling muldiv v1.0.1
+   Compiling shlex v2.0.1
+   Compiling bindgen v0.73.2
+   Compiling litemap v0.8.3
+   Compiling icu_locale_core v2.3.0
+   Compiling gstreamer v0.25.4
+   Compiling sha2 v0.10.9
+   Compiling miniz_oxide v0.9.1
+   Compiling image v0.25.10
+   Compiling cexpr v0.6.0
+   Compiling regex v1.13.1
+   Compiling zerotrie v0.2.5
+   Compiling potential_utf v0.1.6
+   Compiling http v1.5.0
+   Compiling ahash v0.8.12
+   Compiling gstreamer-video-sys v0.25.4
+   Compiling gstreamer-app-sys v0.25.4
+   Compiling icu_normalizer_data v2.3.0
+   Compiling icu_properties_data v2.3.0
+   Compiling atomic_refcell v0.1.14
+   Compiling utf8_iter v1.0.4
+   Compiling rustc-hash v2.1.3
+   Compiling find-msvc-tools v0.1.12
+   Compiling xml-rs v0.8.29
+   Compiling gl_generator v0.14.0
+   Compiling cc v1.4.6
+   Compiling icu_collections v2.3.0
+   Compiling gstreamer-base v0.25.4
+   Compiling icu_provider v2.3.1
+   Compiling tar v0.4.47
+   Compiling com_macros_support v0.6.0
+   Compiling flate2 v1.1.10
+   Compiling serde_json v1.0.151
+   Compiling tokio-util v0.7.19
+   Compiling ner-curves v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\curves)
+   Compiling core_maths v0.1.1
+   Compiling winapi-util v0.1.11
+   Compiling percent-encoding v2.3.2
+   Compiling extended v0.1.0
+   Compiling symphonia-format-riff v0.5.5
+   Compiling termcolor v1.4.1
+   Compiling ttf-parser v0.25.1
+   Compiling skia-bindings v0.159.0
+   Compiling com_macros v0.6.0
+   Compiling glutin_wgl_sys v0.5.0
+   Compiling http-body v1.1.0
+   Compiling symphonia-format-isomp4 v0.5.5
+   Compiling symphonia-format-mkv v0.5.5
+   Compiling symphonia-bundle-flac v0.5.5
+   Compiling symphonia-format-ogg v0.5.5
+   Compiling symphonia-codec-vorbis v0.5.5
+   Compiling symphonia-format-caf v0.5.5
+   Compiling symphonia-bundle-mp3 v0.5.5
+   Compiling windows-core v0.52.0
+   Compiling symphonia-codec-adpcm v0.5.5
+   Compiling symphonia-codec-aac v0.5.5
+   Compiling symphonia-codec-alac v0.5.5
+   Compiling symphonia-codec-pcm v0.5.5
+   Compiling ash v0.37.3+1.3.251
+   Compiling khronos-egl v6.0.0
+   Compiling allocator-api2 v0.2.21
+   Compiling unicode-width v0.1.14
+   Compiling httparse v1.10.1
+   Compiling bit-vec v0.6.3
+   Compiling bit-set v0.5.3
+   Compiling codespan-reporting v0.11.1
+   Compiling hashbrown v0.14.5
+   Compiling symphonia v0.5.5
+   Compiling windows v0.52.0
+   Compiling icu_properties v2.3.0
+   Compiling icu_normalizer v2.3.0
+   Compiling gstreamer-app v0.25.2
+   Compiling gstreamer-video v0.25.4
+   Compiling com v0.6.0
+   Compiling ner-snapshot v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\snapshot)
+   Compiling libloading v0.7.4
+   Compiling wgpu-hal v0.19.5
+   Compiling spirv v0.3.0+sdk-1.3.268.0
+   Compiling gpu-alloc-types v0.3.1
+   Compiling gpu-descriptor-types v0.1.2
+   Compiling async-trait v0.1.92
+   Compiling rustc-hash v1.1.0
+   Compiling native-tls v0.2.18
+   Compiling tower-service v0.3.3
+   Compiling atomic-waker v1.1.2
+   Compiling widestring v1.2.1
+   Compiling try-lock v0.2.5
+   Compiling fnv v1.0.7
+   Compiling unicode-xid v0.2.6
+   Compiling presser v0.3.1
+   Compiling hexf-parse v0.2.1
+   Compiling naga v0.19.2
+   Compiling gpu-allocator v0.25.0
+   Compiling h2 v0.4.19
+   Compiling want v0.3.1
+   Compiling hassle-rs v0.11.0
+   Compiling ner-decoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\decoder)
+warning: field `last_pts_ms` is never read
+    --> D:\Octavius_Studio_Native\rust\export\crates\decoder\src\gstreamer_provider.rs:1406:5
+     |
+1400 | pub struct GStreamerVideoProvider {
+     |            ---------------------- field in this struct
+...
+1406 |     last_pts_ms: f64,
+     |     ^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-decoder` (lib) generated 1 warning
+   Compiling gpu-descriptor v0.2.4
+   Compiling gpu-alloc v0.6.2
+   Compiling idna_adapter v1.2.2
+   Compiling owned_ttf_parser v0.25.1
+   Compiling form_urlencoded v1.2.2
+   Compiling d3d12 v0.19.0
+   Compiling wgpu-core v0.19.4
+   Compiling schannel v0.1.29
+   Compiling wgpu-types v0.19.2
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling hex v0.4.3
+   Compiling ab_glyph_rasterizer v0.1.10
+   Compiling unicode-ccc v0.4.0
+   Compiling strength_reduce v0.2.4
+   Compiling glow v0.13.1
+   Compiling unicode-properties v0.1.5
+   Compiling unicode-script v0.5.9
+   Compiling range-alloc v0.1.5
+   Compiling unicode-bidi-mirroring v0.4.0
+   Compiling raw-window-handle v0.6.2
+   Compiling renderdoc-sys v1.1.0
+   Compiling rustybuzz v0.20.1
+   Compiling transpose v0.2.3
+   Compiling ab_glyph v0.2.32
+   Compiling ner-mask-intel v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\mask-intel)
+   Compiling windows-registry v0.6.1
+   Compiling hyper v1.11.1
+   Compiling idna v1.1.0
+   Compiling skia-safe v0.159.0
+   Compiling ner-forensic v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\forensic)
+   Compiling wgpu v0.19.4
+   Compiling sync_wrapper v1.0.2
+   Compiling primal-check v0.3.4
+   Compiling ner-color v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\color)
+   Compiling base64 v0.22.1
+   Compiling tower-layer v0.3.3
+   Compiling ner-effects v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\effects)
+   Compiling ipnet v2.12.2
+   Compiling hyper-util v0.1.20
+   Compiling ner-evaluation v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\evaluation)
+warning: unused import: `PxScale`
+ --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\word_run.rs:1:31
+  |
+1 | use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+  |                               ^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated associated function `skia_safe::surface::<impl skia_safe::RCHandle<skia_bindings::SkSurface>>::new_raster_n32_premul`: use surfaces::raster_n32_premul()
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:276:35
+    |
+276 |     let Some(mut surf) = Surface::new_raster_n32_premul((w, h)) else { return };
+    |                                   ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `skia_safe::gradient_shader::<impl skia_safe::RCHandle<skia_bindings::SkShader>>::radial_gradient`: Use gradient::shaders::radial_gradient() instead
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:330:17
+    |
+330 |         Shader::radial_gradient(Point::new(cx, cy), r, colors.as_slice(), Some(&positions[..]), TileMode::Clamp, None, None)
+    |                 ^^^^^^^^^^^^^^^
+
+warning: use of deprecated associated function `skia_safe::gradient_shader::<impl skia_safe::RCHandle<skia_bindings::SkShader>>::linear_gradient`: Use gradient::shaders::linear_gradient() instead
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:336:17
+    |
+336 |         Shader::linear_gradient(
+    |                 ^^^^^^^^^^^^^^^
+
+warning: use of deprecated associated function `skia_safe::surface::<impl skia_safe::RCHandle<skia_bindings::SkSurface>>::new_raster_n32_premul`: use surfaces::raster_n32_premul()
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:378:36
+    |
+378 |             let surface = Surface::new_raster_n32_premul((canvas_w as i32, canvas_h as i32))
+    |                                    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: `ner-evaluation` (lib) generated 5 warnings (run `cargo fix --lib -p ner-evaluation` to apply 1 suggestion)
+   Compiling tower v0.5.3
+   Compiling rustfft v6.4.1
+   Compiling url v2.5.8
+   Compiling tokio-native-tls v0.3.1
+   Compiling http-body-util v0.1.5
+   Compiling windows-result v0.1.2
+   Compiling zeroize v1.9.0
+   Compiling ryu v1.0.23
+   Compiling serde_urlencoded v0.7.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling windows-core v0.54.0
+   Compiling hyper-tls v0.6.0
+   Compiling tower-http v0.6.11
+   Compiling realfft v3.5.0
+   Compiling ner-render-graph v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\render-graph)
+   Compiling windows-sys v0.59.0
+   Compiling byteorder v1.5.0
+   Compiling fastrand v2.5.0
+   Compiling mime v0.3.17
+   Compiling cpal v0.16.0 (D:\Octavius_Studio_Native\rust\engine\vendor\transit\crates\cpal)
+   Compiling reqwest v0.12.28
+   Compiling tempfile v3.14.0
+   Compiling mp4 v0.14.0
+   Compiling ner-gpu v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\gpu)
+   Compiling rubato v0.14.1
+   Compiling windows v0.54.0
+   Compiling octavius-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-core)
+warning: function `clamp_trim_value` is never used
+   --> crates\octavius-core\src\reducer\clips.rs:127:15
+    |
+127 | pub(crate) fn clamp_trim_value(trim: TimeRange, lo: f64, hi: f64) -> TimeRange {
+    |               ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `octavius-core` (lib) generated 1 warning
+   Compiling ner-encoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\encoder)
+   Compiling dasp_sample v0.11.0
+   Compiling ner-muxer v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\muxer)
+   Compiling ner-audio v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\audio)
+warning: unused import: `Resampler`
+   --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:373:17
+    |
+373 |                 Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType,
+    |                 ^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:265:13
+    |
+265 |         let mut format_reader = probed.format;
+    |             ----^^^^^^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:1013:14
+     |
+1013 |         let (mut rack, tail_seconds) = if owned.is_empty() {
+     |              ----^^^^
+     |              |
+     |              help: remove this `mut`
+
+warning: `ner-audio` (lib) generated 3 warnings (run `cargo fix --lib -p ner-audio` to apply 3 suggestions)
+   Compiling ner-renderer v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\renderer)
+warning: function `try_zeroed_f64` is never used
+  --> D:\Octavius_Studio_Native\rust\export\crates\renderer\src\types.rs:90:15
+   |
+90 | pub(crate) fn try_zeroed_f64(tag: &'static str, len: usize) -> anyhow::Result<Vec<f64>> {
+   |               ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-renderer` (lib) generated 1 warning
+   Compiling octavius-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-media)
+   Compiling windows-sys v0.52.0
+   Compiling octavius-format v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-format)
+   Compiling octavius-playback v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-playback)
+warning: fields `video_codec`, `video_width`, `video_height`, and `format_duration` are never read
+   --> crates\octavius-playback\tests\export_mp4_audio_validation.rs:95:5
+    |
+ 92 | struct Probe {
+    |        ----- fields in this struct
+...
+ 95 |     video_codec: String,
+    |     ^^^^^^^^^^^
+ 96 |     video_width: i64,
+    |     ^^^^^^^^^^^
+ 97 |     video_height: i64,
+    |     ^^^^^^^^^^^^
+...
+100 |     format_duration: f64,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `Probe` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `octavius-playback` (test "export_mp4_audio_validation") generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 31m 57s
+     Running unittests src\lib.rs (D:\octavius-tauri-target\debug\deps\octavius_playback-c6ee79fe327ead85.exe)
+
+running 253 tests
+test audio_chain::tests::meter_window_reads_stereo_peak_and_rms ... ok
+test audio_chain::tests::waveform_peaks_yields_max_per_bucket_with_padding_buckets ... ok
+test audio_export::tests::canonical_object_track_ingests_with_all_metadata ... ok
+test audio_export::tests::keyframes_by_clip_passed_through_under_volume_property ... ok
+test audio_export::tests::muted_audio_track_remains_in_snapshot_but_mixer_will_skip ... ok
+test audio_export::tests::legacy_array_and_canonical_object_shapes_yield_the_same_track ... ok
+test audio_export::tests::remediation_a06_audio_export_preserves_typed_payload ... ok
+test audio_export::tests::sequential_clip_sort_is_deterministic ... ok
+test audio_export::tests::snapshot_default_clip_volume_is_percent_100_unity ... ok
+test audio_export::tests::snapshot_writer_emits_canonical_audio_clip_with_defaults ... ok
+test audio_export::tests::total_frames_matches_fps_and_duration ... ok
+test audio_export::tests::test_audio_export_snapshot_preserves_new_effects_and_bypass ... ok
+test audio_chain::tests::companion_without_native_path_and_dead_src_stays_silent ... ok
+test audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math ... FAILED
+test audio_chain::tests::write_wav_writes_a_valid_pcm_16_header ... ok
+test audio_chain::tests::render_project_honors_mute_zero_amplitude ... ok
+test audio_chain::tests::render_project_honors_volume_percent_at_unity ... ok
+test audio_session::tests::audio_clip_reuse_cache_bounds_entries_and_bytes_and_shares_arcs ... ok
+test audio_chain::tests::render_project_mixes_real_wav_through_runtime_audio_mixer ... ok
+test audio_chain::tests::extracted_companion_with_native_path_mixes_despite_dead_asset_src ... ok
+test audio_session::tests::acceptance_1_real_playback_latencies_and_percentiles ... ok
+test audio_session::tests::acceptance_2_continuous_effect_dragging_60s_clip ... ok
+test audio_session::tests::acceptance_3_audio_output_quality_and_crossfade ... ok
+test audio_session::tests::acceptance_4_audio_under_simulated_video_load has been running for over 60 seconds
+test audio_session::tests::acceptance_5_decoded_cache_correctness_and_concurrency has been running for over 60 seconds
+test audio_session::tests::automation_beyond_the_clip_window_does_not_leak has been running for over 60 seconds
+test audio_session::tests::automation_t_zero_is_the_clip_start_not_timeline_zero has been running for over 60 seconds
+test audio_session::tests::batch_2b_stage_b_streaming_benchmark has been running for over 60 seconds
+test audio_session::tests::acceptance_4_audio_under_simulated_video_load ... ok
+test audio_session::tests::acceptance_5_decoded_cache_correctness_and_concurrency ... ok
+test audio_session::tests::automation_beyond_the_clip_window_does_not_leak ... ok
+test audio_session::tests::automation_t_zero_is_the_clip_start_not_timeline_zero ... ok
+test audio_session::tests::benchmark_parameter_update_durations has been running for over 60 seconds
+test audio_session::tests::clip_preview_renders_one_effect_and_measures_source_and_output has been running for over 60 seconds
+test audio_session::tests::clip_start_offset_and_trim_window_are_honored has been running for over 60 seconds
+test audio_session::tests::deterministic_batch_7_preview_and_export_acceptance has been running for over 60 seconds
+test audio_session::tests::fades_shape_the_clip_edges has been running for over 60 seconds
+test audio_session::tests::keyframed_automation_matches_export_sample_for_sample has been running for over 60 seconds
+test audio_session::tests::keyframed_filter_and_multiband_automation_parity_with_export has been running for over 60 seconds
+test audio_session::tests::batch_2b_stage_b_streaming_benchmark ... FAILED
+test audio_session::tests::benchmark_parameter_update_durations ... ok
+test audio_session::tests::clip_preview_renders_one_effect_and_measures_source_and_output ... ok
+test audio_session::tests::clip_start_offset_and_trim_window_are_honored ... ok
+test audio_session::tests::deterministic_batch_7_preview_and_export_acceptance ... FAILED
+test audio_session::tests::fades_shape_the_clip_edges ... ok
+test audio_session::tests::keyframed_automation_matches_export_sample_for_sample ... ok
+test audio_session::tests::keyframed_filter_and_multiband_automation_parity_with_export ... ok
+test audio_session::tests::keyframed_gain_automation_ramps_across_the_rendered_clip ... ok
+test audio_session::tests::lane_a_mailbox_survives_lane_b_adoption ... ok
+test audio_session::tests::lane_b_fallback_swap_crossfade_max_delta ... ok
+test audio_session::tests::lane_b_postrender_supersession_drops_in_flight_render ... ok
+test audio_session::tests::lane_b_supersession_drops_stale_renders ... ok
+test audio_session::tests::live_param_change_matches_a_fresh_session_and_export_render ... ok
+test audio_session::tests::live_param_update_rerenders_one_clip_not_the_project ... ok
+test audio_session::tests::phase_b_rate_candidate_benchmark ... ignored
+test audio_session::tests::muted_track_is_not_mixed ... ok
+test audio_session::tests::overlapping_clips_evaluate_their_own_automation_independently ... ok
+test audio_session::tests::phase_a2_long_clip_windows_bounded_and_reconstruct ... ok
+test audio_session::tests::phase_a2_rapid_seeks_do_not_starve_windows ... ok
+test audio_session::tests::phase_a_failed_background_clip_is_observable ... ok
+test audio_session::tests::phase_a_installs_pending_and_prepares_in_background ... ok
+test audio_session::tests::session_is_send_sync_for_tauri_managed_state ... ok
+test audio_session::tests::phase_b_rate_across_a2_window_boundary ... ok
+test audio_session::tests::phase_b_seek_ratechange_pause_resume has been running for over 60 seconds
+test audio_session::tests::phase_b_sinc_continuity_across_blocks has been running for over 60 seconds
+test audio_session::tests::phase_b_source_cursor_progression_at_all_rates has been running for over 60 seconds
+test audio_session::tests::seek_past_end_yields_silence_and_ended has been running for over 60 seconds
+test audio_session::tests::phase_b_seek_ratechange_pause_resume ... ok
+test audio_session::tests::slew_classes_are_explicit_no_silent_default_regressions ... ok
+test audio_session::tests::phase_b_sinc_continuity_across_blocks ... ok
+test audio_session::tests::phase_b_source_cursor_progression_at_all_rates ... ok
+test audio_session::tests::seek_past_end_yields_silence_and_ended ... ok
+test audio_session::tests::seek_repositions_without_rerender ... ok
+test audio_session::tests::seeking_re_evaluates_automation_at_the_destination ... ok
+test audio_session::tests::session_plays_continuously_and_advances_playhead ... ok
+test audio_session::tests::set_clip_keyframes_rerenders_only_that_clip ... ok
+test audio_session::tests::stage_b_full_drain_reaches_end_and_stays_finite ... ok
+test audio_session::tests::stage_b_live_clip_matches_fallback_sample_exact ... ok
+test audio_session::tests::stage_b_param_update_boundary_step_is_bounded ... ok
+test audio_session::tests::stage_b_pause_resume_is_gapless_and_deterministic ... ok
+test audio_session::tests::stage_b_reverb_clip_uses_fallback_and_ends_cleanly ... ok
+test audio_session::tests::stage_b_ring_capacity_and_stats ... ok
+test audio_session::tests::stage_b_seek_invalidates_queued_audio ... ok
+test audio_session::tests::stage_b_two_clips_mix_at_timeline_positions ... ok
+test audio_session::tests::stage_b_underrun_auto_pause_burst ... ok
+test audio_session::tests::stage_b_underrun_silence_is_filled_and_counted ... ok
+test audio_session::tests::stage_c_delay_update_preserves_delay_line ... ok
+test audio_session::tests::stage_c_keyframed_param_falls_back_to_rebuild ... ok
+test audio_session::tests::stage_c_mailbox_updates_never_rerender_or_republish has been running for over 60 seconds
+test audio_session::tests::stage_c_modulation_update_preserves_state has been running for over 60 seconds
+test audio_session::tests::stage_c_rapid_updates_coalesce_to_newest has been running for over 60 seconds
+test audio_session::tests::stage_c_reverb_update_preserves_convolver_state has been running for over 60 seconds
+test audio_session::tests::stage_c_structural_param_falls_back_to_rebuild has been running for over 60 seconds
+test audio_session::tests::stage_c_update_to_audible_block_latency has been running for over 60 seconds
+test audio_session::tests::stage_d_live_latency_is_reported has been running for over 60 seconds
+test audio_session::tests::stage_e_alc_aligns_clips_with_different_chain_latencies has been running for over 60 seconds
+test audio_session::tests::stage_c_mailbox_updates_never_rerender_or_republish ... ok
+test audio_session::tests::stage_c_modulation_update_preserves_state ... ok
+test audio_session::tests::stage_c_rapid_updates_coalesce_to_newest ... ok
+test audio_session::tests::stage_c_reverb_update_preserves_convolver_state ... ok
+test audio_session::tests::stage_c_structural_param_falls_back_to_rebuild ... ok
+test audio_session::tests::stage_c_update_to_audible_block_latency ... ok
+test audio_session::tests::stage_d_live_latency_is_reported ... ok
+test audio_session::tests::stage_e_alc_aligns_clips_with_different_chain_latencies ... ok
+test audio_session::tests::stage_e_pause_seek_pause_resume_matches_fresh_seek_play ... ok
+test audio_session::tests::stage_e_rapid_consecutive_seeks_land_on_the_newest_destination ... ok
+test audio_session::tests::stage_e_seek_reconstruction_is_deterministic_across_repeat_seeks ... ok
+test audio_session::tests::stage_e_seek_to_destination_matches_continuous_playback_across_chains ... FAILED
+test audio_session::tests::stage_e_seek_with_keyframed_automation_lands_on_lane_value ... ok
+test color_chain::basic_correction_reaches_rendered_pixels ... ok
+test color_chain::creative_wheels_vignette_reach_pixels ... ok
+test color_chain::debug_effect_chain ... ok
+test color_chain::default_lumetri_preserves_color_chart ... ok
+test audio_session::tests::stage_e_structural_replacement_preserves_live_mode_and_position ... ok
+test audio_session::tests::tap_measures_the_mix_at_the_cursor ... ok
+test audio_session::tests::tap_tracks_lane_b_rerender_of_structural_param ... ok
+test color_chain::spatial_lumetri_controls_reach_decoded_texture ... ok
+test audio_session::tests::tap_tracks_live_mix_ring_during_playback ... ok
+test color_chain::hsl_secondary_key_and_correction_reach_pixels ... ok
+test effect_chain::tests::brightness_param_change_alters_rendered_frame ... ok
+test effect_chain::tests::distort_kernels_reach_decoded_texture_end_to_end ... ok
+test effect_chain::tests::distort_offset_keyframes_animate_in_clip_local_time ... ok
+test effect_chain::tests::duplicate_apply_is_guarded_and_order_is_stable ... ok
+test color_chain::scopes_measure_real_graded_chart ... ok
+test audio_session::tests::test_concurrent_audio_callback_non_blocking ... ok
+test audio_session::tests::unknown_clip_or_effect_param_is_a_typed_error ... ok
+test engine::tests::advance_without_a_loop_clamps_to_content_upper ... ok
+test engine::tests::anchor_sample_does_not_wrap_without_a_usable_loop ... ok
+test effect_chain::tests::disable_restores_plain_frame_and_reenable_restores_effect ... ok
+test engine::tests::anchor_sample_wraps_into_the_armed_loop ... ok
+test engine::tests::audio_clock_trim_is_bounded_and_keeps_the_running_transition ... ok
+test engine::tests::current_playhead_clamps_to_upper_when_overshooting ... ok
+test engine::tests::current_playhead_scales_with_playback_rate ... ok
+test engine::tests::is_looping_requires_a_non_empty_range ... ok
+test engine::tests::current_playhead_advances_with_wall_time_while_playing ... ok
+test engine::tests::loop_clamps_like_ts_mark_in_out ... ok
+test engine::tests::loop_out_beyond_content_wraps_at_content_end ... ok
+test engine::tests::loop_wrap_preserves_overshoot_like_advance ... ok
+test engine::tests::loop_in_at_or_past_content_end_parks_at_content_end ... ok
+test audio_session::tests::volume_scales_output_linearly ... ok
+test engine::tests::play_anchors_at_current_playhead ... ok
+test engine::tests::redundant_pause_does_not_move_a_frozen_position ... ok
+test engine::tests::pause_freezes_the_wrapped_loop_position ... ok
+test engine::tests::seek_then_play_rebases_clock_at_new_position ... ok
+test engine::tests::sync_from_store_with_playing_true_anchors_immediately ... ok
+test engine::tests::tick_re_anchors_so_current_playhead_stays_consistent ... ok
+test engine::tests::pause_commits_wall_clock_position_before_freezing ... ok
+test engine::tests::stop_clears_anchor_and_returns_to_zero ... ok
+test engine::tests::transport_stop_seek_step_and_pause_at_end ... ok
+test engine::tests::transport_transitions_carry_monotonic_sequences ... ok
+test export_chain::tests::export_aborts_when_the_progress_callback_returns_false ... ok
+test effect_chain::tests::select_param_renders_and_panel_disabled_gate_holds ... ok
+test export_chain::tests::export_refuses_providerless_media_instead_of_rendering_black ... ok
+test export_chain::tests::export_refuses_unrenderable_transition_instead_of_substituting ... ok
+test color_chain::rgb_and_hue_curves_reach_pixels ... ok
+test effect_chain::tests::removal_restores_plain_frame ... ok
+test fast_path::tests::adjustment_clip_companions_refuse ... ok
+test fast_path::tests::arm_loop_retention_uses_each_clips_own_source_span ... ok
+test fast_path::tests::aspect_mismatch_dissolves_the_plan ... ok
+test fast_path::tests::audio_companions_do_not_disqualify ... ok
+test fast_path::tests::centre_anchor_identity_is_eligible_but_non_identity_is_not ... ok
+test fast_path::tests::composition_refuses ... ok
+test fast_path::tests::decoder_miss_holds_without_touching_the_plan ... ok
+test fast_path::tests::ineligible_projects_keep_the_generic_fallback ... ok
+test fast_path::tests::loop_source_range_handles_reverse_and_keyframed_clips ... ok
+test fast_path::tests::loop_source_range_is_the_static_display_to_trim_map ... ok
+test fast_path::tests::loop_source_range_retains_nothing_without_a_real_span ... ok
+test export_chain::tests::render_monitor_alone_works_for_export ... ok
+test fast_path::tests::matte_backed_masks_refuse ... ok
+test fast_path::tests::non_black_backgrounds_refuse_the_fast_path_f08 ... ok
+test fast_path::tests::non_normal_blend_mode_refuses ... ok
+test fast_path::tests::nonzero_crop_refuses_and_zero_crop_stays_eligible ... ok
+test fast_path::tests::outside_the_window_falls_back ... ok
+test fast_path::tests::single_plain_video_compiles ... ok
+test fast_path::tests::presented_frame_is_raster_sized_and_pixel_exact ... ok
+test fast_path::tests::static_clip_masks_refuse ... ok
+test frame_cache::tests::a_fresh_frame_is_unencoded_and_stores_its_png_once ... ok
+test frame_cache::tests::a_png_encoding_counts_against_the_budget ... ok
+test fast_path::tests::synthetic_fallback_frame_holds_without_presenting ... ok
+test frame_cache::tests::capacity_evicts_oldest_frames_first ... ok
+test frame_cache::tests::clear_resets_frames_and_coverage ... ok
+test frame_cache::tests::eviction_drops_the_encoding_with_the_frame ... ok
+test frame_cache::tests::byte_len_counts_encoded_bytes_not_just_rgba ... ok
+test frame_cache::tests::frame_key_quantizes_time_onto_the_frame_grid ... ok
+test frame_cache::tests::half_and_full_rasters_never_share_a_cache_entry ... ok
+test frame_cache::tests::insert_then_get_round_trips_the_frame ... ok
+test frame_cache::tests::invalidate_from_drops_coverage_and_stale_frames ... ok
+test frame_cache::tests::invalidation_and_clear_drop_encodings_too ... ok
+test frame_cache::tests::revision_bump_clears_everything ... ok
+test frame_cache::tests::set_encoded_refuses_to_create_an_entry_for_an_unknown_frame ... ok
+test frame_cache::tests::second_hit_serves_cached_bytes_without_re_encoding ... ok
+test frame_cache::tests::shrinking_capacity_evicts_immediately ... ok
+test frame_cache::tests::the_cpu_and_gpu_budgets_are_separate_constants ... ok
+test frame_cache::tests::the_running_byte_total_matches_the_recomputed_one ... ok
+test frame_cache::tests::tiers_report_baked_cached_and_uncached ... ok
+test frame_cache::tests::the_byte_budget_evicts_before_the_count_capacity_does ... ok
+test keyframe_chain::clip_level_mask_canonicalizes_into_fractions_at_scene_bridge ... ok
+test keyframe_chain::crop_legacy_percent_canonicalizes_into_fractions_at_scene_bridge ... ok
+test keyframe_chain::canonical_effect_property_keyframe_writes_to_scene_track ... ok
+test param_mailbox::tests::capability_table_holds ... ok
+test param_mailbox::tests::drain_capped_leaves_remainder_pending ... ok
+test param_mailbox::tests::freshness_marker_monotonically_increases ... ok
+test param_mailbox::tests::keyed_mailbox_coalesces_bounds_capacity_and_clears_on_epoch_advance ... ok
+test param_mailbox::tests::nonfinite_values_are_rejected_and_counted ... ok
+test param_mailbox::tests::out_of_order_publish_cannot_overwrite_newer_entry ... ok
+test param_mailbox::tests::overflow_evicts_lowest_revision ... ok
+test param_mailbox::tests::set_drain_roundtrip_preserves_values_and_revision_order ... ok
+test pcm_ring::tests::block_sized_writes_at_capacity_boundary ... ok
+test pcm_ring::tests::empty_ring_returns_none_and_underruns_account ... ok
+test pcm_ring::tests::flush_drops_queued_frames_without_touching_producer ... ok
+test pcm_ring::tests::full_ring_never_overwrites_unread_frames ... ok
+test pcm_ring::tests::peek_recent_reads_latest_frames_without_consuming ... ok
+test pcm_ring::tests::stats_track_occupancy_and_high_water ... ok
+test pcm_ring::tests::wraparound_and_partial_reads_are_correct ... ok
+test scene::matte_preview_tests::installed_provider_drives_preview_matte_coverage ... ok
+test scene::matte_preview_tests::matte_mask_without_a_provider_fails_loudly ... ok
+test scene::matte_preview_tests::preview_asks_the_provider_at_the_clip_local_timestamp ... ok
+test scene::matte_preview_tests::source_domain_mask_resolves_through_the_same_provider ... ok
+test scene::matte_preview_tests::unknown_matte_set_is_not_silently_ignored ... ok
+test scene::tests::active_clips_use_half_open_window_sorted_by_from ... ok
+test keyframe_chain::keyframed_opacity_changes_pixels_between_frames ... ok
+test scene::tests::backend_changed_reports_only_flips ... ok
+test scene::tests::bridge_maps_sequence_track_clip_like_live_input ... ok
+test scene::tests::cancelled_request_returns_no_frame_without_touching_the_gpu ... ok
+test scene::tests::auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered ... FAILED
+test scene::tests::device_loss_recovers_across_the_shared_boundary ... FAILED
+test scene::tests::duration_matches_player_computed_duration ... ok
+test scene::tests::evaluate_scene_finds_clip_with_effects_and_background ... ok
+test scene::tests::effect_masks_canonicalize_against_scene_canvas_not_default ... ok
+test scene::tests::gpu_backend_env_values_map_to_policies ... ok
+test scene::tests::gpu_policy_disabled_never_attempts_gpu_initialization ... ok
+test scene::tests::half_output_matches_full_output_downscaled_for_matte ... ok
+test scene::tests::half_raster_skips_downscale_and_reports_half_internals ... ok
+test scene::tests::monitor_frame_context_uses_font_store_measurer_not_heuristic ... ok
+test scene::tests::first_lazy_gpu_frame_uses_live_nonblocking_media_fetch ... ok
+test scene::tests::project_state_fps_falls_back_when_the_root_sequence_is_missing ... ok
+test scene::tests::project_state_fps_is_scene_fps_for_every_root_fps ... ok
+test color_chain::tonal_controls_are_distinct ... ok
+test scene::tests::render_monitor_produces_colored_pixels ... ok
+test scene::tests::representative_warm_times_cover_effects_and_transition_midpoints ... ok
+test scene::tests::scalar_rate_inversion_mirrors_media_playhead ... ok
+test scene::tests::render_monitor_with_cached_resources_matches_uncached_pixels ... ok
+test scene::tests::preview_output_reports_full_canvas_raster_workload ... ok
+test scene::tests::shared_policy_without_a_warm_device_is_cpu_and_probes_nothing ... ok
+test scene::tests::test_regression_cpu_backed_frame_with_valid_rgba_bytes ... ok
+test scene::tests::test_regression_empty_or_missing_frame_result ... ok
+test scene::tests::test_regression_gpu_backed_frame_with_empty_rgba_buffer ... ok
+test scene::tests::test_regression_invalid_dimensions_and_insufficient_cpu_buffer_length ... ok
+test scene::tests::test_regression_preview_and_scrub_rendering_paths_gpu_contract ... ok
+test scene::tests::the_warm_policy_covers_the_current_position_and_the_incoming_side ... ok
+test scene::tests::warm_request_queue_dedupes_drains_and_stays_bounded ... ok
+test scene::tests::shared_policy_reuses_a_warm_device_without_cold_init ... FAILED
+test scene::tests::superseded_render_is_dropped_after_a_successful_frame ... ok
+test text_chain::caption_visibility_follows_display_window ... ok
+test text_chain::font_selector_details_match_registry_face ... ok
+test text_chain::text_animation_details_can_be_cleared ... ok
+test text_chain::text_content_change_changes_rendered_pixels ... ok
+test text_chain::text_details_patch_enters_evaluation_typography ... ok
+test text_chain::text_gallery_animation_changes_rendered_pixels_over_time ... ok
+test text_chain::text_registry_is_source_exact ... ok
+test text_chain::caption_template_changes_rendered_pixels ... ok
+test text_chain::font_selection_changes_rendered_typography ... ok
+test transition_chain::tests::alignment_start_and_end_shift_the_window ... ok
+test transition_chain::tests::direction_param_mirrors_wipe_output ... ok
+test transition_chain::tests::easing_changes_progress_at_the_same_timestamp ... ok
+test export_chain::tests::export_with_progress_reports_monotonic_frame_counts ... FAILED
+test export_chain::tests::export_project_to_mp4_smoke_runs_through ... FAILED
+test transition_chain::tests::registry_kinds_resolve_through_aliases_in_evaluation ... FAILED
+test transition_chain::tests::edge_out_transition_fades_to_black ... ok
+test transition_chain::tests::evaluation_order_effects_then_transition_per_runtime_authority ... ok
+test transition_chain::tests::removal_restores_the_hard_cut_and_replacement_changes_output ... ok
+test export_chain::tests::encode_project_frames_emits_one_chunk_per_frame_for_250ms_at_30fps ... ok
+test transition_chain::tests::duration_change_moves_the_actual_transition_interval ... ok
+test transition_chain::tests::dissolve_progress_moves_pixels_from_a_to_b ... ok
+test transition_chain::tests::transition_reverse_preserves_endpoint_continuity_and_inverts_wipe_playback ... ok
+test export_chain::tests::export_accepts_panel_disabled_but_renderable_kinds ... ok
+test effect_chain::tests::every_registry_kind_survives_bridge_to_evaluation ... ok
+
+failures:
+
+---- audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math stdout ----
+
+thread 'audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math' (22536) panicked at crates\octavius-playback\src\audio_session.rs:6051:9:
+assertion `left == right` failed: format f32 mismatch
+  left: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+ right: [0.5, -0.5, 0.5, -0.5, 0.5, -0.5, 0.5, -0.5]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- audio_session::tests::batch_2b_stage_b_streaming_benchmark stdout ----
+
+=== BATCH 2B STAGE B: 60s STREAMING BENCHMARK (PEQ+Comp+Reverb) ===
+geometry: 60.000 s stereo @ 48 kHz, 2_880_000 frames/clip, DSP quantum 128 frames
+ring config | occupancy high-water / capacity | underruns | blocks produced
+fallback(reverb) ring=8  |    1024 / 1024 frames        |     10368 | 12486
+fallback(reverb) ring=16 |    2048 / 2048 frames        |      9120 | 22500
+live(peq+comp)  ring=8   |    1024 / 1024 frames        |      2912 | 6573
+live(peq+comp)  ring=16  |    2048 / 2048 frames        |     13536 | 22500
+worker per-block render time (128 frames):
+fallback(reverb) ring=8  | mean   6.33 Ã‚Âµs | p50   5.10 Ã‚Âµs | p95  11.60 Ã‚Âµs | p99  21.00 Ã‚Âµs | max 4975.80 Ã‚Âµs
+fallback(reverb) ring=16 | mean   5.54 Ã‚Âµs | p50   5.40 Ã‚Âµs | p95   9.40 Ã‚Âµs | p99  16.40 Ã‚Âµs | max 348.90 Ã‚Âµs
+live(peq+comp)  ring=8   | mean   6.18 Ã‚Âµs | p50   5.60 Ã‚Âµs | p95  12.70 Ã‚Âµs | p99  22.90 Ã‚Âµs | max 179.70 Ã‚Âµs
+live(peq+comp)  ring=16  | mean   5.73 Ã‚Âµs | p50   3.90 Ã‚Âµs | p95   9.80 Ã‚Âµs | p99  19.30 Ã‚Âµs | max 5881.00 Ã‚Âµs
+callback(drain) execution time:
+fallback(reverb) ring=8  | count  1705 | mean  12.91 Ã‚Âµs | max 139.40 Ã‚Âµs
+fallback(reverb) ring=16 | count  1568 | mean  26.16 Ã‚Âµs | max 511.60 Ã‚Âµs
+live(peq+comp)  ring=8   | count   854 | mean  13.03 Ã‚Âµs | max 313.90 Ã‚Âµs
+live(peq+comp)  ring=16  | count  1630 | mean  20.64 Ã‚Âµs | max 1151.90 Ã‚Âµs
+wall time to drain 60 s (bounded by test harness):
+fallback(reverb) ring=8  | 3.45 s
+fallback(reverb) ring=16 | 3.25 s
+live(peq+comp)  ring=8   | 1.61 s
+live(peq+comp)  ring=16  | 3.71 s
+live vs fallback max abs diff over 10 s: 0.000e0
+
+thread 'audio_session::tests::batch_2b_stage_b_streaming_benchmark' (20708) panicked at crates\octavius-playback\src\audio_session.rs:10033:13:
+assertion `left == right` failed: "fallback(reverb) ring=8 ": underruns must be zero headless
+  left: 10368
+ right: 0
+
+---- audio_session::tests::deterministic_batch_7_preview_and_export_acceptance stdout ----
+
+thread 'audio_session::tests::deterministic_batch_7_preview_and_export_acceptance' (14644) panicked at crates\octavius-playback\src\audio_session.rs:7908:9:
+animated compressor threshold down to -24 dB must compress and dynamically shape audio energy (0.33257407 -> 0.22709937)
+
+---- audio_session::tests::stage_e_seek_to_destination_matches_continuous_playback_across_chains stdout ----
+seek equivalence gain                 max_abs_diff = 0.000e0 (tol 0e0)
+seek equivalence limiter              max_abs_diff = 0.000e0 (tol 1e-3)
+seek equivalence compressor           max_abs_diff = 0.000e0 (tol 1e-2)
+seek equivalence parametric-eq        max_abs_diff = 4.345e-5 (tol 1e-2)
+seek equivalence delay                max_abs_diff = 1.286e-3 (tol 1e-2)
+seek equivalence chorus               max_abs_diff = 0.000e0 (tol 1e-4)
+seek equivalence reverb               max_abs_diff = 8.106e-6 (tol 1e-4)
+seek equivalence multiband-compressor max_abs_diff = 1.432e-5 (tol 1e-2)
+seek equivalence loudness-normalize   max_abs_diff = 0.000e0 (tol 1e-3)
+seek equivalence fft-filter           max_abs_diff = 1.948e-2 (tol 1e-4)
+
+thread 'audio_session::tests::stage_e_seek_to_destination_matches_continuous_playback_across_chains' (15164) panicked at crates\octavius-playback\src\audio_session.rs:10489:13:
+fft-filter: seek reconstruction diverged 0.019479126 (tol 0.0001)
+
+---- scene::tests::auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered stdout ----
+
+thread 'scene::tests::auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered' (23096) panicked at crates\octavius-playback\src\scene\tests.rs:1070:5:
+assertion `left == right` failed
+  left: (1080, 1920)
+ right: (64, 36)
+
+---- scene::tests::device_loss_recovers_across_the_shared_boundary stdout ----
+
+thread 'scene::tests::device_loss_recovers_across_the_shared_boundary' (11244) panicked at crates\octavius-playback\src\scene\tests.rs:804:5:
+assertion `left == right` failed
+  left: (1080, 1920)
+ right: (64, 36)
+
+---- scene::tests::shared_policy_reuses_a_warm_device_without_cold_init stdout ----
+
+thread 'scene::tests::shared_policy_reuses_a_warm_device_without_cold_init' (7564) panicked at crates\octavius-playback\src\scene\tests.rs:804:5:
+assertion `left == right` failed
+  left: (1080, 1920)
+ right: (64, 36)
+
+---- export_chain::tests::export_with_progress_reports_monotonic_frame_counts stdout ----
+
+thread 'export_chain::tests::export_with_progress_reports_monotonic_frame_counts' (10328) panicked at crates\octavius-playback\src\export_chain.rs:496:17:
+unexpected export error: render frame 175 at 5833.333333333334ms
+
+Caused by:
+    allocation pressure allocating cpu_canvas (8294400 bytes)
+
+---- export_chain::tests::export_project_to_mp4_smoke_runs_through stdout ----
+
+thread 'export_chain::tests::export_project_to_mp4_smoke_runs_through' (16408) panicked at crates\octavius-playback\src\export_chain.rs:588:21:
+unexpected export error: render frame 170 at 5666.666666666667ms
+
+Caused by:
+    allocation pressure allocating cpu_canvas (8294400 bytes)
+
+---- transition_chain::tests::registry_kinds_resolve_through_aliases_in_evaluation stdout ----
+
+thread 'transition_chain::tests::registry_kinds_resolve_through_aliases_in_evaluation' (23248) panicked at crates\octavius-playback\src\transition_chain.rs:652:13:
+registry must resolve cross-dissolve
+
+
+failures:
+    audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math
+    audio_session::tests::batch_2b_stage_b_streaming_benchmark
+    audio_session::tests::deterministic_batch_7_preview_and_export_acceptance
+    audio_session::tests::stage_e_seek_to_destination_matches_continuous_playback_across_chains
+    export_chain::tests::export_project_to_mp4_smoke_runs_through
+    export_chain::tests::export_with_progress_reports_monotonic_frame_counts
+    scene::tests::auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered
+    scene::tests::device_loss_recovers_across_the_shared_boundary
+    scene::tests::shared_policy_reuses_a_warm_device_without_cold_init
+    transition_chain::tests::registry_kinds_resolve_through_aliases_in_evaluation
+
+test result: FAILED. 242 passed; 10 failed; 1 ignored; 0 measured; 0 filtered out; finished in 626.72s
+
+error: test failed, to rerun pass `-p octavius-playback --lib`
+playback test before exit=101
