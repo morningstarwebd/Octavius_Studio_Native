@@ -14,7 +14,9 @@
  * What changed for the editor:
  *   - the panel is portaled to <body> and anchored with fixed positioning to
  *     the trigger (the timeline hosts clip their children with
- *     `overflow: hidden`, so a plain absolute panel would be cut off)
+ *     `overflow: hidden`, so a plain absolute panel would be cut off);
+ *     `dockToLeftEdge` overrides only the final x: the panel rests flush to
+ *     the viewport's left edge and the unchanged slide-in stops there
  *   - items are tool rows (icon tile, label, description, shortcut kbd,
  *     active state) grouped into numbered sections, selectable via
  *     `onSelect` instead of navigating via `link`
@@ -56,6 +58,12 @@ interface StaggeredMenuProps {
 	position?: "left" | "right";
 	/** Where the anchored panel opens relative to the trigger. */
 	placement?: "bottom" | "right";
+	/**
+	 * Dock the panel's final resting position flush to the viewport's left
+	 * edge (top still follows `placement`). The slide animation is unchanged:
+	 * it sweeps in from the left and stops at xPercent 0, now at the edge.
+	 */
+	dockToLeftEdge?: boolean;
 	/** Colors used for staggered underlay layers. */
 	colors?: string[];
 	/** Flat item list (React Bits API). Prefer `sections` for grouped tools. */
@@ -100,6 +108,7 @@ const VIEWPORT_PAD = 8;
 export const StaggeredMenu = ({
 	position = "left",
 	placement = "bottom",
+	dockToLeftEdge = false,
 	colors = ["#6C6198", "#292438"],
 	items = [],
 	sections,
@@ -191,9 +200,37 @@ export const StaggeredMenu = ({
 			);
 			top = rect.bottom + PANEL_GAP;
 		}
+		// Final position only: rest flush against the screen's left edge
+		// instead of travelling right to sit beside/under the trigger.
+		if (dockToLeftEdge) left = VIEWPORT_PAD;
 		void vh;
 		return { top, left };
-	}, [placement]);
+	}, [placement, dockToLeftEdge]);
+
+	// Keep an anchor inside the viewport using the mounted panel's size.
+	// Used on open and on reposition so a later re-anchor can't drop the
+	// flipped-up top (which shoved the panel towards the bottom).
+	const flipIntoViewport = useCallback(
+		(anchor: { top: number; left: number }) => {
+			const panel = panelRef.current;
+			if (!panel) return anchor;
+			const rect = panel.getBoundingClientRect();
+			const vw = window.innerWidth;
+			const vh = window.innerHeight;
+			let { top, left } = anchor;
+			if (top + rect.height > vh - VIEWPORT_PAD) {
+				top =
+					placement === "right"
+						? top
+						: Math.max(VIEWPORT_PAD, vh - rect.height - VIEWPORT_PAD);
+			}
+			if (left + rect.width > vw - VIEWPORT_PAD) {
+				left = Math.max(VIEWPORT_PAD, vw - rect.width - VIEWPORT_PAD);
+			}
+			return { top, left };
+		},
+		[placement],
+	);
 
 	/* ------------------------------------------------------------------ */
 	/* GSAP setup (ported from the React Bits original)                    */
@@ -580,25 +617,12 @@ export const StaggeredMenu = ({
 		}
 
 		// Flip the panel upward/leftward if it would overflow the viewport.
-		const panel = panelRef.current;
-		if (panel) {
-			const rect = panel.getBoundingClientRect();
-			const vw = window.innerWidth;
-			const vh = window.innerHeight;
+		if (panelRef.current) {
 			setAnchor((prev) => {
 				if (!prev) return prev;
-				let { top, left } = prev;
-				if (top + rect.height > vh - VIEWPORT_PAD) {
-					top =
-						placement === "right"
-							? top
-							: Math.max(VIEWPORT_PAD, vh - rect.height - VIEWPORT_PAD);
-				}
-				if (left + rect.width > vw - VIEWPORT_PAD) {
-					left = Math.max(VIEWPORT_PAD, vw - rect.width - VIEWPORT_PAD);
-				}
-				if (top === prev.top && left === prev.left) return prev;
-				return { top, left };
+				const flipped = flipIntoViewport(prev);
+				if (flipped.top === prev.top && flipped.left === prev.left) return prev;
+				return flipped;
 			});
 		}
 
@@ -618,9 +642,16 @@ export const StaggeredMenu = ({
 	// Keep the anchored panel glued to the trigger while open.
 	useEffect(() => {
 		if (!open || !rendered) return;
-		const reposition = () => {
+		const reposition = (event?: Event) => {
+			// Scrolling the panel's own content (.sm-panel-inner) doesn't move
+			// the trigger; re-anchoring on it displaced the panel downwards.
+			if (
+				event?.type === "scroll" &&
+				panelRef.current?.contains(event.target as Node)
+			)
+				return;
 			const next = computeAnchor();
-			if (next) setAnchor(next);
+			if (next) setAnchor(flipIntoViewport(next));
 		};
 		window.addEventListener("resize", reposition);
 		window.addEventListener("scroll", reposition, true);
@@ -628,7 +659,7 @@ export const StaggeredMenu = ({
 			window.removeEventListener("resize", reposition);
 			window.removeEventListener("scroll", reposition, true);
 		};
-	}, [open, rendered, computeAnchor]);
+	}, [open, rendered, computeAnchor, flipIntoViewport]);
 
 	// When controlled externally and opened without openMenu(), mount the portal.
 	useEffect(() => {
