@@ -390,6 +390,7 @@ export function EditingToolbar({
 				className={horizontal ? "sm-toolbox-horizontal" : "sm-toolbox-vertical"}
 				position="left"
 				placement={horizontal ? "bottom" : "right"}
+				dockToLeftEdge
 				colors={["#6C6198", "#292438"]}
 				accentColor="#8B78D6"
 				menuButtonColor="#E6E8ED"
