@@ -120,8 +120,8 @@ const MenuDropdown: React.FC<MenuDropdownProps> = ({ label, items, isOpen, anyMe
           if (!isOpen && anyMenuOpen) onToggle();
         }}
         className={cn(
-          "px-2.5 py-1 text-[11px] whitespace-nowrap rounded-sm transition-colors select-none pointer-events-auto",
-          isOpen ? "bg-white/15 text-white" : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
+          "flex h-8 items-center px-3 text-[13px] whitespace-nowrap rounded-md transition-colors select-none pointer-events-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/25",
+          isOpen ? "bg-white/10 text-white" : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
         )}
       >
         {label}

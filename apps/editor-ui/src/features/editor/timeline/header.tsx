@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { LAYER_DELETE, ACTIVE_SPLIT, LAYER_CLONE, PLAYER_PAUSE, PLAYER_PLAY } from "../constants/events";
-import { getCurrentTime, formatTimecode } from "../utils/time";
-import { Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle, Scissors, Copy, Captions, Upload, Magnet, Bookmark } from "lucide-react";
+import { formatTimecode } from "../utils/time";
+import { ZoomIn, ZoomOut, ChevronLeft, ChevronRight, Captions, Upload, Magnet, Bookmark } from "lucide-react";
 import { fitZoom, ZOOM_MAX, ZOOM_MIN } from "../engine/time-scale";
 import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from "react";
 import { useIsLargeScreen } from "@/hooks/use-media-query";
@@ -9,8 +9,7 @@ import { useTimelineOffsetX } from "../hooks/use-timeline-offset";
 import { useEngineSelection, useEngineSelector, useEngineDispatch, useEngineZoom, useEnginePlayhead } from "../engine/engine-provider";
 import { usePanelSelection } from "../layout/editor-context";
 import { selectDuration, selectFps, selectNaturalEndMs, selectActiveClip } from "../engine/selectors";
-import { deleteClips, cloneClip, setZoom, clearAll, setPlayhead, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
-import { firstSelectedClipId, guardedSplitClip } from "../engine/split-guard";
+import { deleteClips, setZoom, setPlayhead, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
 import { engineStore } from "../engine/engine-core";
 import { driveNativeTransport, isNativeTransportDriving, isNativeTransportPlayPending, subscribeNativePlayPending } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
@@ -22,7 +21,6 @@ import { isNativeShell } from "../bridge/native-event-bridge";
 import { selectTracksByGroup } from "../engine/selectors";
 import { createPortal } from "react-dom";
 import AutoCaptionModal from "./auto-caption-modal";
-import { confirmEditor } from "../editor-notice";
 import type { AutoCaptionConfig } from "./auto-caption-modal";
 import ModelSetupDialog from "../captions/model-setup-dialog";
 import { buildCaptionClips, captionPlacementFromClip } from "../captions/caption-timeline";
@@ -172,31 +170,6 @@ const Header = ({ snapEnabled, onToggleSnap, onAddMarker }: HeaderProps = {}) =>
   }, []);
   
   const computedDuration = Math.round(naturalEndMs > 0 ? naturalEndMs : sequenceDuration);
-
-  const doActiveDelete = () => {
-    if (engineSelection.length === 0) return;
-    engineDispatch(deleteClips(engineSelection));
-  };
-
-  const doClearAll = () => {
-    // In-app confirm (native confirm() freezes the main thread).
-    void confirmEditor("Clear all tracks and clips from timeline?").then((ok) => {
-      if (ok) engineDispatch(clearAll());
-    });
-  };
-
-  const doActiveSplit = () => {
-    const state = engineStore.getState();
-    const clipId = firstSelectedClipId(engineSelection, state.clips);
-    const cmd = guardedSplitClip(state.clips, clipId, getCurrentTime());
-    if (cmd) engineDispatch(cmd);
-  };
-
-  const doClone = () => {
-    if (engineSelection.length === 0) return;
-    const clipId = engineSelection[0];
-    engineDispatch(cloneClip(clipId));
-  };
 
   const handleAutoCaption = async (config: AutoCaptionConfig, profileOverride?: CaptionProfileId) => {
     // Any completed run consumes the pending request; a fresh gate re-arms it.
@@ -656,55 +629,7 @@ return (
           className="grid h-full w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2"
         >
           <div className="flex items-center gap-0.5 px-0.5 shrink-0 min-w-0 justify-self-start">
-            <Button
-              onClick={doClearAll}
-              variant={"outline"}
-              size={"sm"}
-              className="flex items-center justify-center px-2 h-7 text-muted-foreground hover:text-foreground border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
-              title="Clear timeline"
-              aria-label="Clear timeline"
-            >
-              <XCircle size={13} />
-            </Button>
-
-            <Button
-              disabled={!engineSelection.length}
-              onClick={doActiveDelete}
-              title="Delete selected clip (Del)"
-              variant={"outline"}
-              size={"sm"}
-              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
-            >
-              <Trash size={11} />
-              <span className="hidden @[1100px]:block">Delete</span>
-            </Button>
-
-            <Button
-              disabled={!engineSelection.length}
-              onClick={doActiveSplit}
-              title="Split at Playhead (S)"
-              variant={"outline"}
-              size={"sm"}
-              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
-            >
-              <Scissors size={11} />
-              <span className="hidden @[1100px]:block">Split at Playhead</span>
-            </Button>
-
-            <Button
-              disabled={!engineSelection.length}
-              onClick={doClone}
-              title="Duplicate selected clip"
-              variant={"outline"}
-              size={"sm"}
-              className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium border border-transparent bg-transparent hover:bg-[rgba(255,255,255,0.05)] transition-colors"
-            >
-              <Copy size={11} />
-              <span className="hidden @[1100px]:block">Duplicate</span>
-            </Button>
-
-            <div aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-white/10" />
-
+            <div className="flex items-center gap-0.5" role="group" aria-label="Captions">
             <Button
               onClick={() => {
                 // Find the first media clip on timeline
@@ -760,8 +685,10 @@ return (
               <span className="hidden @[1100px]:inline">Import Subtitles</span>
             </Button>
 
+            </div>
+            <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-white/10" />
             {onToggleSnap && (
-              <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-[rgba(255,255,255,0.06)]">
+              <div className="flex items-center gap-0.5" role="group" aria-label="Snap and markers">
                 <Button
                   onClick={onToggleSnap}
                   variant="ghost"
@@ -788,8 +715,8 @@ return (
               </div>
             )}
           </div>
-          <div className="flex items-center justify-center justify-self-center min-w-0 gap-0.5">
-            <div className="flex items-center gap-1">
+          <div className="flex items-center justify-center justify-self-center min-w-0 gap-1.5">
+            <div className="flex items-center gap-1" role="group" aria-label="Transport">
               <Button
                 onClick={handleFrameBack}
                 variant={"ghost"}
@@ -809,7 +736,7 @@ return (
                 onClick={() => (isPlaying || isNativeTransportPlayPending()) ? handlePause() : handlePlay()}
                 variant={"ghost"}
                 size={"icon"}
-                className="h-7 w-7 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+                className="h-8 w-8 rounded-full bg-white/[0.08] text-white hover:bg-white/[0.14] hover:text-white"
                 title={playPending && !isPlaying ? "Buffering playback… press Space to cancel start" : isPlaying ? "Pause (Space)" : "Play (Space)"}
               >
                 {isPlaying ? (
@@ -833,7 +760,7 @@ return (
               </Button>
             </div>
             <div
-              className="flex items-center gap-0.5 ml-1 pl-1 border-l border-[rgba(255,255,255,0.06)]"
+              className="flex items-center gap-0.5 ml-1 pl-1 border-l border-[rgba(255,255,255,0.06)]" role="group" aria-label="Mark in and out"
               title="Mark In/Out sets the work-area range. Click again to clear."
             >
               <Button
@@ -856,7 +783,7 @@ return (
               </Button>
             </div>
             <div
-              className="text-xs font-light flex ml-1 pl-2 border-l border-[rgba(255,255,255,0.06)] shrink-0"
+              className="flex h-7 shrink-0 items-center rounded-md border border-white/[0.08] bg-white/[0.03] px-2" role="group" aria-label="Timecode"
               style={{
                 alignItems: "center",
                 justifyContent: "center",
@@ -1034,8 +961,8 @@ const ZoomControl = ({
       }}
     >
       <div className="flex items-center gap-1" style={{ color: "var(--pc-text-secondary)" }}>
-        <Button size={"icon"} variant={"ghost"} onClick={handleZoomOut} className="h-6 w-6" title="Zoom Out">
-          <ZoomOut size={12} />
+        <Button size={"icon"} variant={"ghost"} onClick={handleZoomOut} className="h-7 w-7" title="Zoom Out">
+          <ZoomOut size={13} />
         </Button>
         <div className="flex items-center gap-1" title={`Timeline zoom ${Math.round(zoom * 100)}%`}>
           <input
@@ -1049,10 +976,10 @@ const ZoomControl = ({
             aria-label="Timeline zoom"
           />
         </div>
-        <Button size={"icon"} variant={"ghost"} onClick={handleZoomIn} className="h-6 w-6" title="Zoom In">
-          <ZoomIn size={12} />
+        <Button size={"icon"} variant={"ghost"} onClick={handleZoomIn} className="h-7 w-7" title="Zoom In">
+          <ZoomIn size={13} />
         </Button>
-        <Button onClick={handleZoomFit} variant={"ghost"} size={"icon"} className="h-6 w-6" title="Fit">
+        <Button onClick={handleZoomFit} variant={"ghost"} size={"icon"} className="h-7 w-7" title="Fit">
           <svg
             xmlns="http://www.w3.org/2000/svg"
             width="12"

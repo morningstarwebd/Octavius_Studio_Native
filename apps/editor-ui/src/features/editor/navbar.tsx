@@ -345,11 +345,11 @@ export default function Navbar({
           <LogoIcons.editor />
         </div>
         <div className="pointer-events-auto min-w-0 tracking-[-0.01em] text-foreground">
-          <div className="text-[14px] font-semibold">Octavius Studio</div>
+          <div className="text-[15px] font-semibold">Octavius Studio</div>
           <ProjectNameLabel name={projectName} />
         </div>
 
-        <div className=" pointer-events-auto flex h-10 items-center px-1.5 opacity-70">
+        <div className="pointer-events-auto flex h-8 items-center px-1">
           <Button
             onClick={handleUndo}
             disabled={!canUndo}
@@ -403,7 +403,7 @@ export default function Navbar({
       <div className="flex h-12 items-center justify-end gap-2">
         {/* VCS Status & Toolbar Controls */}
         {vcsState && (
-          <div className="pointer-events-auto flex items-center gap-1.5 bg-[#17191E] border border-[#30343B] rounded-md px-2 py-1 text-xs">
+          <div className="pointer-events-auto flex h-8 items-center gap-1.5 bg-[#17191E] border border-[#30343B] rounded-md px-2 text-xs">
             {/* Version Line Badge */}
             <div
               className="flex items-center gap-1 font-medium px-1.5 py-0.5 rounded text-[11px]"
@@ -468,7 +468,7 @@ export default function Navbar({
         <div className=" pointer-events-auto flex h-10 items-center gap-2 rounded-md px-2">
           <Button
             variant="ghost"
-            className="agentx-btn h-8 px-3.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-white/5 border border-border/60 rounded-md"
+            className="agentx-btn h-8 px-3.5 text-[13px] font-medium text-muted-foreground hover:text-foreground hover:bg-white/5 border border-border/60 rounded-md"
             onClick={() => togglePanel("aiChat")}
             title="Toggle Agent X"
           >

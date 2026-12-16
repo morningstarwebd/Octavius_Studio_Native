@@ -4,7 +4,7 @@
 
 /* ============================================================
    OCTAVIUS STUDIO - PROFESSIONAL DARK THEME TOKENS
-   Neutral charcoal surfaces (#101114 app / #131519 workspace /
+   Neutral charcoal surfaces (#090B0D app/gaps / #131519 workspace /
    #17191E panel / #1C1F24 elevated / #202329 input / #252930 hover),
    subtle neutral borders, restrained violet accent (#8B78D6) reserved
    for primary actions, selection and focus (#7771A8). Surfaces are
@@ -151,7 +151,7 @@ select,
   --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
 
-  --background: #101114;
+  --background: #090B0D;
   --foreground: #E6E8ED;
   --card: #17191E;
   --card-foreground: #E6E8ED;
@@ -207,7 +207,7 @@ select,
   --card-track: #202329;
 
   /* === Octavius Studio custom semantic tokens === */
-  --pc-bg-base: #101114;
+  --pc-bg-base: #090B0D;
   --pc-bg-deep: #0C0D0F;
   --pc-bg-elevated: #1C1F24;
   --pc-surface-1: #17191E;
@@ -235,7 +235,7 @@ select,
   --pc-clip-audio: #5B7290;
   --pc-playhead: #EF4444;
   --pc-inset-highlight: rgba(255, 255, 255, 0.04);
-  --pc-panel-grad: linear-gradient(180deg, #1A1D22 0%, #17191E 55%, #15171B 100%);
+  --pc-panel-grad: linear-gradient(180deg, #121418 0%, #0F1114 55%, #0D0F12 100%);
   --pc-raised-grad: linear-gradient(180deg, #22252B 0%, #1C1F24 100%);
   --pc-recessed-grad: linear-gradient(180deg, #14161A 0%, #131519 60%, #111317 100%);
   --pc-shadow: 0 1px 3px rgba(0, 0, 0, 0.30);
@@ -245,7 +245,7 @@ select,
 
 /* Dark mode ï¿½ primary operating mode */
 .dark {
-  --background: #101114;
+  --background: #090B0D;
   --foreground: #E6E8ED;
   --card: #17191E;
   --card-foreground: #E6E8ED;
@@ -344,7 +344,7 @@ select,
    ============================================================ */
 @layer components {
   .pc-app-bg {
-    background-color: #101114;
+    background-color: #090B0D;
     position: relative;
     isolation: isolate;
   }
@@ -577,7 +577,7 @@ select,
 @layer utilities {
   /* === STUDIO SHELL — flat graphite, no gradients === */
   .studio-shell {
-    background: #101114;
+    background: #090B0D;
     color: #E6E8ED;
     position: relative;
   }
@@ -585,7 +585,7 @@ select,
   /* === STUDIO PANEL ï¿½ elevated dark surface === */
   .studio-panel {
     background: var(--pc-panel-grad);
-    border-color: #272B31;
+    border-color: #2E333B;
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.04),
       0 1px 3px rgba(0, 0, 0, 0.28);
@@ -604,7 +604,7 @@ select,
     box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.03);
   }
   .studio-tabbar {
-    background: #17191E;
+    background: #101114;
     border-color: #272B31;
   }
 
