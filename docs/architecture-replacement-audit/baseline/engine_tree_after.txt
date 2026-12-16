@@ -1,0 +1,1198 @@
+craft-audio v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-audio)
+craft-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-media)
+serde v1.0.229
+serde_core v1.0.229
+serde_derive v1.0.229 (proc-macro)
+proc-macro2 v1.0.107
+unicode-ident v1.0.24
+quote v1.0.47
+proc-macro2 v1.0.107 (*)
+syn v3.0.5
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+unicode-ident v1.0.24
+thiserror v2.0.20
+thiserror-impl v2.0.20 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.5 (*)
+craft-xml v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-xml)
+quick-xml v0.41.0
+memchr v2.8.3
+serde v1.0.229 (*)
+thiserror v2.0.20 (*)
+log v0.4.34
+serde v1.0.229 (*)
+symphonia v0.6.1
+lazy_static v1.5.0
+symphonia-bundle-flac v0.6.1
+log v0.4.34
+symphonia-common v0.6.1
+log v0.4.34
+symphonia-core v0.6.1
+bitflags v2.13.2
+serde_core v1.0.229
+bytemuck v1.25.2
+bytemuck_derive v1.12.1 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.5 (*)
+lazy_static v1.5.0
+log v0.4.34
+num-complex v0.4.6
+bytemuck v1.25.2 (*)
+num-traits v0.2.19
+autocfg v1.5.1
+smallvec v1.16.1
+symphonia-metadata v0.6.1
+lazy_static v1.5.0
+log v0.4.34
+regex-lite v0.1.9
+smallvec v1.16.1
+symphonia-core v0.6.1 (*)
+symphonia-core v0.6.1 (*)
+symphonia-metadata v0.6.1 (*)
+symphonia-bundle-mp3 v0.6.1
+lazy_static v1.5.0
+log v0.4.34
+symphonia-core v0.6.1 (*)
+symphonia-codec-aac v0.6.1
+lazy_static v1.5.0
+log v0.4.34
+symphonia-common v0.6.1 (*)
+symphonia-core v0.6.1 (*)
+symphonia-codec-adpcm v0.6.1
+log v0.4.34
+symphonia-core v0.6.1 (*)
+symphonia-codec-alac v0.6.1
+log v0.4.34
+symphonia-common v0.6.1 (*)
+symphonia-core v0.6.1 (*)
+symphonia-codec-pcm v0.6.1
+log v0.4.34
+symphonia-core v0.6.1 (*)
+symphonia-codec-vorbis v0.6.1
+log v0.4.34
+symphonia-common v0.6.1 (*)
+symphonia-core v0.6.1 (*)
+symphonia-core v0.6.1 (*)
+symphonia-format-caf v0.6.1
+log v0.4.34
+symphonia-common v0.6.1 (*)
+symphonia-core v0.6.1 (*)
+symphonia-format-isomp4 v0.6.1
+log v0.4.34
+symphonia-common v0.6.1 (*)
+symphonia-core v0.6.1 (*)
+symphonia-metadata v0.6.1 (*)
+symphonia-format-mkv v0.6.1
+lazy_static v1.5.0
+log v0.4.34
+symphonia-common v0.6.1 (*)
+symphonia-core v0.6.1 (*)
+symphonia-format-ogg v0.6.1
+log v0.4.34
+symphonia-common v0.6.1 (*)
+symphonia-core v0.6.1 (*)
+symphonia-metadata v0.6.1 (*)
+symphonia-format-riff v0.6.1
+extended v0.1.0
+log v0.4.34
+symphonia-core v0.6.1 (*)
+symphonia-metadata v0.6.1 (*)
+symphonia-metadata v0.6.1 (*)
+thiserror v2.0.20 (*)
+
+craft-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-media) (*)
+
+craft-xml v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-xml) (*)
+
+octavius-app v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-app)
+anyhow v1.0.104
+octavius-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-core)
+ner-curves v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\curves)
+serde v1.0.229 (*)
+serde_json v1.0.151
+itoa v1.0.18
+memchr v2.8.3
+serde_core v1.0.229
+zmij v1.0.23
+thiserror v1.0.69
+thiserror-impl v1.0.69 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+unicode-ident v1.0.24
+ner-snapshot v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\snapshot)
+anyhow v1.0.104
+ner-curves v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\curves) (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+uuid v1.11.1
+getrandom v0.2.17
+cfg-if v1.0.4
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+tracing v0.1.44
+pin-project-lite v0.2.17
+tracing-attributes v0.1.31 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119 (*)
+tracing-core v0.1.36
+once_cell v1.21.4
+parking_lot v0.12.5
+lock_api v0.4.14
+scopeguard v1.2.0
+parking_lot_core v0.9.12
+cfg-if v1.0.4
+smallvec v1.16.1
+windows-link v0.2.1
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+uuid v1.11.1 (*)
+octavius-format v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-format)
+anyhow v1.0.104
+flate2 v1.1.10
+crc32fast v1.5.2
+cfg-if v1.0.4
+miniz_oxide v0.9.1
+adler2 v2.0.1
+simd-adler32 v0.3.10
+octavius-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-core) (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+uuid v1.11.1 (*)
+windows-sys v0.52.0
+windows-targets v0.52.6
+windows_x86_64_msvc v0.52.6
+octavius-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-media)
+anyhow v1.0.104
+ner-decoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\decoder)
+anyhow v1.0.104
+async-trait v0.1.92 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.5 (*)
+bytes v1.12.1
+gstreamer v0.25.4
+cfg-if v1.0.4
+futures-channel v0.3.34
+futures-core v0.3.34
+futures-sink v0.3.34
+futures-core v0.3.34
+futures-util v0.3.34
+futures-core v0.3.34
+futures-io v0.3.34
+futures-macro v0.3.34 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.5 (*)
+futures-sink v0.3.34
+futures-task v0.3.34
+memchr v2.8.3
+pin-project-lite v0.2.17
+slab v0.4.12
+glib v0.22.11
+bitflags v2.13.2 (*)
+futures-channel v0.3.34 (*)
+futures-core v0.3.34
+futures-executor v0.3.34
+futures-core v0.3.34
+futures-task v0.3.34
+futures-util v0.3.34 (*)
+futures-task v0.3.34
+futures-util v0.3.34 (*)
+gio-sys v0.22.11
+glib-sys v0.22.11
+libc v0.2.190
+system-deps v9.0.1
+cfg-expr v0.20.11
+smallvec v1.16.1
+target-lexicon v0.13.5
+heck v0.5.0
+pkg-config v0.3.34
+toml v1.2.3+spec-1.1.0
+serde_core v1.0.229
+serde_spanned v1.1.3
+serde_core v1.0.229
+toml_datetime v1.1.3+spec-1.1.0
+serde_core v1.0.229
+toml_parser v1.1.7+spec-1.1.0
+winnow v1.0.4
+toml_writer v1.2.0+spec-1.1.0
+winnow v1.0.4
+version-compare v0.2.1
+gobject-sys v0.22.9
+glib-sys v0.22.11 (*)
+libc v0.2.190
+system-deps v9.0.1 (*)
+libc v0.2.190
+windows-sys v0.61.2
+windows-link v0.2.1
+system-deps v9.0.1 (*)
+glib-macros v0.22.11 (proc-macro)
+heck v0.5.0
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.5 (*)
+glib-sys v0.22.11 (*)
+gobject-sys v0.22.9 (*)
+libc v0.2.190
+memchr v2.8.3
+smallvec v1.16.1
+gstreamer-sys v0.25.4
+cfg-if v1.0.4
+glib-sys v0.22.11 (*)
+gobject-sys v0.22.9 (*)
+libc v0.2.190
+system-deps v9.0.1 (*)
+itertools v0.15.0
+either v1.18.0
+kstring v2.0.2
+static_assertions v1.1.0
+libc v0.2.190
+muldiv v1.0.1
+num-integer v0.1.47
+num-traits v0.2.19 (*)
+num-rational v0.4.2
+num-bigint v0.4.8
+num-integer v0.1.47 (*)
+num-traits v0.2.19 (*)
+num-integer v0.1.47 (*)
+num-traits v0.2.19 (*)
+serde v1.0.229 (*)
+option-operations v0.6.1
+pastey v0.2.3 (proc-macro)
+pastey v0.2.3 (proc-macro)
+pin-project-lite v0.2.17
+smallvec v1.16.1
+thiserror v2.0.20 (*)
+gstreamer-app v0.25.2
+futures-core v0.3.34
+futures-sink v0.3.34
+glib v0.22.11 (*)
+gstreamer v0.25.4 (*)
+gstreamer-app-sys v0.25.4
+glib-sys v0.22.11 (*)
+gstreamer-base-sys v0.25.4
+glib-sys v0.22.11 (*)
+gobject-sys v0.22.9 (*)
+gstreamer-sys v0.25.4 (*)
+libc v0.2.190
+system-deps v9.0.1 (*)
+gstreamer-sys v0.25.4 (*)
+libc v0.2.190
+system-deps v9.0.1 (*)
+gstreamer-base v0.25.4
+atomic_refcell v0.1.14
+cfg-if v1.0.4
+glib v0.22.11 (*)
+gstreamer v0.25.4 (*)
+gstreamer-base-sys v0.25.4 (*)
+libc v0.2.190
+libc v0.2.190
+gstreamer-video v0.25.4
+cfg-if v1.0.4
+futures-channel v0.3.34 (*)
+glib v0.22.11 (*)
+gstreamer v0.25.4 (*)
+gstreamer-base v0.25.4 (*)
+gstreamer-video-sys v0.25.4
+glib-sys v0.22.11 (*)
+gobject-sys v0.22.9 (*)
+gstreamer-base-sys v0.25.4 (*)
+gstreamer-sys v0.25.4 (*)
+libc v0.2.190
+system-deps v9.0.1 (*)
+libc v0.2.190
+thiserror v2.0.20 (*)
+image v0.25.10
+bytemuck v1.25.2 (*)
+byteorder-lite v0.1.0
+color_quant v1.1.0
+exr v1.74.2
+bit_field v0.10.3
+half v2.7.1
+cfg-if v1.0.4
+zerocopy v0.8.57
+zerocopy-derive v0.8.57 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119 (*)
+lebe v0.5.3
+miniz_oxide v0.8.9
+adler2 v2.0.1
+simd-adler32 v0.3.10
+num-complex v0.4.6 (*)
+pulp v0.22.3
+bytemuck v1.25.2 (*)
+cfg-if v1.0.4
+libm v0.2.16
+num-complex v0.4.6 (*)
+paste v1.0.15 (proc-macro)
+pulp-wasm-simd-flag v0.1.1
+raw-cpuid v11.6.0
+bitflags v2.13.2 (*)
+reborrow v0.5.5
+version_check v0.9.5
+rayon-core v1.13.0
+crossbeam-deque v0.8.8
+crossbeam-epoch v0.9.21
+crossbeam-utils v0.8.23
+crossbeam-utils v0.8.23
+crossbeam-utils v0.8.23
+smallvec v1.16.1
+zune-inflate v0.2.54
+simd-adler32 v0.3.10
+gif v0.14.2
+color_quant v1.1.0
+weezl v0.1.12
+image-webp v0.2.4
+byteorder-lite v0.1.0
+quick-error v2.0.1
+moxcms v0.8.1
+num-traits v0.2.19 (*)
+pxfm v0.1.30
+num-traits v0.2.19 (*)
+png v0.18.1
+bitflags v2.13.2 (*)
+crc32fast v1.5.2 (*)
+fdeflate v0.3.7
+simd-adler32 v0.3.10
+flate2 v1.1.10 (*)
+miniz_oxide v0.8.9 (*)
+qoi v0.4.1
+bytemuck v1.25.2 (*)
+ravif v0.13.0
+avif-serialize v0.8.9
+arrayvec v0.7.8
+imgref v1.12.3
+loop9 v0.1.5
+imgref v1.12.3
+quick-error v2.0.1
+rav1e v0.8.1
+aligned-vec v0.6.4
+equator v0.4.2
+equator-macro v0.4.2 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119 (*)
+arg_enum_proc_macro v0.3.4 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119 (*)
+arrayvec v0.7.8
+av-scenechange v0.14.1
+aligned v0.4.3
+as-slice v0.2.1
+stable_deref_trait v1.2.1
+anyhow v1.0.104
+arg_enum_proc_macro v0.3.4 (proc-macro) (*)
+arrayvec v0.7.8
+log v0.4.34
+num-rational v0.4.2 (*)
+num-traits v0.2.19 (*)
+pastey v0.1.1 (proc-macro)
+rayon v1.12.0
+either v1.18.0
+rayon-core v1.13.0 (*)
+thiserror v2.0.20 (*)
+v_frame v0.3.9
+aligned-vec v0.6.4 (*)
+num-traits v0.2.19 (*)
+y4m v0.8.0
+av1-grain v0.2.5
+anyhow v1.0.104
+arrayvec v0.7.8
+log v0.4.34
+nom v8.0.0
+memchr v2.8.3
+num-rational v0.4.2 (*)
+v_frame v0.3.9 (*)
+bitstream-io v4.10.0
+no_std_io2 v0.9.4
+memchr v2.8.3
+cfg-if v1.0.4
+itertools v0.14.0
+either v1.18.0
+libc v0.2.190
+log v0.4.34
+maybe-rayon v0.1.1
+cfg-if v1.0.4
+rayon v1.12.0 (*)
+new_debug_unreachable v1.0.6
+noop_proc_macro v0.3.0 (proc-macro)
+num-derive v0.4.2 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119 (*)
+num-traits v0.2.19 (*)
+paste v1.0.15 (proc-macro)
+profiling v1.0.18
+profiling-procmacros v1.0.18 (proc-macro)
+quote v1.0.47 (*)
+syn v2.0.119 (*)
+simd_helpers v0.1.0 (proc-macro)
+quote v1.0.47 (*)
+thiserror v2.0.20 (*)
+v_frame v0.3.9 (*)
+built v0.8.1
+rayon v1.12.0 (*)
+rgb v0.8.53
+rayon v1.12.0 (*)
+rgb v0.8.53
+tiff v0.11.3
+fax v0.2.7
+flate2 v1.1.10 (*)
+half v2.7.1 (*)
+quick-error v2.0.1
+weezl v0.1.12
+zune-jpeg v0.5.15
+zune-core v0.5.3
+zune-core v0.5.3
+zune-jpeg v0.5.15 (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+serde_json v1.0.151 (*)
+sha2 v0.10.9
+cfg-if v1.0.4
+cpufeatures v0.2.17
+digest v0.10.7
+block-buffer v0.10.4
+generic-array v0.14.7
+typenum v1.20.1
+version_check v0.9.5
+crypto-common v0.1.7
+generic-array v0.14.7 (*)
+typenum v1.20.1
+symphonia v0.5.5
+lazy_static v1.5.0
+symphonia-bundle-flac v0.5.5
+log v0.4.34
+symphonia-core v0.5.5
+arrayvec v0.7.8
+bitflags v1.3.2
+bytemuck v1.25.2 (*)
+lazy_static v1.5.0
+log v0.4.34
+symphonia-metadata v0.5.5
+encoding_rs v0.8.41
+cfg-if v1.0.4
+core_detect v1.0.0
+multiversion v0.9.0
+multiversion-macros v0.9.0 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+rustversion v1.0.23 (proc-macro)
+syn v3.0.5 (*)
+multiversion_no_op v1.0.0 (proc-macro)
+scopeguard v1.2.0
+simdutf8 v0.1.5
+rustversion v1.0.23 (proc-macro)
+lazy_static v1.5.0
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-utils-xiph v0.5.5
+symphonia-core v0.5.5 (*)
+symphonia-metadata v0.5.5 (*)
+symphonia-bundle-mp3 v0.5.5
+lazy_static v1.5.0
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-metadata v0.5.5 (*)
+symphonia-codec-aac v0.5.5
+lazy_static v1.5.0
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-codec-adpcm v0.5.5
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-codec-alac v0.5.5
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-codec-pcm v0.5.5
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-codec-vorbis v0.5.5
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-utils-xiph v0.5.5 (*)
+symphonia-core v0.5.5 (*)
+symphonia-format-caf v0.5.5
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-metadata v0.5.5 (*)
+symphonia-format-isomp4 v0.5.5
+encoding_rs v0.8.41 (*)
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-metadata v0.5.5 (*)
+symphonia-utils-xiph v0.5.5 (*)
+symphonia-format-mkv v0.5.5
+lazy_static v1.5.0
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-metadata v0.5.5 (*)
+symphonia-utils-xiph v0.5.5 (*)
+symphonia-format-ogg v0.5.5
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-metadata v0.5.5 (*)
+symphonia-utils-xiph v0.5.5 (*)
+symphonia-format-riff v0.5.5
+extended v0.1.0
+log v0.4.34
+symphonia-core v0.5.5 (*)
+symphonia-metadata v0.5.5 (*)
+symphonia-metadata v0.5.5 (*)
+thiserror v1.0.69 (*)
+tokio v1.53.1
+bytes v1.12.1
+mio v1.2.3
+windows-sys v0.61.2 (*)
+parking_lot v0.12.5 (*)
+pin-project-lite v0.2.17
+socket2 v0.6.5
+windows-sys v0.61.2 (*)
+tokio-macros v2.7.2 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.5 (*)
+windows-sys v0.61.2 (*)
+tracing v0.1.44 (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+sha2 v0.10.9 (*)
+thiserror v1.0.69 (*)
+uuid v1.11.1 (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+uuid v1.11.1 (*)
+
+octavius-audio-lab-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-audio-lab-core)
+craft-audio v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-audio) (*)
+rnnoise v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\rnnoise)
+cc v1.4.6
+find-msvc-tools v0.1.12
+shlex v2.0.1
+rustfft v6.4.1
+num-complex v0.4.6 (*)
+num-integer v0.1.47 (*)
+num-traits v0.2.19 (*)
+primal-check v0.3.4
+num-integer v0.1.47 (*)
+strength_reduce v0.2.4
+transpose v0.2.3
+num-integer v0.1.47 (*)
+strength_reduce v0.2.4
+serde_json v1.0.151 (*)
+soundcraft-dsp v0.21.0 (D:\Octavius_Studio_Native\rust\engine\crates\soundcraft-dsp)
+log v0.4.34
+rustfft v6.4.1 (*)
+serde v1.0.229 (*)
+proptest v1.12.0
+bit-set v0.11.1
+bit-vec v0.10.2
+bit-vec v0.10.2
+bitflags v2.13.2 (*)
+chacha20 v0.10.2
+cfg-if v1.0.4
+cpufeatures v0.3.1
+rand_core v0.10.1
+core_detect v1.0.0
+num-traits v0.2.19 (*)
+rand v0.10.4
+getrandom v0.4.3
+cfg-if v1.0.4
+rand_core v0.10.1
+rand_core v0.10.1
+rand_xorshift v0.5.0
+rand_core v0.10.1
+regex-syntax v0.8.11
+rusty-fork v0.3.1
+fnv v1.0.7
+quick-error v1.2.3
+tempfile v3.14.0
+cfg-if v1.0.4
+fastrand v2.5.0
+once_cell v1.21.4
+windows-sys v0.59.0
+windows-targets v0.52.6 (*)
+wait-timeout v0.2.1
+tempfile v3.14.0 (*)
+unarray v0.1.4
+serde_json v1.0.151 (*)
+
+octavius-captions v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-captions)
+anyhow v1.0.104
+hound v3.5.1
+num-complex v0.4.6 (*)
+regex v1.13.1
+aho-corasick v1.1.5
+memchr v2.8.3
+memchr v2.8.3
+regex-automata v0.4.18
+aho-corasick v1.1.5 (*)
+memchr v2.8.3
+regex-syntax v0.8.11
+regex-syntax v0.8.11
+rustfft v6.4.1 (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+sha2 v0.10.9 (*)
+thiserror v1.0.69 (*)
+tracing v0.1.44 (*)
+
+octavius-clipping v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-clipping)
+md-5 v0.7.0
+block-buffer v0.3.3
+arrayref v0.3.9
+byte-tools v0.2.0
+byte-tools v0.2.0
+digest v0.7.6
+generic-array v0.9.1
+typenum v1.20.1
+octavius-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-core) (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+serde_json v1.0.151 (*)
+
+octavius-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-core) (*)
+
+octavius-format v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-format) (*)
+
+octavius-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-media) (*)
+
+octavius-playback v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-playback)
+anyhow v1.0.104
+ner-audio v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\audio)
+anyhow v1.0.104
+bytes v1.12.1
+ner-curves v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\curves) (*)
+ner-decoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\decoder) (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+rubato v0.14.1
+num-complex v0.4.6 (*)
+num-integer v0.1.47 (*)
+num-traits v0.2.19 (*)
+realfft v3.5.0
+rustfft v6.4.1 (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+symphonia v0.5.5 (*)
+tracing v0.1.44 (*)
+ner-decoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\decoder) (*)
+ner-encoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\encoder)
+anyhow v1.0.104
+bytes v1.12.1
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+serde v1.0.229 (*)
+tracing v0.1.44 (*)
+ner-evaluation v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\evaluation)
+ab_glyph v0.2.32
+ab_glyph_rasterizer v0.1.10
+owned_ttf_parser v0.25.1
+ttf-parser v0.25.1
+core_maths v0.1.1
+libm v0.2.16
+hex v0.4.3
+ner-color v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\color)
+serde v1.0.229 (*)
+ner-curves v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\curves) (*)
+ner-effects v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\effects)
+ner-forensic v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\forensic)
+anyhow v1.0.104
+image v0.25.10 (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+tracing v0.1.44 (*)
+ner-mask-intel v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\mask-intel)
+hex v0.4.3
+libloading v0.8.9
+windows-link v0.2.1
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+sha2 v0.10.9 (*)
+thiserror v1.0.69 (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+ner-snapshot v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\snapshot) (*)
+rustybuzz v0.20.1
+bitflags v2.13.2 (*)
+bytemuck v1.25.2 (*)
+core_maths v0.1.1 (*)
+log v0.4.34
+smallvec v1.16.1
+ttf-parser v0.25.1 (*)
+unicode-bidi-mirroring v0.4.0
+unicode-ccc v0.4.0
+unicode-properties v0.1.5
+unicode-script v0.5.9
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+sha2 v0.10.9 (*)
+skia-safe v0.159.0
+bitflags v2.13.2 (*)
+skia-bindings v0.159.0
+bindgen v0.73.2
+bitflags v2.13.2
+cexpr v0.6.0
+nom v7.1.3
+memchr v2.8.3
+minimal-lexical v0.2.1
+clang-sys v1.9.1
+glob v0.3.4
+libc v0.2.190
+libloading v0.8.9 (*)
+glob v0.3.4
+log v0.4.34
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+regex v1.13.1 (*)
+rustc-hash v2.1.3
+shlex v2.0.1
+syn v2.0.119 (*)
+cc v1.4.6 (*)
+flate2 v1.1.10 (*)
+heck v0.5.0
+pkg-config v0.3.34
+regex v1.13.1 (*)
+serde_json v1.0.151
+itoa v1.0.18
+memchr v2.8.3
+serde_core v1.0.229
+zmij v1.0.23
+tar v0.4.47
+filetime v0.2.30
+cfg-if v1.0.4
+toml v1.2.3+spec-1.1.0 (*)
+tracing v0.1.44 (*)
+ttf-parser v0.25.1 (*)
+ner-mask-intel v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\mask-intel) (*)
+ner-muxer v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\muxer)
+anyhow v1.0.104
+bytes v1.12.1
+image v0.25.10 (*)
+mp4 v0.14.0
+byteorder v1.5.0
+bytes v1.12.1
+num-rational v0.4.2 (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+ner-decoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\decoder) (*)
+ner-encoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\encoder) (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+serde v1.0.229 (*)
+tempfile v3.14.0 (*)
+tokio-util v0.7.19
+bytes v1.12.1
+futures-core v0.3.34
+futures-sink v0.3.34
+pin-project-lite v0.2.17
+tokio v1.53.1 (*)
+tracing v0.1.44 (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+ner-renderer v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\renderer)
+ab_glyph v0.2.32 (*)
+anyhow v1.0.104
+image v0.25.10 (*)
+ner-color v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\color) (*)
+ner-decoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\decoder) (*)
+ner-effects v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\effects)
+ner-evaluation v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\evaluation) (*)
+ner-forensic v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\forensic) (*)
+ner-gpu v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\gpu)
+anyhow v1.0.104
+bytemuck v1.25.2 (*)
+image v0.25.10 (*)
+ner-decoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\decoder) (*)
+ner-evaluation v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\evaluation) (*)
+ner-forensic v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\forensic) (*)
+ner-mask-intel v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\mask-intel) (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+ner-render-graph v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\render-graph)
+anyhow v1.0.104
+ner-evaluation v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\evaluation) (*)
+ner-mask-intel v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\mask-intel) (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+tracing v0.1.44 (*)
+thiserror v1.0.69 (*)
+tokio v1.53.1 (*)
+tokio-util v0.7.19 (*)
+tracing v0.1.44 (*)
+wgpu v0.19.4
+arrayvec v0.7.8
+cfg-if v1.0.4
+log v0.4.34
+parking_lot v0.12.5 (*)
+profiling v1.0.18 (*)
+raw-window-handle v0.6.2
+smallvec v1.16.1
+static_assertions v1.1.0
+wgpu-core v0.19.4
+arrayvec v0.7.8
+bit-vec v0.6.3
+bitflags v2.13.2 (*)
+codespan-reporting v0.11.1
+termcolor v1.4.1
+winapi-util v0.1.11
+windows-sys v0.61.2 (*)
+unicode-width v0.1.14
+indexmap v2.14.2
+equivalent v1.0.2
+hashbrown v0.17.1
+log v0.4.34
+naga v0.19.2
+bit-set v0.5.3
+bit-vec v0.6.3
+bitflags v2.13.2 (*)
+codespan-reporting v0.11.1 (*)
+hexf-parse v0.2.1
+indexmap v2.14.2 (*)
+log v0.4.34
+num-traits v0.2.19 (*)
+rustc-hash v1.1.0
+spirv v0.3.0+sdk-1.3.268.0
+bitflags v2.13.2 (*)
+termcolor v1.4.1 (*)
+thiserror v1.0.69 (*)
+unicode-xid v0.2.6
+once_cell v1.21.4
+parking_lot v0.12.5 (*)
+profiling v1.0.18 (*)
+raw-window-handle v0.6.2
+rustc-hash v1.1.0
+smallvec v1.16.1
+thiserror v1.0.69 (*)
+wgpu-hal v0.19.5
+arrayvec v0.7.8
+ash v0.37.3+1.3.251
+libloading v0.7.4
+winapi v0.3.9
+bit-set v0.5.3 (*)
+bitflags v2.13.2 (*)
+d3d12 v0.19.0
+bitflags v2.13.2 (*)
+libloading v0.8.9 (*)
+winapi v0.3.9
+glow v0.13.1
+glutin_wgl_sys v0.5.0
+gl_generator v0.14.0
+khronos_api v3.1.0
+log v0.4.34
+xml-rs v0.8.29
+gpu-alloc v0.6.2
+bitflags v2.13.2 (*)
+gpu-alloc-types v0.3.1
+bitflags v2.13.2 (*)
+gpu-allocator v0.25.0
+log v0.4.34
+presser v0.3.1
+thiserror v1.0.69 (*)
+winapi v0.3.9
+windows v0.52.0
+windows-core v0.52.0
+windows-targets v0.52.6 (*)
+windows-targets v0.52.6 (*)
+gpu-descriptor v0.2.4
+bitflags v2.13.2 (*)
+gpu-descriptor-types v0.1.2
+bitflags v2.13.2 (*)
+hashbrown v0.14.5
+ahash v0.8.12
+cfg-if v1.0.4
+once_cell v1.21.4
+zerocopy v0.8.57 (*)
+version_check v0.9.5
+allocator-api2 v0.2.21
+hassle-rs v0.11.0
+bitflags v2.13.2 (*)
+com v0.6.0
+com_macros v0.6.0 (proc-macro)
+com_macros_support v0.6.0
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v1.0.109
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+unicode-ident v1.0.24
+proc-macro2 v1.0.107 (*)
+syn v1.0.109 (*)
+libloading v0.8.9 (*)
+thiserror v1.0.69 (*)
+widestring v1.2.1
+winapi v0.3.9
+khronos-egl v6.0.0
+libc v0.2.190
+libloading v0.8.9 (*)
+libloading v0.8.9 (*)
+log v0.4.34
+naga v0.19.2 (*)
+once_cell v1.21.4
+parking_lot v0.12.5 (*)
+profiling v1.0.18 (*)
+range-alloc v0.1.5
+raw-window-handle v0.6.2
+renderdoc-sys v1.1.0
+rustc-hash v1.1.0
+smallvec v1.16.1
+thiserror v1.0.69 (*)
+wgpu-types v0.19.2
+bitflags v2.13.2 (*)
+winapi v0.3.9
+cfg_aliases v0.1.1
+wgpu-types v0.19.2 (*)
+cfg_aliases v0.1.1
+wgpu-hal v0.19.5 (*)
+wgpu-types v0.19.2 (*)
+cfg_aliases v0.1.1
+ner-mask-intel v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\mask-intel) (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+ner-render-graph v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\render-graph) (*)
+ner-snapshot v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\snapshot) (*)
+rayon v1.12.0 (*)
+reqwest v0.12.28
+base64 v0.22.1
+bytes v1.12.1
+encoding_rs v0.8.41 (*)
+futures-channel v0.3.34 (*)
+futures-core v0.3.34
+futures-util v0.3.34 (*)
+h2 v0.4.19
+atomic-waker v1.1.2
+bytes v1.12.1
+fnv v1.0.7
+futures-core v0.3.34
+futures-sink v0.3.34
+http v1.5.0
+bytes v1.12.1
+itoa v1.0.18
+indexmap v2.14.2 (*)
+slab v0.4.12
+tokio v1.53.1 (*)
+tokio-util v0.7.19 (*)
+tracing v0.1.44 (*)
+http v1.5.0 (*)
+http-body v1.1.0
+bytes v1.12.1
+http v1.5.0 (*)
+http-body-util v0.1.5
+bytes v1.12.1
+futures-core v0.3.34
+http v1.5.0 (*)
+http-body v1.1.0 (*)
+pin-project-lite v0.2.17
+hyper v1.11.1
+atomic-waker v1.1.2
+bytes v1.12.1
+futures-channel v0.3.34 (*)
+futures-core v0.3.34
+h2 v0.4.19 (*)
+http v1.5.0 (*)
+http-body v1.1.0 (*)
+httparse v1.10.1
+itoa v1.0.18
+pin-project-lite v0.2.17
+smallvec v1.16.1
+tokio v1.53.1 (*)
+want v0.3.1
+try-lock v0.2.5
+hyper-tls v0.6.0
+bytes v1.12.1
+http-body-util v0.1.5 (*)
+hyper v1.11.1 (*)
+hyper-util v0.1.20
+base64 v0.22.1
+bytes v1.12.1
+futures-channel v0.3.34 (*)
+futures-util v0.3.34 (*)
+http v1.5.0 (*)
+http-body v1.1.0 (*)
+hyper v1.11.1 (*)
+ipnet v2.12.2
+libc v0.2.190
+percent-encoding v2.3.2
+pin-project-lite v0.2.17
+socket2 v0.6.5 (*)
+tokio v1.53.1 (*)
+tower-service v0.3.3
+tracing v0.1.44 (*)
+windows-registry v0.6.1
+windows-link v0.2.1
+windows-result v0.4.1
+windows-link v0.2.1
+windows-strings v0.5.1
+windows-link v0.2.1
+native-tls v0.2.18
+schannel v0.1.29
+windows-sys v0.61.2 (*)
+tokio v1.53.1 (*)
+tokio-native-tls v0.3.1
+native-tls v0.2.18 (*)
+tokio v1.53.1 (*)
+tower-service v0.3.3
+hyper-util v0.1.20 (*)
+log v0.4.34
+mime v0.3.17
+native-tls v0.2.18 (*)
+percent-encoding v2.3.2
+pin-project-lite v0.2.17
+rustls-pki-types v1.15.1
+zeroize v1.9.0
+serde v1.0.229 (*)
+serde_urlencoded v0.7.1
+form_urlencoded v1.2.2
+percent-encoding v2.3.2
+itoa v1.0.18
+ryu v1.0.23
+serde v1.0.229 (*)
+sync_wrapper v1.0.2
+futures-core v0.3.34
+tokio v1.53.1 (*)
+tokio-native-tls v0.3.1 (*)
+tower v0.5.3
+futures-core v0.3.34
+futures-util v0.3.34 (*)
+pin-project-lite v0.2.17
+sync_wrapper v1.0.2 (*)
+tokio v1.53.1 (*)
+tower-layer v0.3.3
+tower-service v0.3.3
+tower-http v0.6.11
+bitflags v2.13.2 (*)
+bytes v1.12.1
+futures-util v0.3.34 (*)
+http v1.5.0 (*)
+http-body v1.1.0 (*)
+pin-project-lite v0.2.17
+tower v0.5.3 (*)
+tower-layer v0.3.3
+tower-service v0.3.3
+url v2.5.8
+form_urlencoded v1.2.2 (*)
+idna v1.1.0
+idna_adapter v1.2.2
+icu_normalizer v2.3.0
+icu_collections v2.3.0
+displaydoc v0.2.7 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.5 (*)
+potential_utf v0.1.6
+zerovec v0.11.8
+yoke v0.8.3
+stable_deref_trait v1.2.1
+yoke-derive v0.8.2 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119 (*)
+synstructure v0.13.2
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119 (*)
+zerofrom v0.1.8
+zerofrom-derive v0.1.7 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119 (*)
+synstructure v0.13.2 (*)
+zerofrom v0.1.8 (*)
+zerovec-derive v0.11.6 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.5 (*)
+utf8_iter v1.0.4
+yoke v0.8.3 (*)
+zerofrom v0.1.8 (*)
+zerovec v0.11.8 (*)
+icu_normalizer_data v2.3.0
+icu_provider v2.3.1
+displaydoc v0.2.7 (proc-macro) (*)
+icu_locale_core v2.3.0
+displaydoc v0.2.7 (proc-macro) (*)
+litemap v0.8.3
+tinystr v0.8.4
+displaydoc v0.2.7 (proc-macro) (*)
+zerovec v0.11.8 (*)
+writeable v0.6.4
+zerovec v0.11.8 (*)
+writeable v0.6.4
+yoke v0.8.3 (*)
+zerofrom v0.1.8 (*)
+zerotrie v0.2.5
+displaydoc v0.2.7 (proc-macro) (*)
+yoke v0.8.3 (*)
+zerofrom v0.1.8 (*)
+zerovec v0.11.8 (*)
+smallvec v1.16.1
+zerovec v0.11.8 (*)
+icu_properties v2.3.0
+displaydoc v0.2.7 (proc-macro) (*)
+icu_collections v2.3.0 (*)
+icu_locale_core v2.3.0 (*)
+icu_properties_data v2.3.0
+icu_provider v2.3.1 (*)
+zerotrie v0.2.5 (*)
+zerovec v0.11.8 (*)
+smallvec v1.16.1
+utf8_iter v1.0.4
+percent-encoding v2.3.2
+tower-service v0.3.3
+url v2.5.8 (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+tracing v0.1.44 (*)
+wgpu v0.19.4 (*)
+ner-snapshot v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\snapshot) (*)
+octavius-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-core) (*)
+octavius-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-media) (*)
+parking_lot v0.12.5 (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+ner-gpu v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\gpu) (*)
+octavius-format v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-format) (*)
+
+octavius-preview-cache v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-preview-cache)
+ner-decoder v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\decoder) (*)
+ner-evaluation v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\evaluation) (*)
+ner-protocol v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\protocol) (*)
+ner-snapshot v0.1.0 (D:\Octavius_Studio_Native\rust\export\crates\snapshot) (*)
+octavius-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-core) (*)
+octavius-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-media) (*)
+parking_lot v0.12.5 (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+thiserror v1.0.69 (*)
+octavius-playback v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-playback) (*)
+
+octavius-vcs v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-vcs)
+anyhow v1.0.104
+bitflags v2.13.2 (*)
+flate2 v1.1.10 (*)
+hex v0.4.3
+octavius-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-core) (*)
+octavius-format v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-format) (*)
+serde v1.0.229 (*)
+serde_json v1.0.151 (*)
+sha2 v0.10.9 (*)
+thiserror v1.0.69 (*)
+uuid v1.11.1 (*)
+tempfile v3.14.0 (*)
+
+rnnoise v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\rnnoise) (*)
+
+soundcraft-dsp v0.21.0 (D:\Octavius_Studio_Native\rust\engine\crates\soundcraft-dsp) (*)

@@ -1,0 +1,14 @@
+baseline unique tests: 253; after partitioned unique tests: 253
+baseline: pass=242 fail=10 ignored=1
+after: pass=244 fail=8 ignored=1
+after failures (all pre-existing):
+  audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math
+  audio_session::tests::batch_2b_stage_b_streaming_benchmark
+  audio_session::tests::deterministic_batch_7_preview_and_export_acceptance
+  audio_session::tests::stage_e_seek_to_destination_matches_continuous_playback_across_chains
+  scene::tests::auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered
+  scene::tests::device_loss_recovers_across_the_shared_boundary
+  scene::tests::shared_policy_reuses_a_warm_device_without_cold_init
+  transition_chain::tests::registry_kinds_resolve_through_aliases_in_evaluation
+baseline failures not reproduced in after serial export_chain run: export_chain::tests::export_project_to_mp4_smoke_runs_through, export_chain::tests::export_with_progress_reports_monotonic_frame_counts
+new failures after: none

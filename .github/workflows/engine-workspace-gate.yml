@@ -1,0 +1,107 @@
+name: Engine Workspace & Vendored Dependency Gate
+
+# Execution Order 01 invariants, enforced on every push and PR:
+#
+#   1. Static vendored-dependency gate (scripts/ci/vendored-deps-gate.mjs):
+#      no retired Transit / craft-docpath workspace members, dependencies or
+#      lockfile packages; the vendored cpal 0.16.0 fork lives at rust/vendor/cpal
+#      byte-identical to its pinned tree digest; both [patch.crates-io] tables
+#      point at it; octavius-playback keeps its audio-device interface; the four
+#      retained Transit attribution records still exist and match the editor
+#      attribution baseline. The script self-tests against negative fixtures
+#      first ("a gate that has never failed is not a gate").
+#
+#   2. Rust workspace metadata/tree gate: both committed lockfiles resolve with
+#      --locked and neither dependency tree contains a retired Transit crate.
+#      This job does not compile: full engine/shell builds need the Windows
+#      toolchain, GStreamer, FFmpeg and libclang and are not reproducible on a
+#      stock ubuntu runner.
+#
+#   3. Editor typecheck gate: the editor typecheck that passed before and after
+#      Execution Order 01 (the full editor suite still has 29 pre-existing
+#      failures and is not a gateable signal yet).
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: engine-workspace-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vendored-deps-gate:
+    name: Vendored Dependency Gate (static)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Prove the gate fires (negative fixtures)
+        run: node scripts/ci/vendored-deps-gate.mjs --self-test
+
+      - name: Vendored dependency and cpal fork gate
+        run: node scripts/ci/vendored-deps-gate.mjs
+
+  workspace-metadata:
+    name: Engine + Shell Manifests and Lockfiles (--locked)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('rust/engine/Cargo.lock', 'apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-registry-
+
+      - name: Engine manifests and lockfile resolve (--locked)
+        run: cargo metadata --format-version 1 --locked --manifest-path rust/engine/Cargo.toml > /dev/null
+
+      - name: Shell manifests and lockfile resolve (--locked)
+        run: cargo metadata --format-version 1 --locked --manifest-path apps/desktop/src-tauri/Cargo.toml > /dev/null
+
+      - name: Retired Transit packages are absent from both dependency trees
+        run: |
+          set -euo pipefail
+          for manifest in rust/engine/Cargo.toml apps/desktop/src-tauri/Cargo.toml; do
+            if cargo tree --locked --manifest-path "$manifest" --workspace --prefix none \
+              | grep -E '(^| )((transit-[a-z0-9-]+)|craft-docpath) v'; then
+              echo "FAIL: retired Transit/craft-docpath package present in $manifest"
+              exit 1
+            fi
+            echo "ok: $manifest tree contains no retired Transit/craft-docpath package"
+          done
+
+  editor-typecheck:
+    name: Editor Typecheck
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/editor-ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: apps/editor-ui/pnpm-lock.yaml
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck

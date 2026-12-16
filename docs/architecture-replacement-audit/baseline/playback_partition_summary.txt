@@ -1,0 +1,13 @@
+scene exit=101 :: test result: FAILED. 34 passed; 3 failed; 0 ignored; 0 measured; 216 filtered out; finished in 1.83s
+engine exit=0 :: test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 231 filtered out; finished in 0.03s
+fast_path exit=0 :: test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 233 filtered out; finished in 0.01s
+frame_cache exit=0 :: test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 234 filtered out; finished in 0.01s
+transition_chain exit=101 :: test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 243 filtered out; finished in 7.75s
+color_chain exit=0 :: test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 244 filtered out; finished in 14.51s
+text_chain exit=0 :: test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 244 filtered out; finished in 3.04s
+effect_chain exit=0 :: test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 245 filtered out; finished in 23.08s
+export_chain exit=127 :: 
+  (no test result — possible OOM/abort)
+param_mailbox exit=0 :: test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 245 filtered out; finished in 0.01s
+pcm_ring exit=0 :: test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 246 filtered out; finished in 0.00s
+keyframe_chain exit=0 :: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 249 filtered out; finished in 0.82s
