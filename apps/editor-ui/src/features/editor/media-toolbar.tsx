@@ -12,6 +12,7 @@ import {
   Upload,
   Type,
   CaptionsIcon,
+  ChevronDown,
   X,
 } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
@@ -57,9 +58,10 @@ interface ToolButtonProps {
   label: string;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   isActive?: boolean;
+  emphasized?: boolean;
 }
 
-function ToolButton({ icon, label, onClick, isActive }: ToolButtonProps) {
+function ToolButton({ icon, label, onClick, isActive, emphasized }: ToolButtonProps) {
   return (
     <button
       onClick={onClick}
@@ -67,7 +69,9 @@ function ToolButton({ icon, label, onClick, isActive }: ToolButtonProps) {
         "flex items-center justify-center flex-none h-7 w-7 cursor-pointer rounded-md border border-transparent bg-transparent text-[#A1A6B0] transition-[color,background-color,border-color] duration-150 shrink-0 hover:bg-[rgba(255,255,255,0.05)] hover:text-foreground",
         isActive
           ? "!bg-[#252930] !text-foreground !border-[rgba(139,120,214,0.4)]"
-          : ""
+          : emphasized
+            ? "!bg-white/[0.07] !text-foreground !border-white/10"
+            : ""
       )}
       title={label}
       aria-label={label}
@@ -256,26 +260,35 @@ function MediaToolbar({ embedded = false }: { embedded?: boolean } = {}) {
       />
       
       <div 
-        className={`relative flex items-center gap-2 py-1.5 px-1 w-full ${embedded ? "bg-transparent" : "bg-[#101114] border-b border-[rgba(255,255,255,0.05)]"}`}
+        className={`relative flex items-center gap-2 py-1.5 px-2 w-full ${embedded ? "bg-transparent" : "bg-[#101114] border-b border-[rgba(255,255,255,0.05)]"}`}
         onClick={() => openDropdown && setOpenDropdown(null)}
       >
         <div className="overflow-x-auto scrollbar-hidden! flex-1 min-w-0 flex items-center">
-          <div className="flex items-center justify-start gap-1.5 w-fit px-2">
+          <div className="flex items-center justify-start gap-1.5 w-fit px-0">
             <ToolButton
               icon={<Upload className="w-3.5 h-3.5" />}
               label="Upload Media"
+              emphasized
               onClick={() => fileInputRef.current?.click()}
             />
-            
-            <ToolButton
+            <span aria-hidden="true" className="mx-1.5 h-5 w-px shrink-0 bg-white/20" />
+            <div className="flex items-center gap-1.5" role="group" aria-label="Add content">
+              <ToolButton
               icon={<Type className="w-3.5 h-3.5" />}
               label="Text"
               onClick={handleAddText}
             />
-            
+              <ToolButton
+              icon={<CaptionsIcon className="w-3.5 h-3.5" />}
+              label="Captions"
+              onClick={handleAddCaption}
+            />
+            </div>
+            <span aria-hidden="true" className="mx-1.5 h-5 w-px shrink-0 bg-white/20" />
+            <div className="flex items-center gap-1.5" role="group" aria-label="Media libraries">
             <div className="relative">
               <ToolButton
-                icon={<VideoIcon className="w-3.5 h-3.5" />}
+                icon={<span className="flex items-center gap-0.5"><VideoIcon className="w-3.5 h-3.5" /><ChevronDown className="w-2.5 h-2.5 opacity-60" /></span>}
                 label="Videos"
                 onClick={(e) => openMenu("videos", e.currentTarget)}
                 isActive={openDropdown === "videos"}
@@ -314,16 +327,9 @@ function MediaToolbar({ embedded = false }: { embedded?: boolean } = {}) {
                 </ToolbarDropdownPortal>
               )}
             </div>
-            
-            <ToolButton
-              icon={<CaptionsIcon className="w-3.5 h-3.5" />}
-              label="Captions"
-              onClick={handleAddCaption}
-            />
-            
             <div className="relative">
               <ToolButton
-                icon={<ImageIcon className="w-3.5 h-3.5" />}
+                icon={<span className="flex items-center gap-0.5"><ImageIcon className="w-3.5 h-3.5" /><ChevronDown className="w-2.5 h-2.5 opacity-60" /></span>}
                 label="Images"
                 onClick={(e) => openMenu("images", e.currentTarget)}
                 isActive={openDropdown === "images"}
@@ -364,7 +370,7 @@ function MediaToolbar({ embedded = false }: { embedded?: boolean } = {}) {
             
             <div className="relative">
               <ToolButton
-                icon={<Music className="w-3.5 h-3.5" />}
+                icon={<span className="flex items-center gap-0.5"><Music className="w-3.5 h-3.5" /><ChevronDown className="w-2.5 h-2.5 opacity-60" /></span>}
                 label="Audio"
                 onClick={(e) => openMenu("audios", e.currentTarget)}
                 isActive={openDropdown === "audios"}
@@ -402,6 +408,7 @@ function MediaToolbar({ embedded = false }: { embedded?: boolean } = {}) {
                   </button>
                 </ToolbarDropdownPortal>
               )}
+            </div>
             </div>
           </div>
         </div>
