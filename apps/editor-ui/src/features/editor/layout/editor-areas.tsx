@@ -1,4 +1,4 @@
-import React, { useState, useEffect, type RefObject } from "react";
+import React, { useState, useEffect, useRef, type RefObject } from "react";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { usePanelVisibility } from "../panel-visibility-context";
 import { GeniePanel } from "./genie-panel";
@@ -37,6 +37,38 @@ export const MainWorkspace = ({
 	const { panelVisibility } = usePanelVisibility();
 	const [keyframeEditorOpen, setKeyframeEditorOpen] = useState(false);
 	const projectMinSize = useMinSizePx(300);
+	const topGroupRef = useRef<any>(null);
+	const bottomGroupRef = useRef<any>(null);
+	const syncingRef = useRef(false);
+	// Keep the left column continuous: Source Monitor (top row) and Project
+	// Media (bottom row) always share one right boundary. Dragging either
+	// side's boundary moves both; the other panels keep their proportions.
+	const syncLeftBoundary = (fromTop: boolean, sizes: number[]) => {
+		if (!panelVisibility.sourceMonitor || !panelVisibility.preview || !panelVisibility.projectPanel || !panelVisibility.timeline) return;
+		if (syncingRef.current) return;
+		const left = sizes[0];
+		if (!Number.isFinite(left) || left <= 0 || left >= 100) return;
+		try {
+			syncingRef.current = true;
+			if (fromTop) {
+				const cur = bottomGroupRef.current?.getLayout?.() as number[] | undefined;
+				if (!cur || Math.abs((cur[0] ?? -1) - left) > 0.01) {
+					bottomGroupRef.current?.setLayout?.([left, 100 - left]);
+				}
+			} else {
+				const top = topGroupRef.current?.getLayout?.() as number[] | undefined;
+				if (top && top.length >= 2 && Math.abs((top[0] ?? -1) - left) > 0.01) {
+					const rest = top.slice(1);
+					const restSum = rest.reduce((a, b) => a + b, 0);
+					if (restSum > 0) {
+						topGroupRef.current?.setLayout?.([left, ...rest.map((s) => (s * (100 - left)) / restSum)]);
+					}
+				}
+			}
+		} finally {
+			syncingRef.current = false;
+		}
+	};
 
 	useEffect(() => {
 		const h = (e: CustomEvent) => setKeyframeEditorOpen(!!e.detail);
@@ -66,7 +98,8 @@ export const MainWorkspace = ({
 						<ResizablePanelGroup
 							direction="horizontal"
 							className="h-full min-h-0 min-w-0"
-							onLayout={() => window.dispatchEvent(new Event("editor-panel-layout"))}
+							ref={topGroupRef}
+							onLayout={(sizes) => { window.dispatchEvent(new Event("editor-panel-layout")); syncLeftBoundary(true, sizes); }}
 						>
 							{panelVisibility.sourceMonitor && (
 								<ResizablePanel
@@ -130,7 +163,7 @@ export const MainWorkspace = ({
 						</ResizablePanelGroup>
 					</ResizablePanel>
 				)}
-				{showTopRow && showBottomRow && <ResizableHandle className="h-2" />}
+				{showTopRow && showBottomRow && <ResizableHandle className="h-2!" />}
 				{showBottomRow && (
 					<ResizablePanel
 						id="main-bottom"
@@ -142,13 +175,14 @@ export const MainWorkspace = ({
 						<ResizablePanelGroup
 							direction="horizontal"
 							className="h-full min-h-0 min-w-0"
-							onLayout={() => window.dispatchEvent(new Event("editor-panel-layout"))}
+							ref={bottomGroupRef}
+							onLayout={(sizes) => { window.dispatchEvent(new Event("editor-panel-layout")); syncLeftBoundary(false, sizes); }}
 						>
 							{panelVisibility.projectPanel && (
 								<ResizablePanel
 									id="projectPanel"
 									order={1}
-									defaultSize={panelVisibility.timeline ? 29 : 100}
+									defaultSize={panelVisibility.timeline ? SOURCE_MONITOR_SIZE : 100}
 									minSize={panelVisibility.timeline ? projectMinSize : 0}
 									className="min-h-0 min-w-0"
 								>
@@ -164,7 +198,7 @@ export const MainWorkspace = ({
 								<ResizablePanel
 									id="timeline"
 									order={2}
-									defaultSize={panelVisibility.projectPanel ? 71 : 100}
+									defaultSize={panelVisibility.projectPanel ? 100 - SOURCE_MONITOR_SIZE : 100}
 									minSize={20}
 									className="min-h-0 min-w-0"
 								>
