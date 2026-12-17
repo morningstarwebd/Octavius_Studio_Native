@@ -1,6 +1,99 @@
 use super::helpers::*;
 use ner_evaluation::types::*;
 use ner_render_graph::*;
+use std::collections::HashMap;
+
+fn audio_clip() -> EvaluatedClip {
+    EvaluatedClip {
+        clip_id: "audio_1".to_string(),
+        clip_type: ClipType::Audio,
+        visible: true,
+        z_index: 2000,
+        transform: EvaluatedTransform {
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            anchor_x: 0.0,
+            anchor_y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+            flip_x: false,
+            flip_y: false,
+        },
+        compositing: EvaluatedCompositing {
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            blend_mode_param: None,
+        },
+        effects: vec![],
+        crop: None,
+        typography: None,
+        shape: None,
+        media: Some(MediaRef {
+            src: "runtime://audio".to_string(),
+            provider_key: "runtime://audio".to_string(),
+            local_time_ms: 500.0,
+            width: 0.0,
+            height: 0.0,
+            frame_blend: 0.0,
+            time_interpolation: Default::default(),
+            speed_changed: false,
+            source_reversed: false,
+            trim_from_ms: 0.0,
+            trim_to_ms: 0.0,
+        }),
+        transition_opacity: 1.0,
+        additive_blend: false,
+        is_adjustment: false,
+        is_colormatte: false,
+        colormatte_color: None,
+        merged_clip_data: None,
+        track_type: "audio".to_string(),
+        track_order: 1,
+        masks: vec![],
+        transition_kind: None,
+        transition_params: HashMap::new(),
+        transition_pair_clip_id: None,
+        transition_progress: 0.0,
+        transition_is_incoming: false,
+    }
+}
+
+fn node_kinds(graph: &RenderGraph) -> Vec<&'static str> {
+    graph
+        .nodes
+        .iter()
+        .map(|node| match node {
+            RenderNode::Media { .. } => "Media",
+            RenderNode::Copy { .. } => "Copy",
+            RenderNode::SolidColor { .. } => "SolidColor",
+            RenderNode::Shape { .. } => "Shape",
+            RenderNode::Transform { .. } => "Transform",
+            RenderNode::Crop { .. } => "Crop",
+            RenderNode::EffectStack { .. } => "EffectStack",
+            RenderNode::Transition { .. } => "Transition",
+            RenderNode::Composite { .. } => "Composite",
+            RenderNode::Adjustment { .. } => "Adjustment",
+            RenderNode::MaskNode { .. } => "MaskNode",
+            RenderNode::GlobalGrading { .. } => "GlobalGrading",
+            RenderNode::Output { .. } => "Output",
+            RenderNode::Text { .. } => "Text",
+        })
+        .collect()
+}
+
+fn composite_layer_count(graph: &RenderGraph) -> usize {
+    graph
+        .nodes
+        .iter()
+        .find_map(|node| match node {
+            RenderNode::Composite { layers, .. } => Some(layers.len()),
+            _ => None,
+        })
+        .expect("graph must have a Composite node")
+}
 
 #[test]
 fn test_builder_produces_valid_graph() {
@@ -162,4 +255,97 @@ fn test_builder_output_node() {
         }
         _ => panic!("Expected Output node"),
     }
+}
+
+#[test]
+fn audio_clip_does_not_generate_a_visual_node_or_layer() {
+    let video_only = simple_video_frame();
+    let mut video_plus_audio = simple_video_frame();
+    video_plus_audio.clips.push(audio_clip());
+
+    let video_graph = RenderGraphBuilder::build(
+        &video_only,
+        1920,
+        1080,
+        [0.0, 0.0, 0.0, 1.0],
+        ColorSpace::Srgb,
+    )
+    .unwrap();
+    let graph = RenderGraphBuilder::build(
+        &video_plus_audio,
+        1920,
+        1080,
+        [0.0, 0.0, 0.0, 1.0],
+        ColorSpace::Srgb,
+    )
+    .unwrap();
+
+    assert_eq!(
+        node_kinds(&graph),
+        node_kinds(&video_graph),
+        "adding an audio clip must not change visual node kinds"
+    );
+    assert_eq!(graph.nodes.len(), 5);
+    assert!(!node_kinds(&graph).contains(&"SolidColor"));
+    assert_eq!(composite_layer_count(&graph), 1);
+    validate::validate(&graph).expect("graph should remain valid");
+}
+
+#[test]
+fn audio_only_frame_builds_background_only_output() {
+    let mut frame = EvaluatedFrame::default();
+    frame.clips = vec![audio_clip()];
+    frame.background_color = Some([0, 0, 0, 255]);
+
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
+
+    assert_eq!(
+        node_kinds(&graph),
+        vec!["SolidColor", "Composite", "Output"],
+        "audio-only graph must render only the background"
+    );
+    let solid = graph
+        .nodes
+        .iter()
+        .find_map(|node| match node {
+            RenderNode::SolidColor {
+                color, width, height, ..
+            } => Some((*color, *width, *height)),
+            _ => None,
+        })
+        .expect("background SolidColor node");
+    assert_eq!(solid.0, [0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(solid.1, 1920.0);
+    assert_eq!(solid.2, 1080.0);
+    assert_eq!(composite_layer_count(&graph), 1);
+    validate::validate(&graph).expect("audio-only graph should be valid");
+}
+
+#[test]
+fn video_only_graph_shape_is_unchanged() {
+    let frame = simple_video_frame();
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
+
+    assert_eq!(
+        node_kinds(&graph),
+        vec![
+            "Media",
+            "Transform",
+            "EffectStack",
+            "Composite",
+            "Output"
+        ]
+    );
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .map(|node| node.node_id().to_string())
+            .collect::<Vec<_>>(),
+        vec!["__node_1", "__node_2", "__node_3", "__node_4", "__node_5"]
+    );
 }

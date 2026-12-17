@@ -62,6 +62,14 @@ impl RenderGraphBuilder {
                 continue;
             }
 
+            // Audio is mixed from the snapshot by the audio pipeline. It has
+            // no visual contribution: `build_clip_source` would otherwise emit
+            // a full-canvas transparent SolidColor and an extra composite
+            // layer for every frame.
+            if clip.clip_type == ClipType::Audio {
+                continue;
+            }
+
             // Skip clips already consumed by a non-dissolve transition pair
             if consumed_by_transition.contains(clip.clip_id.as_str()) {
                 continue;
