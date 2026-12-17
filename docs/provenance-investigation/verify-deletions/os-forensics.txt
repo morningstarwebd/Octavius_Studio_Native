@@ -1,0 +1,17 @@
+﻿UTC 2026-12-17T00:21:14.3068179Z
+--- USN JOURNAL QUERY ---
+Usn Journal ID   : 0x01da7a2285bea7c9
+First Usn        : 0x0000000338800000
+Next Usn         : 0x000000033aa66420
+Lowest Valid Usn : 0x0000000000000000
+Max Usn          : 0x00000fffffff0000
+Maximum Size     : 0x0000000002000000 (32.0 MB)
+Allocation Delta : 0x0000000000800000 ( 8.0 MB)
+Minimum record version supported : 2
+Maximum record version supported : 4
+Write range tracking: Disabled
+--- USN JOURNAL READ ---
+Error 5: Access is denied.
+--- PROCESS CREATION EVENTS 05:10-05:30 IST ---
+LOG Security ERROR No events were found that match the specified selection criteria.
+LOG Microsoft-Windows-Sysmon/Operational ERROR There is not an event log on the localhost computer that matches "Microsoft-Windows-Sysmon/Operational".

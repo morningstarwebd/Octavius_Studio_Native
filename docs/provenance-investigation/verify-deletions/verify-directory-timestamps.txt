@@ -1,0 +1,32 @@
+﻿UTC 2026-12-17T00:22:00.0258340Z
+ROOT_LAST_WRITE local=2026-12-17T05:16:58.6766100+05:30 utc=2026-12-16T23:46:58.6766100Z
+--- NEWEST SUBDIRECTORY LAST WRITE TIMES ---
+2026-12-17T00:11:48.2497678Z D:\Octavius_Studio_Native\verify\integrated-stress
+2026-12-17T00:11:48.2314802Z D:\Octavius_Studio_Native\verify\integrated-source
+2026-12-17T00:11:48.2003499Z D:\Octavius_Studio_Native\verify\integrated-qual
+2026-12-17T00:11:48.1629597Z D:\Octavius_Studio_Native\verify\integrated-persist
+2026-12-17T00:11:48.0915391Z D:\Octavius_Studio_Native\verify\integrated-d24
+2026-12-17T00:11:48.0825493Z D:\Octavius_Studio_Native\verify\integrated-d10
+2026-12-17T00:11:48.0459646Z D:\Octavius_Studio_Native\verify\fixtures\input-lut\out
+2026-12-16T23:46:58.6544067Z D:\Octavius_Studio_Native\verify\superimpose
+2026-12-16T23:46:58.5941082Z D:\Octavius_Studio_Native\verify\stage1y-images
+2026-12-16T23:46:58.3538531Z D:\Octavius_Studio_Native\verify\stage1x-images
+2026-12-16T23:46:58.1166622Z D:\Octavius_Studio_Native\verify\stage1w-images
+2026-12-16T23:46:57.8673116Z D:\Octavius_Studio_Native\verify\stage1v-images
+2026-12-16T23:46:57.6245547Z D:\Octavius_Studio_Native\verify\stage1t-images
+2026-12-16T23:46:57.3510963Z D:\Octavius_Studio_Native\verify\stage1s-images
+2026-12-16T23:46:57.0775978Z D:\Octavius_Studio_Native\verify\stage1r-images
+2026-12-16T23:46:56.8157798Z D:\Octavius_Studio_Native\verify\stage1q-images
+2026-12-16T23:46:56.5040311Z D:\Octavius_Studio_Native\verify\stage1p-images
+2026-12-16T23:46:56.2348349Z D:\Octavius_Studio_Native\verify\stage1o-images
+2026-12-16T23:46:56.1937287Z D:\Octavius_Studio_Native\verify\stage1n-images
+2026-12-16T23:46:56.1360325Z D:\Octavius_Studio_Native\verify\stage1m-images
+2026-12-16T23:46:56.0364519Z D:\Octavius_Studio_Native\verify\stage1long-images
+2026-12-16T23:46:55.8918065Z D:\Octavius_Studio_Native\verify\gst-live
+2026-12-10T02:08:36.1265898Z D:\Octavius_Studio_Native\verify\integrated-dialog
+2026-12-09T09:36:04.2465034Z D:\Octavius_Studio_Native\verify\integrated-stress\media
+2026-12-08T11:34:36.0038054Z D:\Octavius_Studio_Native\verify\parity
+2026-12-08T11:34:35.5579056Z D:\Octavius_Studio_Native\verify\parity\media
+2026-12-08T11:34:35.4424318Z D:\Octavius_Studio_Native\verify\fixtures\input-lut
+2026-11-27T00:05:00.9118246Z D:\Octavius_Studio_Native\verify\fixtures
+2026-11-19T19:13:08.1825445Z D:\Octavius_Studio_Native\verify\gui-ab

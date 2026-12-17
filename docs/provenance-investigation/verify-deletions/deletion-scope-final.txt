@@ -1,0 +1,33 @@
+UTC_SCOPE_CAPTURE
+HEAD 6e531fa136deb312d73296f83cf5c32b2a02ba07
+TRACKED_VERIFY_FILES 1634
+DELETED_TRACKED_VERIFY_FILES 1345
+REMAINING_TRACKED_VERIFY_FILES 289
+CURRENT_WORKTREE_VERIFY_FILES 337
+DELETED_EXTENSIONS {'.png': 1345}
+REMAINING_TRACKED_EXTENSIONS {'.json': 117, '.mjs': 66, '.txt': 55, '.jsonl': 17, '.rgba': 10, '.md': 8, '.ps1': 6, '.py': 5, '.mp4': 3, '.html': 1, '.wav': 1}
+CURRENT_WORKTREE_EXTENSIONS {'.json': 132, '.mjs': 66, '.txt': 56, '.log': 22, '.jsonl': 17, '.rgba': 10, '.md': 8, '.ps1': 6, '.mp4': 6, '.py': 5, '.octavius': 5, '.wav': 2, '.csv': 1, '.html': 1}
+DELETED_PNG_COUNT 1345
+TRACKED_PNG_COUNT 1345
+WORKTREE_PNG_COUNT 0
+DELETED_PATHS_FIRST_20
+verify/create-new-button.png
+verify/crop-left-media.png
+verify/crop-source-mon.png
+verify/current-fullscreen.png
+verify/current-state.png
+verify/fullscreen-audit-clean.png
+verify/fullscreen-audit-menu-rails.png
+verify/fullscreen-audit-menu.png
+verify/fullscreen-audit-scopes.png
+verify/fullscreen-demo-clips.png
+verify/fullscreen-demo-fixed.png
+verify/fullscreen-demo-with-create.png
+verify/fullscreen-demo-zindex.png
+verify/fullscreen-demo.png
+verify/fullscreen-maximized.png
+verify/fullscreen-media-perfect.png
+verify/fullscreen-perfect.png
+verify/fullscreen-zindex-fixed.png
+verify/fullscreen-zindex-perfect.png
+verify/gpui-1600x900.png
