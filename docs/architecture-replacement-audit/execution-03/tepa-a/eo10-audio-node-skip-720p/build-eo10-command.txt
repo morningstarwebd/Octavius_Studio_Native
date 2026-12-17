@@ -1,0 +1,8 @@
+﻿command=cargo build --release --manifest-path rust/export/Cargo.toml -p ner-runtime --example export_profile
+start_utc=
+2026-12-17T11:50:56.6932273Z
+exit_code=0
+end_utc=
+2026-12-17T11:56:11.4150873Z
+elapsed_ms=
+314722

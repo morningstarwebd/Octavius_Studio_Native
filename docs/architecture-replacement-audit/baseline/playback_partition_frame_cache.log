@@ -1,0 +1,24 @@
+
+running 19 tests
+test frame_cache::tests::a_fresh_frame_is_unencoded_and_stores_its_png_once ... ok
+test frame_cache::tests::capacity_evicts_oldest_frames_first ... ok
+test frame_cache::tests::byte_len_counts_encoded_bytes_not_just_rgba ... ok
+test frame_cache::tests::a_png_encoding_counts_against_the_budget ... ok
+test frame_cache::tests::clear_resets_frames_and_coverage ... ok
+test frame_cache::tests::eviction_drops_the_encoding_with_the_frame ... ok
+test frame_cache::tests::frame_key_quantizes_time_onto_the_frame_grid ... ok
+test frame_cache::tests::insert_then_get_round_trips_the_frame ... ok
+test frame_cache::tests::invalidate_from_drops_coverage_and_stale_frames ... ok
+test frame_cache::tests::half_and_full_rasters_never_share_a_cache_entry ... ok
+test frame_cache::tests::invalidation_and_clear_drop_encodings_too ... ok
+test frame_cache::tests::revision_bump_clears_everything ... ok
+test frame_cache::tests::second_hit_serves_cached_bytes_without_re_encoding ... ok
+test frame_cache::tests::set_encoded_refuses_to_create_an_entry_for_an_unknown_frame ... ok
+test frame_cache::tests::shrinking_capacity_evicts_immediately ... ok
+test frame_cache::tests::the_cpu_and_gpu_budgets_are_separate_constants ... ok
+test frame_cache::tests::the_running_byte_total_matches_the_recomputed_one ... ok
+test frame_cache::tests::tiers_report_baked_cached_and_uncached ... ok
+test frame_cache::tests::the_byte_budget_evicts_before_the_count_capacity_does ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 234 filtered out; finished in 0.01s
+

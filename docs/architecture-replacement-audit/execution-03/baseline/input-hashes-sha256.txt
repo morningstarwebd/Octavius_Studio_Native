@@ -1,0 +1,10 @@
+# EO03 baseline input hashes
+captured_utc=2026-12-16T22:31:01Z
+90a553e1a4c916865ea63661cf5b666d98e117e08c1b2362b7df2bdc1315a176 *rust/engine/Cargo.toml
+962394bfef3582951150c6ca09f423252665cafd6576fc0549f916ad1ff22907 *rust/engine/Cargo.lock
+8ef5b92aa065e3ef82ae0b3c2644546998d1168a414c652634818d4b20cdcd74 *apps/desktop/src-tauri/Cargo.toml
+2fde7ff96e9e1917d1a5d19d51e24b2d9cfe0132b5a9e2658523a356b2ede5f7 *apps/desktop/src-tauri/Cargo.lock
+a85402a458c7aa01955198e6ae14dc6bb656e4dafc8d5112c4fa09ec06c5849c *rust/engine/crates/craft-audio/Cargo.toml
+77c85ae49f1791fa0757204892d8653aebe391b3d697907aca79e5168e6df797 *rust/engine/crates/craft-media/Cargo.toml
+5481274ec8c11dba327f3106b8f46780aa62f70b8c1eae268b25375c3c37092f *rust/engine/crates/craft-xml/Cargo.toml
+850bd7f405c819509e0c7f8e4fd8e91847471d9e1cebfb43e3e4ac34046b9fbe *rust/engine/crates/octavius-audio-lab-core/Cargo.toml

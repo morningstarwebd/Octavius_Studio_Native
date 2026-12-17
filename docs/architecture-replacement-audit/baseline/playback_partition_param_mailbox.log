@@ -1,0 +1,13 @@
+
+running 8 tests
+test param_mailbox::tests::capability_table_holds ... ok
+test param_mailbox::tests::keyed_mailbox_coalesces_bounds_capacity_and_clears_on_epoch_advance ... ok
+test param_mailbox::tests::nonfinite_values_are_rejected_and_counted ... ok
+test param_mailbox::tests::out_of_order_publish_cannot_overwrite_newer_entry ... ok
+test param_mailbox::tests::freshness_marker_monotonically_increases ... ok
+test param_mailbox::tests::set_drain_roundtrip_preserves_values_and_revision_order ... ok
+test param_mailbox::tests::overflow_evicts_lowest_revision ... ok
+test param_mailbox::tests::drain_capped_leaves_remainder_pending ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 245 filtered out; finished in 0.01s
+

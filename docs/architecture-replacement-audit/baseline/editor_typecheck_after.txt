@@ -1,0 +1,6 @@
+
+> octavius-studio@1.0.0 typecheck D:\Octavius_Studio_Native\apps\editor-ui
+> tsc --noEmit
+
+typecheck after exit=0
+typecheck after exit=0

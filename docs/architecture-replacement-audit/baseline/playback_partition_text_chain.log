@@ -1,0 +1,14 @@
+
+running 9 tests
+test text_chain::font_selector_details_match_registry_face ... ok
+test text_chain::caption_visibility_follows_display_window ... ok
+test text_chain::text_animation_details_can_be_cleared ... ok
+test text_chain::text_details_patch_enters_evaluation_typography ... ok
+test text_chain::text_content_change_changes_rendered_pixels ... ok
+test text_chain::text_registry_is_source_exact ... ok
+test text_chain::text_gallery_animation_changes_rendered_pixels_over_time ... ok
+test text_chain::caption_template_changes_rendered_pixels ... ok
+test text_chain::font_selection_changes_rendered_typography ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 244 filtered out; finished in 3.04s
+

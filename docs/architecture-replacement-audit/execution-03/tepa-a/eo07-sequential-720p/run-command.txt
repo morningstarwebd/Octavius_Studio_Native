@@ -1,0 +1,5 @@
+command=PATH="/c/Users/jishu/AppData/Local/Programs/gstreamer/1.0/msvc_x86_64/bin:$PATH" OCTAVIUS_EXPORT_PROFILE=1 OCTAVIUS_PROFILE_W=1280 OCTAVIUS_PROFILE_H=720 OCTAVIUS_PROFILE_FPS=30 OCTAVIUS_PROFILE_FRAMES=120 OCTAVIUS_PROFILE_RUNS=3 OCTAVIUS_PROFILE_SETTLE_MS=2000 OCTAVIUS_PROFILE_OUT="D:/Octavius_Studio_Native/docs/architecture-replacement-audit/execution-03/tepa-a/eo07-sequential-720p" "D:/octavius-tauri-target/release/examples/export_profile.exe"
+start_utc=2026-12-17T10:46:12Z
+exit_code=0
+end_utc=2026-12-17T10:46:48Z
+elapsed_ms=35087

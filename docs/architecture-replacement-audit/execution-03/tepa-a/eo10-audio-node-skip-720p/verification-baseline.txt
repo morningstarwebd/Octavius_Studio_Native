@@ -1,0 +1,33 @@
+﻿pinned_ffmpeg=ffmpeg version 9.0.2-essentials_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+pinned_ffprobe=ffprobe version 9.0.2-essentials_build-www.gyan.dev Copyright (c) 2007-2026 the FFmpeg developers
+
+FILE D:\Octavius_Studio_Native\docs\architecture-replacement-audit\execution-03\tepa-a\eo10-audio-node-skip-720p\baseline\out-0.mp4
+sha256 658addaba89cc57777225e6980911764dfc3c8877dc589102b53fce4fa72b44f *D:\Octavius_Studio_Native\docs\architecture-replacement-audit\execution-03\tepa-a\eo10-audio-node-skip-720p\baseline\out-0.mp4
+video_rgba_sha256 1a5ae5911f1c021545bba46b16b1b873fb13b2ba959873f41f6e60f1a1e10623 *-
+audio_pcm_s16le_sha256 4f08e71d887fe68425666d1832d6fd962c682456b5b53f385461ecd89ca565da *-
+video_decode_error_lines=0
+audio_decode_error_lines=0
+probe=0,h264,video,1280,720,30/1,4.000000,120
+1,aac,audio,48000,2,0/0,4.000000,188
+duration=4.000000|size=5515886
+
+FILE D:\Octavius_Studio_Native\docs\architecture-replacement-audit\execution-03\tepa-a\eo10-audio-node-skip-720p\baseline\out-1.mp4
+sha256 658addaba89cc57777225e6980911764dfc3c8877dc589102b53fce4fa72b44f *D:\Octavius_Studio_Native\docs\architecture-replacement-audit\execution-03\tepa-a\eo10-audio-node-skip-720p\baseline\out-1.mp4
+video_rgba_sha256 1a5ae5911f1c021545bba46b16b1b873fb13b2ba959873f41f6e60f1a1e10623 *-
+audio_pcm_s16le_sha256 4f08e71d887fe68425666d1832d6fd962c682456b5b53f385461ecd89ca565da *-
+video_decode_error_lines=0
+audio_decode_error_lines=0
+probe=0,h264,video,1280,720,30/1,4.000000,120
+1,aac,audio,48000,2,0/0,4.000000,188
+duration=4.000000|size=5515886
+
+FILE D:\Octavius_Studio_Native\docs\architecture-replacement-audit\execution-03\tepa-a\eo10-audio-node-skip-720p\baseline\out-2.mp4
+sha256 658addaba89cc57777225e6980911764dfc3c8877dc589102b53fce4fa72b44f *D:\Octavius_Studio_Native\docs\architecture-replacement-audit\execution-03\tepa-a\eo10-audio-node-skip-720p\baseline\out-2.mp4
+video_rgba_sha256 1a5ae5911f1c021545bba46b16b1b873fb13b2ba959873f41f6e60f1a1e10623 *-
+audio_pcm_s16le_sha256 4f08e71d887fe68425666d1832d6fd962c682456b5b53f385461ecd89ca565da *-
+video_decode_error_lines=0
+audio_decode_error_lines=0
+probe=0,h264,video,1280,720,30/1,4.000000,120
+1,aac,audio,48000,2,0/0,4.000000,188
+duration=4.000000|size=5515886
+

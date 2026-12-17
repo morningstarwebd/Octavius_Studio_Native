@@ -1,0 +1,232 @@
+craft-audio v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-audio)
+craft-media feature "default"
+craft-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-media)
+serde feature "default"
+serde v1.0.229
+serde_core feature "result"
+serde_core v1.0.229
+serde_derive feature "default"
+serde_derive v1.0.229 (proc-macro)
+proc-macro2 feature "proc-macro"
+proc-macro2 v1.0.107
+unicode-ident feature "default"
+unicode-ident v1.0.25
+quote feature "proc-macro"
+quote v1.0.47
+proc-macro2 v1.0.107 (*)
+proc-macro2 feature "proc-macro" (*)
+syn feature "clone-impls"
+syn v3.0.5
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+unicode-ident feature "default" (*)
+syn feature "derive"
+syn v3.0.5 (*)
+syn feature "parsing"
+syn v3.0.5 (*)
+syn feature "printing"
+syn v3.0.5 (*)
+syn feature "proc-macro"
+syn v3.0.5 (*)
+proc-macro2 feature "proc-macro" (*)
+quote feature "proc-macro" (*)
+serde feature "std"
+serde v1.0.229 (*)
+serde_core feature "std"
+serde_core v1.0.229
+thiserror feature "default"
+thiserror v2.0.20
+thiserror-impl feature "default"
+thiserror-impl v2.0.20 (proc-macro)
+proc-macro2 feature "default"
+proc-macro2 v1.0.107 (*)
+proc-macro2 feature "proc-macro" (*)
+quote feature "default"
+quote v1.0.47 (*)
+quote feature "proc-macro" (*)
+syn feature "default"
+syn v3.0.5 (*)
+syn feature "clone-impls" (*)
+syn feature "derive" (*)
+syn feature "parsing" (*)
+syn feature "printing" (*)
+syn feature "proc-macro" (*)
+thiserror feature "std"
+thiserror v2.0.20 (*)
+craft-media feature "isobmff"
+craft-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-media) (*)
+craft-media feature "bitstream"
+craft-media v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-media) (*)
+serde feature "default" (*)
+thiserror feature "default" (*)
+craft-xml feature "default"
+craft-xml v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-xml)
+quick-xml v0.41.0
+memchr feature "default"
+memchr v2.8.3
+memchr feature "std"
+memchr v2.8.3
+memchr feature "alloc"
+memchr v2.8.3
+serde feature "default" (*)
+serde feature "derive"
+serde v1.0.229 (*)
+serde feature "serde_derive"
+serde v1.0.229 (*)
+thiserror feature "default" (*)
+log feature "default"
+log v0.4.34
+symphonia feature "aac"
+symphonia v0.6.1
+symphonia-bundle-mp3 v0.6.1
+log feature "default" (*)
+lazy_static feature "default"
+lazy_static v1.5.0
+symphonia-core feature "default"
+symphonia-core v0.6.1
+bytemuck feature "default"
+bytemuck v1.25.2
+bytemuck_derive feature "default"
+bytemuck_derive v1.12.1 (proc-macro)
+proc-macro2 feature "default" (*)
+quote feature "default" (*)
+syn feature "default" (*)
+log feature "default" (*)
+lazy_static feature "default" (*)
+bitflags feature "default"
+bitflags v2.13.2
+serde_core v1.0.229
+num-complex feature "default"
+num-complex v0.4.6
+bytemuck feature "default" (*)
+num-traits feature "i128"
+num-traits v0.2.19
+autocfg feature "default"
+autocfg v1.5.1
+num-complex feature "std"
+num-complex v0.4.6 (*)
+num-traits feature "std"
+num-traits v0.2.19 (*)
+smallvec feature "default"
+smallvec v1.16.1
+symphonia-format-riff v0.6.1
+symphonia-metadata v0.6.1
+log feature "default" (*)
+lazy_static feature "default" (*)
+symphonia-core feature "default" (*)
+smallvec feature "default" (*)
+regex-lite feature "default"
+regex-lite v0.1.9
+regex-lite feature "std"
+regex-lite v0.1.9
+regex-lite feature "string"
+regex-lite v0.1.9
+log feature "default" (*)
+symphonia-core feature "default" (*)
+extended feature "default"
+extended v0.1.0
+symphonia-metadata v0.6.1 (*)
+lazy_static feature "default" (*)
+symphonia-bundle-flac feature "default"
+symphonia-bundle-flac v0.6.1
+log feature "default" (*)
+symphonia-common feature "default"
+symphonia-common v0.6.1
+log feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-metadata feature "flac"
+symphonia-metadata v0.6.1 (*)
+symphonia-metadata feature "vorbis"
+symphonia-metadata v0.6.1 (*)
+symphonia-metadata feature "flac" (*)
+symphonia-core feature "default" (*)
+symphonia-metadata feature "flac" (*)
+symphonia-core feature "default" (*)
+symphonia-codec-aac feature "default"
+symphonia-codec-aac v0.6.1
+log feature "default" (*)
+lazy_static feature "default" (*)
+symphonia-common feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-codec-adpcm feature "default"
+symphonia-codec-adpcm v0.6.1
+log feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-codec-alac feature "default"
+symphonia-codec-alac v0.6.1
+log feature "default" (*)
+symphonia-common feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-codec-pcm feature "default"
+symphonia-codec-pcm v0.6.1
+log feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-codec-vorbis feature "default"
+symphonia-codec-vorbis v0.6.1
+log feature "default" (*)
+symphonia-common feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-format-caf feature "default"
+symphonia-format-caf v0.6.1
+log feature "default" (*)
+symphonia-common feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-format-isomp4 feature "default"
+symphonia-format-isomp4 v0.6.1
+symphonia-metadata v0.6.1 (*)
+log feature "default" (*)
+symphonia-common feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-format-mkv feature "default"
+symphonia-format-mkv v0.6.1
+log feature "default" (*)
+lazy_static feature "default" (*)
+symphonia-common feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-format-ogg feature "default"
+symphonia-format-ogg v0.6.1
+log feature "default" (*)
+symphonia-common feature "default" (*)
+symphonia-core feature "default" (*)
+symphonia-metadata feature "vorbis" (*)
+symphonia feature "adpcm"
+symphonia v0.6.1 (*)
+symphonia feature "aiff"
+symphonia v0.6.1 (*)
+symphonia feature "symphonia-format-riff"
+symphonia v0.6.1 (*)
+symphonia-format-riff feature "aiff"
+symphonia-format-riff v0.6.1 (*)
+symphonia-metadata feature "riff-id3"
+symphonia-metadata v0.6.1 (*)
+symphonia-metadata feature "id3v2"
+symphonia-metadata v0.6.1 (*)
+symphonia feature "alac"
+symphonia v0.6.1 (*)
+symphonia feature "caf"
+symphonia v0.6.1 (*)
+symphonia feature "flac"
+symphonia v0.6.1 (*)
+symphonia feature "isomp4"
+symphonia v0.6.1 (*)
+symphonia feature "mkv"
+symphonia v0.6.1 (*)
+symphonia feature "mp3"
+symphonia v0.6.1 (*)
+symphonia feature "symphonia-bundle-mp3"
+symphonia v0.6.1 (*)
+symphonia-bundle-mp3 feature "mp3"
+symphonia-bundle-mp3 v0.6.1 (*)
+symphonia feature "ogg"
+symphonia v0.6.1 (*)
+symphonia feature "pcm"
+symphonia v0.6.1 (*)
+symphonia feature "vorbis"
+symphonia v0.6.1 (*)
+symphonia feature "wav"
+symphonia v0.6.1 (*)
+symphonia feature "symphonia-format-riff" (*)
+symphonia-format-riff feature "wav"
+symphonia-format-riff v0.6.1 (*)
+symphonia-metadata feature "riff-info"
+symphonia-metadata v0.6.1 (*)

@@ -1,0 +1,13 @@
+
+running 8 tests
+test effect_chain::tests::distort_offset_keyframes_animate_in_clip_local_time ... ok
+test effect_chain::tests::duplicate_apply_is_guarded_and_order_is_stable ... ok
+test effect_chain::tests::distort_kernels_reach_decoded_texture_end_to_end ... ok
+test effect_chain::tests::brightness_param_change_alters_rendered_frame ... ok
+test effect_chain::tests::disable_restores_plain_frame_and_reenable_restores_effect ... ok
+test effect_chain::tests::removal_restores_plain_frame ... ok
+test effect_chain::tests::select_param_renders_and_panel_disabled_gate_holds ... ok
+test effect_chain::tests::every_registry_kind_survives_bridge_to_evaluation ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 245 filtered out; finished in 23.08s
+

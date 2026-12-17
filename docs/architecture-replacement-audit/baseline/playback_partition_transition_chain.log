@@ -1,0 +1,27 @@
+
+running 10 tests
+test transition_chain::tests::direction_param_mirrors_wipe_output ... ok
+test transition_chain::tests::easing_changes_progress_at_the_same_timestamp ... ok
+test transition_chain::tests::alignment_start_and_end_shift_the_window ... ok
+test transition_chain::tests::duration_change_moves_the_actual_transition_interval ... ok
+test transition_chain::tests::registry_kinds_resolve_through_aliases_in_evaluation ... FAILED
+test transition_chain::tests::edge_out_transition_fades_to_black ... ok
+test transition_chain::tests::dissolve_progress_moves_pixels_from_a_to_b ... ok
+test transition_chain::tests::evaluation_order_effects_then_transition_per_runtime_authority ... ok
+test transition_chain::tests::removal_restores_the_hard_cut_and_replacement_changes_output ... ok
+test transition_chain::tests::transition_reverse_preserves_endpoint_continuity_and_inverts_wipe_playback ... ok
+
+failures:
+
+---- transition_chain::tests::registry_kinds_resolve_through_aliases_in_evaluation stdout ----
+
+thread 'transition_chain::tests::registry_kinds_resolve_through_aliases_in_evaluation' (22612) panicked at crates\octavius-playback\src\transition_chain.rs:652:13:
+registry must resolve cross-dissolve
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    transition_chain::tests::registry_kinds_resolve_through_aliases_in_evaluation
+
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 243 filtered out; finished in 7.75s
+

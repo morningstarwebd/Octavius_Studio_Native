@@ -1,0 +1,25 @@
+
+running 20 tests
+test fast_path::tests::adjustment_clip_companions_refuse ... ok
+test fast_path::tests::arm_loop_retention_uses_each_clips_own_source_span ... ok
+test fast_path::tests::audio_companions_do_not_disqualify ... ok
+test fast_path::tests::aspect_mismatch_dissolves_the_plan ... ok
+test fast_path::tests::composition_refuses ... ok
+test fast_path::tests::centre_anchor_identity_is_eligible_but_non_identity_is_not ... ok
+test fast_path::tests::decoder_miss_holds_without_touching_the_plan ... ok
+test fast_path::tests::ineligible_projects_keep_the_generic_fallback ... ok
+test fast_path::tests::loop_source_range_handles_reverse_and_keyframed_clips ... ok
+test fast_path::tests::loop_source_range_is_the_static_display_to_trim_map ... ok
+test fast_path::tests::loop_source_range_retains_nothing_without_a_real_span ... ok
+test fast_path::tests::matte_backed_masks_refuse ... ok
+test fast_path::tests::non_black_backgrounds_refuse_the_fast_path_f08 ... ok
+test fast_path::tests::non_normal_blend_mode_refuses ... ok
+test fast_path::tests::nonzero_crop_refuses_and_zero_crop_stays_eligible ... ok
+test fast_path::tests::outside_the_window_falls_back ... ok
+test fast_path::tests::single_plain_video_compiles ... ok
+test fast_path::tests::static_clip_masks_refuse ... ok
+test fast_path::tests::presented_frame_is_raster_sized_and_pixel_exact ... ok
+test fast_path::tests::synthetic_fallback_frame_holds_without_presenting ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 233 filtered out; finished in 0.01s
+

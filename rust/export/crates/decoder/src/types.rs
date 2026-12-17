@@ -808,6 +808,12 @@ pub trait FrameProvider: Send + Sync {
         preview_decode_config()
     }
 
+    /// Hint that requests are sequential and unique, as in export rendering.
+    /// A provider with a frame memo may then skip inserting new copies; reads
+    /// of any existing memo entries must still work. Default: off, which
+    /// preserves every existing provider's behaviour.
+    fn set_sequential_fetch(&self, _enabled: bool) {}
+
     /// Loop-range hint for live playback, in this provider's SOURCE timebase.
     ///
     /// With a loop armed, the frames inside `[start, end)` are guaranteed to be

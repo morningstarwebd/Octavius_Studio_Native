@@ -1,0 +1,21 @@
+UTC 2026-12-16T22:56:42Z
+HEAD
+6e531fa136deb312d73296f83cf5c32b2a02ba07
+BRANCH
+rename/catalogue-rebrand
+STATUS
+## rename/catalogue-rebrand...origin/rename/catalogue-rebrand [ahead 3]
+?? docs/architecture-replacement-audit/EXECUTION_02_CRAFT_ECOSYSTEM_AUDIT.md
+?? docs/architecture-replacement-audit/EXECUTION_03B_TECHNOLOGY_EXPLORATION_PERFORMANCE_AUDIT.md
+?? docs/architecture-replacement-audit/execution-03/
+?? docs/build-performance-audit/
+?? docs/quality-audit/
+?? packaging/output.msi
+NODE
+v22.23.4
+PNPM
+10.30.2
+RUSTC
+rustc 1.97.1 (8bab26f4f 2026-07-14)
+CARGO
+cargo 1.97.1 (c980f4866 2026-06-30)

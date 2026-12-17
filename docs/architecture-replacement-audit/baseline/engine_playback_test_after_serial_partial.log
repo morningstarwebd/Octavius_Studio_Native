@@ -1,0 +1,139 @@
+warning: field `last_pts_ms` is never read
+    --> D:\Octavius_Studio_Native\rust\export\crates\decoder\src\gstreamer_provider.rs:1406:5
+     |
+1400 | pub struct GStreamerVideoProvider {
+     |            ---------------------- field in this struct
+...
+1406 |     last_pts_ms: f64,
+     |     ^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-decoder` (lib) generated 1 warning
+warning: unused import: `PxScale`
+ --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\word_run.rs:1:31
+  |
+1 | use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+  |                               ^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated associated function `skia_safe::surface::<impl skia_safe::RCHandle<skia_bindings::SkSurface>>::new_raster_n32_premul`: use surfaces::raster_n32_premul()
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:276:35
+    |
+276 |     let Some(mut surf) = Surface::new_raster_n32_premul((w, h)) else { return };
+    |                                   ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `skia_safe::gradient_shader::<impl skia_safe::RCHandle<skia_bindings::SkShader>>::radial_gradient`: Use gradient::shaders::radial_gradient() instead
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:330:17
+    |
+330 |         Shader::radial_gradient(Point::new(cx, cy), r, colors.as_slice(), Some(&positions[..]), TileMode::Clamp, None, None)
+    |                 ^^^^^^^^^^^^^^^
+
+warning: use of deprecated associated function `skia_safe::gradient_shader::<impl skia_safe::RCHandle<skia_bindings::SkShader>>::linear_gradient`: Use gradient::shaders::linear_gradient() instead
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:336:17
+    |
+336 |         Shader::linear_gradient(
+    |                 ^^^^^^^^^^^^^^^
+
+warning: use of deprecated associated function `skia_safe::surface::<impl skia_safe::RCHandle<skia_bindings::SkSurface>>::new_raster_n32_premul`: use surfaces::raster_n32_premul()
+   --> D:\Octavius_Studio_Native\rust\export\crates\evaluation\src\text_renderer\skia_paint.rs:378:36
+    |
+378 |             let surface = Surface::new_raster_n32_premul((canvas_w as i32, canvas_h as i32))
+    |                                    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: `ner-evaluation` (lib) generated 5 warnings (run `cargo fix --lib -p ner-evaluation` to apply 1 suggestion)
+warning: function `clamp_trim_value` is never used
+   --> crates\octavius-core\src\reducer\clips.rs:127:15
+    |
+127 | pub(crate) fn clamp_trim_value(trim: TimeRange, lo: f64, hi: f64) -> TimeRange {
+    |               ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `octavius-core` (lib) generated 1 warning
+warning: unused import: `Resampler`
+   --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:373:17
+    |
+373 |                 Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType,
+    |                 ^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:265:13
+    |
+265 |         let mut format_reader = probed.format;
+    |             ----^^^^^^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> D:\Octavius_Studio_Native\rust\export\crates\audio\src\lib.rs:1013:14
+     |
+1013 |         let (mut rack, tail_seconds) = if owned.is_empty() {
+     |              ----^^^^
+     |              |
+     |              help: remove this `mut`
+
+warning: `ner-audio` (lib) generated 3 warnings (run `cargo fix --lib -p ner-audio` to apply 3 suggestions)
+warning: function `try_zeroed_f64` is never used
+  --> D:\Octavius_Studio_Native\rust\export\crates\renderer\src\types.rs:90:15
+   |
+90 | pub(crate) fn try_zeroed_f64(tag: &'static str, len: usize) -> anyhow::Result<Vec<f64>> {
+   |               ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-renderer` (lib) generated 1 warning
+warning: fields `video_codec`, `video_width`, `video_height`, and `format_duration` are never read
+   --> crates\octavius-playback\tests\export_mp4_audio_validation.rs:95:5
+    |
+ 92 | struct Probe {
+    |        ----- fields in this struct
+...
+ 95 |     video_codec: String,
+    |     ^^^^^^^^^^^
+ 96 |     video_width: i64,
+    |     ^^^^^^^^^^^
+ 97 |     video_height: i64,
+    |     ^^^^^^^^^^^^
+...
+100 |     format_duration: f64,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `Probe` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `octavius-playback` (test "export_mp4_audio_validation") generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 2.52s
+     Running unittests src\lib.rs (D:\octavius-tauri-target\debug\deps\octavius_playback-efcf582ed6925675.exe)
+
+running 253 tests
+test audio_chain::tests::companion_without_native_path_and_dead_src_stays_silent ... ok
+test audio_chain::tests::extracted_companion_with_native_path_mixes_despite_dead_asset_src ... ok
+test audio_chain::tests::meter_window_reads_stereo_peak_and_rms ... ok
+test audio_chain::tests::render_project_honors_mute_zero_amplitude ... ok
+test audio_chain::tests::render_project_honors_volume_percent_at_unity ... ok
+test audio_chain::tests::render_project_mixes_real_wav_through_runtime_audio_mixer ... ok
+test audio_chain::tests::waveform_peaks_yields_max_per_bucket_with_padding_buckets ... ok
+test audio_chain::tests::write_wav_writes_a_valid_pcm_16_header ... ok
+test audio_export::tests::canonical_object_track_ingests_with_all_metadata ... ok
+test audio_export::tests::keyframes_by_clip_passed_through_under_volume_property ... ok
+test audio_export::tests::legacy_array_and_canonical_object_shapes_yield_the_same_track ... ok
+test audio_export::tests::muted_audio_track_remains_in_snapshot_but_mixer_will_skip ... ok
+test audio_export::tests::remediation_a06_audio_export_preserves_typed_payload ... ok
+test audio_export::tests::sequential_clip_sort_is_deterministic ... ok
+test audio_export::tests::snapshot_default_clip_volume_is_percent_100_unity ... ok
+test audio_export::tests::snapshot_writer_emits_canonical_audio_clip_with_defaults ... ok
+test audio_export::tests::test_audio_export_snapshot_preserves_new_effects_and_bypass ... ok
+test audio_export::tests::total_frames_matches_fps_and_duration ... ok
+test audio_session::sample_format_tests::every_sample_format_receives_identical_f32_math ... FAILED
+test audio_session::tests::acceptance_1_real_playback_latencies_and_percentiles ... ok
+test audio_session::tests::acceptance_2_continuous_effect_dragging_60s_clip ... ok
+test audio_session::tests::acceptance_3_audio_output_quality_and_crossfade ... ok
+test audio_session::tests::acceptance_4_audio_under_simulated_video_load ... 

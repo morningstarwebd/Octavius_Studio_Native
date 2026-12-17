@@ -1,0 +1,60 @@
+# KNOWN ISSUES AND BLOCKERS
+
+> Consolidated from repository reports, source inspection and the 2026-12-16
+> quality audit. Severity is engineering judgement. No issue here was
+> re-tested on 2026-12-17 unless stated.
+>
+> Status vocabulary: `OPEN` · `MITIGATED` · `BLOCKED (external)` ·
+> `BY DESIGN` · `NEEDS MEASUREMENT` · `RESOLVED (historical)`
+
+## A. Environment and build blockers
+
+| ID | Issue | Severity | Evidence | Status |
+|---|---|---|---|---|
+| KI-01 | Full `octavius-playback` suite cannot run single-process on the 8 GB host (allocator aborts / OOM). Must be partitioned. | High | EO01 report §6; closure addendum §1 | **BLOCKED (hardware)** |
+| KI-02 | Tauri cold-start smoke stalls in WebView2 window creation on this host; not proven to be a product regression. | High | `EXECUTION_01_CLOSURE_ADDENDUM.md` §3 | **BLOCKED (environment)** |
+| KI-03 | `LIBCLANG_PATH` can point at a deleted temp directory, breaking `whisper-rs-sys` builds; override needed. | Medium | EO01 report; memory record | **MITIGATED (manual)** |
+| KI-04 | Stale Cargo target artifacts have caused spurious build failures; a targeted `cargo clean -p` was needed once. | Low | EO01 report | **MITIGATED** |
+| KI-05 | Shell build initially failed on `whisper-rs-sys` before the environment was corrected. | Medium | EO01 report §1.3 | **RESOLVED (historical)** |
+
+## B. Attribution, provenance and repository hygiene
+
+| ID | Issue | Severity | Evidence | Status |
+|---|---|---|---|---|
+| KI-06 | Four required `filmcraft-main/` licence/notice files are missing; the third-party attribution test fails. | High | EO02 report | **OPEN** |
+| KI-07 | Large untracked reports and evidence exist in the working tree; state can diverge between agents. | Medium | `git status`; CURRENT_PROJECT_STATE §2 | **OPEN** |
+| KI-08 | Repository is very large (2.58 GiB packed objects; 1,634 tracked `verify/` files; ~933 MB packaging artifacts). Slows clones and agents. | Medium | `git count-objects -vH` | **OPEN** |
+| KI-09 | Local `origin/main` ref is stale relative to the remote. | Medium | `git ls-remote` vs local ref | **OPEN** |
+| KI-10 | CI covers only bridge wiring, canonical parity and an engine workspace gate; the full Rust/TS suites are not gated. | High | `.github/workflows/` | **OPEN** |
+| KI-11 | The bridge-wiring gate was documented as FAIL with 56 problems in the README at its measurement commit. | Medium | `Readme.md` badge; `verify/bridge-wiring-gate.mjs` | **NEEDS RE-MEASUREMENT** |
+
+## C. Product and runtime state
+
+| ID | Issue | Severity | Evidence | Status |
+|---|---|---|---|---|
+| KI-12 | Built-in VCS is disabled in the production shell (`VCS_ENABLED=false` outside test+vcs-test), although the VCS library is mature and 34 commands are registered. Calls error or no-op when the switch is off. | High | `apps/desktop/src-tauri/src/state/core.rs:44-46` | **BY DESIGN (kill-switch) / OPEN as product gap** |
+| KI-13 | Native preview parity proof is not recorded (`PROOF_RECORDED=false`), while native rendering is the default. | High | `octavius-app/src/preview_default.rs:86,94` per `Readme.md` | **OPEN** |
+| KI-14 | Pre-existing test failures: 29 editor tests, 8 playback tests after EO01 (a subset of the 10 baseline). They are not caused by EO01 but remain unfixed. | Medium | EO01 report; closure addendum | **OPEN** |
+| KI-15 | The Skia text painter (production default) is not exercised by the main text test suite, which defaults to legacy under `cfg(test)`. | High | `rust/export/crates/evaluation/src/text_renderer/pipeline.rs:113` | **OPEN** |
+| KI-16 | 8-bit RGBA intermediates across decode, GPU passes and CPU compositing; 10-bit/HDR output profiles are declared over an 8-bit render source. | High | `docs/quality-audit/OCTAVIUS_PROFESSIONAL_QUALITY_AUDIT.md` FX-01/EX-06 | **OPEN (architectural)** |
+| KI-17 | Source colour metadata is not propagated into the colour pipeline; primary grade operates in u8 gamma space. | High | same, CO-01..04 / V-04 | **OPEN (architectural)** |
+| KI-18 | Audio mix has no master limiter/true-peak ceiling; summed tracks can clip on delivery. | High | `rust/export/crates/audio/src/lib.rs:2559-2560` | **OPEN** |
+| KI-19 | Combine-branch dialog does not send `expected_head_commit_id` and defaults conflicts to "ours". | High (data integrity) | `apps/editor-ui/src/features/editor/history/combine-dialog.tsx:101-132,222` | **OPEN** |
+| KI-20 | Caption WER/CER, mask IoU/flicker, A/V sync and export throughput have no measured baseline. | Medium | `docs/quality-audit/OCTAVIUS_MEDIA_QUALITY_BASELINE.md` | **NEEDS MEASUREMENT** |
+| KI-21 | 371 Rust files exceed 400 lines (70 > 1,000; `audio_session.rs` 10,289), against the project's own standard. | Medium | measured | **OPEN (maintainability)** |
+
+## D. Phase and process
+
+| ID | Issue | Severity | Evidence | Status |
+|---|---|---|---|---|
+| KI-22 | EO04–EO18 have no defined scope or acceptance criteria. | High (planning) | no repository documents | **OPEN** |
+| KI-23 | Active EO03-TEPA-A ownership is not recorded in the repository (agent/provider unnamed). | Medium | `execution-03/tepa-a/` | **OPEN** |
+| KI-24 | `docs/build-performance-audit/` is an incomplete workstream with an empty measurement log; ownership unknown. | Medium | empty `measurements/frontend-typecheck-warm.log` | **OPEN** |
+| KI-25 | No independent audit of the untracked EO02/EO03B/quality reports has been recorded. | Medium | file state | **OPEN** |
+
+## E. Explicit non-issues (to prevent folklore)
+
+- The GStreamer preview path being exclusive is deliberate; there is no FFmpeg preview fallback by design.
+- VCS historical preview being read-only is deliberate and correct; it does not hydrate the live store.
+- `merge_base` legacy tie-break exists for graph/bench APIs; production combine uses the unique MCA.
+- A green library test suite does not mean the shell feature is enabled. See KI-12.

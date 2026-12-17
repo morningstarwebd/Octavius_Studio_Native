@@ -1,0 +1,8 @@
+default_host=Wasapi
+available_hosts=[Wasapi]
+default_output_device=Ok("Speakers (Realtek(R) Audio)")
+default_output_config=SupportedStreamConfig { channels: 2, sample_rate: SampleRate(48000), buffer_size: Range { min: 0, max: 4294967295 }, sample_format: F32 }
+build_output_stream=OK
+play=OK
+stream_dropped=OK
+smoke after exit=0

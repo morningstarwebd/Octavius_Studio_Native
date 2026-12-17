@@ -1,0 +1,13 @@
+
+running 8 tests
+test export_chain::tests::encode_project_frames_emits_one_chunk_per_frame_for_250ms_at_30fps ... ok
+test export_chain::tests::export_aborts_when_the_progress_callback_returns_false ... ok
+test export_chain::tests::export_accepts_panel_disabled_but_renderable_kinds ... ok
+test export_chain::tests::export_project_to_mp4_smoke_runs_through ... ok
+test export_chain::tests::export_refuses_providerless_media_instead_of_rendering_black ... ok
+test export_chain::tests::export_refuses_unrenderable_transition_instead_of_substituting ... ok
+test export_chain::tests::export_with_progress_reports_monotonic_frame_counts ... ok
+test export_chain::tests::render_monitor_alone_works_for_export ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 245 filtered out; finished in 56.60s
+

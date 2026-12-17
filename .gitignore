@@ -60,6 +60,8 @@ mcp.json
 
 # Logs
 *.log
+# Execution Order 01 audit evidence: keep raw verification logs with the report.
+!docs/architecture-replacement-audit/baseline/*.log
 
 # Scratch / debug scripts (root + video-editor)
 /_*.js

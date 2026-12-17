@@ -57,6 +57,7 @@ impl StreamingVideoProvider {
                 ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
             ),
             decode_config: Mutex::new(crate::preview_decode_config()),
+            sequential_fetch: AtomicBool::new(false),
             decode_policy: crate::ffmpeg::decode_policy_for(&info),
             state: Mutex::new(StreamState::Idle),
             ensure_lock: Mutex::new(()),
@@ -85,6 +86,16 @@ impl StreamingVideoProvider {
     /// Drain and clear the stall records collected while diagnosis was on.
     pub fn take_stream_op_records(&self) -> Vec<StreamOpRecord> {
         self.ops.lock().unwrap().drain(..).collect()
+    }
+
+    /// Insert a delivered frame into the provider memo, unless this provider
+    /// was marked for export sequential fetch. The mode is checked BEFORE the
+    /// payload clone so the unique-frame copy is genuinely skipped.
+    pub(crate) fn remember_frame(&self, frame_idx: i64, frame: &VideoFrame) {
+        if self.sequential_fetch.load(Ordering::Relaxed) {
+            return;
+        }
+        self.memoize(frame_idx, frame.clone());
     }
 
     /// Lifetime stall totals, independent of the drainable record ring.
@@ -181,6 +192,10 @@ impl FrameProvider for StreamingVideoProvider {
 
     fn decode_config(&self) -> crate::PreviewDecodeConfig {
         *self.decode_config.lock().unwrap()
+    }
+
+    fn set_sequential_fetch(&self, enabled: bool) {
+        self.sequential_fetch.store(enabled, Ordering::Relaxed);
     }
 
     fn duration_ms(&self) -> f64 {
@@ -418,7 +433,7 @@ impl FrameProvider for StreamingVideoProvider {
                     {
                         self.note_dead_tail(frame.pts_ms);
                     }
-                    self.memoize(frame_idx, frame.clone());
+                    self.remember_frame(frame_idx, &frame);
                     (Some(frame.pts_ms), true, Ok(frame))
                 }
                 Err(e) => (None, false, Err(e)),
@@ -659,7 +674,7 @@ impl FrameProvider for StreamingVideoProvider {
         let mut ok = true;
         let result = match served {
             Some(frame) => {
-                self.memoize(frame_idx, frame.clone());
+                self.remember_frame(frame_idx, &frame);
                 served_pts_ms = Some(frame.pts_ms);
                 Ok(frame)
             }
@@ -702,7 +717,7 @@ impl FrameProvider for StreamingVideoProvider {
                             {
                                 self.note_dead_tail(frame.pts_ms);
                             }
-                            self.memoize(frame_idx, frame.clone());
+                            self.remember_frame(frame_idx, &frame);
                             served_pts_ms = Some(frame.pts_ms);
                             Ok(frame)
                         }

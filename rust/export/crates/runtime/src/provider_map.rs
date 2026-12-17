@@ -138,6 +138,10 @@ pub async fn build_provider_map(
         // second cursor the first one's provider.
         match asset_store.open_provider(&slot.src).await {
             Ok(provider) => {
+                // Export asks each source position once. Tell the streaming
+                // providers to skip new memo copies; the default path used by
+                // preview and every other provider is unchanged.
+                provider.set_sequential_fetch(true);
                 build.cursors_opened += 1;
                 for key in &slot.keys {
                     build.providers.insert(key.clone(), provider.clone());

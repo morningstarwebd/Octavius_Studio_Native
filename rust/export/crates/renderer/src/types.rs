@@ -166,6 +166,9 @@ pub struct RasterStageTimings {
     pub readback_us: u64,
     /// Everything else in the raster span (see docs above).
     pub other_us: u64,
+    /// Sub-span of `other_us` (GPU path): `RenderGraphBuilder` construction.
+    /// Zero on the CPU path.
+    pub graph_build_us: u64,
     /// Sub-span of `media_fetch_us` (GPU path): texture creation for media
     /// uploads. Zero on the CPU path.
     pub alloc_us: u64,

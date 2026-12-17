@@ -1,0 +1,12 @@
+
+running 7 tests
+test pcm_ring::tests::block_sized_writes_at_capacity_boundary ... ok
+test pcm_ring::tests::empty_ring_returns_none_and_underruns_account ... ok
+test pcm_ring::tests::full_ring_never_overwrites_unread_frames ... ok
+test pcm_ring::tests::peek_recent_reads_latest_frames_without_consuming ... ok
+test pcm_ring::tests::flush_drops_queued_frames_without_touching_producer ... ok
+test pcm_ring::tests::wraparound_and_partial_reads_are_correct ... ok
+test pcm_ring::tests::stats_track_occupancy_and_high_water ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 246 filtered out; finished in 0.00s
+

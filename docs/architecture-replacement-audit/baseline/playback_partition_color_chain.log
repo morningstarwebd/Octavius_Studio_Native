@@ -1,0 +1,14 @@
+
+running 9 tests
+test color_chain::debug_effect_chain ... ok
+test color_chain::default_lumetri_preserves_color_chart ... ok
+test color_chain::hsl_secondary_key_and_correction_reach_pixels ... ok
+test color_chain::scopes_measure_real_graded_chart ... ok
+test color_chain::spatial_lumetri_controls_reach_decoded_texture ... ok
+test color_chain::rgb_and_hue_curves_reach_pixels ... ok
+test color_chain::basic_correction_reaches_rendered_pixels ... ok
+test color_chain::tonal_controls_are_distinct ... ok
+test color_chain::creative_wheels_vignette_reach_pixels ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 244 filtered out; finished in 14.51s
+

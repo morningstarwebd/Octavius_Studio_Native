@@ -1304,3 +1304,42 @@ fn a_synthetic_pts_lag_episode_reanchors_the_consumers_own_window() {
         frame.pts_ms
     );
 }
+
+/// Export marks providers sequential, so a repeated or backward source
+/// position can no longer be served by the provider memo. It must still be
+/// decoded from the right source position and remain pixel-correct.
+#[test]
+fn sequential_mode_repeated_and_nonmonotonic_requests_match_oracle() {
+    let path = testsrc_video_path();
+    let (stream, oracle) = open_pair(&path);
+    stream.set_sequential_fetch(true);
+
+    for t in [0.0, 500.0, 1000.0, 500.0, 0.0, 1500.0] {
+        assert_same_frame(t, &stream, &oracle);
+    }
+}
+
+/// Suppressing memo insertion must not disturb the persistent one-shot
+/// fallback's held final frame in the container/stream dead zone.
+#[test]
+fn sequential_mode_dead_zone_holds_last_decodable_frame() {
+    let path = testsrc_deadzone_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("streaming open");
+    stream.set_sequential_fetch(true);
+
+    let duration = stream.duration_ms();
+    let dead_t = duration - 20.0;
+    let first = stream
+        .get_frame(dead_t)
+        .unwrap_or_else(|e| panic!("sequential dead-zone request must recover: {e:#}"));
+    assert!(!first.data.is_empty());
+
+    let held = stream
+        .get_frame(dead_t + 100.0)
+        .unwrap_or_else(|e| panic!("sequential repeated dead-zone request must hold: {e:#}"));
+    assert_pixels_match(
+        &held.data,
+        &first.data,
+        "sequential dead-zone repeat must hold the same final frame",
+    );
+}

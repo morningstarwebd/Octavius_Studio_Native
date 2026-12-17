@@ -8,12 +8,6 @@ members = [
     "crates/octavius-media",
     "crates/octavius-playback",
     "crates/octavius-preview-cache",
-    # Transit system (vendored 0.7.2 snapshot + Octavius-owned integration crates).
-    # The vendored crates live under vendor/ as a self-contained tree: upstream
-    # source stays byte-identical to the pinned snapshot; only the manifests were
-    # inlined to match upstream's pins. See vendor/transit/TRANSIT-ATTRIBUTION.md.
-    "vendor/transit/crates/transit-*",
-    "vendor/transit/crates/craft-docpath",
     # Octavius-owned integration crates (MIT, not part of the vendored set).
     # Audio Lab voice-cleanup (vendored from Octavius-Audio-Lab; see
     # crates/audio-lab-core — the Tauri shell drives process_buffer by path,
@@ -69,11 +63,11 @@ ner-forensic = { path = "../export/crates/forensic" }
 ner-curves = { path = "../export/crates/curves" }
 cpal = "=0.16.0"
 
-# Vendored cpal fork (reviewed WASAPI lifetime fixes; see vendor/transit/Cargo.toml
-# upstream). The vendored Transit tree references the same fork through this patch
-# table, so engine, vendored transit and the Tauri shell all compile the same cpal.
+# Vendored cpal fork (reviewed WASAPI lifetime fixes), relocated to rust/vendor/cpal
+# when the unused Transit vendor tree was removed. The Tauri shell declares the same
+# patch so engine and shell compile the identical cpal.
 [patch.crates-io]
-cpal = { path = "vendor/transit/crates/cpal" }
+cpal = { path = "../vendor/cpal" }
 
 [profile.release]
 opt-level = 3

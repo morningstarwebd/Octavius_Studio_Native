@@ -1,0 +1,9 @@
+
+running 4 tests
+test keyframe_chain::crop_legacy_percent_canonicalizes_into_fractions_at_scene_bridge ... ok
+test keyframe_chain::clip_level_mask_canonicalizes_into_fractions_at_scene_bridge ... ok
+test keyframe_chain::canonical_effect_property_keyframe_writes_to_scene_track ... ok
+test keyframe_chain::keyframed_opacity_changes_pixels_between_frames ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 249 filtered out; finished in 0.82s
+

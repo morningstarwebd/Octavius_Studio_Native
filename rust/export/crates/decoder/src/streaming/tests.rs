@@ -27,6 +27,7 @@ fn unopened_provider() -> StreamingVideoProvider {
             ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
         ),
         decode_config: Mutex::new(crate::PreviewDecodeConfig::default()),
+        sequential_fetch: AtomicBool::new(false),
         decode_policy: crate::SourceDecodePolicy::default(),
         state: Mutex::new(StreamState::Idle),
         ensure_lock: Mutex::new(()),
@@ -292,6 +293,7 @@ fn stream_tail_provider() -> StreamingVideoProvider {
             ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
         ),
         decode_config: Mutex::new(crate::PreviewDecodeConfig::default()),
+        sequential_fetch: AtomicBool::new(false),
         decode_policy: crate::SourceDecodePolicy::default(),
         state: Mutex::new(StreamState::Idle),
         ensure_lock: Mutex::new(()),
@@ -453,6 +455,86 @@ fn tiny_frame(pts_ms: f64) -> crate::VideoFrame {
         pts_ms,
         synthetic: false,
     }
+}
+
+#[test]
+fn normal_mode_still_memoizes_frames() {
+    let provider = stream_tail_provider();
+    provider.remember_frame(0, &tiny_frame(0.0));
+
+    let cache = provider.cache.lock().unwrap();
+    assert_eq!(cache.len(), 1, "default mode must retain memo behaviour");
+    assert_eq!(
+        cache.get(&0).expect("frame 0 must be memoized").pts_ms,
+        0.0
+    );
+}
+
+#[test]
+fn sequential_mode_does_not_add_memo_entries() {
+    let provider = stream_tail_provider();
+    crate::FrameProvider::set_sequential_fetch(&provider, true);
+
+    provider.remember_frame(0, &tiny_frame(0.0));
+    provider.remember_frame(1, &tiny_frame(1000.0 / 30.0));
+
+    assert!(
+        provider.cache.lock().unwrap().is_empty(),
+        "sequential export fetches are unique and must not fill the memo"
+    );
+}
+
+#[test]
+fn sequential_mode_keeps_existing_memo_entries_readable() {
+    let provider = stream_tail_provider();
+    provider.remember_frame(0, &tiny_frame(0.0));
+    crate::FrameProvider::set_sequential_fetch(&provider, true);
+    provider.remember_frame(1, &tiny_frame(1000.0 / 30.0));
+
+    {
+        let cache = provider.cache.lock().unwrap();
+        assert!(cache.contains_key(&0), "pre-existing memo entry must survive");
+        assert!(
+            !cache.contains_key(&1),
+            "sequential mode must not insert a new memo entry"
+        );
+    }
+
+    let hit = crate::FrameProvider::try_get_frame(&provider, 0.0)
+        .expect("existing memo entry must remain readable");
+    assert_eq!(hit.pts_ms, 0.0);
+}
+
+#[test]
+fn sequential_mode_serves_repeated_and_nonmonotonic_cached_requests() {
+    let provider = stream_tail_provider();
+    for (idx, pts) in [(0, 0.0), (2, 2000.0 / 30.0), (5, 5000.0 / 30.0)] {
+        provider.remember_frame(idx, &tiny_frame(pts));
+    }
+    crate::FrameProvider::set_sequential_fetch(&provider, true);
+
+    for (time_ms, expected_pts) in [
+        (5000.0 / 30.0, 5000.0 / 30.0),
+        (0.0, 0.0),
+        (2000.0 / 30.0, 2000.0 / 30.0),
+        (5000.0 / 30.0, 5000.0 / 30.0),
+    ] {
+        let hit = crate::FrameProvider::try_get_frame(&provider, time_ms)
+            .expect("repeated or backward cached request must still hit");
+        assert!((hit.pts_ms - expected_pts).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn sequential_mode_preserves_dead_tail_signal() {
+    let provider = stream_tail_provider();
+    crate::FrameProvider::set_sequential_fetch(&provider, true);
+
+    provider.note_dead_tail(9000.0);
+    assert!(
+        provider.tail_wait_skippable(9050.0),
+        "dead-tail discovery must remain independent of memo insertion"
+    );
 }
 
 #[test]
