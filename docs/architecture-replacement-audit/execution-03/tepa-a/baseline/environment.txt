@@ -1,0 +1,38 @@
+UTC 2026-12-16T22:42:07Z
+HEAD
+6e531fa136deb312d73296f83cf5c32b2a02ba07
+BRANCH
+rename/catalogue-rebrand
+STATUS
+## rename/catalogue-rebrand...origin/rename/catalogue-rebrand [ahead 3]
+?? docs/architecture-replacement-audit/EXECUTION_02_CRAFT_ECOSYSTEM_AUDIT.md
+?? docs/architecture-replacement-audit/EXECUTION_03B_TECHNOLOGY_EXPLORATION_PERFORMANCE_AUDIT.md
+?? docs/architecture-replacement-audit/execution-03/
+?? docs/quality-audit/
+?? packaging/output.msi
+RUSTC
+rustc 1.97.1 (8bab26f4f 2026-07-14)
+CARGO
+cargo 1.97.1 (c980f4866 2026-06-30)
+FFMPEG_PATH
+/c/ffmpeg/ffmpeg-8.1.2-essentials_build/bin/ffmpeg
+FFPROBE_PATH
+/c/ffmpeg/ffmpeg-8.1.2-essentials_build/bin/ffprobe
+FFMPEG_VERSION
+ffmpeg version 8.1.2-essentials_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+built with gcc 16.1.0 (Rev2, Built by MSYS2 project)
+configuration: --enable-gpl --enable-version3 --enable-static --disable-w32threads --disable-autodetect --enable-cairo --enable-fontconfig --enable-iconv --enable-gnutls --enable-libxml2 --enable-gmp --enable-bzlib --enable-lzma --enable-zlib --enable-libsrt --enable-libssh --enable-libzmq --enable-avisynth --enable-sdl2 --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxvid --enable-libaom --enable-libopenjpeg --enable-libvpx --enable-mediafoundation --enable-libass --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libvidstab --enable-libvmaf --enable-libzimg --enable-amf --enable-cuda-llvm --enable-cuvid --enable-dxva2 --enable-d3d11va --enable-d3d12va --enable-ffnvcodec --enable-libvpl --enable-nvdec --enable-nvenc --enable-vaapi --enable-openal --enable-libgme --enable-libopenmpt --enable-libopencore-amrwb --enable-libmp3lame --enable-libtheora --enable-libvo-amrwbenc --enable-libgsm --enable-libopencore-amrnb --enable-libopus --enable-libspeex --enable-libvorbis --enable-librubberband
+FFPROBE_VERSION
+ffprobe version 8.1.2-essentials_build-www.gyan.dev Copyright (c) 2007-2026 the FFmpeg developers
+built with gcc 16.1.0 (Rev2, Built by MSYS2 project)
+configuration: --enable-gpl --enable-version3 --enable-static --disable-w32threads --disable-autodetect --enable-cairo --enable-fontconfig --enable-iconv --enable-gnutls --enable-libxml2 --enable-gmp --enable-bzlib --enable-lzma --enable-zlib --enable-libsrt --enable-libssh --enable-libzmq --enable-avisynth --enable-sdl2 --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxvid --enable-libaom --enable-libopenjpeg --enable-libvpx --enable-mediafoundation --enable-libass --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libvidstab --enable-libvmaf --enable-libzimg --enable-amf --enable-cuda-llvm --enable-cuvid --enable-dxva2 --enable-d3d11va --enable-d3d12va --enable-ffnvcodec --enable-libvpl --enable-nvdec --enable-nvenc --enable-vaapi --enable-openal --enable-libgme --enable-libopenmpt --enable-libopencore-amrwb --enable-libmp3lame --enable-libtheora --enable-libvo-amrwbenc --enable-libgsm --enable-libopencore-amrnb --enable-libopus --enable-libspeex --enable-libvorbis --enable-librubberband
+PINNED_FFMPEG_PATH
+rust/export/crates/decoder/ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe
+PINNED_FFPROBE_PATH
+rust/export/crates/decoder/ffmpeg-9.0.2-essentials_build/bin/ffprobe.exe
+PINNED_FFMPEG_HASH
+3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec
+PINNED_FFPROBE_HASH
+f0d36ecbbdd3bcfac3efa078c96c7271c2e68b3810595552ac3b7f17e9a65c52
+PINNED_VERSION
+ffmpeg version 9.0.2-essentials_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers

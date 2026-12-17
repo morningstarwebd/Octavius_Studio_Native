@@ -1,0 +1,2 @@
+craft-audio v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\craft-audio)
+octavius-audio-lab-core v0.1.0 (D:\Octavius_Studio_Native\rust\engine\crates\octavius-audio-lab-core)

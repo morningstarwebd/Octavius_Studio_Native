@@ -1,0 +1,29 @@
+EO03-TEPA-A planned profiler invocations (existing harness only, no source edits).
+
+Smoke run:
+
+OCTAVIUS_EXPORT_PROFILE=1 \
+OCTAVIUS_PROFILE_W=640 \
+OCTAVIUS_PROFILE_H=360 \
+OCTAVIUS_PROFILE_FPS=30 \
+OCTAVIUS_PROFILE_FRAMES=60 \
+OCTAVIUS_PROFILE_RUNS=1 \
+OCTAVIUS_PROFILE_OUT=/d/Octavius_Studio_Native/docs/architecture-replacement-audit/execution-03/tepa-a/smoke-640x360 \
+cargo run --release --manifest-path rust/export/Cargo.toml -p ner-runtime --example export_profile
+
+Baseline run (only if smoke confirms a valid export):
+
+OCTAVIUS_EXPORT_PROFILE=1 \
+OCTAVIUS_PROFILE_W=1280 \
+OCTAVIUS_PROFILE_H=720 \
+OCTAVIUS_PROFILE_FPS=30 \
+OCTAVIUS_PROFILE_FRAMES=120 \
+OCTAVIUS_PROFILE_RUNS=3 \
+OCTAVIUS_PROFILE_OUT=/d/Octavius_Studio_Native/docs/architecture-replacement-audit/execution-03/tepa-a/baseline-720p \
+cargo run --release --manifest-path rust/export/Cargo.toml -p ner-runtime --example export_profile
+
+Notes:
+- The harness resolves and validates the repository-pinned FFmpeg 9.0.2 build automatically.
+- The harness generates source.mp4 and source.wav only when absent in OCTAVIUS_PROFILE_OUT.
+- Stdout and stderr are captured with tee into the corresponding run directory.
+- No repository source file is modified by this task.

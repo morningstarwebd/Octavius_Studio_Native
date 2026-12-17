@@ -1,0 +1,2 @@
+command=PATH="/c/Users/jishu/AppData/Local/Programs/gstreamer/1.0/msvc_x86_64/bin:$PATH" cargo build --release --manifest-path "D:/Octavius_Studio_Native/rust/export/Cargo.toml" -p ner-runtime --example export_profile
+start_utc=2026-12-17T10:29:17Z

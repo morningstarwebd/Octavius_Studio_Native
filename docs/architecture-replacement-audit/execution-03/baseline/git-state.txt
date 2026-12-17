@@ -1,0 +1,11 @@
+# EO03 baseline repository state
+captured_utc=2026-12-16T22:30:56Z
+head=6e531fa136deb312d73296f83cf5c32b2a02ba07
+status_start
+?? docs/architecture-replacement-audit/EXECUTION_02_CRAFT_ECOSYSTEM_AUDIT.md
+?? docs/architecture-replacement-audit/execution-03/
+?? docs/quality-audit/
+?? packaging/output.msi
+status_end
+tracked_diff_stat_start
+tracked_diff_stat_end
