@@ -1212,6 +1212,7 @@ impl RenderPipeline {
                     gpu_timings.composite_us = nodes.composite_us;
                     gpu_timings.grading_us = nodes.grading_us;
                     gpu_timings.readback_us = nodes.readback_us;
+                    gpu_timings.graph_build_us = graph_build_us;
                     gpu_timings.other_us = nodes.other_us.saturating_add(graph_build_us);
                     // Into the shared performance ring, when this process has
                     // no other sample producer. The desktop shell claims the

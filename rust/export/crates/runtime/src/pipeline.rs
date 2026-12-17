@@ -243,6 +243,7 @@ pub async fn run_export_job(
         total_frames,
         "Preflight checks",
     );
+    let _preflight_timer = crate::profile::StageGuard::new("preflight");
     let checker = PreflightChecker::new(CapabilityRegistry::with_currently_supported());
     let snapshot_report = checker.check_snapshot(&snapshot);
     let project_report = checker.check_project(&project);
@@ -310,6 +311,7 @@ pub async fn run_export_job(
             )));
         }
     }
+    drop(_preflight_timer);
 
     // ── Phase 1: asset preload ──────────────────────────────────────────
     progress(
@@ -576,10 +578,15 @@ pub async fn run_export_job(
             )));
         }
     };
+    let pipeline_init_t0 = Instant::now();
     let mut pipeline =
         RenderPipeline::with_backend(settings.width, settings.height, prefer_backend)
             .await
             .with_font_store(font_store.clone());
+    crate::profile::record_us(
+        "pipeline_init",
+        pipeline_init_t0.elapsed().as_micros() as u64,
+    );
     pipeline.set_matte_provider(matte_provider);
     if !pipeline.has_gpu() {
         let cpu_needs_gpu: Vec<String> = project
@@ -626,7 +633,12 @@ pub async fn run_export_job(
     // that CONFLICT (overlapping, or joined by a transition) get independent
     // cursors. See `provider_map` for why sharing one cursor there is the
     // wrong-picture failure mode.
+    let provider_t0 = Instant::now();
     let provider_build = crate::provider_map::build_provider_map(&mut asset_store, &project).await;
+    crate::profile::record_us(
+        "build_provider_map",
+        provider_t0.elapsed().as_micros() as u64,
+    );
     let providers = provider_build.providers;
     let provider_ok = provider_build.cursors_opened as u32;
     let provider_fail = provider_build.failed.len() as u32;
@@ -729,6 +741,7 @@ pub async fn run_export_job(
     // chosen from all frames, so it keeps the buffered path below.
     let stream_encode = !muxer.is_sequence();
     let mut stream: Option<ner_muxer::StreamHandle> = if stream_encode {
+        let _stream_timer = crate::profile::StageGuard::new("begin_stream");
         Some(
             match &audio_temp {
                 Some(f) => muxer.begin_stream_with_audio_file(
@@ -810,12 +823,20 @@ pub async fn run_export_job(
                 })?
         };
         crate::profile::record_us("raster.media_fetch", raster.media_fetch_us);
+        crate::profile::record_us("raster.media_fetch_only", raster.fetch_only_us);
+        crate::profile::record_us("raster.media_alloc", raster.alloc_us);
+        crate::profile::record_us("raster.media_upload", raster.upload_us);
         crate::profile::record_us("raster.effects", raster.effects_us);
         crate::profile::record_us("raster.composite", raster.composite_us);
         crate::profile::record_us("raster.grading", raster.grading_us);
         crate::profile::record_us("raster.transition", raster.transition_us);
         crate::profile::record_us("raster.readback", raster.readback_us);
         crate::profile::record_us("raster.other_and_graph", raster.other_us);
+        crate::profile::record_us("raster.graph_build", raster.graph_build_us);
+        crate::profile::record_us(
+            "raster.other_nodes",
+            raster.other_us.saturating_sub(raster.graph_build_us),
+        );
         crate::profile::record_count(
             if matches!(actual_backend, Backend::Gpu) {
                 "backend.gpu_frames"
