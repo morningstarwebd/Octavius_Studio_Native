@@ -77,7 +77,9 @@ impl Stage for FftFilter {
         self.n
     }
     fn preroll_frames(&self, _auto: &EffectAutomation, _sr: f64) -> u64 {
-        self.n as u64 // STFT window history is finite — exact reconstruction
+        // Need 2*n frames so `in_buf` is full before the earliest hop
+        // (`seek_pos - n`) that contributes to `out_buf` at `seek_pos`.
+        (2 * self.n) as u64
     }
 
     fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
