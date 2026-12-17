@@ -644,15 +644,16 @@ pub fn evaluate_transitions(
                 // last frame at pw.end renders correctly — strict p would
                 // skip the boundary frame and show the raw clip.
                 let in_window = ctx.time_ms + 0.5 >= pw.start && ctx.time_ms - 0.5 <= pw.end;
+                let resolved_kind = crate::types::resolve_donor_transition_alias(&transition.kind);
                 if clip_is_subject && in_window {
-                    clip.transition_kind = Some(transition.kind.clone());
+                    clip.transition_kind = Some(resolved_kind.to_string());
                     clip.transition_params = if transition.resolved_controls.is_empty() {
                         transition.params.clone()
                     } else {
                         transition.resolved_controls.clone()
                     };
                     if transition.reverse {
-                        apply_spatial_reverse(&transition.kind, &mut clip.transition_params);
+                        apply_spatial_reverse(resolved_kind, &mut clip.transition_params);
                     }
                     clip.transition_progress = progress;
                     // No real pair clip — the builder substitutes opaque black.
@@ -684,8 +685,9 @@ pub fn evaluate_transitions(
             // is A/B alone, but the pipeline must stay A/B → single output,
             // never TWO separate composite layers. RW progress still drives the
             // value (clamped 0..1), matching preview's computeTransitionProgress.
+            let resolved_kind = crate::types::resolve_donor_transition_alias(&transition.kind);
             let is_dissolve = matches!(
-                transition.kind.as_str(),
+                resolved_kind,
                 "ocx-cross-dissolve" | "ocx-additive-dissolve" | "fade"
             );
             if !is_dissolve {
@@ -694,7 +696,7 @@ pub fn evaluate_transitions(
                     let is_subject = clip.clip_id == transition.outgoing_clip_id
                         || Some(&clip.clip_id) == transition.incoming_clip_id.as_ref();
                     if is_subject {
-                        clip.transition_kind = Some(transition.kind.clone());
+                        clip.transition_kind = Some(resolved_kind.to_string());
                         // Prefer JS-resolved controls (defaultUniforms + params merged)
                         // so the native runtime matches the editor preview exactly.
                         // Fall back to raw params only if resolution was unavailable.
@@ -704,7 +706,7 @@ pub fn evaluate_transitions(
                             transition.resolved_controls.clone()
                         };
                         if transition.reverse {
-                            apply_spatial_reverse(&transition.kind, &mut clip.transition_params);
+                            apply_spatial_reverse(resolved_kind, &mut clip.transition_params);
                         }
                         clip.transition_progress = progress;
                         // Store the paired clip ID so the render graph builder can wire them together
@@ -726,7 +728,7 @@ pub fn evaluate_transitions(
                     let old_opacity = clip.transition_opacity;
                     // For additive-dissolve, outgoing opacity stays at 1.0 (additive blend)
                     // For all other dissolve transitions, outgoing fades out via opacity
-                    clip.transition_opacity = if transition.kind == "ocx-additive-dissolve" {
+                    clip.transition_opacity = if resolved_kind == "ocx-additive-dissolve" {
                         1.0
                     } else {
                         1.0 - progress
@@ -745,7 +747,7 @@ pub fn evaluate_transitions(
                 if Some(&clip.clip_id) == transition.incoming_clip_id.as_ref() {
                     let old_opacity = clip.transition_opacity;
                     clip.transition_opacity = progress;
-                    clip.additive_blend = transition.kind == "ocx-additive-dissolve";
+                    clip.additive_blend = resolved_kind == "ocx-additive-dissolve";
                     if log_this {
                         info!(
                             "[TRANSITION] frame={} incoming_clip={} opacity: {:.3} -> {:.3} kind={} additive_blend={}",

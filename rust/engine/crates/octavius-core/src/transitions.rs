@@ -80,26 +80,36 @@ pub struct VideoTransitionDef {
 /// is adopted as its own kind).
 pub fn transition_by_kind(kind: &str) -> Option<&'static VideoTransitionDef> {
     let canonical = match kind {
-        "ocx-cross-dissolve" => "fade",
+        "cross-dissolve" | "ocx-cross-dissolve" => "fade",
         "iris-round" => "circle",
-        "ocx-tr-cross-dissolve-legacy" | "ocx-tr-morph-cut" => "fade",
-        "ocx-tr-additive-dissolve-legacy" => "ocx-additive-dissolve",
-        "ocx-tr-film-dissolve-legacy" => "ocx-film-dissolve",
-        "ocx-tr-dip-to-black-legacy" => "ocx-dip-to-black",
-        "ocx-tr-dip-to-white-legacy" => "ocx-dip-to-white",
-        "ocx-tr-clock-wipe-legacy" => "clockWipe",
-        "ocx-tr-radial-wipe-legacy" => "ocx-radial-wipe",
-        "ocx-tr-push-legacy" => "ocx-push",
-        "ocx-tr-whip-legacy" => "ocx-whip",
-        "ocx-tr-slide-legacy" => "slide",
-        "ocx-tr-cross-zoom-legacy" => "ocx-cross-zoom",
+        "cross_dissolve_legacy"
+        | "ocx-tr-cross-dissolve-legacy"
+        | "morph_cut"
+        | "ocx-tr-morph-cut" => "fade",
+        "additive_dissolve_legacy" | "ocx-tr-additive-dissolve-legacy" => "ocx-additive-dissolve",
+        "film_dissolve_legacy" | "ocx-tr-film-dissolve-legacy" => "ocx-film-dissolve",
+        "dip_to_black_legacy" | "ocx-tr-dip-to-black-legacy" => "ocx-dip-to-black",
+        "dip_to_white_legacy" | "ocx-tr-dip-to-white-legacy" => "ocx-dip-to-white",
+        "clock_wipe_legacy" | "ocx-tr-clock-wipe-legacy" => "clockWipe",
+        "radial_wipe_legacy" | "ocx-tr-radial-wipe-legacy" => "ocx-radial-wipe",
+        "push_legacy" | "ocx-tr-push-legacy" => "ocx-push",
+        "whip_legacy" | "ocx-tr-whip-legacy" => "ocx-whip",
+        "slide_legacy" | "ocx-tr-slide-legacy" => "slide",
+        "cross_zoom_legacy" | "ocx-tr-cross-zoom-legacy" => "ocx-cross-zoom",
         other => other,
     };
-    crate::transitions_registry::VIDEO_TRANSITIONS
+    let mut all = crate::transitions_registry::VIDEO_TRANSITIONS
         .iter()
-        .chain(crate::transitions_registry::ADOPTED_VIDEO_TRANSITIONS.iter())
-        .find(|d| d.kind == canonical)
-        .copied()
+        .chain(crate::transitions_registry::ADOPTED_VIDEO_TRANSITIONS.iter());
+    if let Some(found) = all.clone().find(|d| d.kind == canonical).copied() {
+        return Some(found);
+    }
+    if !canonical.starts_with("ocx-") {
+        return all
+            .find(|d| d.kind.strip_prefix("ocx-") == Some(canonical))
+            .copied();
+    }
+    None
 }
 
 /// Lookup by registry `id` (no aliasing — ids are already canonical).
@@ -453,27 +463,65 @@ mod tests {
 
     #[test]
     fn canonical_aliases_match_get_transition_def() {
+        assert_eq!(transition_by_kind("cross-dissolve").unwrap().kind, "fade");
         assert_eq!(transition_by_kind("ocx-cross-dissolve").unwrap().kind, "fade");
         assert_eq!(transition_by_kind("fade").unwrap().kind, "fade");
         assert_eq!(transition_by_kind("iris-round").unwrap().kind, "circle");
         assert_eq!(transition_by_kind("circle").unwrap().kind, "circle");
+        assert_eq!(transition_by_kind("push").unwrap().kind, "ocx-push");
+        assert_eq!(transition_by_kind("ocx-push").unwrap().kind, "ocx-push");
         assert_eq!(transition_by_kind("nope"), None);
+    }
+
+    #[test]
+    fn all_canonical_and_unprefixed_kinds_resolve() {
+        for def in crate::transitions_registry::VIDEO_TRANSITIONS
+            .iter()
+            .chain(crate::transitions_registry::ADOPTED_VIDEO_TRANSITIONS.iter())
+        {
+            assert_eq!(
+                transition_by_kind(def.kind).map(|d| d.kind),
+                Some(def.kind),
+                "canonical kind {} must resolve",
+                def.kind
+            );
+            if let Some(unprefixed) = def.kind.strip_prefix("ocx-") {
+                assert_eq!(
+                    transition_by_kind(unprefixed).map(|d| d.kind),
+                    Some(def.kind),
+                    "unprefixed legacy kind {unprefixed} must resolve to {}",
+                    def.kind
+                );
+            }
+        }
     }
 
     #[test]
     fn donor_legacy_aliases_resolve_to_host_canonical_kinds() {
         for (legacy, base) in [
+            ("cross_dissolve_legacy", "fade"),
             ("ocx-tr-cross-dissolve-legacy", "fade"),
+            ("morph_cut", "fade"),
             ("ocx-tr-morph-cut", "fade"),
+            ("additive_dissolve_legacy", "ocx-additive-dissolve"),
             ("ocx-tr-additive-dissolve-legacy", "ocx-additive-dissolve"),
+            ("film_dissolve_legacy", "ocx-film-dissolve"),
             ("ocx-tr-film-dissolve-legacy", "ocx-film-dissolve"),
+            ("dip_to_black_legacy", "ocx-dip-to-black"),
             ("ocx-tr-dip-to-black-legacy", "ocx-dip-to-black"),
+            ("dip_to_white_legacy", "ocx-dip-to-white"),
             ("ocx-tr-dip-to-white-legacy", "ocx-dip-to-white"),
+            ("clock_wipe_legacy", "clockWipe"),
             ("ocx-tr-clock-wipe-legacy", "clockWipe"),
+            ("radial_wipe_legacy", "ocx-radial-wipe"),
             ("ocx-tr-radial-wipe-legacy", "ocx-radial-wipe"),
+            ("push_legacy", "ocx-push"),
             ("ocx-tr-push-legacy", "ocx-push"),
+            ("whip_legacy", "ocx-whip"),
             ("ocx-tr-whip-legacy", "ocx-whip"),
+            ("slide_legacy", "slide"),
             ("ocx-tr-slide-legacy", "slide"),
+            ("cross_zoom_legacy", "ocx-cross-zoom"),
             ("ocx-tr-cross-zoom-legacy", "ocx-cross-zoom"),
         ] {
             assert_eq!(
@@ -483,6 +531,7 @@ mod tests {
             );
         }
         // split_legacy excluded on purpose (donor split != center-split).
+        assert_eq!(transition_by_kind("split_legacy"), None);
         assert_eq!(transition_by_kind("ocx-tr-split-legacy"), None);
     }
 
