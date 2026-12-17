@@ -301,6 +301,10 @@ pub struct StreamingVideoProvider {
     /// Immutable decode configuration captured at open; never re-read from
     /// the process environment after construction.
     pub(crate) decode_config: Mutex<PreviewDecodeConfig>,
+    /// Export sequential-fetch hint. When set, new memo insertions are
+    /// suppressed before any frame payload is cloned; existing memo entries
+    /// remain readable. Preview providers leave this false.
+    pub(crate) sequential_fetch: AtomicBool,
     /// Per-source decode policy chosen ONCE at open from codec/profile/pixel
     /// format, geometry, the build's advertised `-hwaccels` and an explicit
     /// override. Every respawn reuses it — no repeated HW probing, no blind

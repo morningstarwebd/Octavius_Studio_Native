@@ -284,7 +284,7 @@ impl StreamingVideoProvider {
                 .clone();
             return match fallback.and_then(|provider| provider.eos_cached(time_ms)) {
                 Some(frame) => {
-                    self.memoize(frame_idx, frame.clone());
+                    self.remember_frame(frame_idx, &frame);
                     self.try_hits.fetch_add(1, Ordering::Relaxed);
                     note_decode_peek(None, consumer, time_ms, true, Some(&frame), "");
                     Some(frame)

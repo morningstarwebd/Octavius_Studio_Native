@@ -244,7 +244,7 @@ impl StreamingVideoProvider {
                     self.note_dead_tail(frame.pts_ms);
                     self.note_fallback_eos(frame.pts_ms);
                 }
-                self.memoize(frame_idx, frame.clone());
+                self.remember_frame(frame_idx, &frame);
                 info!(
                     target: "native_preview",
                     live_tick = tick,
@@ -307,7 +307,7 @@ impl StreamingVideoProvider {
                     self.note_dead_tail(frame.pts_ms);
                     self.note_fallback_eos(frame.pts_ms);
                 }
-                self.memoize(frame_idx, frame.clone());
+                self.remember_frame(frame_idx, &frame);
                 info!(
                     target: "native_preview",
                     live_tick = tick,
