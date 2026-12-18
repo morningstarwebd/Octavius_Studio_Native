@@ -392,15 +392,22 @@ export class NativeVcsClient {
     return res ? await res : null;
   }
 
+  /**
+   * Combines `sourceCommitId` into the active version line.
+   *
+   * KI-19: `expectedHeadCommitId` is REQUIRED. The shell rejects a moved base
+   * (`stale_head`) without mutating the project, so callers must pass the HEAD
+   * they are actually reviewing — never omit it.
+   */
   async combineBranches(
     sourceCommitId: string,
-    resolutions?: Record<string, "ours" | "theirs">,
-    expectedHeadCommitId?: string
+    resolutions: Record<string, "ours" | "theirs"> | undefined,
+    expectedHeadCommitId: string
   ): Promise<CombineResponse | null> {
     const res = invokeVcs<CombineResponse>("octavius_vcs_combine_branches", {
       sourceCommitId,
       resolutions: resolutions ? { choices: resolutions } : null,
-      expectedHeadCommitId: expectedHeadCommitId ?? null,
+      expectedHeadCommitId,
     });
     const result = res ? await res : null;
     if (result) notifyVcsChanged();
