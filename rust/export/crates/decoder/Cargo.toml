@@ -7,6 +7,7 @@ description = "Media decoding (video, audio, image)"
 
 [dependencies]
 ner-protocol.workspace = true
+ner-color.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 serde_json.workspace = true
