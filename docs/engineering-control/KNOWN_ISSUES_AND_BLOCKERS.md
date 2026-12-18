@@ -21,7 +21,7 @@
 
 | ID | Issue | Severity | Evidence | Status |
 |---|---|---|---|---|
-| KI-06 | Four required `filmcraft-main/` licence/notice files are missing; the third-party attribution test fails. | High | EO02 report | **OPEN** |
+| KI-06 | Four required `filmcraft-main/` licence/notice files are missing. **Update 2026-12-18:** an uncommitted working-tree change (test and baseline, mtime 2026-12-17 21:41) removed those four requirements, so the editor test now passes (1/1). EO02 recommended restoring the pinned notices instead; that change was not made and the working-tree edit was preserved. Decision needed. | High | EO02 report; `apps/editor-ui/tests/third-party-attribution-preservation.test.ts` | **OPEN — decision needed** |
 | KI-07 | Large untracked reports and evidence exist in the working tree; state can diverge between agents. | Medium | `git status`; CURRENT_PROJECT_STATE §2 | **OPEN** |
 | KI-08 | Repository is very large (2.58 GiB packed objects; 1,634 tracked `verify/` files; ~933 MB packaging artifacts). Slows clones and agents. | Medium | `git count-objects -vH` | **OPEN** |
 | KI-09 | Local `origin/main` ref is stale relative to the remote. | Medium | `git ls-remote` vs local ref | **OPEN** |
@@ -37,9 +37,9 @@
 | KI-14 | Pre-existing test failures: 29 editor tests, 8 playback tests after EO01 (a subset of the 10 baseline). They are not caused by EO01 but remain unfixed. | Medium | EO01 report; closure addendum | **OPEN** |
 | KI-15 | The Skia text painter (production default) is not exercised by the main text test suite, which defaults to legacy under `cfg(test)`. | High | `rust/export/crates/evaluation/src/text_renderer/pipeline.rs:113` | **OPEN** |
 | KI-16 | 8-bit RGBA intermediates across decode, GPU passes and CPU compositing; 10-bit/HDR output profiles are declared over an 8-bit render source. | High | `docs/quality-audit/OCTAVIUS_PROFESSIONAL_QUALITY_AUDIT.md` FX-01/EX-06 | **OPEN (architectural)** |
-| KI-17 | Source colour metadata is not propagated into the colour pipeline; primary grade operates in u8 gamma space. | High | same, CO-01..04 / V-04 | **OPEN (architectural)** |
+| KI-17 | Source colour metadata is not propagated into the colour pipeline; primary grade operates in u8 gamma space. | High | same, CO-01..04 / V-04 | **OPEN (architectural)** — EO08 adds the frame contract, decoder transport bridge and (increment 2b, 2026-12-18) source colour metadata capture/propagation from ffprobe into `SourceColorMetadata`/`DecodedColorMetadata` with measured FFmpeg/GStreamer conversion evidence (`phases/EO08.md` §3.1). Increment 3b (2026-12-18) made the CPU↔GPU representation boundary explicit in `ner-gpu` and measured real GTX 1650/Vulkan upload, copy, composite and f16 bridge parity (0–1 LSB; renderer internals unchanged) — §3.2. Increment 4 (2026-12-18, parity-gates-only) added gates for 3 representative effects and 2 transitions (0–1 LSB; no kernel changes, production behaviour unchanged) — §3.3. Still open: backend conversion is described not controlled, HDR static metadata not probed, parity not measured for every remaining effect/transition/grading kernel, runtime/preview still not consuming canonical frames (5b), grading in u8 gamma space (EO12) |
 | KI-18 | Audio mix has no master limiter/true-peak ceiling; summed tracks can clip on delivery. | High | `rust/export/crates/audio/src/lib.rs:2559-2560` | **OPEN** |
-| KI-19 | Combine-branch dialog does not send `expected_head_commit_id` and defaults conflicts to "ours". | High (data integrity) | `apps/editor-ui/src/features/editor/history/combine-dialog.tsx:101-132,222` | **OPEN** |
+| KI-19 | Combine-branch dialog did not send `expected_head_commit_id` and defaulted conflicts to "ours". | High (data integrity) | **FIXED 2026-12-17.** Expected HEAD is captured when the dialog opens, required by `octavius_vcs_combine_branches`, and validated by the native engine; conflicts now require an explicit choice per item. BQ-12 stale-head test passed: no change to branch HEAD, store revision, saved revision or project-file bytes. Frontend 9 pass; Rust command-path 5 pass; `cargo check --tests` pass; `tsc --noEmit` pass. Live WebView2 UI E2E not run (KI-02). Detail: `phases/EO16.md`. | **RESOLVED (2026-12-17)** |
 | KI-20 | Caption WER/CER, mask IoU/flicker, A/V sync and export throughput have no measured baseline. | Medium | `docs/quality-audit/OCTAVIUS_MEDIA_QUALITY_BASELINE.md` | **NEEDS MEASUREMENT** |
 | KI-21 | 371 Rust files exceed 400 lines (70 > 1,000; `audio_session.rs` 10,289), against the project's own standard. | Medium | measured | **OPEN (maintainability)** |
 
@@ -48,7 +48,7 @@
 | ID | Issue | Severity | Evidence | Status |
 |---|---|---|---|---|
 | KI-22 | EO04–EO18 have no defined scope or acceptance criteria. | High (planning) | no repository documents | **OPEN** |
-| KI-23 | Active EO03-TEPA-A ownership is not recorded in the repository (agent/provider unnamed). | Medium | `execution-03/tepa-a/` | **OPEN** |
+| KI-23 | EO03-TEPA-A ownership was not recorded in the repository (agent/provider unnamed). | Low | `execution-03/tepa-a/` | **CLOSED (2026-12-18)** — phase closed on existing evidence; owner still unnamed |
 | KI-24 | `docs/build-performance-audit/` is an incomplete workstream with an empty measurement log; ownership unknown. | Medium | empty `measurements/frontend-typecheck-warm.log` | **OPEN** |
 | KI-25 | No independent audit of the untracked EO02/EO03B/quality reports has been recorded. | Medium | file state | **OPEN** |
 
