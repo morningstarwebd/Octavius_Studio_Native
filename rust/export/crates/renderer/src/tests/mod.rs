@@ -14,6 +14,7 @@ mod color_lut_tests;
 mod curve_adoption_tests;
 mod effects_shadows_tests;
 mod effects_tests;
+mod eo08_4_parity_tests;
 mod gpu_device_loss_tests;
 mod input_lut_tests;
 mod matte_mask_tests;
