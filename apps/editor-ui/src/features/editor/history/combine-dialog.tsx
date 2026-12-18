@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   GitMerge,
   X,
@@ -18,6 +18,11 @@ import {
 import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { exitHistoricalPreview, isHistoricalPreviewActive } from "./historical-preview";
 import { showEditorNotice } from "../editor-notice";
+import {
+  planCombineResolutions,
+  describeCombineFailure,
+  type ConflictChoice,
+} from "./combine-resolution";
 
 interface CombineDialogProps {
   open: boolean;
@@ -36,7 +41,17 @@ export default function CombineDialog({
   const [selectedBranchId, setSelectedBranchId] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [conflicts, setConflicts] = useState<MergeConflict[] | null>(null);
-  const [resolutions, setResolutions] = useState<Record<string, "ours" | "theirs">>({});
+  // KI-19: no conflict is pre-answered. An absent entry means "the user has
+  // not chosen yet" and blocks submission — never a silent "ours".
+  const [resolutions, setResolutions] = useState<
+    Partial<Record<string, ConflictChoice>>
+  >({});
+  const [staleNotice, setStaleNotice] = useState<string | null>(null);
+  // The active-branch HEAD captured when the dialog opened. Both the conflict
+  // probe and the resolution apply validate against this exact base, so a HEAD
+  // move during review fails closed at the native layer instead of merging
+  // against a stale base.
+  const expectedHeadRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -57,10 +72,18 @@ export default function CombineDialog({
     setLoading(false);
     setConflicts(null);
     setResolutions({});
+    setStaleNotice(null);
+    expectedHeadRef.current = null;
   }, [open]);
 
   useEffect(() => {
     if (!open) return;
+
+    // Capture the review base once per open. Later refreshes must not move the
+    // expected head out from under the conflict set the user is resolving.
+    if (expectedHeadRef.current === null) {
+      expectedHeadRef.current = currentBranch?.head_commit_id ?? null;
+    }
 
     const loadBranches = async () => {
       try {
@@ -98,23 +121,52 @@ export default function CombineDialog({
 
   if (!open) return null;
 
+  const resolutionPlan = conflicts ? planCombineResolutions(conflicts, resolutions) : null;
+  const activeHeadId = expectedHeadRef.current ?? currentBranch?.head_commit_id ?? null;
+
   const handleExecuteCombine = async () => {
     const targetBranch = branches.find((b) => b.id === selectedBranchId);
     if (!targetBranch || !targetBranch.head_commit_id) return;
 
+    // KI-19: when conflicts exist, every one needs an explicit choice before we
+    // submit. There is no default; an unanswered conflict blocks the combine.
+    const plan = conflicts ? planCombineResolutions(conflicts, resolutions) : null;
+    if (plan && !plan.complete) {
+      showEditorNotice(
+        `Choose a resolution for ${plan.unresolved.length} remaining conflict(s) before combining.`
+      );
+      return;
+    }
+
+    // KI-19: the authoritative stale-head guard. Never submit without an
+    // expected head; the native layer rejects a moved base and mutates nothing.
+    const expectedHeadId = expectedHeadRef.current ?? currentBranch?.head_commit_id ?? null;
+    if (!expectedHeadId) {
+      showEditorNotice(
+        "Cannot combine: save a version first so the current version line has a HEAD to validate against."
+      );
+      return;
+    }
+    expectedHeadRef.current = expectedHeadId;
+
     if (isHistoricalPreviewActive()) await exitHistoricalPreview();
     setLoading(true);
+    setStaleNotice(null);
     try {
       const outcome = await nativeVcsClient.combineBranches(
         targetBranch.head_commit_id,
-        Object.keys(resolutions).length > 0 ? resolutions : undefined
+        plan ? plan.choices : undefined,
+        expectedHeadId
       );
 
       if (outcome) {
         if (outcome.type === "Success") {
-          // Clear conflict-phase state so the dialog can pick again.
+          // The merge commit is the new active HEAD; a follow-up combine in the
+          // same session must validate against it, not the pre-merge base.
+          expectedHeadRef.current = outcome.commit_id;
           setConflicts(null);
           setResolutions({});
+          setStaleNotice(null);
           await hydrateFromNativeProject(outcome.project);
           showEditorNotice(
             `Successfully combined "${targetBranch.name}" into "${currentBranch?.name}".`
@@ -122,17 +174,29 @@ export default function CombineDialog({
           await onCombined();
         } else if (outcome.type === "Conflict") {
           setConflicts(outcome.conflicts);
-          // Default all resolutions to "ours"
-          const initialRes: Record<string, "ours" | "theirs"> = {};
-          outcome.conflicts.forEach((c) => {
-            initialRes[c.conflict_id] = "ours";
-          });
-          setResolutions(initialRes);
+          // No default resolution — the user must answer every conflict.
+          setResolutions({});
         }
       }
     } catch (err) {
-      console.error("[Combine] Failed:", err);
-      showEditorNotice(`Combine failed: ${err instanceof Error ? err.message : err}`);
+      const failure = describeCombineFailure(err);
+      if (failure.category === "stale_head") {
+        // Fail closed: the version line moved while the user was reviewing.
+        // Nothing was combined and nothing was mutated; drop the stale
+        // conflict state so a stale resolution can never be applied. Release
+        // the captured base so a retry validates against the refreshed HEAD.
+        expectedHeadRef.current = null;
+        setConflicts(null);
+        setResolutions({});
+        setStaleNotice(
+          "The active version line changed while you were reviewing (another save landed). " +
+            "Nothing was combined. Reopen Combine to review the latest state."
+        );
+        showEditorNotice("Combine rejected: the active version line moved. Nothing changed.");
+      } else {
+        console.error("[Combine] Failed:", err);
+        showEditorNotice(`Combine failed: ${failure.message}`);
+      }
     } finally {
       setLoading(false);
     }
@@ -171,6 +235,15 @@ export default function CombineDialog({
 
         {/* Body */}
         <div className="mt-4 space-y-4">
+          {staleNotice && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-300 text-xs"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{staleNotice}</span>
+            </div>
+          )}
           {!conflicts ? (
             <div>
               <label className="text-xs font-medium text-[#A1A6B0] block mb-1.5">
@@ -213,13 +286,16 @@ export default function CombineDialog({
               <div className="flex items-center gap-2 p-3 rounded-lg bg-amber-400/10 border border-amber-400/20 text-amber-400 text-xs">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>
-                  {conflicts.length} conflict(s) detected. Choose which version to keep for each item.
+                  {conflicts.length} conflict(s) detected.{" "}
+                  {resolutionPlan && resolutionPlan.unresolved.length > 0
+                    ? `${resolutionPlan.unresolved.length} still need an explicit choice.`
+                    : "All conflicts have a choice."}
                 </span>
               </div>
 
               <div className="max-h-60 overflow-y-auto space-y-2.5 pr-1">
                 {conflicts.map((c) => {
-                  const choice = resolutions[c.conflict_id] || "ours";
+                  const choice = resolutions[c.conflict_id];
                   return (
                     <div
                       key={c.conflict_id}
@@ -248,6 +324,11 @@ export default function CombineDialog({
                           Use Incoming Line
                         </button>
                       </div>
+                      {choice === undefined && (
+                        <div className="text-[10px] text-amber-400/80">
+                          Choose one to continue — nothing is kept by default.
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -270,7 +351,12 @@ export default function CombineDialog({
           <Button
             size="sm"
             onClick={handleExecuteCombine}
-            disabled={loading || branches.length === 0}
+            disabled={
+              loading ||
+              branches.length === 0 ||
+              !activeHeadId ||
+              (resolutionPlan !== null && !resolutionPlan.complete)
+            }
             className="h-8 bg-[#4ECDC4] hover:bg-[#3dbdb4] text-xs font-semibold text-black shadow-sm"
           >
             {conflicts ? "Apply Resolutions & Combine" : "Combine Lines"}
