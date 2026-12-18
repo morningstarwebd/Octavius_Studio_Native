@@ -211,10 +211,75 @@ fn combine_branches_writes_before_state_advance_and_propagates_failure() {
     f.inject_failure();
     let app = f.handle();
     let state = f.state();
-    let err = octavius_vcs_combine_branches(app, state, f.v3.clone(), None, None).unwrap_err();
-    assert_common_failure(&f, &before, &err);
+    let expected = before.2.clone().expect("seeded HEAD");
+    let err = octavius_vcs_combine_branches(app, state, f.v3.clone(), None, expected).unwrap_err();
+    assert_common_failure(&f, &before, &err.message);
+    assert_eq!(err.category, "internal", "a persist failure is an internal category");
     // The engine may return Success and publish before the shell write fails.
     eprintln!("cross-layer head: before={:?} after={:?}", before.2, f.head_commit());
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+// KI-19 / BQ-12: a stale expected HEAD must fail closed at the command layer
+// with the stable `stale_head` category and mutate NOTHING (project file,
+// working revision, saved revision, branch HEAD).
+#[test]
+fn combine_rejects_stale_expected_head_without_mutating_state() {
+    let f = Fixture::new("combine-stale");
+    let before = snapshot_before(&f);
+    let file_before = fs::read(&f.working_file).expect("seeded working file");
+
+    let err = octavius_vcs_combine_branches(
+        f.handle(),
+        f.state(),
+        f.v3.clone(),
+        None,
+        "stale-head-0000000000000000000000000000".to_string(),
+    )
+    .expect_err("a stale expected HEAD must be rejected");
+
+    assert_eq!(err.category, "stale_head", "WouldBlock must map to stale_head");
+    assert!(
+        err.message.contains("Stale operation"),
+        "native stale message must be preserved: {}",
+        err.message
+    );
+    // BQ-12 evidence: nothing moved.
+    assert_eq!(f.head_commit(), before.2, "branch HEAD must not move");
+    f.assert_shell_state_untouched(before.0, before.1);
+    assert_eq!(
+        fs::read(&f.working_file).expect("working file"),
+        file_before,
+        "the authoritative project file must stay byte-identical"
+    );
+    f.assert_no_temp_files();
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+// Positive control: the same combine succeeds when the expected HEAD matches.
+#[test]
+fn combine_accepts_matching_expected_head_and_publishes() {
+    let f = Fixture::new("combine-ok");
+    let before = snapshot_before(&f);
+    let expected = before.2.clone().expect("seeded HEAD");
+
+    let outcome = octavius_vcs_combine_branches(
+        f.handle(),
+        f.state(),
+        f.v3.clone(),
+        None,
+        expected.clone(),
+    )
+    .expect("a matching expected HEAD must combine");
+
+    match outcome {
+        CombineResponse::Success { commit_id, .. } => {
+            assert_ne!(commit_id, expected, "a merge must advance the branch HEAD");
+        }
+        CombineResponse::Conflict { .. } => panic!("the fixture combine should be clean"),
+    }
+    assert_ne!(f.head_commit(), before.2, "branch HEAD must advance");
+    f.assert_no_temp_files();
     let _ = fs::remove_dir_all(&f.root);
 }
 
@@ -387,7 +452,7 @@ fn engine_failure_never_reaches_persist_or_advances_state() {
         f.state(),
         "no-such-commit-id".to_string(),
         None,
-        None,
+        before.2.clone().expect("seeded HEAD"),
     );
     assert!(result.is_err(), "invalid source commit must be rejected by the engine");
     f.assert_shell_state_untouched(before.0, before.1);
