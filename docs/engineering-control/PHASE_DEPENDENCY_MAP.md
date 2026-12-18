@@ -29,6 +29,10 @@ Engineering Productivity (build/test investigation)
   └─ must not launch competing heavy builds while EO03-TEPA-A measures  [RECOMMENDED]
 
 EO04–EO18: no dependency evidence.                  [UNKNOWN]
+
+EO08 (canonical frame contract)
+  ├─ prerequisite for EO12 grading/scopes          [INFERRED: quality audit CO-01..04; no EO12 doc]
+  └─ interface-critical to decoder/renderer/gpu/encoder/runtime/preview  [VERIFIED: shared types and bridges, 2026-12-18]
 ```
 
 ## 3. What can run in parallel safely
@@ -54,7 +58,8 @@ EO04–EO18: no dependency evidence.                  [UNKNOWN]
    notices must be restored before any provenance-affected deletion.
 4. **Float/linear colour representation → OCIO-style management.** A colour
    configuration cannot deliver professional accuracy over an 8-bit,
-   non-linear grade path (see `docs/quality-audit/`).
+   non-linear grade path (see `docs/quality-audit/`). EO08 defines the frame
+   contract; EO12 grading/scopes remain downstream and unstarted.
 
 ## 5. Interface-dependent phases (must agree on contracts)
 
