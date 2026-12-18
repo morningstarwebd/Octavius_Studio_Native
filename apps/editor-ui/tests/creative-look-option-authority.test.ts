@@ -19,10 +19,6 @@ const PANEL = path.join(
   ROOT,
   "apps/editor-ui/src/features/editor/panels/components/lumetri-color/creative-section.tsx"
 );
-const LUT_TOOL = path.join(
-  ROOT,
-  "apps/editor-ui/src/features/editor/panels/color-workspace/lut-tool.tsx"
-);
 
 test("Creative Look has one canonical option authority across panel, effect rack and generated registry", () => {
   const rack = LUMETRI_COLOR.controls.find(
@@ -43,14 +39,9 @@ test("Creative Look has one canonical option authority across panel, effect rack
     "panel must not keep hardcoded look options"
   );
 
-  const lutTool = fs.readFileSync(LUT_TOOL, "utf8");
-  assert.match(lutTool, /CREATIVE_LOOK_OPTIONS\.map/, "LUT tool must map the authority");
-  assert.equal(
-    (lutTool.match(/<option value="none">None<\/option>/g) || []).length,
-    1,
-    "the creative select must not re-add a None already supplied by the authority"
-  );
-
+  // The `panels/color-workspace/lut-tool.tsx` surface (the fourth Creative
+  // Look consumer) was removed by dead-code commit `42c477f58`; the surviving
+  // authorities are the panel, the effect rack and the generated registry.
   const rs = fs.readFileSync(REGISTRY, "utf8");
   const raw = /LUMETRI_CREATIVE_LOOK_OPTIONS_JSON: &str = r##"(.*?)"##/.exec(rs);
   assert.ok(raw, "generated registry must contain the look option JSON");
