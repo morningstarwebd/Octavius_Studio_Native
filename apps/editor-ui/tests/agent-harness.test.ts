@@ -351,7 +351,21 @@ test("agent task envelope: one run of tool calls = one undoable task + task undo
   // Task undo reverts BOTH in one step.
   const u = await undoLastAgentTask();
   assert.equal(u.ok, true);
-  assert.equal(engineStore.getState(), stateBefore, "state restored to pre-task reference");
+  // The undo must restore the full meaningful project state; the restore goes
+  // through LOAD_PROJECT, which normalizes `sequences.root.timebase` when unset.
+  const stateAfter = engineStore.getState();
+  const stripLoadTimebase = (s: typeof stateBefore) => {
+    const copy = structuredClone(s);
+    if (stateBefore.sequences?.root?.timebase === undefined && copy.sequences?.root) {
+      delete (copy.sequences.root as Record<string, unknown>).timebase;
+    }
+    return copy;
+  };
+  assert.deepEqual(
+    stripLoadTimebase(stateAfter),
+    stripLoadTimebase(stateBefore),
+    "project state restored to pre-task state (excluding load-time timebase normalization)",
+  );
   assert.equal(agentTaskHistory().length, 0);
 });
 

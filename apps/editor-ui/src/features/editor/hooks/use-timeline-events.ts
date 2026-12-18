@@ -14,7 +14,7 @@
 import { useEffect, useRef } from "react";
 import { engineStore } from "../engine/engine-core";
 import { onPlayerEvent } from "./player-bus";
-import { setPlaying } from "../engine/commands";
+import { setPlayhead, setPlaying } from "../engine/commands";
 import { pushLivePlayhead, flushLivePlayhead } from "../player/live-playhead";
 import { driveNativeTransport, isNativeTransportDriving, isNativeTransportPlayPending } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
@@ -33,9 +33,28 @@ const useTimelineEvents = (): void => {
   const fpsRef = useRef<number>(30);
 
   useEffect(() => {
+    let prevIn: number | null | undefined = undefined;
+    let prevOut: number | null | undefined = undefined;
+    const syncMarks = (markIn: number | null, markOut: number | null) => {
+      if (markIn === prevIn && markOut === prevOut) return;
+      prevIn = markIn;
+      prevOut = markOut;
+      const inMs = markIn ?? 0;
+      const outMs = markOut ?? 0;
+      const enabled = markOut != null && outMs > inMs;
+      void driveNativeTransport({
+        type: "loop",
+        enabled,
+        inMs: enabled ? inMs : 0,
+        outMs: enabled ? outMs : 0,
+      });
+    };
+    const initialUi = engineStore.getState().ui;
+    syncMarks(initialUi?.markIn ?? null, initialUi?.markOut ?? null);
     const unsub = engineStore.subscribe((state) => {
       const fps = state.sequences[state.rootSequenceId]?.fps ?? 30;
       fpsRef.current = fps;
+      syncMarks(state.ui?.markIn ?? null, state.ui?.markOut ?? null);
     });
     return unsub;
   }, []);
@@ -56,29 +75,66 @@ const useTimelineEvents = (): void => {
           driveNativeTransport({ type: "seek", timeMs: event.timeMs });
           driveNativeAudio({ type: "seek", timeMs: event.timeMs });
           break;
-        case "PLAY":
+        case "PLAY": {
+          const ui = engineStore.getState().ui;
+          const ph = ui?.playheadTime ?? 0;
+          const inMs = ui?.markIn ?? null;
+          const outMs = ui?.markOut ?? null;
+          if (inMs != null && ph < inMs) {
+            pushLivePlayhead(inMs, { force: true });
+            void dispatchIntent(setPlayhead(inMs), { skipHistory: true });
+            void driveNativeTransport({ type: "seek", timeMs: inMs });
+            void driveNativeAudio({ type: "seek", timeMs: inMs });
+          } else if (outMs != null && ph >= outMs) {
+            const restartMs = inMs ?? 0;
+            pushLivePlayhead(restartMs, { force: true });
+            void dispatchIntent(setPlayhead(restartMs), { skipHistory: true });
+            void driveNativeTransport({ type: "seek", timeMs: restartMs });
+            void driveNativeAudio({ type: "seek", timeMs: restartMs });
+          }
           driveNativeTransport({ type: "play" });
           driveNativeAudio({ type: "play" });
           break;
+        }
         case "PAUSE":
           driveNativeTransport({ type: "pause" });
           driveNativeAudio({ type: "pause" });
           break;
-        case "TOGGLE_PLAY":
+        case "TOGGLE_PLAY": {
+          const ui = engineStore.getState().ui;
+          const willPause = Boolean(ui?.isPlaying || isNativeTransportPlayPending());
+          if (!willPause) {
+            const ph = ui?.playheadTime ?? 0;
+            const inMs = ui?.markIn ?? null;
+            const outMs = ui?.markOut ?? null;
+            if (inMs != null && ph < inMs) {
+              pushLivePlayhead(inMs, { force: true });
+              void dispatchIntent(setPlayhead(inMs), { skipHistory: true });
+              void driveNativeTransport({ type: "seek", timeMs: inMs });
+              void driveNativeAudio({ type: "seek", timeMs: inMs });
+            } else if (outMs != null && ph >= outMs) {
+              const restartMs = inMs ?? 0;
+              pushLivePlayhead(restartMs, { force: true });
+              void dispatchIntent(setPlayhead(restartMs), { skipHistory: true });
+              void driveNativeTransport({ type: "seek", timeMs: restartMs });
+              void driveNativeAudio({ type: "seek", timeMs: restartMs });
+            }
+          }
           driveNativeTransport({
             type: "toggle",
-            currentlyPlaying: engineStore.getState().ui?.isPlaying ?? false,
+            currentlyPlaying: ui?.isPlaying ?? false,
           });
           // PRA-06: the audio leg must follow the same pending-aware
           // decision as the transport leg (which converts toggle→pause
           // during preroll) — branching on store isPlaying alone started
           // audio while the transport correctly paused.
           driveNativeAudio(
-            engineStore.getState().ui?.isPlaying || isNativeTransportPlayPending()
+            willPause
               ? { type: "pause" }
               : { type: "play" },
           );
           break;
+        }
         case "SEEK_BY_FRAMES": {
           driveNativeTransport({ type: "stepFrames", frames: event.frames });
           // Both native legs belong in THIS switch — the switch above is the

@@ -63,12 +63,20 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	// (`mirrorGestureToNative`) — the same hand-rolled-batch shape as
 	// menu-bar.tsx above. The new-lane drop and the overwrite plan are the two
 	// legs of that commit, so they apply locally and travel in the batch.
+	// The Source Monitor insert/overwrite gesture is a hand-rolled batch, like
+	// `timeline/timeline-drag-session.ts`: the whole edit is applied to the
+	// local projection inside ONE engine batch (beginBatch → dispatch → endBatch)
+	// and then replayed to Rust in ONE native batch via `replayRecordedBatch`.
+	// The two direct dispatches are that local batch, not an unmirrored bypass.
+	"panels/source-monitor/source-edit.ts": 2,
 	"timeline/timeline-drag-session.ts": 8, // 4 = moveClip/overwrite/preview lanes; +4 = paired-audio lane creation at the video-ghost commit (create paired A{1..n}, pair both directions, move the linked audio there)
 	// The throttled playhead / transport ECHO of the clock the native side already owns:
 	// mirroring it back would re-anchor the Rust clock and cancel in-flight
-	// preview renders at the echo rate.
+	// preview renders at the echo rate. `native-transport-driver` holds three
+	// such echoes (first application + the optimistic pause/seek/resume paths),
+	// all `setPlaying(..., { skipHistory: true })`.
 	"player/live-playhead.ts": 1,
-	"player/native-transport-driver.ts": 1,
+	"player/native-transport-driver.ts": 3,
 	"scene/preview-transport.tsx": 1,
 	// Not yet migrated (other work packages own these paths).
 	"menu-item/captions.tsx": 1,

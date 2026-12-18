@@ -158,7 +158,10 @@ fn test_annotated_ground_truth_segmentation_quality() {
     ];
     let bundle_dir = match candidates.into_iter().find(|p| p.join("vision_encoder.onnx").exists()) {
         Some(p) => p,
-        None => return,
+        None => {
+            println!("Skipping live SAM2 quality evaluation: checkpoints/sam2.1-tiny-video-onnx not found on disk");
+            return;
+        }
     };
 
     let engine = Sam2Engine::load_from_dir(&bundle_dir, true).expect("load engine");
@@ -254,4 +257,170 @@ fn test_annotated_ground_truth_segmentation_quality() {
     let stability_iou = inter as f32 / union as f32;
     println!("Prompt Stability IoU (spatial jitter): {:.4}", stability_iou);
     assert!(stability_iou >= 0.95, "Mask stability under prompt perturbation must be >= 0.95");
+}
+
+#[derive(Debug, Clone)]
+pub struct TemporalFlickerMetrics {
+    pub mean_adjacent_iou: f32,
+    pub min_adjacent_iou: f32,
+    pub mean_pixel_flip_rate: f32,
+    pub max_pixel_flip_rate: f32,
+}
+
+pub fn compute_temporal_flicker(masks: &[&[u8]], w: usize, h: usize) -> TemporalFlickerMetrics {
+    if masks.len() < 2 || w == 0 || h == 0 {
+        return TemporalFlickerMetrics {
+            mean_adjacent_iou: 1.0,
+            min_adjacent_iou: 1.0,
+            mean_pixel_flip_rate: 0.0,
+            max_pixel_flip_rate: 0.0,
+        };
+    }
+    let total = (w * h) as f32;
+    let mut sum_iou = 0.0f32;
+    let mut min_iou = 1.0f32;
+    let mut sum_flip = 0.0f32;
+    let mut max_flip = 0.0f32;
+    let pairs = masks.len() - 1;
+
+    for pair in masks.windows(2) {
+        let a = pair[0];
+        let b = pair[1];
+        let mut inter = 0usize;
+        let mut union = 0usize;
+        let mut flips = 0usize;
+        for i in 0..(w * h) {
+            let pa = a[i] >= 128;
+            let pb = b[i] >= 128;
+            if pa && pb {
+                inter += 1;
+            }
+            if pa || pb {
+                union += 1;
+            }
+            if pa != pb {
+                flips += 1;
+            }
+        }
+        let iou = if union > 0 {
+            inter as f32 / union as f32
+        } else {
+            1.0
+        };
+        let flip_rate = flips as f32 / total;
+        sum_iou += iou;
+        min_iou = min_iou.min(iou);
+        sum_flip += flip_rate;
+        max_flip = max_flip.max(flip_rate);
+    }
+
+    TemporalFlickerMetrics {
+        mean_adjacent_iou: sum_iou / pairs as f32,
+        min_adjacent_iou: min_iou,
+        mean_pixel_flip_rate: sum_flip / pairs as f32,
+        max_pixel_flip_rate: max_flip,
+    }
+}
+
+fn synthetic_circle_frame(w: u32, h: u32, cx: f32, cy: f32, r: f32) -> (Vec<u8>, Vec<u8>) {
+    let mut rgba = vec![30u8; (w * h * 4) as usize];
+    let mut gt = vec![0u8; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f32 - cx;
+            let dy = y as f32 - cy;
+            let idx = (y * w + x) as usize;
+            if dx * dx + dy * dy <= r * r {
+                gt[idx] = 255;
+                rgba[idx * 4] = 225;
+                rgba[idx * 4 + 1] = 225;
+                rgba[idx * 4 + 2] = 225;
+            }
+            rgba[idx * 4 + 3] = 255;
+        }
+    }
+    (rgba, gt)
+}
+
+#[test]
+fn test_fallback_segmentation_iou_and_temporal_flicker() {
+    use ner_mask_intel::backend::{SegmentationBackend, SegmentationRequest};
+    use ner_mask_intel::inference::{NativePromptSegmentationEngine, QualityMode};
+    use ner_mask_intel::manifest::ModelManifest;
+    use ner_mask_intel::source::{PromptPolarity, SelectionPrompt};
+    use ner_mask_intel::time::MediaTime;
+
+    let engine =
+        NativePromptSegmentationEngine::new(ModelManifest::sam2_tiny_video(), QualityMode::HighQuality);
+    assert!(!engine.has_live_neural_engine());
+
+    let (w, h) = (320u32, 180u32);
+    let r = 42.0f32;
+
+    // 1. Steady 6-frame sequence: zero temporal flicker expected on deterministic fallback.
+    let mut steady_masks: Vec<Vec<u8>> = Vec::with_capacity(6);
+    let mut steady_ious: Vec<f32> = Vec::with_capacity(6);
+    for f in 0..6u64 {
+        let (rgba, gt) = synthetic_circle_frame(w, h, 160.0, 90.0, r);
+        let prompts = [SelectionPrompt::Point {
+            position: [0.5, 0.5],
+            polarity: PromptPolarity::Positive,
+        }];
+        let req = SegmentationRequest {
+            image_rgba: &rgba,
+            width: w,
+            height: h,
+            prompts: &prompts,
+            reference_time: MediaTime::new(f as i64, 1, 30).unwrap(),
+        };
+        let res = engine.segment_frame(&req).expect("fallback segment");
+        let q = evaluate_mask_quality(&res.matte.data, &gt, w as usize, h as usize, res.confidence);
+        steady_ious.push(q.measured_iou);
+        steady_masks.push(res.matte.data);
+    }
+    let steady_refs: Vec<&[u8]> = steady_masks.iter().map(|v| v.as_slice()).collect();
+    let steady_flicker = compute_temporal_flicker(&steady_refs, w as usize, h as usize);
+    let steady_mean_iou = steady_ious.iter().sum::<f32>() / steady_ious.len() as f32;
+    println!(
+        "[EVAL] Fallback steady: mean_gt_iou={:.4}, mean_adj_iou={:.4}, mean_flip={:.6}",
+        steady_mean_iou, steady_flicker.mean_adjacent_iou, steady_flicker.mean_pixel_flip_rate
+    );
+    assert_eq!(steady_flicker.mean_adjacent_iou, 1.0);
+    assert_eq!(steady_flicker.max_pixel_flip_rate, 0.0);
+    assert!(steady_mean_iou > 0.0, "fallback must segment non-empty foreground");
+
+    // 2. Translating 6-frame sequence (3px/frame): measure IoU and adjacent-frame flicker.
+    let mut moving_masks: Vec<Vec<u8>> = Vec::with_capacity(6);
+    let mut moving_ious: Vec<f32> = Vec::with_capacity(6);
+    for f in 0..6u64 {
+        let cx = 145.0 + f as f32 * 3.0;
+        let (rgba, gt) = synthetic_circle_frame(w, h, cx, 90.0, r);
+        let prompts = [SelectionPrompt::Point {
+            position: [cx / w as f32, 0.5],
+            polarity: PromptPolarity::Positive,
+        }];
+        let req = SegmentationRequest {
+            image_rgba: &rgba,
+            width: w,
+            height: h,
+            prompts: &prompts,
+            reference_time: MediaTime::new(f as i64, 1, 30).unwrap(),
+        };
+        let res = engine.segment_frame(&req).expect("fallback moving segment");
+        let q = evaluate_mask_quality(&res.matte.data, &gt, w as usize, h as usize, res.confidence);
+        moving_ious.push(q.measured_iou);
+        moving_masks.push(res.matte.data);
+    }
+    let moving_refs: Vec<&[u8]> = moving_masks.iter().map(|v| v.as_slice()).collect();
+    let moving_flicker = compute_temporal_flicker(&moving_refs, w as usize, h as usize);
+    let moving_mean_iou = moving_ious.iter().sum::<f32>() / moving_ious.len() as f32;
+    println!(
+        "[EVAL] Fallback moving: mean_gt_iou={:.4}, mean_adj_iou={:.4}, mean_flip={:.6}, max_flip={:.6}",
+        moving_mean_iou,
+        moving_flicker.mean_adjacent_iou,
+        moving_flicker.mean_pixel_flip_rate,
+        moving_flicker.max_pixel_flip_rate
+    );
+    assert!(moving_flicker.mean_adjacent_iou >= 0.85);
+    assert!(moving_flicker.max_pixel_flip_rate <= 0.05);
 }

@@ -498,6 +498,7 @@ const handleFrameBack = () => {
     // Clamp so playhead doesn't go below markIn
     const minMs = markInMs != null ? markInMs : 0;
     const newMs = Math.max(minMs, currentMs - frameMs);
+    if (newMs === currentMs) return;
     engineDispatch(setPlayhead(newMs));
     // Symmetry with `handleFrameForward` below: a frame step moves the playhead,
     // so BOTH the native clock and the native sink must follow. Stepping back
@@ -515,6 +516,7 @@ const handleFrameBack = () => {
     // Clamp so playhead doesn't go above markOut
     const maxMs = markOutMs != null ? markOutMs : Infinity;
     const newMs = Math.min(maxMs, currentMs + frameMs);
+    if (newMs === currentMs) return;
     engineDispatch(setPlayhead(newMs));
     driveNativeTransport({ type: "stepFrames", frames: 1 });
     driveNativeAudio({ type: "seek", timeMs: newMs });
@@ -594,8 +596,8 @@ const handleFrameBack = () => {
       if (!ui?.isPlaying) return;
       const ph = ui.playheadTime || 0;
       const updatedOut = ui.markOut;
-      const updatedIn = ui.markIn ?? null;
-      if (updatedOut != null && ph >= updatedOut && updatedIn != null) {
+      const updatedIn = ui.markIn ?? 0;
+      if (updatedOut != null && updatedOut > updatedIn && ph >= updatedOut) {
         engineDispatch(setPlayhead(updatedIn), { skipHistory: true });
       }
     });

@@ -18,13 +18,19 @@ use std::sync::OnceLock;
 
 pub mod builtin;
 pub mod curve;
+pub mod frame;
 pub mod grade;
 pub mod look;
 pub mod log;
 pub mod lut;
+pub mod source;
 pub mod spaces;
 pub mod transform;
 
+#[cfg(test)]
+mod frame_tests;
+#[cfg(test)]
+mod source_tests;
 #[cfg(test)]
 mod spaces_tests;
 #[cfg(test)]
@@ -63,6 +69,20 @@ impl Matrix {
             _ => None,
         }
     }
+    /// From an FFmpeg/H.273 matrix name (`av_color_space_name`). Unknown names
+    /// return `None` so callers can preserve them as unsupported instead of
+    /// guessing a matrix.
+    pub fn from_name(name: &str) -> Option<Matrix> {
+        let code = match name {
+            "bt709" => 1,
+            "bt470bg" => 5,
+            "smpte170m" => 6,
+            "bt2020nc" => 9,
+            "bt2020c" => 10,
+            _ => return None,
+        };
+        Self::from_code(code)
+    }
 }
 
 /// Transfer characteristics.
@@ -90,6 +110,22 @@ impl Transfer {
             _ => None,
         }
     }
+    /// From an FFmpeg/H.273 transfer name (`av_color_transfer_name`). Names
+    /// outside the supported set return `None` (e.g. `smpte428`, `gamma22`).
+    pub fn from_name(name: &str) -> Option<Transfer> {
+        let code = match name {
+            "bt709" => 1,
+            "smpte170m" => 6,
+            "bt2020-10" => 14,
+            "bt2020-12" => 15,
+            "iec61966-2-1" => 13,
+            "linear" => 8,
+            "smpte2084" => 16,
+            "arib-std-b67" => 18,
+            _ => return None,
+        };
+        Self::from_code(code)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -100,6 +136,35 @@ pub enum Primaries {
     Bt601_525,
     Bt2020,
     P3D65,
+}
+
+impl Primaries {
+    /// From an ISO/IEC 23091-2 `colour_primaries` code.
+    pub fn from_code(c: u8) -> Option<Primaries> {
+        match c {
+            1 => Some(Primaries::Bt709),
+            5 => Some(Primaries::Bt601_625),
+            6 => Some(Primaries::Bt601_525),
+            9 => Some(Primaries::Bt2020),
+            12 => Some(Primaries::P3D65),
+            _ => None,
+        }
+    }
+
+    /// From an FFmpeg/H.273 primaries name (`av_color_primaries_name`).
+    /// Names outside the supported set return `None` (e.g. `bt470m`,
+    /// `smpte240m`, `film`).
+    pub fn from_name(name: &str) -> Option<Primaries> {
+        let code = match name {
+            "bt709" => 1,
+            "bt470bg" => 5,
+            "smpte170m" => 6,
+            "bt2020" => 9,
+            "smpte432" => 12,
+            _ => return None,
+        };
+        Self::from_code(code)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -147,6 +212,10 @@ impl HdrMetadata {
 impl ColorInfo {
     pub const SRGB_FULL: ColorInfo = ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Srgb, primaries: Primaries::Bt709, range: Range::Full };
     pub const REC709: ColorInfo = ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Bt709, primaries: Primaries::Bt709, range: Range::Limited };
+    /// EO08 canonical working frame colour metadata: linear light, Rec.709
+    /// primaries, full range, no luma/chroma matrix (RGB). `matrix` is kept at
+    /// its neutral default and is never applied to RGB working frames.
+    pub const LINEAR_REC709_FULL: ColorInfo = ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Linear, primaries: Primaries::Bt709, range: Range::Full };
 }
 
 /// Convert normalised Y'CbCr (Y in 0..1, Cb/Cr in -0.5..0.5) to non-linear R'G'B'.

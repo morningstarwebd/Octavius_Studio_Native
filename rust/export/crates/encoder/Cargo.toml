@@ -7,6 +7,7 @@ description = "Video encoding — software RGBA→YUV420P + H.264 NAL packaging"
 
 [dependencies]
 ner-protocol.workspace = true
+ner-color.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 tracing.workspace = true

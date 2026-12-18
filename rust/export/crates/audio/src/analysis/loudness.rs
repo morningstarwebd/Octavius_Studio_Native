@@ -356,9 +356,9 @@ pub struct TruePeak {
 }
 
 /// Taps on each side of the interpolation point.
-const TP_HALF_TAPS: usize = 12;
+pub(crate) const TP_HALF_TAPS: usize = 12;
 /// Total taps per phase: the ±half window plus the sample under the point.
-const TP_TAPS: usize = TP_HALF_TAPS * 2 + 1;
+pub(crate) const TP_TAPS: usize = TP_HALF_TAPS * 2 + 1;
 /// Oversampling factor (BS.1770-4 requires ≥ 4×).
 pub const TP_OVERSAMPLE: usize = 4;
 
@@ -366,9 +366,9 @@ pub const TP_OVERSAMPLE: usize = 4;
 /// constant signal interpolates to itself. Built once per call: evaluating the
 /// windowed sinc per tap per sample costs two transcendental calls per
 /// multiply, which made a 60 s file take 13 s instead of 0.4 s.
-type Polyphase = [[f64; TP_TAPS]; TP_OVERSAMPLE];
+pub(crate) type Polyphase = [[f64; TP_TAPS]; TP_OVERSAMPLE];
 
-fn polyphase_table() -> Polyphase {
+pub(crate) fn polyphase_table() -> Polyphase {
     let mut table = [[0.0f64; TP_TAPS]; TP_OVERSAMPLE];
     for (p, phase) in table.iter_mut().enumerate().skip(1) {
         let frac = p as f64 / TP_OVERSAMPLE as f64;

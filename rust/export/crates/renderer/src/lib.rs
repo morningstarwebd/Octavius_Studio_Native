@@ -11,6 +11,7 @@ pub mod vendor;
 
 pub mod color;
 pub mod effects;
+pub mod frame;
 pub mod timeline;
 pub mod transform;
 pub mod transitions;
@@ -28,6 +29,10 @@ pub use vendor::*;
 
 pub use color::*;
 pub use effects::*;
+pub use frame::{
+    rendered_frame_from_canonical, rendered_frame_to_canonical, RENDERER_OUTPUT_ALPHA,
+    RENDERER_OUTPUT_COLOR,
+};
 pub use timeline::*;
 pub(crate) use transform::*;
 pub use transitions::*;

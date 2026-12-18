@@ -108,7 +108,11 @@ octavius-clipping = { path = "../../../rust/engine/crates/octavius-clipping" }
 # craft-audio is depended on directly only for float32 WAV encode; decoding
 # reuses ner-audio's symphonia->ffmpeg chain so preview/export/lab agree.
 octavius-audio-lab-core = { path = "../../../rust/engine/crates/octavius-audio-lab-core" }
-craft-audio = { path = "../../../rust/engine/crates/craft-audio", features = ["encode"] }
+# EO03-CRAFT candidate narrowing: the shell uses craft-audio only for float32
+# WAV encode; decoding reuses ner-audio's symphonia->ffmpeg chain so
+# preview/export/lab agree. `pcm-encode` covers the WAV/AIFF writers; the full
+# `encode` feature set (FLAC/AAC/ALAC/MP3/AC-3/Opus/Vorbis) is unused here.
+craft-audio = { path = "../../../rust/engine/crates/craft-audio", features = ["pcm-encode"] }
 # Host RAM/disk facts for the capability-based model chooser in the editor.
 sysinfo = "0.40"
 

@@ -7,6 +7,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::{PreviewDecodeConfig, SourceDecodePolicy, VideoFrame, VideoProvider};
+use ner_color::source::DecodedColorMetadata;
 
 /// Prefetched frames held ahead of consumption. Shallow on purpose (see
 /// module docs): 8 frames ≈ 8× `w*h*4` bytes (2.4 MB at 320×240).
@@ -292,6 +293,10 @@ pub struct StreamingVideoProvider {
     /// ONE spawn to the real last frame instead of a zero-byte seek plus a
     /// step-back (the 341 ms / 449 ms media fetch).
     pub(crate) last_pts_ms: Option<f64>,
+    /// Source colour metadata captured at probe time plus the measured FFmpeg
+    /// conversion record (EO08 increment 2b). Exposed through
+    /// [`crate::FrameProvider::decoded_color`].
+    pub(crate) color: DecodedColorMetadata,
     pub(crate) path: PathBuf,
     pub(crate) cache: Mutex<HashMap<i64, VideoFrame>>,
     pub(crate) cache_size: usize,

@@ -46,6 +46,7 @@ type Internals = {
 };
 
 import { engineStore, type MarkerColor, type SourceMarker, type SourceReview } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 import {
 	addSourceMarker,
 	updateMediaAssetSourceReview,
@@ -71,7 +72,10 @@ export function checkpointSourceReview(
 	if (countReview) {
 		next.reviewCount = (asset.sourceReview?.reviewCount ?? 0) + 1;
 	}
-	engineStore.dispatch(updateMediaAssetSourceReview(assetId, next), {
+	// Persisted review metadata must reach the native store, not just the local
+	// projection: route through the ONE dispatch boundary with `skipHistory`
+	// (Rust owns the non-undoable exclusion for this command).
+	void dispatchEditorCommand(updateMediaAssetSourceReview(assetId, next), {
 		skipHistory: true,
 	});
 }
@@ -97,7 +101,7 @@ export function buildSourceMarker(
 }
 
 export function dispatchAddSourceMarker(marker: SourceMarker): void {
-	engineStore.dispatch(addSourceMarker(marker), { skipHistory: true });
+	void dispatchEditorCommand(addSourceMarker(marker), { skipHistory: true });
 }
 
 export function invokeSourceMonitor<T>(cmd: string, payload?: unknown): Promise<T> {

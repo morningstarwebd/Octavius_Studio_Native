@@ -33,6 +33,7 @@ use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tokio::process::Command;
+use ner_color::source::{ConversionBackend, DecodedColorMetadata, SourceColorMetadata};
 use tracing::info;
 
 use crate::types::preview_cancel_error;
@@ -65,6 +66,11 @@ pub(crate) struct VideoInfo {
     /// Pixel format from the `Video:` probe line (e.g. `yuv420p`,
     /// `yuv420p10le`). Bit depth is derived from this, not guessed.
     pub(crate) pixel_format: Option<String>,
+    /// Source colour metadata captured from the ffprobe header query (EO08
+    /// increment 2b). The `ffmpeg -i` line collapses colour tags
+    /// ambiguously, so the exact `color_range`/`color_space`/`color_transfer`/
+    /// `color_primaries` fields are read from ffprobe instead.
+    pub(crate) color: SourceColorMetadata,
 }
 
 /// Upper bound for one synchronous ffmpeg probe (`-i` header read).
@@ -382,7 +388,125 @@ pub(crate) async fn probe_video(path: &Path) -> Result<VideoInfo> {
         .await
         .context("Failed to run ffmpeg")?;
     let stderr = String::from_utf8_lossy(&output.stderr);
-    parse_video_info(&stderr)
+    let mut info = parse_video_info(&stderr)?;
+    info.color = probe_color_metadata_async(path).await;
+    Ok(info)
+}
+
+/// ffprobe header query for the four source colour tags. `unknown` is
+/// reported by ffprobe when the stream does not specify a tag.
+const COLOR_PROBE_ARGS: [&str; 8] = [
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=color_range,color_space,color_transfer,color_primaries",
+    "-of",
+    "default=nw=1:nk=0",
+];
+
+/// Read the source colour tags with ffprobe. A failed probe yields
+/// `SourceColorMetadata::missing()` (tags reported as Missing, never guessed).
+async fn probe_color_metadata_async(path: &Path) -> SourceColorMetadata {
+    let Ok(ffprobe) = find_ffprobe() else {
+        return SourceColorMetadata::missing();
+    };
+    let mut cmd = Command::new(&ffprobe);
+    cmd.args(COLOR_PROBE_ARGS).arg(path);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    match cmd.output().await {
+        Ok(output) if output.status.success() => {
+            parse_ffprobe_color_output(&String::from_utf8_lossy(&output.stdout))
+        }
+        Ok(output) => {
+            tracing::debug!(
+                target: "native_preview",
+                status = ?output.status.code(),
+                "ffprobe.color_probe_failed"
+            );
+            SourceColorMetadata::missing()
+        }
+        Err(error) => {
+            tracing::debug!(
+                target: "native_preview",
+                error = %error,
+                "ffprobe.color_probe_spawn_failed"
+            );
+            SourceColorMetadata::missing()
+        }
+    }
+}
+
+/// Blocking twin of [`probe_color_metadata_async`] under the probe budget.
+fn probe_color_metadata_sync(path: &Path, timeout: Duration) -> SourceColorMetadata {
+    let Ok(ffprobe) = find_ffprobe() else {
+        return SourceColorMetadata::missing();
+    };
+    let mut cmd = StdCommand::new(&ffprobe);
+    no_window::no_window(&mut cmd);
+    cmd.args(COLOR_PROBE_ARGS).arg(path);
+    let output = match run_ffmpeg_bounded(
+        &mut cmd,
+        timeout.min(FFMPEG_PROBE_TIMEOUT),
+        "probe-color",
+        path,
+        &|| false,
+    ) {
+        Ok(output) => output,
+        Err(error) => {
+            tracing::debug!(
+                target: "native_preview",
+                error = %error,
+                "ffprobe.color_probe_failed"
+            );
+            return SourceColorMetadata::missing();
+        }
+    };
+    if !output.status.success() {
+        return SourceColorMetadata::missing();
+    }
+    parse_ffprobe_color_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Parse `ffprobe -show_entries
+/// stream=color_range,color_space,color_transfer,color_primaries
+/// -of default=nw=1:nk=0` output into source colour metadata.
+///
+/// Pure and side-effect-free. Absent fields stay `Missing`; `unknown` stays
+/// `Unspecified`; names outside the supported set are preserved verbatim as
+/// `Unsupported`.
+pub(crate) fn parse_ffprobe_color_output(stdout: &str) -> SourceColorMetadata {
+    let mut range = None;
+    let mut matrix = None;
+    let mut transfer = None;
+    let mut primaries = None;
+    for line in stdout.lines() {
+        let line = line.trim();
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        match key.trim() {
+            "color_range" => range = Some(value.to_string()),
+            "color_space" => matrix = Some(value.to_string()),
+            "color_transfer" => transfer = Some(value.to_string()),
+            "color_primaries" => primaries = Some(value.to_string()),
+            _ => {}
+        }
+    }
+    SourceColorMetadata::from_raw_tags(
+        range.as_deref(),
+        matrix.as_deref(),
+        transfer.as_deref(),
+        primaries.as_deref(),
+    )
 }
 
 /// Process-global probe cache, keyed by canonical path + size + mtime.
@@ -443,6 +567,7 @@ pub(crate) fn probe_video_sync_with_timeout(path: &Path, timeout: Duration) -> R
     .context("Failed to run ffmpeg")?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut info = parse_video_info(&stderr)?;
+    info.color = probe_color_metadata_sync(path, timeout);
     info.last_pts_ms = probe_last_video_pts(path, info.duration_ms, timeout);
     if let Some(key) = probe_cache_key(path) {
         if let Ok(mut map) = probe_cache().lock() {
@@ -580,6 +705,7 @@ pub(crate) fn parse_video_info(output: &str) -> Result<VideoInfo> {
         codec,
         profile,
         pixel_format,
+        color: SourceColorMetadata::missing(),
     })
 }
 
@@ -675,6 +801,149 @@ mod codec_field_tests {
         );
         assert_eq!(parse_video_codec_fields("no video stream here"), (None, None, None));
     }
+
+    fn color_assert(
+        meta: &SourceColorMetadata,
+        range: ner_color::source::Tagged<ner_color::Range>,
+        matrix: ner_color::source::Tagged<ner_color::Matrix>,
+        transfer: ner_color::source::Tagged<ner_color::Transfer>,
+        primaries: ner_color::source::Tagged<ner_color::Primaries>,
+    ) {
+        assert_eq!(meta.range, range);
+        assert_eq!(meta.matrix, matrix);
+        assert_eq!(meta.transfer, transfer);
+        assert_eq!(meta.primaries, primaries);
+    }
+
+    #[test]
+    fn parses_rec709_limited_and_full_probe_output() {
+        use ner_color::source::Tagged;
+        use ner_color::{Matrix, Primaries, Range, Transfer};
+
+        let tv = "pix_fmt=yuv420p\ncolor_range=tv\ncolor_space=bt709\ncolor_transfer=bt709\ncolor_primaries=bt709\n";
+        let meta = parse_ffprobe_color_output(tv);
+        color_assert(
+            &meta,
+            Tagged::Known(Range::Limited),
+            Tagged::Known(Matrix::Bt709),
+            Tagged::Known(Transfer::Bt709),
+            Tagged::Known(Primaries::Bt709),
+        );
+        assert_eq!(meta.raw.range.as_deref(), Some("tv"));
+
+        let pc = "pix_fmt=yuv420p\ncolor_range=pc\ncolor_space=bt709\ncolor_transfer=bt709\ncolor_primaries=bt709\n";
+        let meta = parse_ffprobe_color_output(pc);
+        color_assert(
+            &meta,
+            Tagged::Known(Range::Full),
+            Tagged::Known(Matrix::Bt709),
+            Tagged::Known(Transfer::Bt709),
+            Tagged::Known(Primaries::Bt709),
+        );
+    }
+
+    #[test]
+    fn parses_bt601_and_bt2020_hdr_probe_output() {
+        use ner_color::source::Tagged;
+        use ner_color::{Matrix, Primaries, Range, Transfer};
+
+        let bt601 = "pix_fmt=yuv420p\ncolor_range=tv\ncolor_space=smpte170m\ncolor_transfer=smpte170m\ncolor_primaries=smpte170m\n";
+        color_assert(
+            &parse_ffprobe_color_output(bt601),
+            Tagged::Known(Range::Limited),
+            Tagged::Known(Matrix::Bt601),
+            Tagged::Known(Transfer::Bt709),
+            Tagged::Known(Primaries::Bt601_525),
+        );
+
+        let pq = "pix_fmt=yuv420p\ncolor_range=tv\ncolor_space=bt2020nc\ncolor_transfer=smpte2084\ncolor_primaries=bt2020\n";
+        color_assert(
+            &parse_ffprobe_color_output(pq),
+            Tagged::Known(Range::Limited),
+            Tagged::Known(Matrix::Bt2020Ncl),
+            Tagged::Known(Transfer::Pq),
+            Tagged::Known(Primaries::Bt2020),
+        );
+
+        let hlg = "pix_fmt=yuv420p\ncolor_range=tv\ncolor_space=bt2020nc\ncolor_transfer=arib-std-b67\ncolor_primaries=bt2020\n";
+        color_assert(
+            &parse_ffprobe_color_output(hlg),
+            Tagged::Known(Range::Limited),
+            Tagged::Known(Matrix::Bt2020Ncl),
+            Tagged::Known(Transfer::Hlg),
+            Tagged::Known(Primaries::Bt2020),
+        );
+    }
+
+    #[test]
+    fn parses_unknown_and_partial_probe_output_without_guessing() {
+        use ner_color::source::Tagged;
+        use ner_color::{Matrix, Primaries, Range, Transfer};
+
+        // Untagged AVI: ffprobe reports `unknown` for all four tags.
+        let untagged = "pix_fmt=yuv420p\ncolor_range=unknown\ncolor_space=unknown\ncolor_transfer=unknown\ncolor_primaries=unknown\n";
+        color_assert(
+            &parse_ffprobe_color_output(untagged),
+            Tagged::Unspecified,
+            Tagged::Unspecified,
+            Tagged::Unspecified,
+            Tagged::Unspecified,
+        );
+
+        // Partially tagged: transfer is unknown, the rest are explicit.
+        let partial = "pix_fmt=yuv420p\ncolor_range=tv\ncolor_space=bt709\ncolor_transfer=unknown\ncolor_primaries=bt709\n";
+        let meta = parse_ffprobe_color_output(partial);
+        color_assert(
+            &meta,
+            Tagged::Known(Range::Limited),
+            Tagged::Known(Matrix::Bt709),
+            Tagged::Unspecified,
+            Tagged::Known(Primaries::Bt709),
+        );
+        assert_eq!(meta.raw.transfer.as_deref(), Some("unknown"));
+
+        // No output at all: every tag is Missing, nothing is assumed known.
+        let meta = parse_ffprobe_color_output("");
+        assert!(meta.all_missing());
+        assert_eq!(meta.raw, ner_color::source::RawColorTags::default());
+    }
+
+    #[test]
+    fn parses_unsupported_colour_names_verbatim() {
+        use ner_color::source::Tagged;
+        use ner_color::{Matrix, Primaries, Range, Transfer};
+
+        // smpte428 transfer is outside the supported set.
+        let smpte428 = "color_range=tv\ncolor_space=bt2020nc\ncolor_transfer=smpte428\ncolor_primaries=bt2020\n";
+        let meta = parse_ffprobe_color_output(smpte428);
+        color_assert(
+            &meta,
+            Tagged::Known(Range::Limited),
+            Tagged::Known(Matrix::Bt2020Ncl),
+            Tagged::Unsupported("smpte428".to_string()),
+            Tagged::Known(Primaries::Bt2020),
+        );
+        assert_eq!(meta.raw.transfer.as_deref(), Some("smpte428"));
+
+        // bt470bg transfer (gamma 2.8) is unsupported; its matrix and
+        // primaries are supported.
+        let bt470bg = "color_range=tv\ncolor_space=bt470bg\ncolor_transfer=bt470bg\ncolor_primaries=bt470bg\n";
+        color_assert(
+            &parse_ffprobe_color_output(bt470bg),
+            Tagged::Known(Range::Limited),
+            Tagged::Known(Matrix::Bt601),
+            Tagged::Unsupported("bt470bg".to_string()),
+            Tagged::Known(Primaries::Bt601_625),
+        );
+
+        // Malformed lines are ignored; no field is invented.
+        let junk = "not a key value line\ncolor_range=tv\n";
+        let meta = parse_ffprobe_color_output(junk);
+        assert_eq!(meta.range, Tagged::Known(Range::Limited));
+        assert_eq!(meta.matrix, Tagged::Missing);
+        assert_eq!(meta.transfer, Tagged::Missing);
+        assert_eq!(meta.primaries, Tagged::Missing);
+    }
 }
 
 impl VideoInfo {
@@ -689,7 +958,15 @@ impl VideoInfo {
             width: self.width,
             height: self.height,
             fps_milli: (self.fps * 1000.0).round().max(0.0) as u32,
+            color: self.color.clone(),
         }
+    }
+
+    /// Colour metadata for frames decoded by `backend` from this source
+    /// (EO08 increment 2b): captured source tags plus the measured backend
+    /// conversion record.
+    pub(crate) fn decoded_color(&self, backend: ConversionBackend) -> DecodedColorMetadata {
+        DecodedColorMetadata::backend_converted(self.color.clone(), backend)
     }
 }
 

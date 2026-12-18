@@ -24,6 +24,7 @@ pub use streaming::{
 pub mod asset_store;
 pub mod audio_provider;
 pub mod ffmpeg;
+pub mod frame;
 pub mod image_provider;
 pub mod still_decode;
 pub mod still_timeline;
@@ -36,6 +37,10 @@ mod tests;
 pub use asset_store::*;
 pub use audio_provider::*;
 pub use ffmpeg::*;
+pub use frame::{
+    video_frame_to_canonical, video_frame_to_canonical_with_color, DECODER_TRANSPORT_ALPHA,
+    DECODER_TRANSPORT_COLOR,
+};
 pub use image_provider::*;
 pub use still_decode::*;
 pub use still_timeline::*;

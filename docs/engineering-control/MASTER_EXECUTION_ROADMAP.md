@@ -24,14 +24,14 @@
 | **EO01** | Architecture simplification: remove unused vendored Transit DAW, retain cpal fork | **ACCEPTED / CLOSED** | `docs/architecture-replacement-audit/EXECUTION_01_COMPLETION_REPORT.md`, `EXECUTION_01_CLOSURE_ADDENDUM.md`, `baseline/` | 1,552 tracked files removed; engine workspace 47 → 15 members; shell build exit 0; playback suite parity 0 new failures (partitioned); cold-start smoke blocked by environment |
 | **EO02** | Craft ecosystem provenance, dependency and integration audit | **COMPLETE (AUDIT)** | `EXECUTION_02_CRAFT_ECOSYSTEM_AUDIT.md` (untracked) | Read-only. Retain active FilmCraft-derived DSP/renderer code and RNNoise; naming separated from removal; attribution repair pending |
 | **EO03** | Technology exploration / dependency decision programme | **IN PROGRESS** | `execution-03/` (untracked) | Split below |
-| EO03-CRAFT | Craft dependency feature minimisation + attribution repair | **PAUSED** | `execution-03/baseline/` | Paused pending the performance/technology gate |
-| EO03-TEPA-A | Technology exploration & performance audit, part A | **ACTIVE** | `execution-03/tepa-a/` | Baseline captured; smoke run exists. **Do not interrupt.** |
+| EO03-CRAFT | Craft dependency feature minimisation + attribution repair | **IN PROGRESS** | `execution-03/baseline/` | Resumed 2026-12-18 after EO03-TEPA-A closure; manifest-only candidate narrowing (see `phases/EO03.md`) |
+| EO03-TEPA-A | Technology exploration & performance audit, part A | **CLOSED (2026-12-18)** | `execution-03/tepa-a/` | Closed on existing evidence; `EO03_TEPA_A_CLOSEOUT_ADDENDUM.md` records provenance, corrections and verification. No benchmark re-run |
 | EO03B | Technology exploration & performance audit report | **COMPLETE (AUDIT)** | `EXECUTION_03B_TECHNOLOGY_EXPLORATION_PERFORMANCE_AUDIT.md` (untracked) | Read-only; framework candidates qualified, none adopted |
 | **EO04** | *Not defined in repository evidence* | **NOT DEFINED** | — | Provisional topic in the coordinator brief only (see `phases/EO04.md`) |
 | **EO05** | *Not defined* | **NOT DEFINED** | — | — |
 | **EO06** | *Not defined* | **NOT DEFINED** | — | — |
 | **EO07** | *Not defined* | **NOT DEFINED** | — | — |
-| **EO08** | *Not defined* | **NOT DEFINED** | — | — |
+| **EO08** | Canonical frame contract (frame/colour representation, conversions, bridges) | **IN PROGRESS (2026-12-18)** | `docs/engineering-control/phases/EO08.md` | Increments 1/2a/2b/3a/3b/4/5a done: contract types + invariants (`ner-color::frame`), source colour metadata model/capture/propagation (`ner-color::source`, ffprobe), decoder/renderer/encoder bridges, explicit canonical↔GPU boundary (`ner-gpu`) and increment 4 parity/precision gates for representative effects/transitions (real GTX 1650/Vulkan, 0–1 LSB; kernels and production renderer unchanged), tested with measured FFmpeg/GStreamer evidence; runtime/preview/export migration (5b/6) and full regression (7) outstanding. Scope defined 2026-12-18 by human directive |
 | **EO09** | *Not defined* | **NOT DEFINED** | — | — |
 | **EO10** | *Not defined* | **NOT DEFINED** | — | — |
 | **EO11** | *Not defined* | **NOT DEFINED** | — | — |
@@ -39,7 +39,7 @@
 | **EO13** | *Not defined* | **NOT DEFINED** | — | — |
 | **EO14** | *Not defined* | **NOT DEFINED** | — | — |
 | **EO15** | *Not defined* | **NOT DEFINED** | — | — |
-| **EO16** | *Not defined* | **NOT DEFINED** | — | — |
+| **EO16** | *Not defined* | **NOT DEFINED** | `docs/engineering-control/phases/EO16.md` | KI-19 combine stale-head fix **COMPLETE** 2026-12-17 (implemented + tested; live WebView2 E2E not run — KI-02). Phase scope beyond KI-19 remains undefined. |
 | **EO17** | *Not defined* | **NOT DEFINED** | — | — |
 | **EO18** | *Not defined* | **NOT DEFINED** | — | — |
 

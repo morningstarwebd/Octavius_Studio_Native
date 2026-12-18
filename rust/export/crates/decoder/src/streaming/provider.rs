@@ -48,6 +48,7 @@ impl StreamingVideoProvider {
             duration_ms: info.duration_ms,
             fps: info.fps,
             last_pts_ms: info.last_pts_ms,
+            color: info.decoded_color(ner_color::source::ConversionBackend::FfmpegSwscale),
             path: path.to_path_buf(),
             cache: Mutex::new(HashMap::new()),
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
@@ -204,6 +205,10 @@ impl FrameProvider for StreamingVideoProvider {
 
     fn fps(&self) -> f64 {
         self.fps
+    }
+
+    fn decoded_color(&self) -> ner_color::source::DecodedColorMetadata {
+        self.color.clone()
     }
 
     /// The streaming leg's cumulative stall totals, so a caller holding

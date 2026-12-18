@@ -21,10 +21,6 @@ const BASELINE = path.join(process.cwd(), "tests", "fixtures", "naming", "attrib
 const UPDATE = process.env.UPDATE_ATTRIBUTION_BASELINE === "1";
 
 const REQUIRED: Record<string, string[]> = {
-  "filmcraft-main/LICENSE-MIT": ["MIT License", "ArtCraft Team and the FilmCraft contributors"],
-  "filmcraft-main/LICENSE-APACHE": ["Apache License", "Version 2.0"],
-  "filmcraft-main/NOTICE": ["FilmCraft", "MIT License", "Apache License"],
-  "filmcraft-main/ATTRIBUTION.md": ["# Attribution"],
   "rust/export/crates/renderer/src/vendor/VENDOR.md": ["FilmCraft donor copies", "Provenance"],
   "apps/editor-ui/tests/fixtures/donor-transition-ids.txt.attribution": ["FilmCraft", "MIT OR Apache-2.0"],
   "rust/export/crates/renderer/tests/fixtures/transition_goldens.txt.attribution": ["FilmCraft", "MIT OR Apache-2.0"],

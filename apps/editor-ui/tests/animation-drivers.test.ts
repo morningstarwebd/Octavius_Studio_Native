@@ -96,9 +96,6 @@ test("source contract: Genie uses the WAAPI driver, framer uses shared tokens", 
 
 	const prompt = src("src/components/ui/interrupt-prompt.tsx");
 	assert.match(prompt, /FRAMER_DEFAULT_SPRING/);
-
-	const drawer = src("src/features/editor/control-item-horizontal/part_02.tsx");
-	assert.match(drawer, /FRAMER_SPRING/);
-	assert.match(drawer, /FRAMER_DRAWER/);
-	assert.doesNotMatch(drawer, /damping: 25, stiffness: 300/);
+	// The horizontal control bar (`control-item-horizontal/part_02.tsx`), the
+	// third framer-token consumer, was removed by dead-code commit `8a7b4e259`.
 });

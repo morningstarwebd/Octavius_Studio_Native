@@ -10,4 +10,8 @@ rustfft = "6"
 rnnoise = { path = "../rnnoise" }
 serde_json = "1"
 soundcraft-dsp = { path = "../soundcraft-dsp" }
-craft-audio = { path = "../craft-audio", features = ["decode", "encode", "peaks", "serde"] }
+# EO03-CRAFT candidate narrowing: Audio Lab uses only WAV PCM decode/encode and
+# the AudioBuffer type. `decode-native` keeps WAV/AIFF + native codecs without
+# the optional symphonia 0.6.1 fallback; `pcm-encode` keeps WAV/AIFF writers
+# without FLAC/AAC/ALAC/MP3/AC-3/Opus/Vorbis encoders.
+craft-audio = { path = "../craft-audio", features = ["decode-native", "pcm-encode", "peaks", "serde"] }

@@ -1687,13 +1687,21 @@ export function reducer(state: Project, command: EditorCommand): Project {
     case "SET_MARK_IN": {
       const t = command.payload.timeMs;
       const v = t == null ? null : Math.max(0, t);
-      return { ...state, ui: { ...state.ui, markIn: v } };
+      const nextOut =
+        v != null && state.ui.markOut != null && v > state.ui.markOut
+          ? null
+          : state.ui.markOut;
+      return { ...state, ui: { ...state.ui, markIn: v, markOut: nextOut } };
     }
 
     case "SET_MARK_OUT": {
       const t = command.payload.timeMs;
       const v = t == null ? null : Math.max(0, t);
-      return { ...state, ui: { ...state.ui, markOut: v } };
+      const nextIn =
+        v != null && state.ui.markIn != null && v < state.ui.markIn
+          ? null
+          : state.ui.markIn;
+      return { ...state, ui: { ...state.ui, markIn: nextIn, markOut: v } };
     }
 
     case "CLEAR_MARKS": {

@@ -107,9 +107,11 @@ test("a clip drag move reaches the native store", () => {
 	// batchEnd), which is why the assertion targets the mirror helper.
 	const code = source("timeline/timeline-drag-session.ts");
 	assert.match(code, /mirrorGestureToNative\(/, "the release commit hands the gesture to the native mirror");
-	assert.match(code, /nativeContentRouter\.batchBegin\(/, "the mirror opens one native batch per gesture");
-	assert.match(code, /nativeContentRouter\.dispatch\(/, "every committed command is dispatched to the native store");
-	assert.match(code, /nativeContentRouter\.batchEnd\(/, "the mirror closes the batch, publishing one undoable step");
+	// The mirror is dependency-injected (`DragMirrorDeps.router`); production
+	// supplies `nativeContentRouter`. Pin the DI calls, not the singleton name.
+	assert.match(code, /deps\.router\.batchBegin\(/, "the mirror opens one native batch per gesture");
+	assert.match(code, /deps\.router\.dispatch\(/, "every committed command is dispatched to the native store");
+	assert.match(code, /deps\.router\.batchEnd\(/, "the mirror closes the batch, publishing one undoable step");
 });
 
 // ─── 3. one canonical zoom Fit formula ────────────────────────────────────────
@@ -162,8 +164,7 @@ test("the hand tool pans the viewport, not a write-only store field", () => {
 	);
 });
 
-test("the dead write-only pan helper is gone", () => {
-	const code = source("hooks/use-tool-behavior.ts");
-	assert.doesNotMatch(code, /handlePan/, "the inert hand-tool pan helper was removed");
-	assert.doesNotMatch(code, /setScroll\(/, "the dead helper must not keep the write-only scroll write");
-});
+// `hooks/use-tool-behavior.ts` was deleted by dead-code commit `aab698d4d`;
+// the inert write-only pan helper it contained is therefore gone, and its old
+// source assertion is retired with the file. The live pan contract is pinned
+// by "the hand tool pans the viewport" above.

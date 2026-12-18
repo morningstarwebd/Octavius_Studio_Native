@@ -102,6 +102,33 @@ impl VideoEncoder {
         Ok(())
     }
 
+    /// Store a canonical frame for later muxing (EO08).
+    ///
+    /// The encoder consumes the renderer compatibility encoding (`Rgba8`,
+    /// sRGB-encoded, straight alpha, full range). Any other canonical frame is
+    /// converted through the canonical working representation first — the
+    /// conversion is explicit and never guesses a colour transform. Frame
+    /// dimensions must match the encoder configuration.
+    pub fn encode_canonical_frame(
+        &mut self,
+        frame: &ner_color::frame::CanonicalFrame,
+        pts: u64,
+    ) -> Result<()> {
+        let compat = frame
+            .to_rgba8_srgb_straight()
+            .map_err(|e| anyhow::anyhow!("canonical frame rejected: {e}"))?;
+        if compat.descriptor.width != self.width || compat.descriptor.height != self.height {
+            anyhow::bail!(
+                "canonical frame is {}x{}, encoder is {}x{}",
+                compat.descriptor.width,
+                compat.descriptor.height,
+                self.width,
+                self.height
+            );
+        }
+        self.encode_frame(&compat.data, pts)
+    }
+
     /// Get all stored frames.
     pub fn frames(&self) -> &[EncodedChunk] {
         &self.frames
@@ -148,4 +175,48 @@ fn gcd_u32(mut a: u32, mut b: u32) -> u32 {
         a = t;
     }
     if a == 0 { 1 } else { a }
+}
+
+#[cfg(test)]
+mod canonical_frame_tests {
+    use super::*;
+    use ner_color::frame::{AlphaMode, CanonicalFrame, FrameDescriptor, PixelFormat};
+    use ner_color::ColorInfo;
+
+    fn rgba8(width: u32, height: u32, data: Vec<u8>) -> CanonicalFrame {
+        let d = FrameDescriptor::tight(width, height, PixelFormat::Rgba8, AlphaMode::Straight, ColorInfo::SRGB_FULL).unwrap();
+        CanonicalFrame::new(d, data).unwrap()
+    }
+
+    #[test]
+    fn canonical_renderer_encoding_is_stored_byte_for_byte() {
+        let pixels = vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255];
+        let mut enc = VideoEncoder::new(2, 2, 30);
+        enc.encode_canonical_frame(&rgba8(2, 2, pixels.clone()), 0).unwrap();
+        assert_eq!(enc.frame_count(), 1);
+        assert_eq!(enc.frames()[0].rgba, pixels);
+        assert_eq!(enc.frames()[0].pts, 0);
+    }
+
+    #[test]
+    fn canonical_working_frame_is_converted_before_storing() {
+        let source = rgba8(1, 1, vec![255, 128, 0, 255]);
+        let working = source.to_working().unwrap();
+        let mut enc = VideoEncoder::new(1, 1, 30);
+        enc.encode_canonical_frame(&working, 40).unwrap();
+        let stored = &enc.frames()[0];
+        for k in 0..4 {
+            assert!((i32::from(stored.rgba[k]) - i32::from(source.data[k])).abs() <= 1);
+        }
+        assert_eq!(stored.pts, 40);
+    }
+
+    #[test]
+    fn canonical_dimension_mismatch_is_rejected() {
+        let mut enc = VideoEncoder::new(2, 2, 30);
+        let wrong = rgba8(1, 1, vec![0, 0, 0, 255]);
+        let err = enc.encode_canonical_frame(&wrong, 0).unwrap_err().to_string();
+        assert!(err.contains("1x1"), "{err}");
+        assert_eq!(enc.frame_count(), 0);
+    }
 }

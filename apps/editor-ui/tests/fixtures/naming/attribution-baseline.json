@@ -7,22 +7,6 @@
     "sha256": "ab847c2df9cdf0eeb1a32ee4ed0d669e873fcefea3b57968e0e9a340e6ac6235",
     "size": 6987
   },
-  "filmcraft-main/ATTRIBUTION.md": {
-    "sha256": "95fc2ee14591f84c79eab2debe4a66589bac91b3f12a01e9ab6745d50198987e",
-    "size": 22317
-  },
-  "filmcraft-main/LICENSE-APACHE": {
-    "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
-    "size": 10174
-  },
-  "filmcraft-main/LICENSE-MIT": {
-    "sha256": "d2d8416f0883694c23b473e26372506e9e11f5f41b55a92b7388dab921d9a207",
-    "size": 1101
-  },
-  "filmcraft-main/NOTICE": {
-    "sha256": "5761787313b9d6c13dd5f03da2e04209ad7bd08eff8920edfd184141d791195c",
-    "size": 1296
-  },
   "rust/engine/vendor/transit/TRANSIT-ATTRIBUTION.md": {
     "sha256": "1343464ae5a68d9182e129e873dd7fda5edfa53f255ae9da9c80aea846b9f252",
     "size": 16565

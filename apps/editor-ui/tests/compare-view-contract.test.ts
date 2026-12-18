@@ -1,27 +1,15 @@
 /**
  * tests/compare-view-contract.test.ts
  *
- * Contract: a compare view compares something.
+ * Contract: the monitor accepts the compare side as a render input.
  *
- * ── The defect ──────────────────────────────────────────────────────────
- *
- * `panels/color-workspace/preview-surface.tsx` rendered
- * `<Scene ref={sceneRef} />` in BOTH halves of the "side by side" mode, so
- * the half labelled "Original" showed the GRADED picture: the compare
- * compared the grade with itself. "Original" was a decorative ring, and
- * "split"/"wipe" drew a divider over a single graded frame with no second
- * picture behind it.
- *
- * Two properties are asserted here:
- *
- *  1. ONE divider coordinate. The boundary between the two halves and the
- *     divider LINE must be the same number, so the line can never drift
- *     away from the edge it marks.
- *  2. DIFFERENT render inputs. The two halves must not be the same surface
- *     twice: the original half asks the render layer for the same source
- *     frame WITHOUT the grade.
+ * NOTE (2026-12-16 dead-code removal): the `panels/color-workspace` compare
+ * surface (`preview-surface.tsx` + `divider-handle.tsx`) was removed by commit
+ * `42c477f58`. The four contracts that pinned that removed surface are deleted
+ * with it. The contract it depended on — the monitor publishing the compare
+ * side and accepting a `grade` render input — still lives in
+ * `scene/scene.tsx` and `player/monitor-compare.tsx`, and is pinned below.
  */
-
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,7 +19,6 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "../src/features/editor");
 
-const PREVIEW_SRC = join(SRC, "panels/color-workspace/preview-surface.tsx");
 const SCENE_SRC = join(SRC, "scene/scene.tsx");
 const COMPARE_SRC = join(SRC, "player/monitor-compare.tsx");
 
@@ -45,34 +32,6 @@ function code(path: string): string {
 		.replace(/\/\*[\s\S]*?\*\//g, " ")
 		.replace(/(^|[^:])\/\/.*$/gm, "$1 ");
 }
-
-test("the two halves are driven by DIFFERENT render inputs", () => {
-	const preview = code(PREVIEW_SRC);
-	// Every monitor surface is built by the one `monitor(grade, chrome, ref)`
-	// factory, and the two sides ask it for different render inputs.
-	assert.ok(
-		preview.includes('monitor("original"'),
-		"the original half must ask the render layer for the ungraded frame",
-	);
-	assert.ok(
-		preview.includes('monitor("graded"'),
-		"the graded half must ask for the graded frame",
-	);
-	const inputs = [...preview.matchAll(/monitor\(\s*"(original|graded)"/g)].map(
-		(m) => m[1],
-	);
-	assert.ok(
-		inputs.includes("original") && inputs.includes("graded"),
-		`both render inputs must be requested, saw: ${inputs.join(", ")}`,
-	);
-	// The old defect: the same surface rendered twice.
-	const sceneMounts = preview.match(/<Scene\b[^>]*>/g) ?? [];
-	assert.ok(sceneMounts.length >= 1, "the surfaces must mount a Scene");
-	assert.ok(
-		sceneMounts.every((mount) => /grade=/.test(mount)),
-		"every surface must declare its render input",
-	);
-});
 
 test("the monitor accepts the compare side as a render input", () => {
 	const scene = code(SCENE_SRC);
@@ -88,70 +47,5 @@ test("the monitor accepts the compare side as a render input", () => {
 	assert.ok(
 		compare.includes('"original"') && compare.includes('"graded"'),
 		"the compare side must name both the graded and the ungraded render input",
-	);
-});
-
-test("there is ONE divider coordinate, and it positions both the halves and the line", () => {
-	const preview = code(PREVIEW_SRC);
-	// Exactly one state variable holds the vertical divider coordinate.
-	const dividerStates = preview.match(
-		/useState\(\s*(?:DIVIDER_DEFAULT_PCT|\d+)\s*\)/g,
-	) ?? [];
-	assert.ok(
-		dividerStates.length >= 1,
-		"the divider coordinate must be state",
-	);
-	assert.ok(
-		preview.includes("dividerPct"),
-		"the divider coordinate must be named",
-	);
-	// Every use of the coordinate must be the SAME variable — no second
-	// copy of the divider position.
-	const otherDividerVars = preview.match(
-		/\b(splitPct|wipePctX|dividerPercent)\b/g,
-	) ?? [];
-	assert.deepEqual(
-		otherDividerVars,
-		[],
-		"there must be no second divider coordinate",
-	);
-	// The line and the halves must read that one coordinate.
-	const uses = preview.match(/dividerPct/g) ?? [];
-	assert.ok(
-		uses.length >= 4,
-		`the divider coordinate must drive the panes AND the line, saw ${uses.length} uses`,
-	);
-	assert.ok(
-		!preview.includes("splitPct"),
-		"the old per-mode divider coordinate must be gone",
-	);
-});
-
-test("the divider is draggable and the wipe keeps its own axis", () => {
-	const preview = code(PREVIEW_SRC);
-	const handle = code("src/features/editor/panels/color-workspace/divider-handle.tsx");
-	assert.ok(
-		preview.includes("<DividerHandle") && handle.includes("usePointerDrag"),
-		"the divider must be draggable",
-	);
-	assert.ok(
-		preview.includes("wipePct"),
-		"the wipe splits on the vertical axis and needs its own coordinate",
-	);
-});
-
-test("the 'original' mode is a real surface, not a decorative ring", () => {
-	const preview = code(PREVIEW_SRC);
-	const originalBlock = preview.slice(
-		preview.indexOf('compare === "original"'),
-		preview.indexOf('compare === "sbs"'),
-	);
-	assert.ok(
-		originalBlock.includes("originalMonitor"),
-		"the original mode must render the ungraded surface",
-	);
-	assert.ok(
-		preview.includes('const originalMonitor = monitor("original"'),
-		"the original surface must be the ungraded render input",
 	);
 });

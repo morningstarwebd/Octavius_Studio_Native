@@ -17,6 +17,7 @@ import { create } from "zustand";
 import { driveNativeTransport } from "../../player/native-transport-driver";
 import { driveNativeAudio } from "../../player/native-audio-driver";
 import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 import { removeSourceMarker } from "../../engine/commands";
 import {
 	clampMs,
@@ -326,16 +327,24 @@ export const useSourceMonitorStore = create<SourceMonitorState>((set, get) => {
 			const entry = activeEntry(get());
 			if (!entry) return;
 			const snapped = snapMsToFrame(entry.positionMs, entry.fps);
-			patchActive({ inMs: snapped });
-			checkpointReview(entry.assetId, { inMs: snapped });
+			const clearOut = entry.outMs != null && snapped > entry.outMs;
+			patchActive(clearOut ? { inMs: snapped, outMs: undefined } : { inMs: snapped });
+			checkpointReview(
+				entry.assetId,
+				clearOut ? { inMs: snapped, outMs: undefined } : { inMs: snapped },
+			);
 		},
 
 		setOutPoint: () => {
 			const entry = activeEntry(get());
 			if (!entry) return;
 			const snapped = snapMsToFrame(entry.positionMs, entry.fps);
-			patchActive({ outMs: snapped });
-			checkpointReview(entry.assetId, { outMs: snapped });
+			const clearIn = entry.inMs != null && snapped < entry.inMs;
+			patchActive(clearIn ? { inMs: undefined, outMs: snapped } : { outMs: snapped });
+			checkpointReview(
+				entry.assetId,
+				clearIn ? { inMs: undefined, outMs: snapped } : { outMs: snapped },
+			);
 		},
 
 		clearMarks: () => {
@@ -390,7 +399,9 @@ export const useSourceMonitorStore = create<SourceMonitorState>((set, get) => {
 		},
 
 		removeMarker: (id) => {
-			engineStore.dispatch(removeSourceMarker(id), { skipHistory: true });
+			// Mirror the marker removal to the native store; `skipHistory` keeps
+			// it out of the local undo stack (Rust owns the exclusion).
+			void dispatchEditorCommand(removeSourceMarker(id), { skipHistory: true });
 			patchActive({});
 		},
 

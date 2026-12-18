@@ -7,6 +7,10 @@
  *       non-empty generation; the `Math.min(...[])` empty-span hazard is gone.
  * CP-4: placement goes through the parent clip's trim/speed mapping.
  *
+ * NOTE: `hooks/use-auto-caption.ts` (an older generation path) was removed by
+ * dead-code commit `aab698d4d`. The surviving live paths pinned here are
+ * `ai/utils/transcribe.ts`, `timeline/header.tsx` and the legacy helpers.
+ *
  * RUN: node --import tsx --test tests/caption-creation-cp-honesty.test.ts
  */
 import assert from "node:assert/strict";
@@ -15,7 +19,6 @@ import { test } from "node:test";
 
 const read = (rel: string) => readFileSync(rel, "utf8");
 const transcribe = read("src/features/editor/ai/utils/transcribe.ts");
-const autoCaption = read("src/features/editor/hooks/use-auto-caption.ts");
 const header = read("src/features/editor/timeline/header.tsx");
 const legacyUtils = read("src/features/editor/utils/captions.ts");
 const legacyPanel = read("src/features/editor/menu-item/captions.tsx");
@@ -23,7 +26,6 @@ const legacyPanel = read("src/features/editor/menu-item/captions.tsx");
 test("CP-1: live callers use the layer-preserving builder, never the flattening path", () => {
 	for (const [name, src] of [
 		["transcribe.ts", transcribe],
-		["use-auto-caption.ts", autoCaption],
 		["timeline/header.tsx", header],
 	] as const) {
 		assert.match(src, /buildCaptionClips\(/, `${name} must build via buildCaptionClips`);
@@ -33,15 +35,11 @@ test("CP-1: live callers use the layer-preserving builder, never the flattening 
 			`${name} must not import the flattening generateCaptions path`,
 		);
 	}
-	// The auto-caption hook honours its wordsPerLine option (was hardcoded 1).
-	assert.ok(!autoCaption.includes("linesPerCaption: 1"), "hook must not hardcode linesPerCaption: 1");
-	assert.match(autoCaption, /wordsPerLine,\s*\n\s*timelineOffsetMs/);
 });
 
 test("CP-2: dispatch results gate success in the shell; empty generation fails", () => {
 	for (const [name, src] of [
 		["transcribe.ts", transcribe],
-		["use-auto-caption.ts", autoCaption],
 	] as const) {
 		assert.match(src, /await dispatchEditorCommands\(/, `${name} must await the batch dispatch`);
 		assert.match(src, /applied !== true && isNativeShell\(\)/, `${name} must gate success on native acceptance`);
@@ -53,13 +51,11 @@ test("CP-2: dispatch results gate success in the shell; empty generation fails",
 	const minIdx = transcribe.indexOf("Math.min(...captions");
 	assert.ok(emptyIdx > -1 && minIdx > emptyIdx, "transcribe must reject empty captions before computing the span");
 	assert.match(transcribe, /ok: false, error: CAPTION_COPY\.noSpeech/);
-	assert.match(autoCaption, /captions\.length === 0\) throw/);
 });
 
 test("CP-4: placement maps through parent trim/speed on every live path", () => {
 	for (const [name, src] of [
 		["transcribe.ts", transcribe],
-		["use-auto-caption.ts", autoCaption],
 		["timeline/header.tsx", header],
 	] as const) {
 		assert.match(src, /captionPlacementFromClip\(/, `${name} must derive placement from the parent clip`);
