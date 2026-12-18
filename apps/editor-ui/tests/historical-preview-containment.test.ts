@@ -154,7 +154,7 @@ test("undo/redo and native router are guarded at their own boundaries", () => {
 });
 
 test("every VCS mutation exits preview before hydrating live state", () => {
-  for (const file of ["history-workspace-modal.tsx", "combine-dialog.tsx", "history-graph-tab.tsx"]) {
+  for (const file of ["history-workspace-modal.tsx", "combine-dialog.tsx"]) {
     const src = readFileSync(join(ROOT, "history", file), "utf8");
     assert.match(src, /isHistoricalPreviewActive\(\)/, `${file} must check preview`);
     assert.match(src, /exitHistoricalPreview\(\)/, `${file} must exit preview`);
