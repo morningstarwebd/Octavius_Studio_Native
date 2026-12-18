@@ -1,5 +1,6 @@
 use super::*;
 use anyhow::{Context, Result};
+use ner_color::source::{ConversionBackend, DecodedColorMetadata};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
@@ -100,6 +101,10 @@ pub struct VideoProvider {
     /// it the tail seek uses the container's estimate, which routinely
     /// overshoots the video stream's end and makes ffmpeg return zero bytes.
     pub(crate) last_pts_ms: Option<f64>,
+    /// Source colour metadata captured at probe time plus the measured FFmpeg
+    /// conversion record (EO08 increment 2b). Exposed through
+    /// [`FrameProvider::decoded_color`].
+    pub(crate) color: DecodedColorMetadata,
 }
 
 impl VideoProvider {
@@ -180,7 +185,15 @@ impl VideoProvider {
             eos_from_ms: std::sync::Mutex::new(None),
             last_good: std::sync::Mutex::new(None),
             last_pts_ms,
+            // Explicit fallback until a probe installs the real metadata.
+            color: DecodedColorMetadata::transport_default(),
         }
+    }
+
+    /// Set the captured source colour metadata (probe result).
+    pub(crate) fn with_color(mut self, color: DecodedColorMetadata) -> Self {
+        self.color = color;
+        self
     }
 
     pub async fn open(path: &Path) -> Result<Self> {
@@ -203,6 +216,7 @@ impl VideoProvider {
         // Full per-source policy from the probe's codec/profile/pixel format;
         // `from_parts` above installed the geometry-only software fallback.
         provider.decode_policy = crate::ffmpeg::decode_policy_for(&info);
+        provider.color = info.decoded_color(ConversionBackend::FfmpegSwscale);
         Ok(provider)
     }
 
@@ -239,6 +253,7 @@ impl VideoProvider {
             path.to_path_buf(),
         );
         provider.decode_policy = crate::ffmpeg::decode_policy_for(&info);
+        provider.color = info.decoded_color(ConversionBackend::FfmpegSwscale);
         Ok(provider)
     }
 
@@ -888,6 +903,10 @@ impl FrameProvider for VideoProvider {
     }
     fn fps(&self) -> f64 {
         self.fps
+    }
+
+    fn decoded_color(&self) -> DecodedColorMetadata {
+        self.color.clone()
     }
 
     /// Tail-zone EOF status for one-shot providers. `None` until the first
