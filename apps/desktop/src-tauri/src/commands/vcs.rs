@@ -418,31 +418,43 @@ pub(crate) fn octavius_vcs_historical_export(
 }
 
 /// Combines (merges) another branch or commit into the active branch line.
+///
+/// KI-19: `expected_head_commit_id` is REQUIRED. The native layer rejects a
+/// combine whose expected active-branch HEAD no longer matches (the version
+/// line moved while the user was reviewing), returning the stable
+/// `stale_head` category and mutating nothing (BQ-12).
 #[tauri::command]
 pub(crate) fn octavius_vcs_combine_branches(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     source_commit_id: String,
     resolutions: Option<ConflictResolutionMap>,
-    expected_head_commit_id: Option<String>,
-) -> Result<CombineResponse, String> {
-    let engine = state.ensure_vcs_engine()?;
+    expected_head_commit_id: String,
+) -> Result<CombineResponse, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
     let outcome = engine
         .combine_branches(
             &source_commit_id,
             resolutions.as_ref(),
-            expected_head_commit_id.as_deref(),
+            Some(&expected_head_commit_id),
         )
-        .map_err(|e| format!("{e:#}"))?;
+        .map_err(map_vcs_err)?;
 
     match outcome {
         octavius_vcs::CombineResult::Success {
             commit_id,
             merged_project,
         } => {
-            persist_project_file(&state, &merged_project)?;
+            persist_project_file(&state, &merged_project).map_err(|m| VcsCommandError {
+                category: "internal".into(),
+                message: m,
+            })?;
 
-            let json = hydrate_and_broadcast(&app, &state, merged_project)?;
+            let json =
+                hydrate_and_broadcast(&app, &state, merged_project).map_err(|m| VcsCommandError {
+                    category: "internal".into(),
+                    message: m,
+                })?;
 
             let rev = state.store.lock().revision();
             state.saved_revision.store(rev, Ordering::SeqCst);
