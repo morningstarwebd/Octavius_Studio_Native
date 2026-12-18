@@ -322,7 +322,6 @@ impl FontStore {
     /// Raw font bytes for the same deterministic resolution as `get_font`.
     /// Returns None when resolution falls back to the bundled Inter face
     /// (callers then keep the legacy painter for that word).
-    #[cfg(feature = "skia-paint")]
     pub(crate) fn font_bytes_for(&self, family: &str, weight: u16, style: &str) -> Option<&'static [u8]> {
         if let Some(key) = self.resolve_font_key(family, weight, style) {
             if let Some(bytes) = self.bytes.get(&key).copied() {
@@ -368,9 +367,72 @@ impl Default for FontStore {
     }
 }
 
-/// Font-backed text measurer: real ab_glyph advance widths for layout parity
-/// with the browser preview `measureText`. Falls back to the 0.6× heuristic
-/// when the requested family cannot be resolved.
+/// Single shaped glyph produced by `rustybuzz` in pixel space relative to
+/// origin `(0.0, 0.0)`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ShapedGlyph {
+    pub(crate) gid: u16,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) adv: f32,
+}
+
+/// Shape `text` with `rustybuzz` at `px` em-pixels and `weight` (applying the
+/// `wght` variation axis when present on variable fonts). Shared between
+/// `FontStore::measure_styled` and `skia_paint` so layout measurement and
+/// glyph positioning use identical shaping semantics.
+pub(crate) fn shape_text_rustybuzz(
+    bytes: &[u8],
+    text: &str,
+    px: f32,
+    weight: u16,
+) -> Option<Vec<ShapedGlyph>> {
+    let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+    let upem = face.units_per_em();
+    if upem == 0 {
+        return None;
+    }
+    let mut rb_face = rustybuzz::Face::from_slice(bytes, 0)?;
+    if face.is_variable() {
+        let wght = ttf_parser::Tag::from_bytes(b"wght");
+        if face.variation_axes().into_iter().any(|axis| axis.tag == wght) {
+            rb_face.set_variation(wght, weight as f32);
+        }
+    }
+    let mut buffer = rustybuzz::UnicodeBuffer::new();
+    buffer.push_str(text);
+    buffer.guess_segment_properties();
+    let glyphs = rustybuzz::shape(&rb_face, &[], buffer);
+    let scale = px / upem as f32;
+    let mut pen_x = 0.0f32;
+    let mut out = Vec::with_capacity(glyphs.glyph_infos().len());
+    for (info, pos) in glyphs.glyph_infos().iter().zip(glyphs.glyph_positions().iter()) {
+        let adv = pos.x_advance as f32 * scale;
+        out.push(ShapedGlyph {
+            gid: info.glyph_id as u16,
+            x: pen_x + pos.x_offset as f32 * scale,
+            y: -(pos.y_offset as f32 * scale),
+            adv,
+        });
+        pen_x += adv;
+    }
+    Some(out)
+}
+
+fn use_legacy_measuring() -> bool {
+    static LEGACY: OnceLock<bool> = OnceLock::new();
+    *LEGACY.get_or_init(|| {
+        matches!(
+            std::env::var("NER_TEXT_BACKEND").as_deref(),
+            Ok("legacy") | Ok("off") | Ok("0")
+        )
+    })
+}
+
+/// Font-backed text measurer: real shaped advance widths (`rustybuzz` by
+/// default, or `ab_glyph` when `NER_TEXT_BACKEND=legacy`) for layout parity
+/// with the painter and browser preview `measureText`. Falls back to the
+/// 0.6× heuristic when the requested family cannot be resolved.
 impl TextMeasurer for FontStore {
     fn measure(&self, text: &str, font_size: f64, weight: u16, family: &str) -> f64 {
         self.measure_styled(text, font_size, weight, "regular", family)
@@ -383,6 +445,13 @@ impl TextMeasurer for FontStore {
         style: &str,
         family: &str,
     ) -> f64 {
+        if !use_legacy_measuring() {
+            if let Some(bytes) = self.font_bytes_for(family, weight, style) {
+                if let Some(glyphs) = shape_text_rustybuzz(bytes, text, font_size as f32, weight) {
+                    return glyphs.iter().map(|g| g.adv as f64).sum();
+                }
+            }
+        }
         match self.get_font(family, weight, style) {
             Some(font) => {
                 let ppem = font_size as f32;
@@ -445,5 +514,64 @@ pub(crate) fn parse_color(hex: &str) -> Option<[u8; 4]> {
             Some([r, g, b, a])
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inter_store() -> FontStore {
+        let mut store = FontStore::new();
+        let faces = super::super::bundled_fonts::bundled_font_faces("Inter").unwrap();
+        for f in faces {
+            store.load_font("Inter", f.weight, f.style, f.bytes.to_vec());
+        }
+        store
+    }
+
+    #[test]
+    fn measure_styled_matches_rustybuzz_shaping_parity() {
+        let store = inter_store();
+        for (text, weight) in [
+            ("AVATAR", 400u16),
+            ("To", 700u16),
+            ("Hello World", 600u16),
+            ("Café naïve — αβγ", 400u16),
+        ] {
+            let measured = store.measure_styled(text, 32.0, weight, "normal", "Inter");
+            let bytes = store.font_bytes_for("Inter", weight, "normal").unwrap();
+            let shaped: f64 = shape_text_rustybuzz(bytes, text, 32.0, weight)
+                .unwrap()
+                .iter()
+                .map(|g| g.adv as f64)
+                .sum();
+            assert!(
+                (measured - shaped).abs() < 1e-4,
+                "measure_styled ({measured}) diverged from rustybuzz ({shaped}) for {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn measure_styled_uses_fallback_for_missing_family() {
+        let store = inter_store();
+        let inter = store.measure_styled("Testing", 24.0, 400, "normal", "Inter");
+        let missing = store.measure_styled("Testing", 24.0, 400, "normal", "NonExistentFamilyXYZ");
+        assert!(missing > 0.0);
+        assert!(
+            (inter - missing).abs() < 1e-6,
+            "missing family fallback ({missing}) should match bundled Inter ({inter})"
+        );
+    }
+
+    #[test]
+    fn shape_text_rustybuzz_handles_mixed_script_and_unicode() {
+        let store = inter_store();
+        let bytes = store.font_bytes_for("Inter", 400, "normal").unwrap();
+        let glyphs = shape_text_rustybuzz(bytes, "Hello 世界 مرحبا", 28.0, 400)
+            .expect("mixed-script shaping must succeed");
+        assert!(!glyphs.is_empty());
+        assert!(glyphs.iter().all(|g| g.adv.is_finite() && g.x.is_finite() && g.y.is_finite()));
     }
 }
