@@ -33,6 +33,7 @@ use crate::{
     preview_stream_dimensions_with, DecodeStallSummary, FrameProvider, PreviewDecodeConfig,
     StreamDiagnostics, VideoFrame,
 };
+use ner_color::source::{ConversionBackend, DecodedColorMetadata};
 use ner_protocol::resource_pressure::{
     request_memory_admission, AdmissionOutcome, AdmissionPriority,
 };
@@ -1404,6 +1405,11 @@ pub struct GStreamerVideoProvider {
     duration_ms: f64,
     fps: f64,
     last_pts_ms: f64,
+    /// Source colour metadata captured at probe time plus the measured
+    /// GStreamer conversion record (EO08 increment 2b). GStreamer's output
+    /// caps carry no colour tags, so the metadata comes from the same ffprobe
+    /// header query the FFmpeg providers use.
+    color: DecodedColorMetadata,
     decode_config: Mutex<PreviewDecodeConfig>,
     /// Source-time loop range revealed by the shell. Frames inside it may be
     /// retained from the peek path so a wrap is served from memory instead of
@@ -1445,6 +1451,7 @@ impl GStreamerVideoProvider {
             duration_ms: info.duration_ms,
             fps: info.fps,
             last_pts_ms: info.last_pts_ms.unwrap_or(0.0),
+            color: info.decoded_color(ConversionBackend::GStreamerConvert),
             decode_config: Mutex::new(crate::preview_decode_config()),
             loop_range_ms: Mutex::new(None),
             windows: Mutex::new(Vec::new()),
@@ -1905,6 +1912,10 @@ impl FrameProvider for GStreamerVideoProvider {
 
     fn fps(&self) -> f64 {
         self.fps
+    }
+
+    fn decoded_color(&self) -> DecodedColorMetadata {
+        self.color.clone()
     }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
