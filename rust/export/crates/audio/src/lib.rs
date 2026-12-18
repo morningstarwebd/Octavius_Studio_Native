@@ -2,6 +2,7 @@ pub mod analysis;
 pub mod automation;
 mod downmix;
 pub mod dsp;
+pub mod master_limiter;
 pub mod probe;
 #[cfg(test)]
 mod probe_tests;
@@ -1735,6 +1736,12 @@ impl AudioMixer {
                 }
             }
         }
+        master_limiter::MasterTruePeakLimiter::new(
+            self.target_channels as usize,
+            self.target_sample_rate,
+            master_limiter::MasterLimiterConfig::default(),
+        )
+        .process_interleaved_offline(&mut samples);
 
         info!(
             "Mixed audio: {} samples, {} Hz, {} ch, {:.2}s (tail {:.2}s)",
@@ -1932,11 +1939,27 @@ impl AudioMixer {
         master_order.extend(orphan_ids);
 
         let tail_seconds = clip_tail + track_tail;
-        let total_frames = ((max_duration_secs + tail_seconds) * sr) as u64;
+        let mut total_frames = ((max_duration_secs + tail_seconds) * sr) as u64;
         // Skipped post-range voices still bounded the old total length;
         // floor by their starts so the range slice end is unchanged.
         if skipped_floor > all_l_len {
             all_l_len = skipped_floor;
+        }
+        // When an explicit In/Out export_range is requested on a timeline with
+        // audio clips, ensure `total_frames` covers at least `end_frame`
+        // (silence-padded beyond `all_l_len`) so audio duration matches the
+        // exported video window even in silent tails or post-clip ranges.
+        if let Some((start_frame, end_frame, fps_num, fps_den)) = export_range {
+            if snapshot.clips.iter().any(|c| c.clip_type == "audio") {
+                let num = u64::from(fps_num.max(1)) as u128;
+                let den = u64::from(fps_den.max(1)) as u128;
+                let rate = rate_hz as u128;
+                let end = end_frame.max(start_frame + 1);
+                let range_end_frames = ((end as u128 * den * rate) / num) as u64;
+                if range_end_frames > total_frames {
+                    total_frames = range_end_frames;
+                }
+            }
         }
         // P0-5: virtual samples per frame — mono emits the L/R mean (1 per
         // frame); stereo emits pairs. Range math below is in these units.
@@ -1957,7 +1980,7 @@ impl AudioMixer {
                 } else {
                     0
                 };
-                let end = end_frame.max(start_frame.max(1));
+                let end = end_frame.max(start_frame + 1);
                 let e = (((end as u128 * den * rate / num) * ch) as usize).min(total_virtual as usize);
                 let s = s.min(e);
                 (s as u64, e as u64)
@@ -1977,6 +2000,17 @@ impl AudioMixer {
         if total_frames == 0 || range_start >= range_end {
             return Ok(stats);
         }
+
+        let limiter_ch = if channels == 1 { 1 } else { 2 };
+        let mut master_limiter = master_limiter::MasterTruePeakLimiter::new(
+            limiter_ch,
+            self.target_sample_rate,
+            master_limiter::MasterLimiterConfig::default(),
+        );
+        let mut limiter_warmup = master_limiter.lookahead_frames();
+        let mut emitted_frame: u64 = 0;
+        let mut chunk: Vec<f32> = Vec::with_capacity(window_frames.saturating_mul(stride as usize));
+        let mut out_frame = [0.0f32; 2];
 
         let mut win_start = 0u64;
         while win_start < total_frames {
@@ -2023,41 +2057,77 @@ impl AudioMixer {
                 }
             }
 
-            // Emit the virtual-sample slice for this window (reference
-            // MixedAudio layout: stereo pairs, or one mono mean per frame
-            // for mono targets — P0-5; zero beyond all_l_len).
-            let virt_start = win_start.saturating_mul(stride);
-            let virt_end = win_end.saturating_mul(stride);
-            let emit_lo = virt_start.max(range_start);
-            let emit_hi = virt_end.min(range_end);
-            if emit_lo < emit_hi {
-                let mut chunk: Vec<f32> = Vec::with_capacity((emit_hi - emit_lo) as usize);
-                for v in emit_lo..emit_hi {
-                    let frame = v / stride;
-                    let c = v % stride;
-                    let val = if frame < all_l_len {
-                        let li = (frame - win_start) as usize;
-                        let sample = if channels == 1 {
-                            (master_l[li] + master_r[li]) * 0.5
-                        } else if c == 0 {
-                            master_l[li]
-                        } else {
-                            master_r[li]
-                        };
-                        sample * master_volume
+            // Push this window through the master true-peak limiter and emit
+            // any limited frames whose virtual samples fall inside [range_start, range_end).
+            chunk.clear();
+            for li in 0..win_len {
+                let frame = win_start + li as u64;
+                let (in_l, in_r) = if frame < all_l_len {
+                    if channels == 1 {
+                        let m = (master_l[li] + master_r[li]) * 0.5 * master_volume;
+                        (m, 0.0)
                     } else {
-                        0.0
-                    };
-                    chunk.push(val);
+                        (master_l[li] * master_volume, master_r[li] * master_volume)
+                    }
+                } else {
+                    (0.0, 0.0)
+                };
+                if limiter_ch == 1 {
+                    master_limiter.push_frame(&[in_l], &mut out_frame[..1]);
+                } else {
+                    master_limiter.push_frame(&[in_l, in_r], &mut out_frame[..2]);
                 }
+                if limiter_warmup > 0 {
+                    limiter_warmup -= 1;
+                } else {
+                    let f_virt = emitted_frame.saturating_mul(stride);
+                    for c in 0..stride {
+                        let v = f_virt + c;
+                        if v >= range_start && v < range_end {
+                            chunk.push(out_frame[c as usize]);
+                        }
+                    }
+                    emitted_frame += 1;
+                }
+            }
+            if !chunk.is_empty() {
                 stats.frames_written += chunk.len() as u64;
                 stats.windows += 1;
                 on_window(&chunk)?;
-            } else if range_start < range_end && emit_lo < virt_end && virt_start < range_end {
-                // Window overlaps the range only outside pair bounds (can
-                // happen for odd channel slicing): emit nothing this window.
             }
             win_start = win_end;
+        }
+
+        // Flush the limiter's lookahead tail at end-of-stream so total emitted
+        // frames equal `total_frames` with zero missing or duplicated samples.
+        let tail_frames = master_limiter.lookahead_frames();
+        if tail_frames > 0 {
+            chunk.clear();
+            let zero_in = [0.0f32; 2];
+            for _ in 0..tail_frames {
+                if limiter_ch == 1 {
+                    master_limiter.push_frame(&zero_in[..1], &mut out_frame[..1]);
+                } else {
+                    master_limiter.push_frame(&zero_in[..2], &mut out_frame[..2]);
+                }
+                if limiter_warmup > 0 {
+                    limiter_warmup -= 1;
+                } else {
+                    let f_virt = emitted_frame.saturating_mul(stride);
+                    for c in 0..stride {
+                        let v = f_virt + c;
+                        if v >= range_start && v < range_end {
+                            chunk.push(out_frame[c as usize]);
+                        }
+                    }
+                    emitted_frame += 1;
+                }
+            }
+            if !chunk.is_empty() {
+                stats.frames_written += chunk.len() as u64;
+                stats.windows += 1;
+                on_window(&chunk)?;
+            }
         }
         Ok(stats)
     }
@@ -3583,5 +3653,341 @@ mod tests {
             .step_by(2)
             .fold(0.0f32, |m, s| m.max(s.abs()));
         assert!(streamed_peak_r < 1e-6, "streaming export path pans too");
+    }
+
+    fn write_stereo_pcm16_wav(path: &Path, rate: u32, interleaved: &[f32]) {
+        let frames = interleaved.len() / 2;
+        let mut data = Vec::with_capacity(44 + frames * 4);
+        data.extend_from_slice(b"RIFF");
+        data.extend_from_slice(&((36 + frames * 4) as u32).to_le_bytes());
+        data.extend_from_slice(b"WAVEfmt ");
+        data.extend_from_slice(&16u32.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&2u16.to_le_bytes());
+        data.extend_from_slice(&rate.to_le_bytes());
+        data.extend_from_slice(&(rate * 4).to_le_bytes());
+        data.extend_from_slice(&4u16.to_le_bytes());
+        data.extend_from_slice(&16u16.to_le_bytes());
+        data.extend_from_slice(b"data");
+        data.extend_from_slice(&(frames as u32 * 4).to_le_bytes());
+        for &s in interleaved {
+            let v = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        std::fs::write(path, data).unwrap();
+    }
+
+    #[test]
+    fn streaming_export_matches_offline_master_limiter_across_chunk_sizes() {
+        let dir = std::env::temp_dir().join(format!(
+            "ner_audio_streaming_limiter_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let src_path = dir.join("hot_stream.wav");
+        let src = src_path.to_string_lossy().to_string();
+        // 0.5 s @ 48 kHz, 0.8-amp 997 Hz sine; with master_volume = 4.0 => 3.2 linear pre-limiter.
+        let frames = 24_000usize;
+        let mut raw = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let t = i as f32 / 48_000.0;
+            let s = 0.8 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
+            raw.push(s);
+            raw.push(s);
+        }
+        write_stereo_pcm16_wav(&src_path, 48_000, &raw);
+
+        let mut snap = mix_snapshot_with_src(&src);
+        snap.duration_ms = 500.0;
+        snap.clips[0].display.to = 500.0;
+        snap.clips[0].trim.to = 500.0;
+        snap.master_volume = 4.0;
+
+        let mixer = AudioMixer::new(48_000, 2);
+        let offline = mixer.render_audio(&snap, &dir).expect("offline render");
+
+        let to_planar = |inter: &[f32]| -> Vec<Vec<f32>> {
+            let n = inter.len() / 2;
+            let mut l = Vec::with_capacity(n);
+            let mut r = Vec::with_capacity(n);
+            for c in inter.chunks_exact(2) {
+                l.push(c[0]);
+                r.push(c[1]);
+            }
+            vec![l, r]
+        };
+        let offline_tp = crate::analysis::loudness::true_peak(&to_planar(&offline.samples));
+        assert!(
+            offline_tp.peak_dbtp <= -1.0 + 1e-3,
+            "offline true peak {:.3} dBTP exceeded -1.0 dBTP",
+            offline_tp.peak_dbtp
+        );
+
+        for &chunk_frames in &[17usize, 63, 64, 65, 127, 1000, 4096] {
+            let mut streamed = Vec::with_capacity(offline.samples.len());
+            let stats = mixer
+                .render_audio_streaming(
+                    &snap,
+                    &dir,
+                    None,
+                    chunk_frames,
+                    &|| false,
+                    &mut |chunk: &[f32]| {
+                        streamed.extend_from_slice(chunk);
+                        Ok(())
+                    },
+                )
+                .expect("streaming render");
+            assert_eq!(
+                stats.frames_written as usize,
+                offline.samples.len(),
+                "frames_written mismatch for chunk_frames={chunk_frames}"
+            );
+            assert_eq!(
+                streamed.len(),
+                offline.samples.len(),
+                "sample count mismatch for chunk_frames={chunk_frames}"
+            );
+            let max_diff = streamed
+                .iter()
+                .zip(offline.samples.iter())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert_eq!(
+                max_diff, 0.0,
+                "streaming vs offline diverged for chunk_frames={chunk_frames}: max_diff={max_diff}"
+            );
+            let streamed_tp = crate::analysis::loudness::true_peak(&to_planar(&streamed));
+            assert!(
+                streamed_tp.peak_dbtp <= -1.0 + 1e-3,
+                "streaming true peak {:.3} dBTP exceeded -1.0 dBTP for chunk_frames={chunk_frames}",
+                streamed_tp.peak_dbtp
+            );
+            assert!(
+                (streamed_tp.peak_dbtp - offline_tp.peak_dbtp).abs() < 1e-6,
+                "streaming vs offline true peak differed for chunk_frames={chunk_frames}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn streaming_export_channel_linking_and_short_tail_flush() {
+        let dir = std::env::temp_dir().join(format!(
+            "ner_audio_streaming_link_short_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        // 1. Asymmetric stereo: L hot (0.95), R quiet (0.2), master_volume = 2.0.
+        let src_path = dir.join("asym.wav");
+        let src = src_path.to_string_lossy().to_string();
+        let frames = 4800usize;
+        let mut raw = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let t = i as f32 / 48_000.0;
+            let phase = (2.0 * std::f32::consts::PI * 500.0 * t).sin();
+            raw.push(0.95 * phase);
+            raw.push(0.20 * phase);
+        }
+        write_stereo_pcm16_wav(&src_path, 48_000, &raw);
+
+        let mut snap = mix_snapshot_with_src(&src);
+        snap.duration_ms = 100.0;
+        snap.clips[0].display.to = 100.0;
+        snap.clips[0].trim.to = 100.0;
+        snap.master_volume = 2.0;
+
+        let mixer = AudioMixer::new(48_000, 2);
+        let offline = mixer.render_audio(&snap, &dir).expect("offline asym");
+        let mut streamed = Vec::with_capacity(offline.samples.len());
+        mixer
+            .render_audio_streaming(
+                &snap,
+                &dir,
+                None,
+                53,
+                &|| false,
+                &mut |chunk: &[f32]| {
+                    streamed.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .expect("streaming asym");
+        assert_eq!(streamed, offline.samples);
+
+        // Verify channel linking preserved the 0.20 / 0.95 L-R ratio at peak.
+        let peak_l = streamed.iter().step_by(2).fold(0.0f32, |m, s| m.max(s.abs()));
+        let peak_r = streamed.iter().skip(1).step_by(2).fold(0.0f32, |m, s| m.max(s.abs()));
+        let ratio = peak_r / peak_l.max(1e-6);
+        assert!(
+            (ratio - (0.20 / 0.95)).abs() < 1e-3,
+            "channel linking distorted stereo ratio: got {ratio}"
+        );
+
+        // 2. Very short clip (< 64-frame lookahead): 30 frames with chunk_frames = 13.
+        let short_path = dir.join("short30.wav");
+        let short_src = short_path.to_string_lossy().to_string();
+        let mut short_raw = Vec::with_capacity(60);
+        for i in 0..30 {
+            let s = 0.9 * (i as f32 * 0.2).sin();
+            short_raw.push(s);
+            short_raw.push(s);
+        }
+        write_stereo_pcm16_wav(&short_path, 48_000, &short_raw);
+        let mut short_snap = mix_snapshot_with_src(&short_src);
+        let short_ms = 30.0 / 48.0; // 30 frames @ 48 kHz = 0.625 ms
+        short_snap.duration_ms = short_ms;
+        short_snap.clips[0].display.to = short_ms;
+        short_snap.clips[0].trim.to = short_ms;
+        short_snap.master_volume = 2.0;
+
+        let short_offline = mixer.render_audio(&short_snap, &dir).expect("offline short");
+        let mut short_streamed = Vec::with_capacity(short_offline.samples.len());
+        mixer
+            .render_audio_streaming(
+                &short_snap,
+                &dir,
+                None,
+                13,
+                &|| false,
+                &mut |chunk: &[f32]| {
+                    short_streamed.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .expect("streaming short");
+        assert_eq!(short_streamed.len(), short_offline.samples.len());
+        assert_eq!(short_streamed, short_offline.samples);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn streaming_export_range_beyond_audio_clips_pads_silence_to_video_duration() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join(format!(
+            "ner_audio_stream_range_pad_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone.wav");
+        write_sine_wav(&wav); // 0.5 s = 15 frames @ 30fps
+        let snapshot = mix_snapshot_with_src(&wav.to_string_lossy());
+        let mixer = AudioMixer::new(48000, 2);
+
+        // Export range [30..60) frames (1.0s..2.0s @ 30fps) — entirely after the 0.5s audio clip.
+        let mut streamed = Vec::new();
+        let stats = mixer
+            .render_audio_streaming(
+                &snapshot,
+                &dir,
+                Some((30, 60, 30, 1)),
+                4096,
+                &|| false,
+                &mut |chunk: &[f32]| {
+                    streamed.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .expect("streaming range beyond audio clip");
+        // Must emit exact 1.0s stereo (48_000 * 2 = 96_000 samples) of silence.
+        assert_eq!(stats.frames_written, 96_000);
+        assert_eq!(streamed.len(), 96_000);
+        assert!(streamed.iter().all(|&s| s == 0.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn streaming_export_range_boundary_matrix() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join(format!(
+            "ner_audio_stream_boundary_matrix_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone48k.wav");
+        // 0.5 s @ 48 kHz = 24,000 stereo frames = 48,000 samples (exact 15 frames @ 30fps).
+        let mut raw = Vec::with_capacity(48_000);
+        for i in 0..24_000usize {
+            let s = 0.4 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin();
+            raw.push(s);
+            raw.push(s);
+        }
+        write_stereo_pcm16_wav(&wav, 48_000, &raw);
+        let base_snap = mix_snapshot_with_src(&wav.to_string_lossy());
+        let mixer = AudioMixer::new(48_000, 2);
+        let reference = mixer.render_audio(&base_snap, &dir).expect("reference");
+        assert_eq!(reference.samples.len(), 48_000);
+
+        let run_case = |snap: &ExportSnapshot, sf: u64, ef: u64| -> Vec<f32> {
+            let mut out = Vec::new();
+            let stats = mixer
+                .render_audio_streaming(
+                    snap,
+                    &dir,
+                    Some((sf, ef, 30, 1)),
+                    4096,
+                    &|| false,
+                    &mut |chunk: &[f32]| {
+                        out.extend_from_slice(chunk);
+                        Ok(())
+                    },
+                )
+                .expect("streaming boundary case");
+            assert_eq!(stats.frames_written as usize, out.len());
+            out
+        };
+
+        // 1. Audio ending before export In: [30..60) => 96,000 silent samples.
+        let c1 = run_case(&base_snap, 30, 60);
+        assert_eq!(c1.len(), 96_000);
+        assert!(c1.iter().all(|&s| s == 0.0));
+
+        // 2. Audio ending between export In and Out: [5..45) => 128,000 samples
+        //    (first 32,000 match reference[16_000..48_000], remaining 96,000 are 0.0).
+        let c2 = run_case(&base_snap, 5, 45);
+        assert_eq!(c2.len(), 128_000);
+        assert_eq!(&c2[..32_000], &reference.samples[16_000..48_000]);
+        assert!(c2[32_000..].iter().all(|&s| s == 0.0));
+
+        // 3. No audio clips: empty clips => 0 samples, Ok.
+        let mut no_audio_snap = base_snap.clone();
+        no_audio_snap.clips.clear();
+        let c3 = run_case(&no_audio_snap, 0, 30);
+        assert_eq!(c3.len(), 0);
+
+        // 4. Export ending exactly at the last audio frame: [0..15) => 48,000 samples.
+        let c4 = run_case(&base_snap, 0, 15);
+        assert_eq!(c4.len(), 48_000);
+        assert_eq!(c4, reference.samples);
+
+        // 5. Export ending one frame beyond the last audio frame: [0..16) => 51,200 samples.
+        let c5 = run_case(&base_snap, 0, 16);
+        assert_eq!(c5.len(), 51_200);
+        assert_eq!(&c5[..48_000], &reference.samples[..]);
+        assert!(c5[48_000..].iter().all(|&s| s == 0.0));
+
+        // 6. Audio shorter than video: audio 0.5s + video 2.0s, export [0..60) => 192,000 samples.
+        let mut av_snap = base_snap.clone();
+        let mut vid_clip = base_snap.clips[0].clone();
+        vid_clip.id = "v1".into();
+        vid_clip.clip_type = "video".into();
+        vid_clip.details.remove("src");
+        vid_clip.display.to = 2000.0;
+        vid_clip.trim.to = 2000.0;
+        av_snap.duration_ms = 2000.0;
+        av_snap.end_frame = 60;
+        av_snap.total_frames = 60;
+        av_snap.clips.push(vid_clip);
+        let c6 = run_case(&av_snap, 0, 60);
+        assert_eq!(c6.len(), 192_000);
+        assert_eq!(&c6[..48_000], &reference.samples[..]);
+        assert!(c6[48_000..].iter().all(|&s| s == 0.0));
+
+        // 7. Export range entirely beyond the last audio clip: [20..50) => 96,000 silent samples.
+        let c7 = run_case(&base_snap, 20, 50);
+        assert_eq!(c7.len(), 96_000);
+        assert!(c7.iter().all(|&s| s == 0.0));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
