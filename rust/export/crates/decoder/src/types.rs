@@ -1,4 +1,5 @@
 use anyhow::Result;
+use ner_color::source::{DecodedColorMetadata, SourceColorMetadata};
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -424,6 +425,8 @@ pub struct SourceDecodeInfo {
     pub width: u32,
     pub height: u32,
     pub fps_milli: u32,
+    /// Source colour metadata captured from the probe (EO08 increment 2b).
+    pub color: SourceColorMetadata,
 }
 
 impl SourceDecodeInfo {
@@ -560,6 +563,7 @@ mod source_decode_policy_tests {
             width: edge,
             height: (edge / 2).max(1),
             fps_milli: 59_940,
+            color: SourceColorMetadata::default(),
         }
     }
 
@@ -830,6 +834,18 @@ pub trait FrameProvider: Send + Sync {
     }
     fn fps(&self) -> f64 {
         0.0
+    }
+
+    /// Colour metadata of the frames this provider serves (EO08 increment 2b):
+    /// what the source signalled, what the decoder backend did, and the
+    /// resulting interpretation of the RGBA8 transport pixels.
+    ///
+    /// The default is the explicit fallback
+    /// [`DecodedColorMetadata::transport_default`] (sRGB full range, every
+    /// non-range field flagged as an assumption). Providers that probe a
+    /// source override this with the captured metadata.
+    fn decoded_color(&self) -> DecodedColorMetadata {
+        DecodedColorMetadata::transport_default()
     }
 
     /// Streaming stall counters, when this provider has a streaming leg.
