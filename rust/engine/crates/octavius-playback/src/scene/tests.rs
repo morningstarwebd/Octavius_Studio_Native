@@ -801,7 +801,18 @@ fn render_one_frame(
         )
         .unwrap()
         .expect("unflagged render must complete");
-    assert_eq!((rendered.width, rendered.height), (64, 36));
+    // Zero-readback GPU frames carry no CPU pixels: the presentation layer
+    // scales them, so only CPU-readback frames are downsampled to the requested
+    // preview size. On the texture-backed GPU path the raster IS full-canvas.
+    if rendered.texture.is_some() && rendered.rgba.is_empty() {
+        assert_eq!(
+            (stages.internal_width, stages.internal_height),
+            (state.width, state.height),
+            "texture-backed GPU frame rasters full-canvas"
+        );
+    } else {
+        assert_eq!((rendered.width, rendered.height), (64, 36));
+    }
     stages.backend
 }
 
@@ -1067,7 +1078,15 @@ fn auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered() {
     };
 
     let (first, stages) = render_at(&mut ctx, 2000.0);
-    assert_eq!((first.width, first.height), (64, 36));
+    if first.texture.is_some() && first.rgba.is_empty() {
+        assert_eq!(
+            (stages.internal_width, stages.internal_height),
+            (state.width, state.height),
+            "texture-backed GPU frame rasters full-canvas"
+        );
+    } else {
+        assert_eq!((first.width, first.height), (64, 36));
+    }
     assert!(
         ctx.gpu_initialization_attempted(),
         "the first frame pays the one-time initialization"
@@ -1077,7 +1096,11 @@ fn auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered() {
         .expect("initialization must be timed");
 
     let (second, stages2) = render_at(&mut ctx, 2033.0);
-    assert_eq!((second.width, second.height), (64, 36));
+    assert_eq!(
+        (second.width, second.height),
+        (first.width, first.height),
+        "the frame size must not change between frames"
+    );
     assert_eq!(
         ctx.gpu_init_elapsed_us(),
         Some(init_us),
