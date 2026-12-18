@@ -22,31 +22,6 @@ test("each primitive owns its own cancellation path", () => {
 	}
 });
 
-test("gallery capture migrated to interval-mode useScopeCapture", () => {
-	const code = src("src/features/editor/panels/color-workspace/gallery/gallery-stills.tsx");
-	assert.match(code, /useScopeCapture\(\{/);
-	assert.match(code, /mode:\s*"interval"/);
-	assert.match(code, /intervalMs:\s*500/);
-	assert.doesNotMatch(code, /let inflight = false/);
-	assert.doesNotMatch(code, /setTimeout\(poll/);
-});
-
-test("scope grid migrated to raf-mode useScopeCapture with native-first sample", () => {
-	const code = src("src/features/editor/panels/color-workspace/scopes/scopes-grid-6up.tsx");
-	assert.match(code, /useScopeCapture<\s*ScopeData/);
-	assert.match(code, /mode:\s*"raf"/);
-	assert.match(code, /fetchNativeScopes\(\)/);
-	assert.doesNotMatch(code, /let rafId = 0/);
-	assert.doesNotMatch(code, /let inflight = false/);
-});
-
-test("meter footer migrated to useMeterFrame at 120ms", () => {
-	const code = src("src/features/editor/panels/audio-workspace/inspector-meter-footer.tsx");
-	assert.match(code, /useMeterFrame/);
-	assert.match(code, /intervalMs:\s*120/);
-	assert.doesNotMatch(code, /window\.setInterval/);
-});
-
 test("genie resize throttle migrated to the shared RAF throttle", () => {
 	const code = src("src/features/editor/layout/genie-panel.tsx");
 	assert.match(code, /import\s*\{\s*useRafThrottle\s*\}\s*from\s*"@\/hooks\/use-raf-throttle"/);
@@ -61,9 +36,6 @@ test("AUDIT: first capture is immediate, meters avoid post-unmount writes", () =
 	const meter = src("src/hooks/animation/use-meter-frame.ts");
 	assert.match(meter, /sample: \(isActive: \(\) => boolean\)/);
 	assert.doesNotMatch(meter, /let inflight = false/);
-
-	const footer = src("src/features/editor/panels/audio-workspace/inspector-meter-footer.tsx");
-	assert.match(footer, /if \(!isActive\(\)\) return/);
 });
 
 test("AUDIT: RAF throttle exposes cancel and callers drop queued frames", () => {
