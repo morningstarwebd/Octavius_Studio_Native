@@ -4,7 +4,7 @@
  *  - outer:      main workspace 80% | Effect Controls 20%   (editor.tsx)
  *  - vertical:   top row 60% | bottom row 40%               (editor-areas.tsx)
  *  - top row:    Source Monitor 31% | Program Monitor 47% | Transitions 22%
- *  - bottom row: Project Media 29% | Timeline 71%
+ *  - bottom row: Project Media 31% | Timeline 69%
  *  - the navbar "Edit" workspace pill is removed (red-boxed in the request);
  *    the edit workspace itself remains the only shell (editor.tsx normalises
  *    any stored workspace back to "edit").
@@ -40,12 +40,12 @@ test("top row defaults to Source 31 / Program 47 / Transitions 22", () => {
 	assert.equal(100 - source - transitions, 47, "Program Monitor default is 47%");
 });
 
-test("vertical split 60/40 and bottom row 29/71 are pinned", () => {
+test("vertical split 60/40 and bottom row 31/69 are pinned", () => {
 	const areas = read("features", "editor", "layout", "editor-areas.tsx");
 	assert.match(areas, /id="main-top"[\s\S]*?defaultSize=\{showBottomRow \? 60 : 100\}/, "top row must default to 60%");
 	assert.match(areas, /id="main-bottom"[\s\S]*?defaultSize=\{showTopRow \? 40 : 100\}/, "bottom row must default to 40%");
-	assert.match(areas, /defaultSize=\{panelVisibility\.timeline \? 29 : 100\}/, "Project Media must default to 29%");
-	assert.match(areas, /defaultSize=\{panelVisibility\.projectPanel \? 71 : 100\}/, "Timeline must default to 71%");
+	assert.match(areas, /defaultSize=\{panelVisibility\.timeline \? SOURCE_MONITOR_SIZE : 100\}/, "Project Media must default to 31% (SOURCE_MONITOR_SIZE)");
+	assert.match(areas, /defaultSize=\{panelVisibility\.projectPanel \? 100 - SOURCE_MONITOR_SIZE : 100\}/, "Timeline must default to 69% (100 - SOURCE_MONITOR_SIZE)");
 });
 
 test("outer split keeps main 80% / Effect Controls 20%", () => {
