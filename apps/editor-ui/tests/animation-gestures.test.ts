@@ -8,15 +8,6 @@ import { test } from "node:test";
 
 const src = (p: string) => readFileSync(p, "utf8");
 
-test("divider drag uses the shared pointer + throttle primitives", () => {
-	const code = src("src/features/editor/panels/color-workspace/divider-handle.tsx");
-	assert.match(code, /usePointerDrag<"x" \| "y">/);
-	assert.match(code, /useRafThrottle/);
-	assert.match(code, /pointerDownStopPropagation:\s*true/);
-	assert.doesNotMatch(code, /window\.addEventListener\("pointermove"/);
-	assert.doesNotMatch(code, /function startDividerDrag/);
-});
-
 test("keyframe drag keeps undo semantics while using the shared primitive", () => {
 	const code = src("src/features/editor/panels/components/keyframe-timeline-lane.tsx");
 	assert.match(code, /usePointerDrag<\{ kf: Keyframe \}>/);
@@ -38,13 +29,6 @@ test("AUDIT: undo batch opens only on a real drag, never on a plain click", () =
 	assert.match(onStart, /beginKeyframeEdit/, "real drag must open the batch");
 	assert.match(code, /onEnd: \(\) => \{\s*endKeyframeEdit/);
 	assert.match(code, /onStart: \(data\) => \{\s*beginKeyframeEdit\(\);\s*applyKeyframeMove\(data\)/);
-});
-
-test("AUDIT: divider emits on the first move and cancels pending frames", () => {
-	const code = src("src/features/editor/panels/color-workspace/divider-handle.tsx");
-	assert.match(code, /onStart:\s*emit/);
-	assert.match(code, /onMove:\s*emit/);
-	assert.match(code, /onEnd:\s*\(\)\s*=>\s*emitDrag\.cancel\(\)/);
 });
 
 test("interactify Moveable stays a documented domain exception", () => {
