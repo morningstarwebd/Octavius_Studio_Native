@@ -1,5 +1,6 @@
 use crate::{FrameProvider, VideoFrame};
 use anyhow::Result;
+use ner_color::source::DecodedColorMetadata;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -184,6 +185,10 @@ impl FrameProvider for PrefetchProvider {
 
     fn fps(&self) -> f64 {
         self.inner.provider.fps()
+    }
+
+    fn decoded_color(&self) -> DecodedColorMetadata {
+        self.inner.provider.decoded_color()
     }
 }
 
