@@ -309,7 +309,8 @@ impl StreamingVideoProvider {
                     self.fps,
                     self.path.clone(),
                     self.last_pts_ms,
-                );
+                )
+                .with_color(self.color.clone());
                 provider.set_decode_config(config);
                 Arc::new(provider)
             });
