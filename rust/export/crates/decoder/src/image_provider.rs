@@ -1,5 +1,6 @@
 use super::*;
 use anyhow::{Context, Result};
+use ner_color::source::DecodedColorMetadata;
 use std::path::Path;
 use std::process::Command as StdCommand;
 use std::process::Stdio;
@@ -247,6 +248,11 @@ impl FrameProvider for ImageProvider {
     }
     fn get_frame(&self, _time_ms: f64) -> Result<VideoFrame> {
         Ok(self.frame.clone())
+    }
+    /// Still images are decoded straight to RGBA8 without probed source
+    /// colour tags: sRGB full range is assumed and flagged explicitly.
+    fn decoded_color(&self) -> DecodedColorMetadata {
+        DecodedColorMetadata::still_image()
     }
     /// Live playback must never hold on a still image: the pixels are fully
     /// decoded at open, so the peek is a memory clone, not a decode. Without
