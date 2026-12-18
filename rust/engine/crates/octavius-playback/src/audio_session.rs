@@ -3552,63 +3552,9 @@ impl AudioSession {
                 }
             })
             .collect();
-        // Seek reconstruction for track chains: settle each live rack's
-        // state by feeding the summed fallback PCM of its own track over
-        // the preroll window, at absolute timeline origins — deterministic
-        // and inaudible (control thread).
-        let seek_pos = self.shared.consumed_source_frames();
-        if seek_pos > 0 {
-            for track in track_specs.iter_mut() {
-                let Some(rack) = track.rack.as_mut() else {
-                    continue;
-                };
-                let w = rack.seek_window_frames(SESSION_RATE as f64, seek_pos);
-                let w = w.min(SEEK_PREROLL_MAX_FRAMES);
-                if w == 0 {
-                    continue;
-                }
-                let start0 = seek_pos.saturating_sub(w);
-                let scratch = (seek_pos - start0) as usize;
-                let mut pre_l = vec![0.0f32; scratch];
-                let mut pre_r = vec![0.0f32; scratch];
-                for (idx, prep) in prep_guard.iter().enumerate() {
-                    if prep.clip.track_id != track.track_id {
-                        continue;
-                    }
-                    let Some(entry) = clips_guard.clips.get(idx) else {
-                        continue;
-                    };
-                    let fb_start = entry.start_frame;
-                    let fb_end = fb_start + entry.rendered.frames() as u64;
-                    let s = fb_start.max(start0);
-                    let e = fb_end.min(seek_pos);
-                    if s >= e {
-                        continue;
-                    }
-                    let soff = (s - fb_start) as usize;
-                    let doff = (s - start0) as usize;
-                    for k in 0..(e - s) as usize {
-                        pre_l[doff + k] += entry.rendered.l[soff + k];
-                        pre_r[doff + k] += entry.rendered.r[soff + k];
-                    }
-                }
-                let mut cur = start0;
-                let mut off = 0usize;
-                while cur < seek_pos {
-                    let n = ((seek_pos - cur).min(BLOCK_FRAMES as u64)) as usize;
-                    let mut buf = ner_audio::rack::StereoBuf {
-                        l: pre_l[off..off + n].to_vec(),
-                        r: pre_r[off..off + n].to_vec(),
-                    };
-                    if rack.process_block(&mut buf, SESSION_RATE as f64, cur).is_err() {
-                        track.rack = None; // fault during preroll; track passes dry
-                        break;
-                    }
-                    cur += n as u64;
-                    off += n;
-                }
-            }
-        }
+        // Track-level seek preroll (including `seek_window_frames` full-history
+        // rebuilds and the 2 s master-limiter preroll) runs once in the worker's
+        // Stage E adoption path so `t.rack` state is never advanced twice.
         let track_slot_by_id: HashMap<&str, usize> = track_specs
             .iter()
             .enumerate()
@@ -4899,6 +4845,15 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
     let mut src_pos: f64 = 0.0;
     let mut src_queue: std::collections::VecDeque<f32> = std::collections::VecDeque::new();
     let mut queue_start: u64 = 0;
+    let mut master_limiter = ner_audio::master_limiter::MasterTruePeakLimiter::new(
+        2,
+        SESSION_RATE,
+        ner_audio::master_limiter::MasterLimiterConfig::default(),
+    );
+    let mut limiter_warmup: usize = master_limiter.lookahead_frames();
+    let mut limiter_tail_rem: usize = 0;
+    let mut pending_inter: std::collections::VecDeque<f32> =
+        std::collections::VecDeque::with_capacity(BLOCK_FRAMES * 4);
 
     while !stop.load(Ordering::Relaxed) {
         let gen = shared.generation.load(Ordering::Acquire);
@@ -4907,6 +4862,10 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
             match seed {
                 Some(seed) if seed.generation == gen => {
                     let pos = shared.source_frames.load(Ordering::Acquire);
+                    master_limiter.reset();
+                    limiter_warmup = master_limiter.lookahead_frames();
+                    limiter_tail_rem = 0;
+                    pending_inter.clear();
                     tracks = seed
                         .tracks
                         .into_iter()
@@ -4991,60 +4950,208 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
                     // the window start to the 128-frame quantum; abort if a
                     // newer generation displaced us (rapid seeks) Ã¢â‚¬â€ the outer
                     // loop re-adopts.
+                    const MASTER_LIMITER_PREROLL_MAX_FRAMES: u64 = 96_000;
                     let seek_pos = pos;
-                    for clip in clips.iter_mut() {
-                        let LocalAudio::Live(live) = &mut clip.audio else {
-                            continue;
-                        };
-                        let start = clip.start_frame;
-                        let clip_end = start + clip.len_frames;
-                        if seek_pos >= clip_end {
-                            continue; // no future contribution Ã¢â‚¬â€ skip preroll
-                        }
-                        let l0: u64 = if seek_pos <= start {
-                            0
-                        } else {
-                            seek_pos - start
-                        };
-                        if l0 == 0 {
-                            continue; // clip starts at/after seek point Ã¢â‚¬â€ rack starts fresh anyway
-                        }
-                        let window = live.rack.seek_window_frames(SESSION_RATE as f64, l0);
-                        // `window == l0` is the rebuild-from-zero sentinel
-                        // (animated rate lane) Ã¢â‚¬â€ full history, uncapped.
-                        let window = if window >= l0 {
-                            l0
-                        } else {
-                            window.min(SEEK_PREROLL_MAX_FRAMES)
-                        };
-                        if window == 0 {
-                            continue; // stateless chain (gain-only etc.)
-                        }
-                        let s0 = l0.saturating_sub(window) & !(BLOCK_FRAMES as u64 - 1);
-                        let mut cur = s0;
-                        while cur < l0 {
-                            if shared.generation.load(Ordering::Acquire) != gen {
-                                break; // superseded Ã¢â‚¬â€ discard preroll; outer loop re-adopts
-                            }
-                            let n = ((l0 - cur).min(BLOCK_FRAMES as u64)) as usize;
-                            let lo = cur as usize;
-                            let mut buf = ner_audio::rack::StereoBuf {
-                                l: live.dry_l[lo..lo + n].to_vec(),
-                                r: live.dry_r[lo..lo + n].to_vec(),
-                            };
-                            // Output discarded by construction: only state is sought.
-                            if live
-                                .rack
-                                .process_block(&mut buf, SESSION_RATE as f64, cur)
-                                .is_err()
+                    let master_s0 = if seek_pos > 0 {
+                        seek_pos.saturating_sub(MASTER_LIMITER_PREROLL_MAX_FRAMES)
+                            & !(BLOCK_FRAMES as u64 - 1)
+                    } else {
+                        0
+                    };
+                    let mut aborted = false;
+                    let track_needs_full: Vec<bool> = if seek_pos > 0 && master_s0 > 0 {
+                        tracks
+                            .iter()
+                            .map(|t| {
+                                t.rack
+                                    .as_ref()
+                                    .map(|r| {
+                                        r.seek_window_frames(SESSION_RATE as f64, seek_pos)
+                                            >= seek_pos
+                                    })
+                                    .unwrap_or(false)
+                            })
+                            .collect()
+                    } else {
+                        vec![false; tracks.len()]
+                    };
+                    if seek_pos > 0 {
+                        for clip in clips.iter_mut() {
+                            if clip.track_slot != usize::MAX
+                                && track_needs_full
+                                    .get(clip.track_slot)
+                                    .copied()
+                                    .unwrap_or(false)
                             {
-                                break; // fault during preroll Ã¢â‚¬â€ finish in fallback mode
+                                // Track-level full rebuild below will run mix_block_clip
+                                // from frame 0 through master_s0 for this track's clips.
+                                continue;
+                            }
+                            let LocalAudio::Live(live) = &mut clip.audio else {
+                                continue;
+                            };
+                            let start = clip.start_frame;
+                            let clip_end = start + clip.len_frames;
+                            if seek_pos <= start || master_s0 >= clip_end {
+                                continue;
+                            }
+                            let l0 = (seek_pos - start).min(clip.len_frames);
+                            let master_l0 = master_s0.saturating_sub(start).min(l0);
+                            if master_l0 == 0 {
+                                continue;
+                            }
+                            let window = live.rack.seek_window_frames(SESSION_RATE as f64, l0);
+                            let window = if window >= l0 {
+                                l0
+                            } else {
+                                window.min(SEEK_PREROLL_MAX_FRAMES)
+                            };
+                            if window == 0 {
+                                continue;
+                            }
+                            let s0 = l0.saturating_sub(window) & !(BLOCK_FRAMES as u64 - 1);
+                            let mut cur = s0;
+                            while cur < master_l0 {
+                                if shared.generation.load(Ordering::Acquire) != gen {
+                                    aborted = true;
+                                    break;
+                                }
+                                let n = ((master_l0 - cur).min(BLOCK_FRAMES as u64)) as usize;
+                                let lo = cur as usize;
+                                let mut buf = ner_audio::rack::StereoBuf {
+                                    l: live.dry_l[lo..lo + n].to_vec(),
+                                    r: live.dry_r[lo..lo + n].to_vec(),
+                                };
+                                if live
+                                    .rack
+                                    .process_block(&mut buf, SESSION_RATE as f64, cur)
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                                cur += n as u64;
+                            }
+                            if aborted {
+                                break;
+                            }
+                        }
+                    }
+                    if !aborted && seek_pos > 0 && master_s0 > 0 && track_needs_full.iter().any(|&v| v) {
+                        let mut cur = 0u64;
+                        while cur < master_s0 {
+                            if shared.generation.load(Ordering::Acquire) != gen {
+                                aborted = true;
+                                break;
+                            }
+                            let n = ((master_s0 - cur).min(BLOCK_FRAMES as u64)) as usize;
+                            for (slot, pair) in track_bufs.iter_mut().enumerate() {
+                                if track_needs_full[slot] {
+                                    pair.0.fill(0.0);
+                                    pair.1.fill(0.0);
+                                }
+                            }
+                            for clip in clips.iter_mut() {
+                                let slot = clip.track_slot;
+                                if slot != usize::MAX && track_needs_full[slot] {
+                                    let pair = &mut track_bufs[slot];
+                                    mix_block_clip(clip, cur, n, &mut pair.0, &mut pair.1);
+                                }
+                            }
+                            for t in tracks.iter_mut() {
+                                if !track_needs_full[t.slot] {
+                                    continue;
+                                }
+                                let buf = &mut track_bufs[t.slot];
+                                if let Some(rak) = &mut t.rack {
+                                    let mut sbuf = ner_audio::rack::StereoBuf {
+                                        l: buf.0[..n].to_vec(),
+                                        r: buf.1[..n].to_vec(),
+                                    };
+                                    match rak.process_block(&mut sbuf, SESSION_RATE as f64, cur) {
+                                        Ok(()) => {
+                                            buf.0[..n].copy_from_slice(&sbuf.l[..n]);
+                                            buf.1[..n].copy_from_slice(&sbuf.r[..n]);
+                                        }
+                                        Err(_) => {
+                                            t.rack = None;
+                                        }
+                                    }
+                                }
                             }
                             cur += n as u64;
                         }
-                        if shared.generation.load(Ordering::Acquire) != gen {
-                            clips.clear(); // force re-adopt of the newest plan
-                            break;
+                    }
+                    if aborted {
+                        clips.clear();
+                    } else if seek_pos > 0 {
+                        let vol = shared.volume_f32().max(1.0) as f64;
+                        master_limiter.set_ceiling_dbtp(
+                            ner_audio::master_limiter::DEFAULT_CEILING_DBTP - 20.0 * vol.log10(),
+                        );
+                        let mut cur = master_s0;
+                        let mut out_frame = [0.0f32; 2];
+                        while cur < seek_pos {
+                            if shared.generation.load(Ordering::Acquire) != gen {
+                                aborted = true;
+                                break;
+                            }
+                            let n = ((seek_pos - cur).min(BLOCK_FRAMES as u64)) as usize;
+                            let mut mix_l = [0.0f32; BLOCK_FRAMES];
+                            let mut mix_r = [0.0f32; BLOCK_FRAMES];
+                            orphan_l = [0.0f32; BLOCK_FRAMES];
+                            orphan_r = [0.0f32; BLOCK_FRAMES];
+                            for pair in track_bufs.iter_mut() {
+                                pair.0.fill(0.0);
+                                pair.1.fill(0.0);
+                            }
+                            for clip in clips.iter_mut() {
+                                if clip.track_slot == usize::MAX {
+                                    mix_block_clip(clip, cur, n, &mut orphan_l, &mut orphan_r);
+                                } else {
+                                    let slot = clip.track_slot;
+                                    let pair = &mut track_bufs[slot];
+                                    mix_block_clip(clip, cur, n, &mut pair.0, &mut pair.1);
+                                }
+                            }
+                            for t in tracks.iter_mut() {
+                                let buf = &mut track_bufs[t.slot];
+                                if let Some(rak) = &mut t.rack {
+                                    let mut sbuf = ner_audio::rack::StereoBuf {
+                                        l: buf.0[..n].to_vec(),
+                                        r: buf.1[..n].to_vec(),
+                                    };
+                                    match rak.process_block(&mut sbuf, SESSION_RATE as f64, cur) {
+                                        Ok(()) => {
+                                            buf.0[..n].copy_from_slice(&sbuf.l[..n]);
+                                            buf.1[..n].copy_from_slice(&sbuf.r[..n]);
+                                        }
+                                        Err(_) => {
+                                            t.rack = None;
+                                        }
+                                    }
+                                }
+                                if t.mono {
+                                    for i in 0..n {
+                                        let m = 0.5 * (buf.0[i] + buf.1[i]);
+                                        buf.0[i] = m;
+                                        buf.1[i] = m;
+                                    }
+                                }
+                                for i in 0..n {
+                                    let (sl, sr) = t.alc.push(buf.0[i], buf.1[i]);
+                                    mix_l[i] += sl;
+                                    mix_r[i] += sr;
+                                }
+                            }
+                            for i in 0..n {
+                                mix_l[i] += orphan_l[i];
+                                mix_r[i] += orphan_r[i];
+                                master_limiter.push_frame(&[mix_l[i], mix_r[i]], &mut out_frame);
+                            }
+                            cur += n as u64;
+                        }
+                        if aborted {
+                            clips.clear();
                         }
                     }
                     cursor = pos;
@@ -5251,7 +5358,63 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
         // boundary, so the freshly adopted rack never falls behind the user.
         apply_mailbox_deliveries(&mut clips, &mut tracks, &shared);
         let rate_x256 = shared.playback_rate_x256.load(Ordering::Relaxed).max(1);
+        if rate_x256 == 256 && !pending_inter.is_empty() {
+            let avail_w = shared.ring.available_write_frames() as usize;
+            let ready = pending_inter.len() / 2;
+            let k = ready.min(avail_w).min(BLOCK_FRAMES);
+            if k > 0 {
+                let mut flush_buf = [0.0f32; BLOCK_FRAMES * 2];
+                for i in 0..(k * 2) {
+                    flush_buf[i] = pending_inter.pop_front().unwrap();
+                }
+                let _guard = shared.plan.lock().unwrap();
+                if shared.generation.load(Ordering::Acquire) == local_gen {
+                    shared.ring.write_block(&flush_buf[..k * 2]);
+                    shared.generated_frames.fetch_add(k as u64, Ordering::Relaxed);
+                    src_pos += k as f64;
+                }
+                continue;
+            }
+        }
         if cursor >= total_frames {
+            if limiter_tail_rem > 0 {
+                let k = limiter_tail_rem.min(BLOCK_FRAMES);
+                if rate_x256 == 256 && shared.ring.available_write_frames() < k as u64 {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    continue;
+                }
+                let vol = shared.volume_f32().max(1.0) as f64;
+                master_limiter.set_ceiling_dbtp(
+                    ner_audio::master_limiter::DEFAULT_CEILING_DBTP - 20.0 * vol.log10(),
+                );
+                let mut inter = [0.0f32; BLOCK_FRAMES * 2];
+                let mut emit_n = 0usize;
+                let mut out_frame = [0.0f32; 2];
+                for _ in 0..k {
+                    master_limiter.push_frame(&[0.0, 0.0], &mut out_frame);
+                    if limiter_warmup > 0 {
+                        limiter_warmup -= 1;
+                    } else {
+                        inter[2 * emit_n] = out_frame[0];
+                        inter[2 * emit_n + 1] = out_frame[1];
+                        emit_n += 1;
+                    }
+                }
+                limiter_tail_rem -= k;
+                if emit_n > 0 {
+                    if rate_x256 == 256 {
+                        let _guard = shared.plan.lock().unwrap();
+                        if shared.generation.load(Ordering::Acquire) == local_gen {
+                            shared.ring.write_block(&inter[..emit_n * 2]);
+                            shared.generated_frames.fetch_add(emit_n as u64, Ordering::Relaxed);
+                            src_pos += emit_n as f64;
+                        }
+                    } else {
+                        src_queue.extend(&inter[..emit_n * 2]);
+                    }
+                }
+                continue;
+            }
             // Production exhausted; only the conversion tail may remain
             // (rate != 1). Emit what we can, then idle briefly.
             if rate_x256 != 256 {
@@ -5269,7 +5432,7 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
         }
         let n = ((total_frames - cursor).min(BLOCK_FRAMES as u64)) as usize;
         if rate_x256 == 256 {
-            if shared.ring.available_write_frames() < n as u64 {
+            if pending_inter.len() / 2 >= BLOCK_FRAMES * 2 {
                 // A parked transport may fill the queue, then naturally parks the
                 // worker here as well. The callback never waits on the worker.
                 std::thread::sleep(std::time::Duration::from_millis(1));
@@ -5406,27 +5569,50 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
             mix_l[i] += orphan_l[i];
             mix_r[i] += orphan_r[i];
         }
+        let vol = shared.volume_f32().max(1.0) as f64;
+        master_limiter.set_ceiling_dbtp(
+            ner_audio::master_limiter::DEFAULT_CEILING_DBTP - 20.0 * vol.log10(),
+        );
         let mut inter = [0.0f32; BLOCK_FRAMES * 2];
+        let mut emit_n = 0usize;
+        let mut out_frame = [0.0f32; 2];
         for i in 0..n {
-            inter[2 * i] = mix_l[i];
-            inter[2 * i + 1] = mix_r[i];
+            master_limiter.push_frame(&[mix_l[i], mix_r[i]], &mut out_frame);
+            if limiter_warmup > 0 {
+                limiter_warmup -= 1;
+            } else {
+                inter[2 * emit_n] = out_frame[0];
+                inter[2 * emit_n + 1] = out_frame[1];
+                emit_n += 1;
+            }
         }
-        if rate_x256 == 256 {
-            // 1.0×: historical direct write, bit-exact legacy behavior.
-            let written = {
-                let _guard = shared.plan.lock().unwrap();
-                if shared.generation.load(Ordering::Acquire) != local_gen {
-                    continue;
+        if cursor + n as u64 >= total_frames {
+            limiter_tail_rem = master_limiter.lookahead_frames();
+        }
+        if emit_n > 0 {
+            if rate_x256 == 256 {
+                pending_inter.extend(&inter[..emit_n * 2]);
+                let avail_w = shared.ring.available_write_frames() as usize;
+                let k = (pending_inter.len() / 2).min(avail_w).min(BLOCK_FRAMES);
+                if k > 0 {
+                    let mut out_buf = [0.0f32; BLOCK_FRAMES * 2];
+                    for i in 0..(k * 2) {
+                        out_buf[i] = pending_inter.pop_front().unwrap();
+                    }
+                    let written = {
+                        let _guard = shared.plan.lock().unwrap();
+                        if shared.generation.load(Ordering::Acquire) != local_gen {
+                            continue;
+                        }
+                        shared.ring.write_block(&out_buf[..k * 2])
+                    };
+                    debug_assert_eq!(written, k, "ring capacity always holds k frames");
+                    shared.generated_frames.fetch_add(k as u64, Ordering::Relaxed);
+                    src_pos += k as f64;
                 }
-                shared.ring.write_block(&inter[..n * 2])
-            };
-            debug_assert_eq!(written, n, "ring capacity always holds one block");
-            shared.generated_frames.fetch_add(n as u64, Ordering::Relaxed);
-            src_pos += n as f64;
-        } else {
-            // Phase B: divert produced source samples into the conversion
-            // queue; emission below resamples them into ring blocks.
-            src_queue.extend(&inter[..n * 2]);
+            } else {
+                src_queue.extend(&inter[..emit_n * 2]);
+            }
         }
         cursor += n as u64;
         shared.source_frames.store(cursor, Ordering::Relaxed);
@@ -6022,6 +6208,11 @@ mod sample_format_tests {
     /// armed; consumed ring position 0; volume 1.
     fn shared_with_tone(playing: bool) -> Arc<SharedIo> {
         let shared = SharedIo::new(4);
+        // Device output prebuffers: `drain_ring` emits silence until the ring
+        // holds at least 2× the callback block (`prebuffer`). Queue TWO blocks
+        // so the Device and Headless paths are past priming and the format-math
+        // comparison is apples-to-apples (the prebuffer is intentional).
+        assert_eq!(shared.ring.write_block(&TONE), 4);
         assert_eq!(shared.ring.write_block(&TONE), 4);
         shared.total_frames.store(1 << 20, Ordering::Relaxed);
         shared.playing.store(playing, Ordering::Relaxed);
@@ -10798,5 +10989,313 @@ mod tests {
         let hit = audio_clip_cache_get(&key).expect("reuse cache hit");
         assert!(Arc::ptr_eq(&hit.dry_l, &dry_l));
         assert!(Arc::ptr_eq(&hit.rendered, &rendered));
+    }
+
+    #[test]
+    fn master_true_peak_limiter_preview_and_export_parity() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("master-limiter-parity");
+        let mut project = project_with_gain(&dir, "hot.wav", 500.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        // 0.8-amp sine * 4.0 master_volume (+12 dB) => 3.2 linear (+10.1 dBFS) pre-limiter.
+        let samples = synthesize_sine(500.0, 48_000, 997.0, 997.0, 0.8);
+        write_wav(&dir.join("hot.wav"), &samples, 48_000, 2).unwrap();
+        project.master_volume = 4.0;
+
+        let mut session = AudioSession::create(&project, &dir).unwrap();
+        session.arm_transport(true);
+        let preview = session.render_into(2, 24_000);
+
+        let snapshot = crate::audio_export::project_to_audio_snapshot(&project);
+        let export = ner_audio::AudioMixer::new(SESSION_RATE, SESSION_CHANNELS)
+            .render_audio(&snapshot, &dir)
+            .unwrap();
+
+        let to_planar = |inter: &[f32]| -> Vec<Vec<f32>> {
+            let frames = inter.len() / 2;
+            let mut l = Vec::with_capacity(frames);
+            let mut r = Vec::with_capacity(frames);
+            for chunk in inter.chunks_exact(2) {
+                l.push(chunk[0]);
+                r.push(chunk[1]);
+            }
+            vec![l, r]
+        };
+
+        let preview_tp = ner_audio::analysis::loudness::true_peak(&to_planar(&preview));
+        let export_tp = ner_audio::analysis::loudness::true_peak(&to_planar(&export.samples));
+        assert!(
+            preview_tp.peak_dbtp <= -1.0 + 1e-3,
+            "preview true peak {:.3} dBTP exceeded -1.0 dBTP",
+            preview_tp.peak_dbtp
+        );
+        assert!(
+            export_tp.peak_dbtp <= -1.0 + 1e-3,
+            "export true peak {:.3} dBTP exceeded -1.0 dBTP",
+            export_tp.peak_dbtp
+        );
+
+        let max_diff = preview
+            .iter()
+            .zip(export.samples.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_diff < 1e-4,
+            "preview vs export master limiter parity diverged: max_diff={max_diff}"
+        );
+    }
+
+    #[test]
+    fn master_limiter_seek_into_active_limited_signal_matches_continuous() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("limiter_seek_active");
+        // 3.5 s audio (> 2.0 s preroll window) with 0.8-amp sine * master_volume 2.0 = 1.6 peak.
+        let mut project = project_with_gain(&dir, "hot35.wav", 3500.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        let samples = synthesize_sine(3500.0, 48_000, 440.0, 440.0, 0.8);
+        write_wav(&dir.join("hot35.wav"), &samples, 48_000, 2).unwrap();
+        project.master_volume = 2.0;
+
+        let seek_ms = 2500.0; // 120_000 frames (> 96_000 preroll cap)
+        let seek_frames = ((seek_ms / 1000.0) * 48_000.0) as usize;
+        let tail = 4800usize;
+
+        let mut cont = AudioSession::create(&project, &dir).unwrap();
+        cont.arm_transport(true);
+        let cont_all = cont.render_into(2, seek_frames + tail);
+        let cont_tail = &cont_all[seek_frames * 2..(seek_frames + tail) * 2];
+
+        let mut sought = AudioSession::create(&project, &dir).unwrap();
+        sought.arm_transport(true);
+        sought.seek_ms(seek_ms);
+        let sought_tail = sought.render_into(2, tail);
+
+        let max_diff = cont_tail
+            .iter()
+            .zip(sought_tail.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_diff <= 1e-6,
+            "seek into active limited signal diverged from continuous: max_diff={max_diff}"
+        );
+    }
+
+    #[test]
+    fn master_limiter_seek_across_transient_matches_continuous() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("limiter_seek_transient");
+        let project = project_with_gain(&dir, "trans.wav", 2000.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        // 0.2-amp steady sine + a 1.5-amp transient burst at 1.46 s..1.49 s so the
+        // 100 ms release envelope is still recovering at seek_ms = 1500 ms.
+        let mut samples = synthesize_sine(2000.0, 48_000, 440.0, 440.0, 0.2);
+        let burst_start = (1.46 * 48_000.0) as usize;
+        let burst_end = (1.49 * 48_000.0) as usize;
+        for f in burst_start..burst_end {
+            samples[2 * f] = 1.5;
+            samples[2 * f + 1] = 1.5;
+        }
+        write_wav(&dir.join("trans.wav"), &samples, 48_000, 2).unwrap();
+
+        let seek_ms = 1500.0;
+        let seek_frames = 72_000usize;
+        let tail = 4800usize;
+
+        let mut cont = AudioSession::create(&project, &dir).unwrap();
+        cont.arm_transport(true);
+        let cont_all = cont.render_into(2, seek_frames + tail);
+        let cont_tail = &cont_all[seek_frames * 2..(seek_frames + tail) * 2];
+
+        let mut sought = AudioSession::create(&project, &dir).unwrap();
+        sought.arm_transport(true);
+        sought.seek_ms(seek_ms);
+        let sought_tail = sought.render_into(2, tail);
+
+        let max_diff = cont_tail
+            .iter()
+            .zip(sought_tail.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert_eq!(
+            max_diff, 0.0,
+            "seek across transient must match continuous release envelope: max_diff={max_diff}"
+        );
+    }
+
+    #[test]
+    fn master_limiter_repeated_seeks_to_same_position_are_deterministic() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("limiter_seek_repeat");
+        let mut project = project_with_gain(&dir, "rep.wav", 2000.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        let samples = synthesize_sine(2000.0, 48_000, 773.0, 773.0, 0.85);
+        write_wav(&dir.join("rep.wav"), &samples, 48_000, 2).unwrap();
+        project.master_volume = 2.0;
+
+        let mut session = AudioSession::create(&project, &dir).unwrap();
+        session.arm_transport(true);
+        session.seek_ms(1200.0);
+        let pass1 = session.render_into(2, 2048);
+
+        session.seek_ms(300.0);
+        let _ = session.render_into(2, 1024);
+
+        session.seek_ms(1200.0);
+        let pass2 = session.render_into(2, 2048);
+
+        assert_eq!(pass1, pass2, "repeated seeks to same position must be bit-exact");
+    }
+
+    #[test]
+    fn master_limiter_plan_rebuild_does_not_leak_stale_state() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("limiter_plan_rebuild");
+        let mut hot = project_with_gain(&dir, "hot_rb.wav", 1000.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        let hot_samples = synthesize_sine(1000.0, 48_000, 440.0, 440.0, 0.9);
+        write_wav(&dir.join("hot_rb.wav"), &hot_samples, 48_000, 2).unwrap();
+        hot.master_volume = 4.0;
+
+        let mut quiet = project_with_gain(&dir, "hot_rb.wav", 1000.0, 0.0, 0.0, 10.0, 0.0, 0.0);
+        quiet.master_volume = 1.0;
+
+        let mut session = AudioSession::create(&hot, &dir).unwrap();
+        session.arm_transport(true);
+        let _ = session.render_into(2, 4800);
+
+        let clip_id = hot.clips.keys().next().unwrap().clone();
+        // Rebuild plan with quiet gain & unity master volume: must reset limiter state cleanly.
+        session.set_volume(1.0);
+        session.set_clip_volume(&clip_id, 10.0).unwrap();
+        session.seek_ms(0.0);
+        let rebuilt_out = session.render_into(2, 2400);
+
+        let mut fresh = AudioSession::create(&quiet, &dir).unwrap();
+        fresh.arm_transport(true);
+        let fresh_out = fresh.render_into(2, 2400);
+
+        assert_eq!(
+            rebuilt_out, fresh_out,
+            "plan rebuild must not retain stale limiter gain reduction"
+        );
+    }
+
+    #[test]
+    fn track_level_animated_chorus_seek_beyond_96k_matches_continuous() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("track_anim_chorus_seek");
+        let samples = synthesize_sine(3500.0, 48_000, 440.0, 660.0, 0.5);
+        write_wav(&dir.join("tcho.wav"), &samples, 48_000, 2).unwrap();
+        let mut project = project_with_audio_clip(
+            &dir,
+            "tcho.wav",
+            3500.0,
+            json!({ "src": "tcho.wav", "volume": 100.0 }),
+        );
+        let track_id = project.clips["c1"].track_id.clone();
+        let track = project.tracks.get_mut(&track_id).unwrap();
+        track.applied_effects = vec![fx(
+            "tcho",
+            "chorus",
+            json!({ "rateHz": 0.5, "depthPct": 60.0, "mixPct": 50.0, "waveform": "sine" }),
+        )];
+        project.keyframes_by_clip.insert(
+            format!("track:{track_id}"),
+            json!({
+                "effect.tcho.rateHz": automation_track("tcho", "rateHz", 0.5, 4.0, 3500.0)
+            }),
+        );
+
+        let seek_ms = 2500.0; // 120_000 frames (> 96_000)
+        let seek_frames = 120_000usize;
+        let tail = 4800usize;
+
+        let mut cont = AudioSession::create(&project, &dir).unwrap();
+        cont.arm_transport(true);
+        let cont_all = cont.render_into(2, seek_frames + tail);
+        let cont_tail = &cont_all[seek_frames * 2..(seek_frames + tail) * 2];
+
+        let mut sought = AudioSession::create(&project, &dir).unwrap();
+        sought.arm_transport(true);
+        sought.seek_ms(seek_ms);
+        let pass1 = sought.render_into(2, tail);
+
+        let max_diff = cont_tail
+            .iter()
+            .zip(pass1.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_diff <= 1e-6,
+            "track-level animated chorus seek diverged from continuous: max_diff={max_diff}"
+        );
+
+        sought.seek_ms(400.0);
+        let _ = sought.render_into(2, 512);
+        sought.seek_ms(seek_ms);
+        let pass2 = sought.render_into(2, tail);
+        assert_eq!(pass1, pass2, "repeated track-level chorus seeks must be bit-exact");
+    }
+
+    #[test]
+    fn track_level_animated_phaser_seek_beyond_96k_matches_continuous() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("track_anim_phaser_seek");
+        let samples = synthesize_sine(3500.0, 48_000, 440.0, 660.0, 0.5);
+        write_wav(&dir.join("tpha.wav"), &samples, 48_000, 2).unwrap();
+        let mut project = project_with_audio_clip(
+            &dir,
+            "tpha.wav",
+            3500.0,
+            json!({ "src": "tpha.wav", "volume": 100.0 }),
+        );
+        let track_id = project.clips["c1"].track_id.clone();
+        let track = project.tracks.get_mut(&track_id).unwrap();
+        track.applied_effects = vec![fx(
+            "tpha",
+            "phaser",
+            json!({
+                "stages": 4.0,
+                "centerHz": 800.0,
+                "spread": 50.0,
+                "rateHz": 0.5,
+                "depthPct": 60.0,
+                "feedbackPct": 30.0,
+                "mixPct": 50.0
+            }),
+        )];
+        project.keyframes_by_clip.insert(
+            format!("track:{track_id}"),
+            json!({
+                "effect.tpha.rateHz": automation_track("tpha", "rateHz", 0.5, 3.5, 3500.0)
+            }),
+        );
+
+        let seek_ms = 2500.0; // 120_000 frames (> 96_000)
+        let seek_frames = 120_000usize;
+        let tail = 4800usize;
+
+        let mut cont = AudioSession::create(&project, &dir).unwrap();
+        cont.arm_transport(true);
+        let cont_all = cont.render_into(2, seek_frames + tail);
+        let cont_tail = &cont_all[seek_frames * 2..(seek_frames + tail) * 2];
+
+        let mut sought = AudioSession::create(&project, &dir).unwrap();
+        sought.arm_transport(true);
+        sought.seek_ms(seek_ms);
+        let pass1 = sought.render_into(2, tail);
+
+        let max_diff = cont_tail
+            .iter()
+            .zip(pass1.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_diff <= 1e-6,
+            "track-level animated phaser seek diverged from continuous: max_diff={max_diff}"
+        );
+
+        sought.seek_ms(400.0);
+        let _ = sought.render_into(2, 512);
+        sought.seek_ms(seek_ms);
+        let pass2 = sought.render_into(2, tail);
+        assert_eq!(pass1, pass2, "repeated track-level phaser seeks must be bit-exact");
     }
 }
