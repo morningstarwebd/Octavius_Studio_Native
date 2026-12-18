@@ -10,20 +10,14 @@ use std::time::Instant;
 use skia_safe::{Color4f, Data, Font, Paint, PathBuilder, Point, Shader, Surface, TileMode};
 
 use super::blur_raster::blur_alpha_mask_f32;
-use super::font_store::FontStore;
+use super::font_store::{shape_text_rustybuzz, FontStore, ShapedGlyph};
 use crate::types::*;
 
 thread_local! {
     static SURFACE_CACHE: RefCell<Option<(u32, u32, Surface)>> = const { RefCell::new(None) };
-    static TYPEFACE_CACHE: RefCell<HashMap<usize, skia_safe::Typeface>> = RefCell::new(HashMap::new());
-}
-
-#[derive(Clone, Copy)]
-struct ShapedGlyph {
-    gid: u16,
-    x: f32,
-    y: f32,
-    adv: f32,
+    /// Keyed by `(bytes_ptr, bytes_len, weight)` so variable fonts cloned at
+    /// distinct weights (e.g. 400 vs 700) never collide in the cache.
+    static TYPEFACE_CACHE: RefCell<HashMap<(usize, usize, u16), skia_safe::Typeface>> = RefCell::new(HashMap::new());
 }
 
 fn parse_hex_color(s: &str) -> Option<[u8; 4]> {
@@ -48,7 +42,7 @@ fn rgba_paint(c: [u8; 4], alpha_scale: f32) -> Paint {
 }
 
 fn typeface_for(bytes: &'static [u8], weight: u16) -> Option<skia_safe::Typeface> {
-    let key = bytes.as_ptr() as usize;
+    let key = (bytes.as_ptr() as usize, bytes.len(), weight);
     TYPEFACE_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some(tf) = cache.get(&key) {
@@ -90,40 +84,36 @@ fn shape_word(
     text: &str,
     px: f32,
     weight: u16,
-    start_x: f32,
-    baseline_y: f32,
-) -> Vec<ShapedGlyph> {
-    let face = ttf_parser::Face::parse(bytes, 0).expect("font bytes parse");
-    let mut rb_face = rustybuzz::Face::from_slice(bytes, 0).expect("rustybuzz face");
-    if face.is_variable() {
-        let mut has_wght = false;
-        for axis in face.variation_axes() {
-            if axis.tag == ttf_parser::Tag::from_bytes(b"wght") {
-                has_wght = true;
-            }
-        }
-        if has_wght {
-            rb_face.set_variation(ttf_parser::Tag::from_bytes(b"wght"), weight as f32);
+    letter_spacing: f32,
+    word_spacing: f32,
+) -> (Vec<ShapedGlyph>, f32) {
+    let Some(mut out) = shape_text_rustybuzz(bytes, text, px, weight) else {
+        return (Vec::new(), 0.0);
+    };
+    let ls = if letter_spacing.is_finite() { letter_spacing } else { 0.0 };
+    let ws = if word_spacing.is_finite() { word_spacing } else { 0.0 };
+    if ls != 0.0 || ws != 0.0 {
+        let n_chars = text.chars().count().max(1) as f32;
+        let n_spaces = text.chars().filter(|c| c.is_whitespace()).count() as f32;
+        let mut extra_x = 0.0f32;
+        let space_extra = if ws != 0.0 && !out.is_empty() {
+            (ws * n_spaces) / out.len() as f32
+        } else {
+            0.0
+        };
+        let char_extra = if ls != 0.0 && !out.is_empty() {
+            (ls * n_chars) / out.len() as f32
+        } else {
+            0.0
+        };
+        for g in &mut out {
+            g.x += extra_x;
+            g.adv += char_extra + space_extra;
+            extra_x += char_extra + space_extra;
         }
     }
-    let mut buffer = rustybuzz::UnicodeBuffer::new();
-    buffer.push_str(text);
-    buffer.guess_segment_properties();
-    let glyphs = rustybuzz::shape(&rb_face, &[], buffer);
-    let scale = px / face.units_per_em() as f32;
-    let mut pen_x = start_x;
-    let mut out = Vec::with_capacity(glyphs.glyph_infos().len());
-    for (info, pos) in glyphs.glyph_infos().iter().zip(glyphs.glyph_positions().iter()) {
-        let adv = pos.x_advance as f32 * scale;
-        out.push(ShapedGlyph {
-            gid: info.glyph_id as u16,
-            x: pen_x + pos.x_offset as f32 * scale,
-            y: baseline_y - pos.y_offset as f32 * scale,
-            adv,
-        });
-        pen_x += adv;
-    }
-    out
+    let total_adv: f32 = out.iter().map(|g| g.adv).sum();
+    (out, total_adv)
 }
 
 fn glyph_path(face: &ttf_parser::Face, gid: u16, scale: f32) -> Option<skia_safe::Path> {
@@ -424,12 +414,16 @@ pub fn render_words_skia(
             let desc_u = face.typographic_descender().unwrap_or_else(|| face.descender()) as f32;
             let ascent = asc_u * scale;
             let descent = desc_u * scale;
-            // Shaping needs total advance first for centering at word.x.
-            let probe = shape_word(bytes, &word.text, px, weight, 0.0, 0.0);
-            let total_adv: f32 = probe.iter().map(|g| g.adv).sum();
+            // Shape once at origin, then shift by centered start_x and baseline_y.
+            let ls = (typography.letter_spacing * size_scale) as f32;
+            let ws = (typography.word_spacing * size_scale) as f32;
+            let (mut runs, total_adv) = shape_word(bytes, &word.text, px, weight, ls, ws);
             let start_x = word.x as f32 + word.offset_x as f32 - total_adv * 0.5;
             let baseline_y = word.y as f32 + word.offset_y as f32 + (ascent + descent) * 0.5;
-            let runs = shape_word(bytes, &word.text, px, weight, start_x, baseline_y);
+            for g in &mut runs {
+                g.x += start_x;
+                g.y += baseline_y;
+            }
             shape_ms += t0.elapsed().as_secs_f64() * 1000.0;
 
             let tf_t0 = Instant::now();
@@ -827,8 +821,7 @@ mod tests {
                 pen += adv;
             }
             println!(" total={pen:.2}");
-            let runs = shape_word(bytes, text, px, 700, 0.0, 0.0);
-            let total: f32 = runs.iter().map(|g| g.adv).sum();
+            let (runs, total) = shape_word(bytes, text, px, 700, 0.0, 0.0);
             print!("[ADV] {text} shaped:");
             for g in &runs {
                 print!(" g{}@{}+{}", g.gid, g.x, g.adv);
@@ -873,5 +866,71 @@ mod tests {
             }
         }
         assert!(halo > 30, "glow halo pixels missing: {halo}");
+    }
+
+    #[test]
+    fn typeface_cache_separates_distinct_weights_and_fonts_and_reuses_identical() {
+        let faces = super::super::bundled_fonts::bundled_font_faces("Inter").unwrap();
+        let regular = faces.iter().find(|f| f.weight == 400).unwrap().bytes;
+        let jb = super::super::bundled_fonts::bundled_font_faces("JetBrainsMono").unwrap()[0].bytes;
+
+        TYPEFACE_CACHE.with(|c| c.borrow_mut().clear());
+
+        let tf_a1 = typeface_for(regular, 400).expect("regular 400");
+        let tf_a2 = typeface_for(regular, 400).expect("regular 400 cached");
+        assert_eq!(
+            tf_a1.unique_id(),
+            tf_a2.unique_id(),
+            "identical (bytes, weight) must reuse cached typeface"
+        );
+        assert_eq!(TYPEFACE_CACHE.with(|c| c.borrow().len()), 1);
+
+        let _tf_a_bold = typeface_for(regular, 700).expect("same bytes, weight 700");
+        assert_eq!(
+            TYPEFACE_CACHE.with(|c| c.borrow().len()),
+            2,
+            "distinct weight for same bytes must not collide in TYPEFACE_CACHE"
+        );
+
+        let tf_b = typeface_for(jb, 400).expect("distinct font");
+        assert_ne!(
+            tf_a1.unique_id(),
+            tf_b.unique_id(),
+            "distinct font bytes must produce distinct typeface"
+        );
+        assert_eq!(TYPEFACE_CACHE.with(|c| c.borrow().len()), 3);
+    }
+
+    #[test]
+    fn skia_paint_letter_spacing_expands_rendered_width() {
+        let mut w0 = test_word();
+        w0.text = "AV".to_string();
+        let t0 = test_typography(w0.clone());
+        let mut c0 = vec![0u8; 200 * 80 * 4];
+        render_words_skia(&mut c0, 200, 80, &t0, 1.0, &test_store());
+
+        let mut t1 = test_typography(w0);
+        t1.letter_spacing = 24.0;
+        let mut c1 = vec![0u8; 200 * 80 * 4];
+        render_words_skia(&mut c1, 200, 80, &t1, 1.0, &test_store());
+
+        let span = |canvas: &[u8]| -> usize {
+            let (mut min_x, mut max_x) = (200usize, 0usize);
+            for y in 0..80 {
+                for x in 0..200 {
+                    if px(canvas, 200, x, y)[3] > 20 {
+                        min_x = min_x.min(x);
+                        max_x = max_x.max(x);
+                    }
+                }
+            }
+            max_x.saturating_sub(min_x)
+        };
+        assert!(
+            span(&c1) > span(&c0) + 16,
+            "letter_spacing must expand rendered glyph span: s0={}, s1={}",
+            span(&c0),
+            span(&c1)
+        );
     }
 }
