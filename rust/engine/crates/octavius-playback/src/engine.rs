@@ -187,7 +187,13 @@ impl PlaybackEngine {
     /// SET_PLAYING(true). Restart from 0 when parked at/past the end, so
     /// play-after-end replays instead of sitting paused at the boundary.
     pub fn play(&mut self, upper_ms: f64) {
-        if self.transport.playhead_ms >= upper_ms {
+        if self.is_looping_within(upper_ms) {
+            if self.transport.playhead_ms < self.transport.loop_in_ms
+                || self.transport.playhead_ms >= self.transport.loop_out_ms
+            {
+                self.transport.playhead_ms = self.transport.loop_in_ms;
+            }
+        } else if self.transport.playhead_ms >= upper_ms {
             self.transport.playhead_ms = 0.0;
         }
         self.transport.playing = true;
@@ -554,6 +560,25 @@ mod tests {
                 "no usable loop must not wrap (enabled={enabled}, out={out}), got {p}"
             );
         }
+    }
+
+    #[test]
+    fn play_snaps_into_armed_loop_when_outside_range() {
+        let mut e = PlaybackEngine::new();
+        e.set_loop(true, 1000.0, 2000.0);
+        e.seek(200.0, 10_000.0);
+        e.play(10_000.0);
+        assert!(e.transport.playing);
+        assert_eq!(e.transport.playhead_ms, 1000.0);
+
+        e.seek(2500.0, 10_000.0);
+        e.play(10_000.0);
+        assert_eq!(e.transport.playhead_ms, 1000.0);
+
+        // Inside range: preserves current playhead.
+        e.seek(1400.0, 10_000.0);
+        e.play(10_000.0);
+        assert_eq!(e.transport.playhead_ms, 1400.0);
     }
 
     #[test]
