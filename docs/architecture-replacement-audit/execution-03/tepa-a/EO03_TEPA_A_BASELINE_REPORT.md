@@ -1,12 +1,14 @@
 # EO03-TEPA-A — Export Runtime Performance Baseline & Telemetry Report (Parts A–C)
 
-> **Status:** Complete (measurement & diagnostic telemetry only; zero optimization or architecture changes).
-> **Repository state:** `rename/catalogue-rebrand` (`6e531fa13` + uncommitted EO18-A/EO18-B fixes + Part B telemetry edits).
+> **Status:** Complete — closed 2026-12-18 (measurement & diagnostic telemetry only; zero optimization or architecture changes). Provenance, corrections and closeout verification: `EO03_TEPA_A_CLOSEOUT_ADDENDUM.md`.
+> **Repository state at measurement:** `rename/catalogue-rebrand` (`6e531fa13` + working-tree changes; Part B telemetry edits were committed after the runs as `22620416a`). Closeout tree: `production-readiness` @ `06ff08093`.
 > **Evidence roots:**
 > - Smoke (`640×360`, 60f): `docs/architecture-replacement-audit/execution-03/tepa-a/smoke-640x360/run.log`
 > - Original Baseline (`720p`, 120f, 3 runs): `docs/architecture-replacement-audit/execution-03/tepa-a/baseline-720p/run.log`
-> - Controlled Variance (`720p`, 120f, `SETTLE=2000`, `FreeRAM=2.65 GB`): `docs/architecture-replacement-audit/execution-03/tepa-a/variance-720p/run.log`
-> - Part C Telemetry (`720p`, 120f, `SETTLE=2000`, `FreeRAM=1.28 GB`): `docs/architecture-replacement-audit/execution-03/tepa-a/part-c-720p/run.log`
+> - Controlled Variance (`720p`, 120f, 1 run; host free RAM / settle not recorded in the log): `docs/architecture-replacement-audit/execution-03/tepa-a/variance-720p/run.log`
+> - Part C Telemetry (`720p`, 120f, 1 run; host free RAM / settle not recorded in the log): `docs/architecture-replacement-audit/execution-03/tepa-a/part-c-720p/run.log`
+>
+> **Run-count caveat:** the variance and Part C batches are single runs (n=1). Their values describe one run on this host, not a mean or a guarantee.
 
 ---
 
@@ -24,7 +26,7 @@
 
 ## 2. Cross-Run Comparison (`1280×720`, 120 Frames, 4.0 s Media)
 
-| Stage / Metric | Baseline Run 0 | Baseline Run 1 | Baseline Run 2 | Part A Controlled | **Part C Instrumented** |
+| Stage / Metric | Baseline Run 0 | Baseline Run 1 | Baseline Run 2 | Variance run (n=1) | **Part C Instrumented** |
 |---|---:|---:|---:|---:|---:|
 | **`pipeline_total` (ms)** | 9,290.1 | 8,028.0 | 14,474.1 | 7,200.2 | **5,685.5** (`1.42×` RT) |
 | **`render_eval` (ms)** | 5,265.4 | 5,300.7 | 10,400.2 | 3,503.6 | **3,280.2** (`27.33 ms/f`) |
@@ -88,7 +90,7 @@
 1. **Decode/pipe (`media_fetch_only`, `1,041.2 ms`)** is the #1 per-frame runtime cost, followed by **non-composite GPU node execution (`other_nodes`, `978.8 ms`)**, **GPU→CPU readback (`readback`, `515.4 ms`, `421.9 MiB`)**, and **compositing (`composite`, `397.5 ms`)**.
 2. **Cold `SharedGpuDevice` init (`pipeline_init`, `1,005.6 ms`) + `ffprobe_validate` (`568.3 ms`)** account for `~1.57 s` of fixed per-job cost (`27.7%` of a 4-second export).
 3. **`preflight` (`0.1 ms`), `graph_eval` (`4.7 ms`), `raster.graph_build` (`2.9 ms`), `raster.media_alloc` (`13.6 ms`), and `begin_stream` (`6.2 ms`)** are **not** bottlenecks.
-4. **Instrumentation overhead is negligible:** Part C (`5,685.5 ms`) ran faster than Part A (`7,200.2 ms`) and all 3 baseline runs.
+4. **Instrumentation cost is not established by these timings** *(corrected 2026-12-18)*: Part C is a single run and the baseline spread is 8.0–14.5 s, so the fact that Part C ran faster cannot bound instrumentation overhead. What the evidence does establish is **output neutrality**: every exported file across baseline, variance, Part C, EO07 and EO10 is byte-identical (`658addaba89cc57777225e6980911764dfc3c8877dc589102b53fce4fa72b44f`). See `EO03_TEPA_A_CLOSEOUT_ADDENDUM.md` §2–§3.
 
 ### Unresolved Hypotheses (Outside TEPA-A Scope)
 - Whether GStreamer export decode (`TQ-01`) or persistent libav (`TQ-02`) beats `StreamingVideoProvider` on `media_fetch_only` (`1,041.2 ms`).
