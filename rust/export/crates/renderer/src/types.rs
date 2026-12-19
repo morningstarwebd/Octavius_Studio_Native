@@ -1,11 +1,29 @@
+use ner_color::frame::{AlphaMode, PixelFormat};
+use ner_color::ColorInfo;
 use ner_evaluation::text_renderer::FontStore;
+use ner_protocol::rendering_profile::RenderingProfile;
 use std::sync::{atomic::AtomicBool, Arc};
 
+/// A rendered frame together with the rendering profile that produced it.
+///
+/// `profile` is the single authoritative description of the pixel payload:
+/// * [`RenderingProfile::Rgba8Fast`] — `rgba` holds tightly packed RGBA8
+///   sRGB-encoded, full-range, straight-alpha pixels (4 bytes/pixel).
+/// * [`RenderingProfile::Rgba16FloatQuality`] — `rgba` holds tightly packed
+///   RGBA16F linear-light, full-range, premultiplied pixels (8 bytes/pixel);
+///   `texture` is an `Rgba16Float` working texture.
+///
+/// Consumers that require another representation (preview presentation,
+/// video encoding) must convert explicitly through the documented boundaries
+/// (`RenderPipeline::preview_boundary_rgba8`, `ner_color::frame`).
 #[derive(Clone)]
 pub struct RenderedFrame {
     pub width: u32,
     pub height: u32,
+    /// Pixel payload in the working representation named by `profile`.
     pub rgba: Vec<u8>,
+    /// Authoritative rendering profile that produced this frame.
+    pub profile: RenderingProfile,
     pub texture: Option<Arc<wgpu::Texture>>,
     pub before_texture: Option<Arc<wgpu::Texture>>,
     /// Process-unique identity of the device that created `texture`/
@@ -17,12 +35,50 @@ pub struct RenderedFrame {
     pub device_generation: Option<u64>,
 }
 
+impl RenderedFrame {
+    /// Pixel format of the `rgba` payload.
+    pub fn pixel_format(&self) -> PixelFormat {
+        match self.profile {
+            RenderingProfile::Rgba8Fast => PixelFormat::Rgba8,
+            RenderingProfile::Rgba16FloatQuality => PixelFormat::Rgba16Float,
+        }
+    }
+
+    /// Alpha semantics of the `rgba` payload.
+    pub fn alpha_mode(&self) -> AlphaMode {
+        match self.profile {
+            RenderingProfile::Rgba8Fast => AlphaMode::Straight,
+            RenderingProfile::Rgba16FloatQuality => AlphaMode::Premultiplied,
+        }
+    }
+
+    /// Colour metadata of the `rgba` payload.
+    pub fn color_info(&self) -> ColorInfo {
+        match self.profile {
+            RenderingProfile::Rgba8Fast => ColorInfo::SRGB_FULL,
+            RenderingProfile::Rgba16FloatQuality => ColorInfo::LINEAR_REC709_FULL,
+        }
+    }
+
+    /// Bytes per pixel of the `rgba` payload.
+    pub fn bytes_per_pixel(&self) -> usize {
+        self.pixel_format().bytes_per_pixel() as usize
+    }
+
+    /// True for the linear FP16 quality profile.
+    pub fn is_fp16(&self) -> bool {
+        self.profile.is_quality()
+    }
+}
+
 impl std::fmt::Debug for RenderedFrame {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RenderedFrame")
             .field("width", &self.width)
             .field("height", &self.height)
             .field("rgba_len", &self.rgba.len())
+            .field("profile", &self.profile)
+            .field("pixel_format", &self.pixel_format())
             .field("has_texture", &self.texture.is_some())
             .field("has_before_texture", &self.before_texture.is_some())
             .field("device_generation", &self.device_generation)
