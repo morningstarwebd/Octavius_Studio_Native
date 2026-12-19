@@ -114,6 +114,24 @@ impl VideoEncoder {
         frame: &ner_color::frame::CanonicalFrame,
         pts: u64,
     ) -> Result<()> {
+        // The production renderer already emits the compatibility encoding.
+        // Keep that path byte-exact and avoid an intermediate full-frame copy.
+        if frame.descriptor.is_renderer_rgba8() {
+            frame.descriptor.validate()?;
+            if frame.data.len() != frame.descriptor.expected_len()? {
+                anyhow::bail!("canonical frame buffer length does not match descriptor");
+            }
+            if frame.descriptor.stride as usize != frame.descriptor.row_bytes() {
+                anyhow::bail!("canonical renderer input must be tightly packed");
+            }
+            if frame.width() != self.width || frame.height() != self.height {
+                anyhow::bail!(
+                    "canonical frame is {}x{}, encoder is {}x{}",
+                    frame.width(), frame.height(), self.width, self.height
+                );
+            }
+            return self.encode_frame(&frame.data, pts);
+        }
         let compat = frame
             .to_rgba8_srgb_straight()
             .map_err(|e| anyhow::anyhow!("canonical frame rejected: {e}"))?;
@@ -217,6 +235,17 @@ mod canonical_frame_tests {
         let wrong = rgba8(1, 1, vec![0, 0, 0, 255]);
         let err = enc.encode_canonical_frame(&wrong, 0).unwrap_err().to_string();
         assert!(err.contains("1x1"), "{err}");
+        assert_eq!(enc.frame_count(), 0);
+    }
+
+    #[test]
+    fn padded_renderer_input_is_rejected_before_encoding() {
+        let mut frame = rgba8(1, 1, vec![1, 2, 3, 4]);
+        frame.descriptor.stride = 8;
+        frame.data.extend_from_slice(&[0; 4]);
+        let mut enc = VideoEncoder::new(1, 1, 30);
+        let err = enc.encode_canonical_frame(&frame, 0).unwrap_err().to_string();
+        assert!(err.contains("tightly packed"), "{err}");
         assert_eq!(enc.frame_count(), 0);
     }
 }
