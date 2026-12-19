@@ -395,6 +395,7 @@ impl RenderGraphExecutor {
                 }
             }
         };
+        let frame = ner_decoder::video_frame_for_renderer(frame, &provider.decoded_color())?;
         // Slow-fetch attribution (Task 1): a live fetch that waited is the
         // blocking-contract violation this log exists to catch. Thresholded
         // so healthy streams stay silent.
