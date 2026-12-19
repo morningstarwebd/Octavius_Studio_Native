@@ -278,7 +278,9 @@ pub struct RenderGraphExecutor {
     // available on wgpu 0.19's RenderPipeline / BindGroupLayout)
     pub(crate) copy_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) transform_pipeline: Option<Arc<PipelinePair>>,
+    pub(crate) fp16_transform_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) crop_pipeline: Option<Arc<PipelinePair>>,
+    pub(crate) fp16_crop_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) dissolve_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) additive_dissolve_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) push_pipeline: Option<Arc<PipelinePair>>,
@@ -302,6 +304,7 @@ pub struct RenderGraphExecutor {
     // â”€â”€ Transform family (Transform Core) â”€â”€
     pub(crate) transform_core_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) mask_pipeline: Option<Arc<PipelinePair>>,
+    pub(crate) fp16_mask_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) mask_zero: Option<Arc<wgpu::Texture>>,
     /// Resolves matte sets for mask entries that carry a `MatteInput`.
     pub(crate) matte_provider: Option<Arc<dyn ner_mask_intel::MatteFrameProvider>>,
@@ -311,8 +314,16 @@ pub struct RenderGraphExecutor {
     pub(crate) matte_textures: HashMap<MatteTextureKey, Arc<wgpu::Texture>>,
     pub(crate) over_blend_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) composite_pipeline: Option<Arc<PipelinePair>>,
+    /// Separate linear-premultiplied FP16 compositor; RGBA8 shader cache is untouched.
+    pub(crate) fp16_composite_pipeline: Option<Arc<PipelinePair>>,
+    pub(crate) fp16_preview_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) grading_pipeline: Option<Arc<PipelinePair>>,
+    pub(crate) fp16_grading_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) effect_pipelines: HashMap<String, Arc<PipelinePair>>,
+    /// FP16 transition pipelines keyed by resolved transition kind.
+    pub(crate) fp16_transition_pipelines: HashMap<String, Arc<PipelinePair>>,
+    /// FP16 temporal neighbour blend (Time Interpolation / Frame Blend %).
+    pub(crate) fp16_temporal_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) perspective_pipelines: HashMap<String, Arc<PipelinePair>>,
     pub(crate) distortion_pipelines: HashMap<String, Arc<PipelinePair>>,
     pub(crate) overlay_pipelines: HashMap<String, Arc<PipelinePair>>,
@@ -408,7 +419,51 @@ pub struct RenderGraphExecutor {
     /// Only textures with `Arc::strong_count == 1` (not retained by
     /// `last_good_media`, `output_texture`, or `before_texture`) are returned
     /// at the end of `execute_to_textures`, guaranteeing zero aliasing.
-    pub(crate) texture_pool: std::cell::RefCell<HashMap<(u32, u32), Vec<Arc<wgpu::Texture>>>>,
+    pub(crate) texture_pool: std::cell::RefCell<HashMap<TexturePoolKey, Vec<Arc<wgpu::Texture>>>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TexturePoolKey {
+    pub width: u32,
+    pub height: u32,
+    pub format: wgpu::TextureFormat,
+    pub usage: wgpu::TextureUsages,
+}
+
+impl TexturePoolKey {
+    pub fn from_texture(texture: &wgpu::Texture) -> Self {
+        let size = texture.size();
+        Self { width: size.width, height: size.height, format: texture.format(), usage: texture.usage() }
+    }
+    pub fn bytes(self) -> Option<usize> {
+        let bpp = match self.format {
+            wgpu::TextureFormat::Rgba8UnormSrgb => 4usize,
+            wgpu::TextureFormat::Rgba16Float => 8,
+            _ => return None,
+        };
+        (self.width as usize).checked_mul(self.height as usize)?.checked_mul(bpp)
+    }
+}
+
+pub(crate) const RENDER_TARGET_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
+    .union(wgpu::TextureUsages::RENDER_ATTACHMENT)
+    .union(wgpu::TextureUsages::COPY_SRC)
+    .union(wgpu::TextureUsages::COPY_DST);
+
+#[cfg(test)]
+mod precision_resource_tests {
+    use super::*;
+
+    #[test]
+    fn pool_keys_isolate_format_and_usage_and_count_bytes() {
+        let rgba8 = TexturePoolKey { width: 1920, height: 1080, format: wgpu::TextureFormat::Rgba8UnormSrgb, usage: RENDER_TARGET_USAGE };
+        let fp16 = TexturePoolKey { format: wgpu::TextureFormat::Rgba16Float, ..rgba8 };
+        let other_usage = TexturePoolKey { usage: wgpu::TextureUsages::TEXTURE_BINDING, ..rgba8 };
+        assert_ne!(rgba8, fp16);
+        assert_ne!(rgba8, other_usage);
+        assert_eq!(rgba8.bytes(), Some(1920 * 1080 * 4));
+        assert_eq!(fp16.bytes(), Some(1920 * 1080 * 8));
+    }
 }
 
 /// Wipe-family kinds rendered by the parameterized Mask-Wipe Core
