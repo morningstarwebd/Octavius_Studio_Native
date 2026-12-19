@@ -30,7 +30,8 @@ pub use vendor::*;
 pub use color::*;
 pub use effects::*;
 pub use frame::{
-    rendered_frame_from_canonical, rendered_frame_to_canonical, RENDERER_OUTPUT_ALPHA,
+    rendered_frame_from_canonical, rendered_frame_into_canonical, rendered_frame_into_canonical_at, rendered_frame_to_canonical,
+    RENDERER_OUTPUT_ALPHA,
     RENDERER_OUTPUT_COLOR,
 };
 pub use timeline::*;
