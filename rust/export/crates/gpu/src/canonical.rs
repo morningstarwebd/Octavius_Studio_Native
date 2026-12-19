@@ -56,10 +56,101 @@
 //! measured on real hardware without wiring it into the production renderer.
 
 use anyhow::{bail, Context, Result};
-use ner_color::frame::{AlphaMode, CanonicalFrame, FrameDescriptor, FrameError, PixelFormat};
+use ner_color::frame::{AlphaMode, CanonicalFrame, FrameDescriptor, FrameError, FrameId, FrameTimestamp, PixelFormat, TimeBase};
 use ner_color::ColorInfo;
 
 use crate::device::GpuDevice;
+use std::sync::Arc;
+
+/// A GPU-resident frame carrying the same descriptor as a CPU canonical frame.
+/// The Arc keeps the texture alive through presentation; queued GPU work and
+/// device ownership remain with the renderer's shared `GpuDevice`.
+#[derive(Clone, Debug)]
+pub struct GpuCanonicalFrame {
+    pub descriptor: FrameDescriptor,
+    pub texture: Arc<wgpu::Texture>,
+    pub device_generation: u64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum GpuFrameError {
+    #[error("invalid frame descriptor: {0}")]
+    Descriptor(#[from] FrameError),
+    #[error("GPU frame has no device generation")]
+    MissingGeneration,
+    #[error("GPU frame representation does not match its texture")]
+    RepresentationMismatch,
+    #[error("GPU frame texture cannot be sampled")]
+    NotSampleable,
+    #[error("preview frame timestamp is invalid")]
+    InvalidTimestamp,
+    #[error("GPU frame device generation {frame} differs from consumer {consumer}")]
+    DeviceMismatch { frame: u64, consumer: u64 },
+}
+
+impl GpuCanonicalFrame {
+    pub fn validate_consumer_generation(&self, consumer: u64) -> Result<(), GpuFrameError> {
+        if self.device_generation == consumer {
+            Ok(())
+        } else {
+            Err(GpuFrameError::DeviceMismatch { frame: self.device_generation, consumer })
+        }
+    }
+    /// Describe a rendered preview texture at the transport boundary.
+    pub fn for_preview(
+        texture: Arc<wgpu::Texture>,
+        device_generation: Option<u64>,
+        time_ms: f64,
+        frame_index: u64,
+    ) -> Result<Self, GpuFrameError> {
+        let micros = (time_ms * 1000.0).round();
+        if !micros.is_finite() || micros < i64::MIN as f64 || micros > i64::MAX as f64 {
+            return Err(GpuFrameError::InvalidTimestamp);
+        }
+        let size = texture.size();
+        let mut descriptor = FrameDescriptor::tight(
+            size.width,
+            size.height,
+            PixelFormat::Rgba8,
+            GPU_WORKING_ALPHA,
+            GPU_WORKING_COLOR,
+        )?;
+        descriptor.timestamp = Some(FrameTimestamp {
+            time_base: TimeBase::MICROSECONDS,
+            pts: micros as i64,
+        });
+        descriptor.frame_id = Some(FrameId(frame_index));
+        Self::new(descriptor, texture, device_generation)
+    }
+
+    /// Attach metadata to an existing texture. Does not upload or read pixels.
+    pub fn new(
+        descriptor: FrameDescriptor,
+        texture: Arc<wgpu::Texture>,
+        device_generation: Option<u64>,
+    ) -> Result<Self, GpuFrameError> {
+        descriptor.validate()?;
+        let generation = device_generation.ok_or(GpuFrameError::MissingGeneration)?;
+        let size = texture.size();
+        if descriptor.width != size.width
+            || descriptor.height != size.height
+            || size.depth_or_array_layers != 1
+            || texture.dimension() != wgpu::TextureDimension::D2
+            || texture.format() != GPU_WORKING_FORMAT
+            || descriptor.format != PixelFormat::Rgba8
+            || descriptor.alpha != GPU_WORKING_ALPHA
+            || descriptor.color != GPU_WORKING_COLOR
+            || descriptor.stride as usize != descriptor.row_bytes()
+            || texture.sample_count() != 1
+        {
+            return Err(GpuFrameError::RepresentationMismatch);
+        }
+        if !texture.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING) {
+            return Err(GpuFrameError::NotSampleable);
+        }
+        Ok(Self { descriptor, texture, device_generation: generation })
+    }
+}
 
 /// Texture format of the production GPU working representation.
 pub const GPU_WORKING_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
