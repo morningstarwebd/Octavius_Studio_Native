@@ -35,14 +35,18 @@ import {
 	type NativeRenderedFrame,
 	__nativePreviewReplayStateForTests,
 	__resetNativePreviewDisplayForTests,
+	__resetNativePreviewRenderingProfileForTests,
 	adoptNativePreviewDefault,
 	adoptNativePreviewDefaultDetailed,
 	createNativePreviewRouter,
+	getNativePreviewRenderingProfile,
 	isNativePreviewEnabled,
 	requestNativeFrame,
 	resizeNativePreview,
 	setNativePreviewEnabled,
+	setNativePreviewRenderingProfile,
 } from "../src/features/editor/player/native-preview-driver";
+import { DEFAULT_RENDERING_PROFILE } from "../src/features/editor/player/preview-quality";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DRIVER_SRC = join(
@@ -54,6 +58,7 @@ const SAMPLE_CONFIG: NativePreviewConfig = {
 	enabled: true,
 	width: 640,
 	height: 360,
+	rendering_profile: DEFAULT_RENDERING_PROFILE,
 };
 
 const TINY_PNG_B64 =
@@ -110,7 +115,7 @@ test("configure issues octavius_preview_config with enabled and an explicit 0 si
 	assert.equal(calls[0].command, "octavius_preview_config");
 	// `0` must be sent explicitly rather than omitted: it is the shell's
 	// "use the active preview size" signal, and the shell clamps/derives from it.
-	assert.deepEqual(calls[0].args, { enabled: true, width: 0, height: 0 });
+	assert.deepEqual(calls[0].args, { enabled: true, width: 0, height: 0, renderingProfile: DEFAULT_RENDERING_PROFILE });
 	assert.deepEqual(result, SAMPLE_CONFIG);
 });
 
@@ -119,7 +124,7 @@ test("configure passes an explicit size through unchanged", async () => {
 	const router = createNativePreviewRouter(invoke);
 
 	await router.configure(false, 1280, 720);
-	assert.deepEqual(calls[0].args, { enabled: false, width: 1280, height: 720 });
+	assert.deepEqual(calls[0].args, { enabled: false, width: 1280, height: 720, renderingProfile: DEFAULT_RENDERING_PROFILE });
 });
 
 test("renderFrame sends camelCase timeMs — not the Rust snake_case name", async () => {
@@ -184,7 +189,7 @@ test("the exported helpers drive the production router, not a private copy", asy
 			calls.map((c) => c.command),
 			["octavius_preview_config", "octavius_render_frame"],
 		);
-		assert.deepEqual(calls[0].args, { enabled: true, width: 0, height: 0 });
+		assert.deepEqual(calls[0].args, { enabled: true, width: 0, height: 0, renderingProfile: DEFAULT_RENDERING_PROFILE });
 		assert.deepEqual(calls[1].args, { timeMs: 1000, width: 0, height: 0 });
 	} finally {
 		delete (globalThis as unknown as { window?: unknown }).window;
@@ -211,10 +216,10 @@ test("outside the shell every route resolves to null and issues nothing", async 
 // payload contracts
 // ---------------------------------------------------------------------------
 
-test("the config payload is exactly the three Rust PreviewConfig fields", () => {
+test("the config payload is exactly the four Rust PreviewConfig fields", () => {
 	assert.deepEqual(
 		[...NATIVE_PREVIEW_CONFIG_FIELDS],
-		["enabled", "width", "height"],
+		["enabled", "width", "height", "rendering_profile"],
 	);
 	assert.deepEqual(
 		[...NATIVE_PREVIEW_CONFIG_FIELDS].sort(),
@@ -283,13 +288,18 @@ test("the driver cannot touch the store, the playhead or the project", () => {
 		);
 	}
 
-	// Only the bridge may be imported, so outside the shell this module has no
-	// reachable effect at all. `preview-diag` is a bridge leaf (no imports),
-	// so it keeps the same guarantee.
+	// Only the bridge and the pure rendering-profile value module may be
+	// imported, so outside the shell this module has no reachable effect at
+	// all. `preview-diag` is a bridge leaf (no imports) and `preview-quality`
+	// contributes only typed constants/coercion here.
 	const froms = [...src.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm)].map(
 		(m) => m[1],
 	);
-	assert.deepEqual(froms, ["../bridge/native-event-bridge", "../bridge/preview-diag"]);
+	assert.deepEqual(froms, [
+		"../bridge/native-event-bridge",
+		"../bridge/preview-diag",
+		"./preview-quality",
+	]);
 });
 
 test("the gate's own pattern can see both command literals", () => {
@@ -317,7 +327,7 @@ test("Lock 6: adopting the shell default mirrors the shell's answer, not the pro
 			__nativePreviewReplayStateForTests(),
 			"probe sends the replay intent (pending enable included), never a stale confirmed value",
 		);
-		return Promise.resolve({ enabled: true, width: 640, height: 360 });
+		return Promise.resolve({ enabled: true, width: 640, height: 360, rendering_profile: DEFAULT_RENDERING_PROFILE });
 	});
 	assert.equal(adoptedOn, true);
 	assert.equal(isNativePreviewEnabled(), true);
@@ -326,7 +336,7 @@ test("Lock 6: adopting the shell default mirrors the shell's answer, not the pro
 test("Lock 6: a probe failure keeps the previous belief (never lights up from an error)", async () => {
 	// Ensure a known starting belief, then fail the probe.
 	await adoptNativePreviewDefault(() =>
-		Promise.resolve({ enabled: true, width: 640, height: 360 }),
+		Promise.resolve({ enabled: true, width: 640, height: 360, rendering_profile: DEFAULT_RENDERING_PROFILE }),
 	);
 	const after = await adoptNativePreviewDefault(() =>
 		Promise.reject(new Error("ipc down")),
@@ -340,7 +350,7 @@ test("Lock 6: a probe failure keeps the previous belief (never lights up from an
 
 test("Lock 6: off-shell (null answer) keeps the current belief", async () => {
 	await adoptNativePreviewDefault(() =>
-		Promise.resolve({ enabled: true, width: 640, height: 360 }),
+		Promise.resolve({ enabled: true, width: 640, height: 360, rendering_profile: DEFAULT_RENDERING_PROFILE }),
 	);
 	const after = await adoptNativePreviewDefault(() => Promise.resolve(null));
 	assert.equal(after, true, "no shell ⇒ no new information, keep what we had");
@@ -400,6 +410,7 @@ test("resize records the display size and forwards it through configure", async 
 			enabled: __nativePreviewReplayStateForTests(),
 			width: 1920,
 			height: 1080,
+			renderingProfile: DEFAULT_RENDERING_PROFILE,
 		});
 	} finally {
 		restore();
@@ -440,7 +451,7 @@ test("a resize cannot disable a preview whose enable is still in flight", async 
 		assert.equal(calls[0].args?.enabled, true);
 		assert.deepEqual(
 			calls[1].args,
-			{ enabled: true, width: 800, height: 450 },
+			{ enabled: true, width: 800, height: 450, renderingProfile: DEFAULT_RENDERING_PROFILE },
 			"a size write during an in-flight enable must replay the INTENT (true), not the stale confirmed false",
 		);
 		release(SAMPLE_CONFIG);
@@ -462,6 +473,7 @@ test("a bare setNativePreviewEnabled replays the last display size", async () =>
 			enabled: true,
 			width: 1920,
 			height: 1080,
+			renderingProfile: DEFAULT_RENDERING_PROFILE,
 		});
 	} finally {
 		restore();
@@ -477,6 +489,7 @@ test("a bare adoption probe replays the display size too", async () => {
 			enabled: __nativePreviewReplayStateForTests(),
 			width: 1920,
 			height: 1080,
+			renderingProfile: DEFAULT_RENDERING_PROFILE,
 		});
 	} finally {
 		restore();
@@ -493,7 +506,7 @@ test("detailed adoption separates a real answer from a kept belief", async () =>
 		"a failed probe must be distinguishable, or a silent failure is mistaken for a state",
 	);
 	const answered = await adoptNativePreviewDefaultDetailed(() =>
-		Promise.resolve({ enabled: true, width: 640, height: 360 }),
+		Promise.resolve({ enabled: true, width: 640, height: 360, rendering_profile: DEFAULT_RENDERING_PROFILE }),
 	);
 	assert.deepEqual(answered, { enabled: true, fromShell: true });
 });
@@ -505,10 +518,41 @@ test("forgetting the display size restores the derive signal", async () => {
 		await setNativePreviewEnabled(true);
 		assert.deepEqual(
 			calls[0].args,
-			{ enabled: true, width: 0, height: 0 },
+			{ enabled: true, width: 0, height: 0, renderingProfile: DEFAULT_RENDERING_PROFILE },
 			'before any resize the bare 0x0 must still mean "use the preview budget"',
 		);
 	} finally {
 		restore();
 	}
+});
+
+test("a rendering-profile change reaches the shell and is replayed on resize", async () => {
+	__resetNativePreviewRenderingProfileForTests();
+	const { calls, restore } = installRecordingShell();
+	try {
+		setNativePreviewRenderingProfile("rgba16_float_quality");
+		await Promise.resolve();
+		assert.equal(getNativePreviewRenderingProfile(), "rgba16_float_quality");
+		assert.equal(calls[0].command, "octavius_preview_config");
+		assert.equal(calls[0].args?.renderingProfile, "rgba16_float_quality");
+
+		calls.length = 0;
+		resizeNativePreview(640, 360);
+		await Promise.resolve();
+		assert.equal(
+			calls[0].args?.renderingProfile,
+			"rgba16_float_quality",
+			"a geometry-only write must not restore the default precision",
+		);
+	} finally {
+		restore();
+		__resetNativePreviewRenderingProfileForTests();
+	}
+});
+
+test("an unknown rendering profile cannot enter the driver", () => {
+	__resetNativePreviewRenderingProfileForTests();
+	setNativePreviewRenderingProfile("not-a-profile" as never);
+	assert.equal(getNativePreviewRenderingProfile(), DEFAULT_RENDERING_PROFILE);
+	__resetNativePreviewRenderingProfileForTests();
 });
