@@ -11,10 +11,15 @@
  */
 
 import {
+  coerceRenderingProfile,
+  DEFAULT_RENDERING_PROFILE,
   getPreviewQuality,
   setPreviewQuality,
   type PreviewQualityMode,
+  type RenderingProfile,
 } from "../player/preview-quality";
+
+export type { RenderingProfile } from "../player/preview-quality";
 
 export const APP_PREFERENCES_KEY = "octavius.app-preferences.v2";
 export const APP_PREFERENCES_VERSION = 2;
@@ -29,6 +34,8 @@ const QUALITY_MODES: readonly PreviewQualityMode[] = [
 export interface AppPreferences {
   version: number;
   timeline: { snapByDefault: boolean };
+  /** Working precision for preview and newly-created export configurations. */
+  rendering: { profile: RenderingProfile };
   /** Unknown or future fields are preserved verbatim across migrations. */
   [key: string]: unknown;
 }
@@ -36,6 +43,7 @@ export interface AppPreferences {
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   version: APP_PREFERENCES_VERSION,
   timeline: { snapByDefault: true },
+  rendering: { profile: DEFAULT_RENDERING_PROFILE },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -46,6 +54,7 @@ export function parseAppPreferences(raw: unknown): AppPreferences {
   const base: AppPreferences = {
     ...DEFAULT_APP_PREFERENCES,
     timeline: { ...DEFAULT_APP_PREFERENCES.timeline },
+    rendering: { ...DEFAULT_APP_PREFERENCES.rendering },
   };
   if (!isRecord(raw)) return base;
 
@@ -57,6 +66,7 @@ export function parseAppPreferences(raw: unknown): AppPreferences {
   // leave the original key in `legacy` so a downgrade cannot lose the value.
   const legacySnap = typeof raw.snapByDefault === "boolean" ? raw.snapByDefault : undefined;
   const rawTimeline = isRecord(raw.timeline) ? raw.timeline : {};
+  const rawRendering = isRecord(raw.rendering) ? raw.rendering : {};
   const snap = typeof rawTimeline.snapByDefault === "boolean"
     ? rawTimeline.snapByDefault
     : legacySnap;
@@ -68,6 +78,10 @@ export function parseAppPreferences(raw: unknown): AppPreferences {
     ...preserved,
     version: APP_PREFERENCES_VERSION,
     timeline: { snapByDefault: snap === undefined ? base.timeline.snapByDefault : snap },
+    rendering: {
+      ...rawRendering,
+      profile: coerceRenderingProfile(rawRendering.profile),
+    },
   };
 }
 
@@ -130,6 +144,18 @@ export function setPlaybackQuality(quality: PreviewQualityMode): void {
   setPreviewQuality(quality);
   updateAppPreferences({
     playback: { ...((current.playback as object | undefined) ?? {}), quality },
+  });
+}
+
+export function getRenderingProfile(): RenderingProfile {
+  return current.rendering.profile;
+}
+
+export function setRenderingProfile(profile: RenderingProfile): void {
+  const coerced = coerceRenderingProfile(profile);
+  if (coerced === current.rendering.profile) return;
+  updateAppPreferences({
+    rendering: { ...current.rendering, profile: coerced },
   });
 }
 
