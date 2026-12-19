@@ -191,6 +191,35 @@ fn run() {
                     tracked_mib = tracked / (1024 * 1024),
                     "[RESOURCE] pressure tier changed"
                 );
+                // TEMP DIAGNOSTIC: the tier line above shows the machine and the
+                // editor's tracked caches only. This adds the process-level view
+                // (own working set/private commit, decoder children) at each
+                // transition, so a Critical window can be attributed to a
+                // process instead of guessed at.
+                {
+                    let sample = crate::resource_telemetry::capture_fresh();
+                    let children_ws: u64 =
+                        sample.children.iter().map(|c| c.working_set_bytes).sum();
+                    let child_detail: Vec<(String, u64)> = sample
+                        .children
+                        .iter()
+                        .map(|c| (c.name.clone(), c.working_set_bytes / (1024 * 1024)))
+                        .collect();
+                    tracing::info!(
+                        target: "resource_governor",
+                        subsystem = "memory_diag",
+                        tier = ?tier,
+                        process_working_set_mib = sample.memory.process_working_set_bytes / (1024 * 1024),
+                        process_private_mib = sample.memory.process_private_bytes / (1024 * 1024),
+                        process_peak_working_set_mib = sample.memory.process_peak_working_set_bytes / (1024 * 1024),
+                        available_physical_mib = sample.memory.available_physical_bytes / (1024 * 1024),
+                        commit_available_mib = sample.memory.system_commit_available_bytes / (1024 * 1024),
+                        children = sample.children.len(),
+                        children_working_set_mib = children_ws / (1024 * 1024),
+                        child_detail = ?child_detail,
+                        "[DIAG] memory at pressure transition"
+                    );
+                }
                 last = tier;
                 if tier != ResourcePressureTier::Normal {
                     reclaim(tier);
