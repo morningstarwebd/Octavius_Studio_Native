@@ -22,7 +22,9 @@ impl RenderGraphExecutor {
             font_store: std::sync::Arc::new(ner_evaluation::text_renderer::FontStore::new()),
             copy_pipeline: None,
             transform_pipeline: None,
+            fp16_transform_pipeline: None,
             crop_pipeline: None,
+            fp16_crop_pipeline: None,
             dissolve_pipeline: None,
             additive_dissolve_pipeline: None,
             push_pipeline: None,
@@ -43,13 +45,19 @@ impl RenderGraphExecutor {
             mask_wipe_pipeline: None,
             transform_core_pipeline: None,
             mask_pipeline: None,
+            fp16_mask_pipeline: None,
             mask_zero: None,
             matte_provider: None,
             matte_textures: HashMap::new(),
             over_blend_pipeline: None,
             composite_pipeline: None,
+            fp16_composite_pipeline: None,
+            fp16_preview_pipeline: None,
             grading_pipeline: None,
+            fp16_grading_pipeline: None,
             effect_pipelines: HashMap::new(),
+            fp16_transition_pipelines: HashMap::new(),
+            fp16_temporal_pipeline: None,
             perspective_pipelines: HashMap::new(),
             distortion_pipelines: HashMap::new(),
             overlay_pipelines: HashMap::new(),
@@ -217,6 +225,9 @@ impl RenderGraphExecutor {
         self.node_timings = GpuNodeTimings::default();
 
         validate::validate(graph)?;
+        if graph.working_format == WorkingFormat::Rgba16FloatLinear {
+            return self.execute_fp16_to_textures(graph, frame_providers, frame_idx);
+        }
         {
             let kinds: Vec<&str> = graph
                 .nodes
@@ -352,20 +363,14 @@ impl RenderGraphExecutor {
             let mut pool_bytes: usize = pool
                 .values()
                 .flatten()
-                .filter_map(|t| {
-                    let s = t.size();
-                    (s.width as usize)
-                        .checked_mul(s.height as usize)
-                        .and_then(|px| px.checked_mul(4))
-                })
+                .filter_map(|t| TexturePoolKey::from_texture(t).bytes())
                 .sum();
             // Evict excess pooled textures when the pressure-adjusted budget shrank.
             while pool_bytes > max_pool_bytes {
                 let mut evicted_any = false;
                 for bucket in pool.values_mut() {
                     if let Some(tex) = bucket.pop() {
-                        let s = tex.size();
-                        let b = (s.width as usize).saturating_mul(s.height as usize).saturating_mul(4);
+                        let b = TexturePoolKey::from_texture(&tex).bytes().unwrap_or(0);
                         pool_bytes = pool_bytes.saturating_sub(b);
                         total = total.saturating_sub(1);
                         evicted_any = true;
@@ -381,10 +386,8 @@ impl RenderGraphExecutor {
                     break;
                 }
                 if Arc::strong_count(&tex) == 1 {
-                    let size = tex.size();
-                    let Some(tex_bytes) = (size.width as usize)
-                        .checked_mul(size.height as usize)
-                        .and_then(|px| px.checked_mul(4))
+                    let key = TexturePoolKey::from_texture(&tex);
+                    let Some(tex_bytes) = key.bytes()
                     else {
                         continue;
                     };
@@ -401,7 +404,7 @@ impl RenderGraphExecutor {
                     ) {
                         continue;
                     }
-                    let bucket = pool.entry((size.width, size.height)).or_default();
+                    let bucket = pool.entry(key).or_default();
                     if bucket.len() < MAX_POOL_PER_SIZE {
                         bucket.push(tex);
                         total += 1;
@@ -442,10 +445,8 @@ impl RenderGraphExecutor {
             ner_protocol::resource_pressure::ResourcePressureTier::Normal => MAX_POOL_BYTES,
             _ => MAX_POOL_BYTES / 2,
         };
-        let size = texture.size();
-        let Some(tex_bytes) = (size.width as usize)
-            .checked_mul(size.height as usize)
-            .and_then(|px| px.checked_mul(4))
+        let key = TexturePoolKey::from_texture(&texture);
+        let Some(tex_bytes) = key.bytes()
         else {
             return;
         };
@@ -457,12 +458,7 @@ impl RenderGraphExecutor {
         let pool_bytes: usize = pool
             .values()
             .flatten()
-            .filter_map(|t| {
-                let s = t.size();
-                (s.width as usize)
-                    .checked_mul(s.height as usize)
-                    .and_then(|px| px.checked_mul(4))
-            })
+            .filter_map(|t| TexturePoolKey::from_texture(t).bytes())
             .sum();
         if total >= MAX_POOL_TOTAL || pool_bytes >= max_pool_bytes {
             return;
@@ -483,7 +479,7 @@ impl RenderGraphExecutor {
         ) {
             return;
         }
-        let bucket = pool.entry((size.width, size.height)).or_default();
+        let bucket = pool.entry(key).or_default();
         if bucket.len() >= MAX_POOL_PER_SIZE {
             return;
         }
@@ -639,6 +635,76 @@ impl RenderGraphExecutor {
         self.execute_to_textures(graph, frame_providers, frame_idx, exec_idx).map(|(tex, _)| tex)
     }
 
+    /// Verify the actual adapter supports `format` as a sampled render target
+    /// with copy source/destination support before any GPU resource is created.
+    ///
+    /// The FP16 production profile must reject an adapter that cannot render
+    /// to, sample, and read back `Rgba16Float` instead of silently falling
+    /// back to the RGBA8 profile.
+    pub fn check_working_format_support(&self, format: wgpu::TextureFormat) -> Result<()> {
+        let features = self.device.adapter.get_texture_format_features(format);
+        let required = TextureUsages::RENDER_ATTACHMENT
+            | TextureUsages::TEXTURE_BINDING
+            | TextureUsages::COPY_SRC
+            | TextureUsages::COPY_DST;
+        let filterable = features
+            .flags
+            .contains(wgpu::TextureFormatFeatureFlags::FILTERABLE);
+        if !features.allowed_usages.contains(required) || !filterable {
+            bail!(
+                "GPU adapter '{}' does not support {format:?} as a render-graph working format \
+                 (missing usages: {:?}, filterable: {})",
+                self.device.adapter_info.name,
+                required.difference(features.allowed_usages),
+                filterable
+            );
+        }
+        Ok(())
+    }
+
+    /// Explicit CPU output boundary. The working FP16 texture stays linear
+    /// and premultiplied until readback; only callers requesting RGBA8 pixels
+    /// pay the sRGB encoding and quantisation cost.
+    fn readback_output_rgba8(
+        &self,
+        texture: &wgpu::Texture,
+        graph: &RenderGraph,
+        frame_idx: u64,
+    ) -> Result<Vec<u8>> {
+        match graph.working_format {
+            WorkingFormat::Rgba8Srgb => self.readback_texture(
+                texture, graph.frame_width, graph.frame_height, frame_idx,
+            ),
+            WorkingFormat::Rgba16FloatLinear => {
+                let working = crate::canonical::readback_canonical(&self.device, texture)?;
+                Ok(working.to_rgba8_srgb_straight()?.data)
+            }
+        }
+    }
+
+    /// Read back the output texture in the graph's own working representation:
+    /// RGBA8 sRGB straight bytes for `Rgba8Srgb`, tightly packed
+    /// `Rgba16Float` linear-premultiplied bytes for `Rgba16FloatLinear`.
+    ///
+    /// This is the readback used by `execute_with_textures`, so a production
+    /// FP16 render delivers an FP16 frame rather than an already-quantised
+    /// RGBA8 one.
+    fn readback_output_working(
+        &self,
+        texture: &wgpu::Texture,
+        graph: &RenderGraph,
+        frame_idx: u64,
+    ) -> Result<Vec<u8>> {
+        match graph.working_format {
+            WorkingFormat::Rgba8Srgb => self.readback_texture(
+                texture, graph.frame_width, graph.frame_height, frame_idx,
+            ),
+            WorkingFormat::Rgba16FloatLinear => {
+                Ok(crate::canonical::readback_canonical(&self.device, texture)?.data)
+            }
+        }
+    }
+
     pub fn execute_with_textures(
         &mut self,
         graph: &RenderGraph,
@@ -652,12 +718,7 @@ impl RenderGraphExecutor {
 
         let rgba = if readback {
             let t_readback = std::time::Instant::now();
-            let data = self.readback_texture(
-                &output_texture,
-                graph.frame_width,
-                graph.frame_height,
-                frame_idx,
-            )?;
+            let data = self.readback_output_working(&output_texture, graph, frame_idx)?;
             self.node_timings.readback_us += t_readback.elapsed().as_micros() as u64;
             Some(data)
         } else {
@@ -679,12 +740,7 @@ impl RenderGraphExecutor {
         // explicitly because it is the one cost every GPU frame pays that no
         // graph node owns — without this it hides inside the frame total.
         let t_readback = std::time::Instant::now();
-        let rgba = self.readback_texture(
-            &output_texture,
-            graph.frame_width,
-            graph.frame_height,
-            frame_idx,
-        )?;
+        let rgba = self.readback_output_rgba8(&output_texture, graph, frame_idx)?;
         self.node_timings.readback_us += t_readback.elapsed().as_micros() as u64;
         self.node_timings.pipeline_builds = self.pipeline_builds.get();
 
@@ -1027,16 +1083,28 @@ impl RenderGraphExecutor {
                 local_time_ms,
                 width,
                 height,
-            } => self.decode_and_upload(
-                node_id,
-                src,
-                provider_key,
-                *local_time_ms,
-                *width,
-                *height,
-                frame_providers,
-                frame_idx,
-            ),
+                temporal_blend,
+            } => {
+                if temporal_blend.is_some() {
+                    // Temporal blending is qualified only on the FP16 path;
+                    // the RGBA8 profile routes temporal frames to the CPU
+                    // compositor before graph execution. Never ignore it.
+                    anyhow::bail!(
+                        "RGBA8 GPU executor does not support temporal blend on media '{}'",
+                        node_id
+                    );
+                }
+                self.decode_and_upload(
+                    node_id,
+                    src,
+                    provider_key,
+                    *local_time_ms,
+                    *width,
+                    *height,
+                    frame_providers,
+                    frame_idx,
+                )
+            }
             RenderNode::Copy { node_id, input } => self.render_copy(node_id, input, previous),
             RenderNode::SolidColor {
                 node_id,
