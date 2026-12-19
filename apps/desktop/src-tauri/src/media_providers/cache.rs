@@ -35,7 +35,28 @@ impl MediaSnapshot {
     }
 }
 
-/// Which `ClipType`s can actually *consume* a frame provider.
+/// One recorded open failure (WP4.4). Transient failures carry an
+/// exponential-backoff retry; permanent ones (vendor-SDK formats) stay
+/// suppressed until the source leaves the project or its base changes.
+#[derive(Debug, Clone)]
+pub(crate) struct FailedEntry {
+    pub(crate) reason: String,
+    pub(crate) failed_at: Instant,
+    pub(crate) attempts: u32,
+    pub(crate) permanent: bool,
+}
+
+/// Backoff before a transient failure may be retried: 1s doubling to a 30s
+/// cap. Pure so the policy is pinned without wall-clock sleeps in tests
+/// beyond the injected `now`.
+pub(crate) fn failed_retry_delay(attempts: u32) -> Duration {
+    let shift = attempts.saturating_sub(1).min(5);
+    Duration::from_secs((1u64 << shift).min(30))
+}
+
+pub(crate) fn failed_retry_due(entry: &FailedEntry, now: Instant) -> bool {
+    !entry.permanent && now.duration_since(entry.failed_at) >= failed_retry_delay(entry.attempts)
+}
 ///
 /// This mirrors `ner_evaluation::clip_eval` exactly, which builds a `MediaRef`
 /// (and therefore reads `details.src`) **only** for `Video` and `Image`:
@@ -77,7 +98,8 @@ struct Inner {
     /// Sources that failed to open, with the reason. Retrying these every frame
     /// would spawn ffmpeg ~30 times a second for a file that is simply broken.
     /// Keyed by `src` because a broken file breaks every clip that references it.
-    failed: HashMap<String, String>,
+    /// Transient entries retry with backoff (WP4.4); permanent ones do not.
+    failed: HashMap<String, FailedEntry>,
     /// The relative-src base each base-dependent cursor was opened against
     /// ([`octavius_media::src_resolved_against_assets_dir`]). A cursor for
     /// `assetsB: clip.mp4` opened while project A owned the active assets dir
@@ -89,6 +111,34 @@ struct Inner {
     /// A failure under project A's base does not condemn the same-named file
     /// under project B's base.
     failure_base: HashMap<String, PathBuf>,
+}
+
+impl Inner {
+    /// Record (or refresh) a failed open for `src`, preserving the attempt
+    /// count across refreshes so backoff keeps growing under repeated
+    /// failure. `failure_base_entry` is `Some(current_base)` for
+    /// base-dependent sources, `None` otherwise (WP4.4).
+    fn record_failure(
+        &mut self,
+        src: &str,
+        reason: String,
+        permanent: bool,
+        failure_base_entry: Option<PathBuf>,
+    ) {
+        let attempts = self.failed.get(src).map(|e| e.attempts + 1).unwrap_or(1);
+        self.failed.insert(
+            src.to_string(),
+            FailedEntry { reason, failed_at: Instant::now(), attempts, permanent },
+        );
+        match failure_base_entry {
+            Some(base) => {
+                self.failure_base.insert(src.to_string(), base);
+            }
+            None => {
+                self.failure_base.remove(src);
+            }
+        }
+    }
 }
 
 impl MediaProviderCache {
@@ -288,15 +338,20 @@ impl MediaProviderCache {
                 // must not poison the same-named file under project B's.
                 {
                     let mut inner = self.inner.lock();
-                    if inner.failed.contains_key(&slot.src) {
+                    if let Some(entry) = inner.failed.get(&slot.src) {
                         let failure_current = match inner.failure_base.get(&slot.src) {
                             Some(bound) if base_dependent => *bound == current_base,
                             Some(_) | None => true,
                         };
-                        if failure_current || !base_dependent {
+                        // WP4.4: a transient failure whose backoff has
+                        // elapsed (or one recorded under a different base)
+                        // is retried here instead of suppressing the source
+                        // forever. Permanent failures stay suppressed.
+                        let retry_now = !failure_current
+                            || failed_retry_due(entry, Instant::now());
+                        if !retry_now {
                             continue;
                         }
-                        // Failed under a different project's base: retry here.
                         inner.failed.remove(&slot.src);
                         inner.failure_base.remove(&slot.src);
                     }
@@ -334,14 +389,12 @@ impl MediaProviderCache {
                     inner.cursors.remove(&slot.token);
                     inner.token_base.remove(&slot.token);
                     inner.routes.retain(|_, tok| tok != &slot.token);
-                    inner.failed.insert(slot.src.clone(), reason);
-                    if base_dependent {
-                        inner
-                            .failure_base
-                            .insert(slot.src.clone(), current_base.clone());
-                    } else {
-                        inner.failure_base.remove(&slot.src);
-                    }
+                    inner.record_failure(
+                        &slot.src,
+                        reason,
+                        false,
+                        if base_dependent { Some(current_base.clone()) } else { None },
+                    );
                     continue;
                 }
             };
@@ -369,20 +422,24 @@ impl MediaProviderCache {
                 inner.cursors.remove(&slot.token);
                 inner.token_base.remove(&slot.token);
                 inner.routes.retain(|_, tok| tok != &slot.token);
-                inner.failed.insert(slot.src.clone(), reason);
-                if base_dependent {
-                    inner
-                        .failure_base
-                        .insert(slot.src.clone(), current_base.clone());
-                } else {
-                    inner.failure_base.remove(&slot.src);
-                }
+                // Vendor formats can never open without an SDK: permanent
+                // (no backoff retry) until the source leaves the project.
+                inner.record_failure(
+                    &slot.src,
+                    reason,
+                    true,
+                    if base_dependent { Some(current_base.clone()) } else { None },
+                );
                 continue;
             }
 
             match open_provider_with_timeout(&path, remaining, &clip_id, self.decode_config()) {
                 Ok(provider) => {
                     let mut inner = self.inner.lock();
+                    // WP4.4: a successful (re)open clears any prior failure
+                    // record so diagnostics stop reporting a recovered source.
+                    inner.failed.remove(&slot.src);
+                    inner.failure_base.remove(&slot.src);
                     inner.cursors.insert(slot.token.clone(), provider);
                     if base_dependent {
                         inner
@@ -415,14 +472,12 @@ impl MediaProviderCache {
                         "media source unavailable",
                     );
                     let mut inner = self.inner.lock();
-                    inner.failed.insert(slot.src.clone(), reason);
-                    if base_dependent {
-                        inner
-                            .failure_base
-                            .insert(slot.src.clone(), current_base.clone());
-                    } else {
-                        inner.failure_base.remove(&slot.src);
-                    }
+                    inner.record_failure(
+                        &slot.src,
+                        reason,
+                        false,
+                        if base_dependent { Some(current_base.clone()) } else { None },
+                    );
                 }
             }
         }
@@ -458,7 +513,7 @@ impl MediaProviderCache {
 
     /// The recorded failure reason for a source, if any. Diagnostics/tests.
     pub fn failure_reason(&self, src: &str) -> Option<String> {
-        self.inner.lock().failed.get(src).cloned()
+        self.inner.lock().failed.get(src).map(|e| e.reason.clone())
     }
 
     /// The sources the CURRENT project needs but that could not be decoded,
