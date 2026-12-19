@@ -6,6 +6,71 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tracing::debug;
 
+
+/// Resolve the temporal neighbour blend for a media clip.
+///
+/// This is the single source of truth shared by the CPU temporal pre-pass and
+/// the GPU render-graph attachment (`RenderNode::Media::temporal_blend`), so
+/// both renderers blend the same neighbour at the same weight:
+///
+/// * Time Interpolation (Frame Blending / Optical Flow): cross-fade the two
+///   source frames around the exact media time when the playback speed
+///   changed (`vendor::temporal::interpolation_blend`).
+/// * Legacy Frame Blend %: for Frame Sampling clips, a fixed cross-fade with
+///   the direction-aware neighbour clamped to the valid trim interval.
+///
+/// Returns `(neighbour_time_ms, weight)` or `None` when no blend applies.
+pub(crate) fn temporal_neighbour(
+    media: &ner_evaluation::types::MediaRef,
+    source_fps: f64,
+) -> Option<(f64, f32)> {
+    use ner_evaluation::types::TimeInterpolation;
+    // Time Interpolation (FilmCraft parity): Frame Blending and Optical
+    // Flow cross-fade the two source frames around the exact media time.
+    // FilmCraft's Optical Flow is still this blend (no motion estimation);
+    // the weight comes from the fractional position of the media time in
+    // the source frame, never from a fixed percentage.
+    if let Some(blend) = vendor::temporal::interpolation_blend(
+        media.local_time_ms,
+        source_fps,
+        media.time_interpolation,
+        media.speed_changed,
+    ) {
+        return Some(blend);
+    }
+    // Legacy Frame Blend % (Phase 6): a fixed cross-fade with the
+    // direction-aware neighbour. It only applies to Frame Sampling clips so a
+    // Time Interpolation mode can never blend twice.
+    //
+    // PREVIEW_FIX 5.2: neighbour selection is direction-aware. Reverse
+    // playback looks *forward* in source time (the previously displayed frame
+    // is at a larger source time); forward playback looks back. The neighbour
+    // is clamped to the valid trim interval `[trim_from_ms, trim_to_ms)`; at a
+    // boundary with no valid neighbour the primary frame is left untouched.
+    if media.time_interpolation != TimeInterpolation::FrameSampling || media.frame_blend <= 0.0 {
+        return None;
+    }
+    let step_ms = if source_fps > 0.0 {
+        1000.0 / source_fps
+    } else {
+        1000.0 / 30.0
+    };
+    let neighbour_time = if media.source_reversed {
+        media.local_time_ms + step_ms
+    } else if media.local_time_ms > 0.0 {
+        media.local_time_ms - step_ms
+    } else {
+        media.local_time_ms + step_ms
+    };
+    let in_trim = neighbour_time >= media.trim_from_ms
+        && (media.trim_to_ms <= media.trim_from_ms || neighbour_time < media.trim_to_ms);
+    if in_trim {
+        Some((neighbour_time, (media.frame_blend / 100.0) as f32))
+    } else {
+        None
+    }
+}
+
 impl TimelineRenderer {
     /// Temporal pre-pass (Phase 6, donor `vfx/temporal.rs`): effects that
     /// look at other frames, driven through the shared `TemporalFrameCache`.
@@ -34,80 +99,25 @@ impl TimelineRenderer {
             Some(m) => m,
             None => return Ok(()),
         };
-        // Time Interpolation (FilmCraft parity): Frame Blending and Optical
-        // Flow cross-fade the two source frames around the exact media time.
-        // FilmCraft's Optical Flow is still this blend (no motion estimation);
-        // the weight comes from the fractional position of the media time in
-        // the source frame, never from a fixed percentage. Runs before the
+        // Time Interpolation / legacy Frame Blend %: resolve the neighbour
+        // with the shared helper so the CPU pre-pass and the GPU graph
+        // attachment blend the same frame at the same weight. Runs before the
         // effect chain so effects see the blended frame. A failed optional
         // neighbour leaves the primary untouched.
         // A provider that does not report a rate falls back to 30 fps, the
-        // same convention the legacy Frame Blend neighbour uses just below.
+        // same convention the legacy Frame Blend neighbour uses.
         let source_fps = providers
             .get(&media.src)
             .map(|p| p.fps())
             .filter(|fps| *fps > 0.0)
             .unwrap_or(30.0);
-        let mode_blend = vendor::temporal::interpolation_blend(
-            media.local_time_ms,
-            source_fps,
-            media.time_interpolation,
-            media.speed_changed,
-        );
-        if let Some((neighbour_time, weight)) = mode_blend {
+        if let Some((neighbour_time, weight)) = temporal_neighbour(media, source_fps) {
             if let Some(neighbour) = self.temporal_frame(providers, &media.src, neighbour_time) {
                 if neighbour.width == frame.width
                     && neighbour.height == frame.height
                     && neighbour.data.len() >= pixels.len()
                 {
                     vendor::temporal::blend_frames(pixels, &neighbour.data[..pixels.len()], weight);
-                }
-            }
-        }
-        // Legacy Frame Blend % (Phase 6): a fixed cross-fade with the
-        // direction-aware neighbour. It only applies to Frame Sampling clips
-        // so a Time Interpolation mode can never blend twice.
-        //
-        // PREVIEW_FIX 5.2: neighbour selection is direction-aware. Reverse
-        // playback looks *forward* in source time (the previously displayed
-        // frame is at a larger source time); forward playback looks back.
-        // The neighbour is clamped to the valid trim interval
-        // `[trim_from_ms, trim_to_ms)`; at a boundary with no valid neighbour
-        // the primary frame is left untouched (an undecodable optional
-        // neighbour must never blacken a valid frame).
-        else if media.time_interpolation == ner_evaluation::types::TimeInterpolation::FrameSampling
-            && media.frame_blend > 0.0
-        {
-            let step_ms = {
-                let fps = providers.get(&media.src).map(|p| p.fps()).unwrap_or(0.0);
-                if fps > 0.0 {
-                    1000.0 / fps
-                } else {
-                    1000.0 / 30.0
-                }
-            };
-            let neighbour_time = if media.source_reversed {
-                media.local_time_ms + step_ms
-            } else if media.local_time_ms > 0.0 {
-                media.local_time_ms - step_ms
-            } else {
-                media.local_time_ms + step_ms
-            };
-            let in_trim = neighbour_time >= media.trim_from_ms
-                && (media.trim_to_ms <= media.trim_from_ms || neighbour_time < media.trim_to_ms);
-            if in_trim {
-                if let Some(neighbour) = self.temporal_frame(providers, &media.src, neighbour_time)
-                {
-                    if neighbour.width == frame.width
-                        && neighbour.height == frame.height
-                        && neighbour.data.len() >= pixels.len()
-                    {
-                        vendor::temporal::blend_frames(
-                            pixels,
-                            &neighbour.data[..pixels.len()],
-                            (media.frame_blend / 100.0) as f32,
-                        );
-                    }
                 }
             }
         }
