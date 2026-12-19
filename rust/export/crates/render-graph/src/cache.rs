@@ -169,7 +169,8 @@ mod tests {
             frame_width: 100,
             frame_height: 100,
             background_color: [0.0, 0.0, 0.0, 1.0],
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space: ColorSpace::Srgb,
         }
     }
