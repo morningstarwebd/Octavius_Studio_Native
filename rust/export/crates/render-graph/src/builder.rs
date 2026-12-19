@@ -26,6 +26,24 @@ pub fn text_transform_params(
 pub struct RenderGraphBuilder;
 
 impl RenderGraphBuilder {
+    /// Build the same evaluated scene with an explicit working texture
+    /// contract. The legacy `build` entry point remains RGBA8 by default.
+    /// Execution still checks individual FP16 node capabilities before work.
+    pub fn build_with_format(
+        evaluated: &EvaluatedFrame,
+        width: u32,
+        height: u32,
+        background_color: [f32; 4],
+        format: WorkingFormat,
+    ) -> Result<RenderGraph, RenderGraphBuildError> {
+        let mut graph = Self::build(
+            evaluated, width, height, background_color, format.color_space(),
+        )?;
+        graph.working_format = format;
+        graph.alpha_mode = format.alpha_mode();
+        Ok(graph)
+    }
+
     /// Build the complete render graph for one evaluated frame.
     /// width/height: output canvas dimensions.
     /// background_color: RGBA [0..1] for the clear color.
@@ -407,7 +425,8 @@ impl RenderGraphBuilder {
             frame_width: width,
             frame_height: height,
             background_color,
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space,
         })
     }
@@ -500,6 +519,7 @@ fn build_clip_source(
                             local_time_ms: media.local_time_ms,
                             width: media.width as f32,
                             height: media.height as f32,
+                            temporal_blend: None,
                         });
                         let crop_id = next_id();
                         nodes.push(RenderNode::Crop {
@@ -520,6 +540,7 @@ fn build_clip_source(
                             local_time_ms: media.local_time_ms,
                             width: media.width as f32,
                             height: media.height as f32,
+                            temporal_blend: None,
                         });
                         (media_id, None)
                     };
