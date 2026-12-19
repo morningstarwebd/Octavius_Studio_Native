@@ -38,7 +38,7 @@ pub use asset_store::*;
 pub use audio_provider::*;
 pub use ffmpeg::*;
 pub use frame::{
-    video_frame_to_canonical, video_frame_to_canonical_with_color, DECODER_TRANSPORT_ALPHA,
+    video_frame_for_renderer, video_frame_into_canonical_with_color, video_frame_to_canonical, video_frame_to_canonical_with_color, DECODER_TRANSPORT_ALPHA,
     DECODER_TRANSPORT_COLOR,
 };
 pub use image_provider::*;
