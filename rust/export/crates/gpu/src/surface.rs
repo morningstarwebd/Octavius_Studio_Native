@@ -67,6 +67,19 @@ pub struct SurfacePresenter {
 }
 
 impl SurfacePresenter {
+    /// Present a validated GPU canonical frame without readback or upload.
+    pub fn present_canonical(
+        &mut self,
+        frame: &crate::canonical::GpuCanonicalFrame,
+    ) -> Result<PresentResult, SurfacePresentError> {
+        frame
+            .validate_consumer_generation(self.generation)
+            .map_err(|_| SurfacePresentError::DeviceMismatch {
+                frame: Some(frame.device_generation),
+                presenter: self.generation,
+            })?;
+        self.present(&frame.texture, Some(frame.device_generation))
+    }
     /// Create a presenter for `hwnd` using the process's existing warm device.
     ///
     /// # Safety
