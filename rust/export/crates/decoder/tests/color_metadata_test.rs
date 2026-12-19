@@ -372,6 +372,13 @@ fn ffmpeg_decoded_pixels_match_the_declared_source_conversion() {
     let canonical = ner_decoder::video_frame_to_canonical_with_color(&frame, &p.decoded_color())
         .expect("canonical frame");
     assert_eq!(canonical.descriptor.color, p.decoded_color().color);
+    // The provider's full record (source tags, backend conversion, assumptions)
+    // travels on the canonical frame and survives conversion, while the
+    // descriptor colour becomes the destination representation.
+    assert_eq!(canonical.descriptor.source_color.as_ref(), Some(&p.decoded_color()));
+    let working = canonical.to_working().expect("working conversion");
+    assert!(working.descriptor.is_canonical_working());
+    assert_eq!(working.descriptor.source_color.as_ref(), Some(&p.decoded_color()));
 
     // Rec.709 full range.
     let p = open_ffmpeg(&fx.p709_full);
