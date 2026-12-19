@@ -525,6 +525,16 @@ fn fs_mask(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
+/// FP16 variant of `MASK_FRAGMENT`: identical SDF/matte/combine coverage
+/// evaluation, but the input is a linear premultiplied working texture and the
+/// output keeps that representation (`rgb·cov`, `a·cov`). The coverage
+/// accumulator texture and render target are `Rgba16Float` in this path.
+pub fn fp16_mask_fragment() -> String {
+    const RGBA8_TAIL: &str = "    let masked = color.a * cov;\n    let rgb = select(color.rgb, color.rgb * masked, params.premultiply > 0.5);\n    return vec4(rgb, masked);";
+    const FP16_TAIL: &str = "    // FP16 working textures are linear premultiplied: scaling premultiplied\n    // colour and alpha by coverage preserves the premultiplied invariant.\n    return vec4(color.rgb * cov, color.a * cov);";
+    MASK_FRAGMENT.replace(RGBA8_TAIL, FP16_TAIL)
+}
+
 /// GPU-side uniform layout for `MaskParams` (see `MASK_FRAGMENT`).
 ///
 /// This Rust struct is the single source of truth for the uniform ABI and
