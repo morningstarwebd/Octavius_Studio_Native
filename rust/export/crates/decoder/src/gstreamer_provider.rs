@@ -212,6 +212,49 @@ fn window_covers_request(ended: bool, buffer_empty: bool, covers: bool) -> bool 
     covers && !(ended && buffer_empty)
 }
 
+/// What a still-acquisition poll loop should do after a take miss. Pure so
+/// the F1 timestamp contract is pinned without a live pipeline (WP2.4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum StillPollAction {
+    /// Keep waiting for the producer; the window covers the target.
+    Wait,
+    /// Serve the oldest buffered frame: the target precedes the first
+    /// available stream frame, so waiting for an impossible earlier frame
+    /// would deadlock. The frame keeps its actual PTS.
+    ServeOldest,
+    /// Serve the newest buffered frame: EOS tail hold.
+    ServeNewestAtEos,
+    /// The window no longer covers the target (overshoot or beyond advance):
+    /// reposition (seek/rebuild) and continue.
+    Reposition,
+    /// Ended with nothing buffered: no frame can ever arrive.
+    FailEnded,
+}
+
+fn still_decide_after_miss(
+    target_ms: f64,
+    frame_duration_ms: f64,
+    first_ms: f64,
+    covers: bool,
+    buffered: usize,
+    ended: bool,
+) -> StillPollAction {
+    if ended {
+        return if buffered > 0 {
+            StillPollAction::ServeNewestAtEos
+        } else {
+            StillPollAction::FailEnded
+        };
+    }
+    if target_ms < first_ms - frame_duration_ms * 0.5 && buffered > 0 {
+        return StillPollAction::ServeOldest;
+    }
+    if !covers {
+        return StillPollAction::Reposition;
+    }
+    StillPollAction::Wait
+}
+
 /// Explicit lifecycle of a window's reader thread.
 ///
 /// Ownership may only move between consumers when the reader has PROVABLY
@@ -618,6 +661,37 @@ impl WindowQueue {
         buf.iter()
             .map(|envelope| envelope.source_ms)
             .fold(None, |acc, ms| Some(acc.map_or(ms, |a: f64| a.min(ms))))
+    }
+
+    /// Pop the oldest currently-owned envelope (dedicated still window only:
+    /// destructive take is safe there because no live consumer shares it).
+    /// Used for the target-before-first-frame clamp (WP2.4).
+    fn take_oldest_owned(&self, window_epoch: u64) -> Option<VideoFrame> {
+        let current_segment = self.segment_epoch.load(Ordering::Acquire);
+        let mut buf = self.buf.lock().unwrap();
+        let owned = buf.front().is_some_and(|e| {
+            e.window_epoch == window_epoch && e.segment_epoch == current_segment
+        });
+        if owned {
+            buf.pop_front().map(|e| e.frame)
+        } else {
+            None
+        }
+    }
+
+    /// Pop the newest currently-owned envelope (dedicated still window only).
+    /// Used for the EOS tail hold in still acquisition.
+    fn take_newest_owned(&self, window_epoch: u64) -> Option<VideoFrame> {
+        let current_segment = self.segment_epoch.load(Ordering::Acquire);
+        let mut buf = self.buf.lock().unwrap();
+        let owned = buf.back().is_some_and(|e| {
+            e.window_epoch == window_epoch && e.segment_epoch == current_segment
+        });
+        if owned {
+            buf.pop_back().map(|e| e.frame)
+        } else {
+            None
+        }
     }
 
     /// Can this window still deliver a frame for `target_ms` by decoding
@@ -1410,7 +1484,33 @@ pub struct GStreamerVideoProvider {
     /// caps carry no colour tags, so the metadata comes from the same ffprobe
     /// header query the FFmpeg providers use.
     color: DecodedColorMetadata,
+    /// Bit depth of the probed source. The GStreamer pipeline forces 8-bit
+    /// `RGBA` caps, so only sources at or below 8 bits are qualified for the
+    /// precision-aware path; deeper sources are rejected instead of being
+    /// silently down-converted.
+    source_bit_depth: u8,
     decode_config: Mutex<PreviewDecodeConfig>,
+    /// Still-path-only decode geometry, installed by the still wrapper via
+    /// `set_still_decode_config`. Separate from `decode_config` so a still's
+    /// Full-edge raster never renegotiates the live stream (WP2.2).
+    still_decode_config: Mutex<Option<PreviewDecodeConfig>>,
+    /// The ONE dedicated still-acquisition window (WP2.1). Deliberately NOT
+    /// part of `windows`: still acquisition owns this session outright and
+    /// must never consume, recycle or reposition a live playback window.
+    /// Bounded by construction — exactly one window per provider, reused
+    /// across stills and closed on provider drop.
+    still_window: Mutex<Option<Arc<GstWindow>>>,
+    /// Still-only frame memo (separate from the live `memo`): repeated still
+    /// acquisition at the same source time is served from here, never from
+    /// live-peek retention, so stills cannot pollute live playback state and
+    /// vice versa. Keyed by frame index; cleared when the still geometry
+    /// changes. Byte-bounded by `MEMO_BYTE_BUDGET`.
+    still_memo: Mutex<HashMap<i64, VideoFrame>>,
+    still_memo_bytes: AtomicUsize,
+    /// Slots reserved by in-flight two-phase window builds (WP2.3): a build
+    /// that released the windows lock still counts against `MAX_WINDOWS`
+    /// until it publishes or abandons its reservation.
+    windows_reserved: AtomicUsize,
     /// Source-time loop range revealed by the shell. Frames inside it may be
     /// retained from the peek path so a wrap is served from memory instead of
     /// a backward seek. `None` = no loop armed.
@@ -1444,6 +1544,7 @@ impl GStreamerVideoProvider {
     pub fn open_blocking_with_timeout(path: &Path, timeout: Duration) -> Result<Self> {
         gstreamer_init()?;
         let info = crate::ffmpeg::probe_video_sync_with_timeout(path, timeout)?;
+        let source_bit_depth = info.decode_info().bit_depth;
         Ok(Self {
             path: path.to_path_buf(),
             width: info.width,
@@ -1452,7 +1553,13 @@ impl GStreamerVideoProvider {
             fps: info.fps,
             last_pts_ms: info.last_pts_ms.unwrap_or(0.0),
             color: info.decoded_color(ConversionBackend::GStreamerConvert),
+            source_bit_depth,
             decode_config: Mutex::new(crate::preview_decode_config()),
+            still_decode_config: Mutex::new(None),
+            still_window: Mutex::new(None),
+            still_memo: Mutex::new(HashMap::new()),
+            still_memo_bytes: AtomicUsize::new(0),
+            windows_reserved: AtomicUsize::new(0),
             loop_range_ms: Mutex::new(None),
             windows: Mutex::new(Vec::new()),
             pending_seek: Mutex::new(HashMap::new()),
@@ -1487,6 +1594,45 @@ impl GStreamerVideoProvider {
 
     fn preview_dims(&self) -> (u32, u32) {
         preview_stream_dimensions_with(self.width, self.height, self.decode_config())
+    }
+
+    /// Geometry for the dedicated still window: the still-scoped config when
+    /// the still wrapper installed one, else the provider's current live
+    /// config (a still with no explicit geometry request).
+    fn preview_dims_still(&self) -> (u32, u32) {
+        let config = self
+            .still_decode_config
+            .lock()
+            .unwrap()
+            .unwrap_or_else(|| self.decode_config());
+        preview_stream_dimensions_with(self.width, self.height, config)
+    }
+
+    fn still_memo_get(&self, time_ms: f64) -> Option<VideoFrame> {
+        self.still_memo
+            .lock()
+            .unwrap()
+            .get(&self.frame_index_ms(time_ms))
+            .cloned()
+    }
+
+    fn still_memoize(&self, time_ms: f64, frame: &VideoFrame) {
+        let key = self.frame_index_ms(time_ms);
+        let mut map = self.still_memo.lock().unwrap();
+        if map.contains_key(&key) {
+            return;
+        }
+        let bytes = frame.data.len();
+        if self.still_memo_bytes.load(Ordering::Relaxed) + bytes > MEMO_BYTE_BUDGET {
+            return;
+        }
+        map.insert(key, frame.clone());
+        self.still_memo_bytes.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    fn clear_still_memo(&self) {
+        self.still_memo.lock().unwrap().clear();
+        self.still_memo_bytes.store(0, Ordering::Relaxed);
     }
 
     fn frame_index_ms(&self, time_ms: f64) -> i64 {
@@ -1665,7 +1811,9 @@ impl GStreamerVideoProvider {
             windows = self.windows.lock().unwrap();
         }
         let mut victim = None;
-        if windows.len() < MAX_WINDOWS {
+        // Capacity counts published windows PLUS in-flight two-phase builds
+        // (WP2.3): a builder that released the lock still owns its slot.
+        if windows.len() + self.windows_reserved.load(Ordering::Relaxed) < MAX_WINDOWS {
             // No victim needed; a new window will be appended.
         } else {
             // At capacity. An ended/dead window can never produce again, so it
@@ -1774,9 +1922,17 @@ impl GStreamerVideoProvider {
             }
         }
 
+        // WP2.3 two-phase publish: reserve the slot under the lock, build
+        // the pipeline WITHOUT holding it (construction waits on pipeline
+        // state and must never block live peeks), then re-acquire, validate
+        // capacity/ownership, and publish. A stale build whose slot or
+        // consumer was claimed meanwhile is closed and dropped; the caller
+        // re-evaluates on its next ensure.
+        self.windows_reserved.fetch_add(1, Ordering::Relaxed);
+        drop(windows);
         let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
         let build_t0 = Instant::now();
-        let window = Arc::new(build_window(
+        let built = build_window(
             &self.path,
             width,
             height,
@@ -1784,9 +1940,32 @@ impl GStreamerVideoProvider {
             consumer,
             epoch,
             self.fps,
-        )?);
+        );
         let build_us = build_t0.elapsed().as_micros() as u64;
+        let window = match built {
+            Ok(w) => Arc::new(w),
+            Err(e) => {
+                self.windows_reserved.fetch_sub(1, Ordering::Relaxed);
+                return Err(e);
+            }
+        };
         self.restarts.fetch_add(1, Ordering::Relaxed);
+        let mut windows = self.windows.lock().unwrap();
+        self.windows_reserved.fetch_sub(1, Ordering::Relaxed);
+        let consumer_has_window = windows.iter().any(|w| {
+            *w.consumer.lock().unwrap() == consumer && !w.dead.load(Ordering::Acquire)
+        });
+        if windows.len() >= MAX_WINDOWS || consumer_has_window {
+            drop(windows);
+            window.close();
+            tracing::info!(
+                target: "ner_decoder",
+                consumer = consumer,
+                target_ms = target_ms,
+                "window.build-superseded (slot claimed during build; rebuilt window discarded)",
+            );
+            return Ok(());
+        }
         windows.push(window);
         tracing::info!(
             target: "ner_decoder",
@@ -1858,6 +2037,93 @@ impl GStreamerVideoProvider {
     }
 }
 
+/// Consumer label owned by the dedicated still window. It never enters the
+/// live `windows` pool, so live window selection can never observe it.
+const STILL_CONSUMER: &str = "__still__";
+
+impl GStreamerVideoProvider {
+    /// Return the dedicated still window positioned to cover `target_ms`,
+    /// seeking in place when it merely needs repositioning and (re)building
+    /// only when absent, dead, or negotiated below the still geometry.
+    ///
+    /// Two-phase (WP2.3): the still-window slot is inspected under its lock,
+    /// expensive close/build work happens outside any lock, and the result
+    /// is published under the lock. Still acquisition is serialized by the
+    /// single still-executor worker, so publication cannot race a second
+    /// builder; the slot check on publish keeps that invariant explicit.
+    fn ensure_still_window(
+        &self,
+        target_ms: f64,
+        force_reposition: bool,
+    ) -> Result<(Arc<GstWindow>, u64)> {
+        let (width, height) = self.preview_dims_still();
+        let fd = self.frame_duration_ms();
+        let existing = self.still_window.lock().unwrap().clone();
+        if let Some(window) = existing.clone() {
+            let lease = window.queue.access_lease.load(Ordering::Acquire);
+            if !window.dead.load(Ordering::Acquire)
+                && !window.output_is_insufficient((width, height))
+            {
+                let covers = window_covers_request(
+                    window.ended.load(Ordering::Acquire),
+                    window.queue.oldest_buffered_ms().is_none(),
+                    window
+                        .queue
+                        .covers(target_ms, fd, *window.first_ms.lock().unwrap()),
+                );
+                if covers && !force_reposition {
+                    window.touch_last_served();
+                    return Ok((window.clone(), lease));
+                }
+                // In-place seek: same pipeline, new epoch. `seek` resets the
+                // queue/held frame and revives an EOS-parked reader.
+                let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
+                window.seek(target_ms, epoch)?;
+                let lease = window.queue.access_lease.load(Ordering::Acquire);
+                return Ok((window, lease));
+            }
+            // Dead or insufficient geometry: retire it outside the lock.
+            let taken = {
+                let mut slot = self.still_window.lock().unwrap();
+                if slot.as_ref().is_some_and(|w| Arc::ptr_eq(w, &window)) {
+                    slot.take()
+                } else {
+                    None
+                }
+            };
+            if taken.is_some() {
+                window.close();
+            }
+        }
+        let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
+        let window = Arc::new(build_window(
+            &self.path,
+            width,
+            height,
+            target_ms,
+            STILL_CONSUMER,
+            epoch,
+            self.fps,
+        )?);
+        let lease = window.queue.access_lease.load(Ordering::Acquire);
+        let mut slot = self.still_window.lock().unwrap();
+        if slot.is_none() {
+            *slot = Some(Arc::clone(&window));
+            Ok((window, lease))
+        } else {
+            // Another builder published first (defensive; the still executor
+            // serializes builders). Ours is closed and the published window
+            // is repositioned on the next poll iteration via force.
+            drop(slot);
+            window.close();
+            let published = self.still_window.lock().unwrap().clone()
+                .ok_or_else(|| anyhow!("GStreamer still window unavailable"))?;
+            let published_lease = published.queue.access_lease.load(Ordering::Acquire);
+            Ok((published, published_lease))
+        }
+    }
+}
+
 impl FrameProvider for GStreamerVideoProvider {
     fn dimensions(&self) -> (u32, u32) {
         // Source/display geometry, never preview caps — export validation,
@@ -1916,6 +2182,36 @@ impl FrameProvider for GStreamerVideoProvider {
 
     fn decoded_color(&self) -> DecodedColorMetadata {
         self.color.clone()
+    }
+
+    /// GStreamer forces 8-bit `RGBA` output caps, so an 8-bit source is
+    /// delivered at its native precision and is qualified. A deeper source
+    /// would be down-converted by the caps negotiation and is therefore not
+    /// qualified (`None` → explicit rejection by FP16 execution).
+    fn canonical_source_bits(&self) -> Option<u8> {
+        if self.source_bit_depth <= 8 {
+            Some(8)
+        } else {
+            None
+        }
+    }
+
+    fn get_canonical_frame(
+        &self,
+        time_ms: f64,
+    ) -> Result<ner_color::frame::CanonicalFrame> {
+        if self.source_bit_depth > 8 {
+            anyhow::bail!(
+                "GStreamer provider outputs 8-bit RGBA only and cannot deliver {} -bit precision",
+                self.source_bit_depth
+            );
+        }
+        let frame = self.get_frame(time_ms)?;
+        if frame.synthetic {
+            anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
+        }
+        crate::frame::video_frame_to_canonical_with_color(&frame, &self.decoded_color())
+            .map_err(Into::into)
     }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
@@ -2145,51 +2441,81 @@ impl FrameProvider for GStreamerVideoProvider {
 
     fn decode_still_for(
         &self,
-        consumer: &str,
+        _consumer: &str,
         source_ms: f64,
         cancel: Arc<AtomicBool>,
         _timeline: Arc<crate::DecodeTimeline>,
         timeout: Duration,
     ) -> Result<VideoFrame> {
-        // GStreamer-only stills: a private consumer window gives full-detail
-        // RGBA without spawning FFmpeg. The shared playback windows and their
-        // cursors are untouched.
-        if self.cancel_requested() || cancel.load(Ordering::Acquire) {
+        // Dedicated still acquisition (WP2.1/WP2.4): served exclusively by
+        // the provider-owned still window + still memo. The live playback
+        // window pool, its queues, its memo and its consumer leases are
+        // never touched. Cancellation is the request-scoped parameter only;
+        // the shared provider's installable cancel flag is never consulted.
+        if cancel.load(Ordering::Acquire) {
             return Err(crate::preview_cancel_error());
         }
-        if let Some(frame) = self.memo_get(source_ms) {
+        if let Some(frame) = self.still_memo_get(source_ms) {
             return Ok(frame);
         }
-        self.ensure_window(consumer, source_ms)?;
-        let (window, lease) = self
-            .window_for(consumer)
-            .ok_or_else(|| anyhow!("no GStreamer still window available"))?;
         let frame_duration = self.frame_duration_ms();
         let deadline = Instant::now() + timeout;
+        let mut force_reposition = false;
         loop {
-            if self.cancel_requested() || cancel.load(Ordering::Acquire) {
+            if cancel.load(Ordering::Acquire) {
                 return Err(crate::preview_cancel_error());
             }
+            let (window, lease) = self.ensure_still_window(source_ms, force_reposition)?;
+            force_reposition = false;
             if window.dead.load(Ordering::Acquire) {
                 return Err(anyhow!(window.error.lock().unwrap().clone()));
             }
+            let window_epoch = window.epoch.load(Ordering::Acquire);
             if let Some(frame) = window.queue.take_for_leased(
-                consumer,
-                window.epoch.load(Ordering::Acquire),
+                STILL_CONSUMER,
+                window_epoch,
                 source_ms,
                 frame_duration,
                 false,
                 lease,
             ) {
-                self.memoize(source_ms, &frame);
+                // Frame pts may differ from the request at stream start
+                // (the clamp below); memoize under the REQUESTED index so a
+                // repeated still at this target is served identically.
+                self.still_memoize(source_ms, &frame);
                 return Ok(frame);
             }
+            if cancel.load(Ordering::Acquire) {
+                return Err(crate::preview_cancel_error());
+            }
+            let buffered = window.queue.buf.lock().unwrap().len();
+            let first_ms = *window.first_ms.lock().unwrap();
+            let covers = window.queue.covers(source_ms, frame_duration, first_ms);
+            let ended = window.ended.load(Ordering::Acquire);
+            match still_decide_after_miss(source_ms, frame_duration, first_ms, covers, buffered, ended) {
+                StillPollAction::ServeOldest => {
+                    if let Some(frame) = window.queue.take_oldest_owned(window_epoch) {
+                        self.still_memoize(source_ms, &frame);
+                        return Ok(frame);
+                    }
+                }
+                StillPollAction::ServeNewestAtEos => {
+                    if let Some(frame) = window.queue.take_newest_owned(window_epoch) {
+                        self.still_memoize(source_ms, &frame);
+                        return Ok(frame);
+                    }
+                }
+                StillPollAction::Reposition => {
+                    force_reposition = true;
+                }
+                StillPollAction::FailEnded => {
+                    return Err(anyhow!("GStreamer stream ended before still frame"));
+                }
+                StillPollAction::Wait => {}
+            }
             if Instant::now() >= deadline {
-                // TEMP DIAGNOSTIC: the timeout is the 5 s still deadline; record
-                // everything the poll loop had at expiry so the mismatch is
-                // identifiable (requested vs newest available, epoch, lease).
                 let miss = window.queue.last_miss_detail.lock().unwrap().clone();
-                let (buffered, newest_ms) = {
+                let (buffered_n, newest_ms) = {
                     let buf = window.queue.buf.lock().unwrap();
                     (
                         buf.len(),
@@ -2201,30 +2527,73 @@ impl FrameProvider for GStreamerVideoProvider {
                 tracing::warn!(
                     target: "native_preview",
                     subsystem = "still_diag",
-                    consumer,
+                    consumer = STILL_CONSUMER,
                     source_ms,
                     frame_duration,
-                    window_epoch = window.epoch.load(Ordering::Acquire),
+                    window_epoch,
                     lease,
-                    buffered,
+                    buffered = buffered_n,
                     oldest_ms = ?window.queue.oldest_buffered_ms(),
                     newest_ms,
                     miss = %miss,
                     wait_ms = timeout.as_millis() as u64,
-                    "[DIAG] still.timeout"
+                    "GStreamer still decode timed out"
                 );
                 return Err(anyhow!("GStreamer still decode timed out"));
             }
-            if window.ended.load(Ordering::Acquire) {
-                return Err(anyhow!("GStreamer stream ended before still frame"));
-            }
             thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn set_still_decode_config(&self, config: PreviewDecodeConfig) {
+        let mut slot = self.still_decode_config.lock().unwrap();
+        if *slot != Some(config) {
+            *slot = Some(config);
+            drop(slot);
+            // The still window negotiated under the old geometry cannot
+            // serve the new one; the next still rebuilds it. The memo is
+            // geometry-keyed by clearing, mirroring the live memo policy.
+            self.clear_still_memo();
+        }
+    }
+
+    fn try_get_canonical_frame_for(
+        &self,
+        consumer: &str,
+        time_ms: f64,
+    ) -> Result<crate::CanonicalFetch> {
+        if self.source_bit_depth > 8 {
+            // 8-bit RGBA caps cannot deliver deeper precision; say so
+            // explicitly instead of reporting NotReady forever.
+            return Ok(crate::CanonicalFetch::UnsupportedPrecision);
+        }
+        // ≤8-bit: the trait-default peek logic, from the NAMED consumer's
+        // window only (try_get_frame_for is window-scoped here).
+        match self.try_get_frame_for(consumer, time_ms) {
+            Some(frame) => {
+                if frame.synthetic {
+                    anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
+                }
+                let canonical: ner_color::frame::CanonicalFrame =
+                    crate::frame::video_frame_to_canonical_with_color(
+                        &frame,
+                        &self.decoded_color(),
+                    )
+                    .map_err(anyhow::Error::from)?;
+                Ok(crate::CanonicalFetch::Frame(canonical))
+            }
+            None => Ok(crate::CanonicalFetch::NotReady),
         }
     }
 }
 
 impl Drop for GStreamerVideoProvider {
     fn drop(&mut self) {
+        // The dedicated still window dies with the provider, outside the
+        // live pool: close it here so its reader thread never outlives us.
+        if let Some(window) = self.still_window.lock().unwrap().take() {
+            window.close();
+        }
         let windows: Vec<Arc<GstWindow>> = self.windows.lock().unwrap().drain(..).collect();
         for window in windows {
             window.close();
@@ -2250,6 +2619,60 @@ mod tests {
             segment_epoch: segment,
             source_ms,
         }
+    }
+
+    // ── WP2.4: still poll decision — the F1 timestamp contract ────────────
+    #[test]
+    fn still_decide_covers_all_timestamp_cases() {
+        // Target before the first stream frame (40 ms container start),
+        // buffer already producing: serve the first frame, never wait for
+        // the impossible pts=0.
+        assert_eq!(
+            still_decide_after_miss(0.0, 40.0, 40.0, false, 8, false),
+            StillPollAction::ServeOldest
+        );
+        // Inside a covering window: wait for the producer.
+        assert_eq!(
+            still_decide_after_miss(1_000.0, 40.0, 0.0, true, 4, false),
+            StillPollAction::Wait
+        );
+        // Beyond the window / producer overshot the target: reposition.
+        assert_eq!(
+            still_decide_after_miss(60_000.0, 40.0, 0.0, false, 8, false),
+            StillPollAction::Reposition
+        );
+        // EOS with a buffered tail: hold the newest buffered frame.
+        assert_eq!(
+            still_decide_after_miss(9_000.0, 40.0, 0.0, false, 3, true),
+            StillPollAction::ServeNewestAtEos
+        );
+        // EOS with nothing buffered: terminal failure, not a hang.
+        assert_eq!(
+            still_decide_after_miss(9_000.0, 40.0, 0.0, false, 0, true),
+            StillPollAction::FailEnded
+        );
+        // Target before first frame but nothing buffered yet: wait for the
+        // producer (still_decide requires buffered>0 for the clamp).
+        assert_eq!(
+            still_decide_after_miss(0.0, 40.0, 40.0, false, 0, false),
+            StillPollAction::Reposition
+        );
+    }
+
+    #[test]
+    fn still_queue_take_oldest_and_newest_are_epoch_scoped() {
+        let queue = WindowQueue::new(4, 0.0, 1);
+        assert!(queue.push(envelope("clip", 1, 1, 40.0)));
+        assert!(queue.push(envelope("clip", 1, 1, 80.0)));
+        assert!(queue.push(envelope("clip", 1, 1, 120.0)));
+        // Wrong epoch: nothing is served.
+        assert!(queue.take_oldest_owned(99).is_none());
+        assert!(queue.take_newest_owned(99).is_none());
+        // Before-first clamp serves the OLDEST buffered frame with its
+        // actual PTS; EOS tail hold serves the NEWEST.
+        assert_eq!(queue.take_oldest_owned(1).map(|f| f.pts_ms), Some(40.0));
+        assert_eq!(queue.take_newest_owned(1).map(|f| f.pts_ms), Some(120.0));
+        assert_eq!(queue.take_newest_owned(1).map(|f| f.pts_ms), Some(80.0));
     }
 
     // Negotiated-output reconfiguration. These tests encode the asymmetry:
