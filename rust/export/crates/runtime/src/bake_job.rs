@@ -193,9 +193,14 @@ async fn render_bake_to_prores(
     );
 
     let eval_engine = EvaluationEngine::new();
-    let mut pipeline = RenderPipeline::with_backend(width, height, None)
-        .await
-        .with_font_store(font_store.clone());
+    let mut pipeline = RenderPipeline::with_backend_profile(
+        width,
+        height,
+        None,
+        bake.rendering_profile,
+    )
+    .await?
+    .with_font_store(font_store.clone());
 
     let mut encoder = VideoEncoder::new_with_frame_rate(width, height, fps_num, fps_den);
 
@@ -338,6 +343,7 @@ mod tests {
             handles: 24,
             alpha: true,
             codec: Default::default(),
+            rendering_profile: Default::default(),
         };
         assert!(validate_bake_settings(&bad).is_err());
         let bad2 = BakeSettings {
@@ -351,6 +357,7 @@ mod tests {
             handles: 24,
             alpha: true,
             codec: Default::default(),
+            rendering_profile: Default::default(),
         };
         assert!(validate_bake_settings(&bad2).is_err());
     }
@@ -402,6 +409,7 @@ mod tests {
                 handles: 0,
                 alpha: true,
                 codec: ner_protocol::messages::BakeCodec::ProRes4444,
+                rendering_profile: Default::default(),
             },
         };
         let (output_path, download_url) = bake_inner(submit).await.expect("bake should succeed");
