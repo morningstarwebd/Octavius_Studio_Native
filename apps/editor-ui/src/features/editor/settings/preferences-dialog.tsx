@@ -36,14 +36,18 @@ import {
 } from "@/components/ui/select";
 import {
   PREVIEW_QUALITY_MODES,
+  RENDERING_PROFILES,
   getPreviewQuality,
   subscribePreviewQuality,
 } from "../player/preview-quality";
+import { setNativePreviewRenderingProfile } from "../player/native-preview-driver";
 import { perfModeEnabled, setPerfMode } from "../utils/perf-mode";
 import {
   getAppPreferences,
+  getRenderingProfile,
   resetAppPreferences,
   setPlaybackQuality,
+  setRenderingProfile,
   setSnapByDefault,
   subscribeAppPreferences,
 } from "./app-preferences";
@@ -255,6 +259,7 @@ export function PreferencesDialog({ open, onOpenChange, onOpenShortcuts, initial
                   type="button"
                   onClick={() => {
                     resetAppPreferences();
+                    setNativePreviewRenderingProfile(getRenderingProfile());
                     setTheme("system");
                   }}
                   className={cn(rowCls, rowInteractiveCls)}
@@ -306,6 +311,36 @@ export function PreferencesDialog({ open, onOpenChange, onOpenShortcuts, initial
                     );
                   })}
                 </div>
+                <div className="text-[12px] font-medium text-[#A1A6B0]">Rendering precision</div>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Rendering precision">
+                  {RENDERING_PROFILES.map((profile) => {
+                    const selected = prefs.rendering.profile === profile.id;
+                    return (
+                      <button
+                        key={profile.id}
+                        type="button"
+                        aria-pressed={selected}
+                        title={profile.title}
+                        onClick={() => {
+                          setRenderingProfile(profile.id);
+                          setNativePreviewRenderingProfile(profile.id);
+                        }}
+                        className={cn(
+                          "h-[28px] flex-1 rounded-[5px] border px-3 text-[12px] transition-colors focus-visible:ring-1 focus-visible:ring-[#7771A8] focus-visible:outline-none",
+                          selected
+                            ? "border-[#51466F] bg-[#292438] font-medium text-[#E6E8ED]"
+                            : "border-[#272B31] bg-[#1C1F24] text-[#A1A6B0] hover:border-[#30343B] hover:text-[#E6E8ED]",
+                        )}
+                      >
+                        {profile.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <SectionNote>
+                  FP16 quality selects linear-light RGBA16F working pixels. Unsupported operations fail
+                  explicitly; it does not recover precision from 8-bit sources.
+                </SectionNote>
               </>
             )}
 
