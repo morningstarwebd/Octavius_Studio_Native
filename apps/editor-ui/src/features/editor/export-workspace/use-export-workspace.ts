@@ -8,12 +8,16 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   invokeNative,
   isNativeShell,
   listenNativeEvent,
 } from "../bridge/native-event-bridge";
+import {
+  getRenderingProfile,
+  subscribeAppPreferences,
+} from "../settings/app-preferences";
 import { coerceConfig, defaultConfig, type ExportConfiguration } from "../render/export/export-config";
 import { emptyCapabilities, type ExportCapabilities } from "../render/export/export-capabilities";
 import { applyPreset, presetById } from "../render/export/export-presets";
@@ -84,6 +88,14 @@ export function useExportWorkspace(): WorkspaceController {
   const [config, setConfig] = useState<ExportConfiguration>(() =>
     coerceConfig(defaultConfig(readSourceMetadata())),
   );
+  // The application-level profile is the default for new export configs and
+  // stays authoritative when the user changes it in Preferences. An explicit
+  // export-workspace selection is kept until that global selection changes.
+  const preferredRenderingProfile = useSyncExternalStore(
+    subscribeAppPreferences,
+    getRenderingProfile,
+    getRenderingProfile,
+  );
   const [capabilities, setCapabilities] = useState<ExportCapabilities | null>(null);
   const [jobs, setJobs] = useState<ExportJobWire[]>([]);
   const [queuedJobs, setQueuedJobs] = useState<QueuedJob[]>([]);
@@ -102,6 +114,15 @@ export function useExportWorkspace(): WorkspaceController {
   const queueSeqRef = useRef(0);
   const configRef = useRef(config);
   configRef.current = config;
+
+  useEffect(() => {
+    setConfig((current) =>
+      current.renderingProfile === preferredRenderingProfile
+        ? current
+        : { ...current, renderingProfile: preferredRenderingProfile },
+    );
+    setActivePreset("custom");
+  }, [preferredRenderingProfile]);
 
   const update = useCallback(
     (patch: Partial<ExportConfiguration> | ((c: ExportConfiguration) => ExportConfiguration)) => {
