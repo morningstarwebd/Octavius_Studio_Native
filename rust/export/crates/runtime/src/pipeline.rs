@@ -579,10 +579,20 @@ pub async fn run_export_job(
         }
     };
     let pipeline_init_t0 = Instant::now();
-    let mut pipeline =
-        RenderPipeline::with_backend(settings.width, settings.height, prefer_backend)
-            .await
-            .with_font_store(font_store.clone());
+    let rendering_profile = settings.rendering_profile;
+    let mut pipeline = RenderPipeline::with_backend_profile(
+        settings.width,
+        settings.height,
+        prefer_backend,
+        rendering_profile,
+    )
+    .await
+    .map_err(|error| {
+        ExportError::UnsupportedRenderingProfile(format!(
+            "rendering profile '{rendering_profile}': {error:#}"
+        ))
+    })?
+    .with_font_store(font_store.clone());
     crate::profile::record_us(
         "pipeline_init",
         pipeline_init_t0.elapsed().as_micros() as u64,
@@ -859,9 +869,21 @@ pub async fn run_export_job(
         let written = {
             let _timer = crate::profile::StageGuard::new("frame_encode_write");
             match stream.as_mut() {
-                Some(handle) => handle
-                    .write_frame(&canonical.data)
-                    .map_err(|e| format!("{e:#}")),
+                Some(handle) => {
+                    // Explicit RGBA8 boundary for the raw-frame stream encoder:
+                    // `StreamHandle::write_frame` always consumes RGBA8 bytes.
+                    // A renderer-RGBA8 frame is written byte-exact; a working
+                    // FP16 frame is converted through the canonical contract.
+                    let write_result = if canonical.descriptor.is_renderer_rgba8() {
+                        handle.write_frame(&canonical.data)
+                    } else {
+                        canonical
+                            .to_rgba8_srgb_straight()
+                            .map_err(|e| anyhow::anyhow!("canonical frame rejected: {e}"))
+                            .and_then(|compat| handle.write_frame(&compat.data))
+                    };
+                    write_result.map_err(|e| format!("{e:#}"))
+                }
                 None => encoder
                     .encode_canonical_frame(&canonical, frame_idx)
                     .map_err(|e| format!("{e}")),
@@ -1102,6 +1124,7 @@ mod tests {
             quality: Quality::Low,
             color_range: ColorRange::Full,
             audio: AudioCodec::Unknown,
+            rendering_profile: Default::default(),
         }
     }
 
