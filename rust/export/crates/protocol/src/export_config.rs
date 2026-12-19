@@ -151,6 +151,8 @@ pub enum ConfigError {
     InvalidSampleRate,
     InvalidQuality,
     HdrUnsupported,
+    PrecisionUnsupported,
+    ColorMetadataUnsupported,
     UnknownBackend(String),
 }
 
@@ -168,6 +170,8 @@ impl std::fmt::Display for ConfigError {
             Self::InvalidSampleRate => write!(f, "sample rate must be 44100 or 48000 Hz"),
             Self::InvalidQuality => write!(f, "quality must be between 0 and 100"),
             Self::HdrUnsupported => write!(f, "HDR output is not supported by this encoder"),
+            Self::PrecisionUnsupported => write!(f, "requested video precision is not supported by the RGBA8 export pipeline"),
+            Self::ColorMetadataUnsupported => write!(f, "explicit output colour tags are not supported without a verified output colour transform"),
             Self::UnknownBackend(b) => write!(f, "unknown video backend '{b}'"),
         }
     }
@@ -222,6 +226,20 @@ impl ExportConfiguration {
         // that exists, refuse the request instead of writing misleading tags.
         if self.processing.hdr {
             return Err(ConfigError::HdrUnsupported);
+        }
+        if self.video.bit_depth.is_some_and(|depth| depth != 8)
+            || self.video.pixel_format.as_deref().is_some_and(|format| {
+                !matches!(format, "yuv420p" | "yuv422p" | "yuv444p" | "rgba" | "bgra" | "rgb24" | "bgr24" | "yuva420p" | "yuva444p")
+            })
+        {
+            return Err(ConfigError::PrecisionUnsupported);
+        }
+        if self.processing.color_space.is_some()
+            || self.processing.primaries.is_some()
+            || self.processing.transfer.is_some()
+            || self.processing.matrix.is_some()
+        {
+            return Err(ConfigError::ColorMetadataUnsupported);
         }
         match self.video.backend.as_deref() {
             None | Some("ffmpeg") => {}
@@ -356,6 +374,22 @@ mod tests {
         let mut c = config();
         c.processing.hdr = true;
         assert_eq!(c.validate(), Err(ConfigError::HdrUnsupported));
+    }
+
+    #[test]
+    fn unverified_output_precision_and_colour_tags_are_refused() {
+        let mut c = config();
+        c.video.bit_depth = Some(10);
+        assert_eq!(c.validate(), Err(ConfigError::PrecisionUnsupported));
+        c.video.bit_depth = None;
+        c.video.pixel_format = Some("yuv420p10le".into());
+        assert_eq!(c.validate(), Err(ConfigError::PrecisionUnsupported));
+        c.video.pixel_format = None;
+        c.processing.transfer = Some("smpte2084".into());
+        assert_eq!(c.validate(), Err(ConfigError::ColorMetadataUnsupported));
+        c.processing.transfer = None;
+        c.processing.primaries = Some("bt709".into());
+        assert_eq!(c.validate(), Err(ConfigError::ColorMetadataUnsupported));
     }
 
     #[test]
