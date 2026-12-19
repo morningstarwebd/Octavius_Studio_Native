@@ -1288,4 +1288,16 @@ fn publish_time_rejects_stale_generation_and_revision() {
     assert!(!publish_identity_is_current(3, 8, 4, 9));
 }
 
+#[test]
+fn native_non_presented_outcomes_fall_through_to_orpv() {
+    use crate::preview_loop::delivery::native_result_falls_through;
+    use ner_gpu::PresentResult;
+    // Only an actual swapchain presentation completes delivery natively.
+    // Texture-less/timeout skips and genuine errors must reach the ORPV
+    // send below with the frame intact — never be silently dropped.
+    assert!(!native_result_falls_through(&Ok(PresentResult::Presented)));
+    assert!(native_result_falls_through(&Ok(PresentResult::Skipped)));
+    assert!(native_result_falls_through(&Err("device lost".to_string())));
+}
+
 
