@@ -3,12 +3,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use ner_decoder::FrameProvider;
 use ner_evaluation::types::{transition_requires_cpu_renderer, ClipType, EvaluatedFrame};
 use ner_gpu::GpuFetchFailureReason;
+use ner_protocol::rendering_profile::RenderingProfile;
 use ner_render_graph::builder::RenderGraphBuilder;
-use ner_render_graph::types::ColorSpace;
+use ner_render_graph::types::WorkingFormat;
 
 use crate::{
     FrameFetchFailure, FrameFetchFailureReason, RasterStageTimings, RenderedFrame, TimelineRenderer,
@@ -353,6 +354,112 @@ fn input_lut_requires_cpu(evaluated: &EvaluatedFrame) -> bool {
     })
 }
 
+/// Legacy Frame Blend % cross-fades a neighbour source frame. The RGBA8 GPU
+/// executor decodes one frame per media node, so frames with a non-zero blend
+/// route to the CPU compositor (which applies `temporal_neighbour`). The FP16
+/// executor blends the neighbour canonical frame natively.
+fn frame_blend_requires_cpu(evaluated: &EvaluatedFrame) -> bool {
+    evaluated.clips.iter().any(|clip| {
+        clip.visible
+            && clip.media.as_ref().is_some_and(|media| {
+                media.time_interpolation == ner_evaluation::types::TimeInterpolation::FrameSampling
+                    && media.frame_blend > 0.0
+            })
+    })
+}
+
+/// Why this frame carries a feature the RGBA8 GPU executor cannot render.
+///
+/// The legacy RGBA8 profile routes such frames to the CPU compositor. The
+/// FP16 quality profile rejects the unsupported ones explicitly instead of
+/// rendering a different picture or silently downgrading to CPU; temporal
+/// blending is implemented natively by the FP16 executor and is therefore not
+/// in `fp16_unsupported_feature_in_frame`.
+fn cpu_only_feature_in_frame(evaluated: &EvaluatedFrame) -> Option<&'static str> {
+    if cpu_only_transition_in_frame(evaluated) {
+        Some("CPU-only transition")
+    } else if cpu_only_effect_in_frame(evaluated) {
+        Some("CPU-only effect")
+    } else if time_interpolation_requires_cpu(evaluated) {
+        Some("time interpolation")
+    } else if frame_blend_requires_cpu(evaluated) {
+        Some("frame blend")
+    } else if input_lut_requires_cpu(evaluated) {
+        Some("input LUT")
+    } else {
+        None
+    }
+}
+
+/// Why this frame carries a feature the FP16 quality profile cannot render
+/// (if any). The FP16 profile has no CPU fallback, so these are rejected
+/// explicitly before any graph is built or executed.
+///
+/// Temporal blending (Time Interpolation and legacy Frame Blend %) is NOT
+/// listed here: the FP16 executor blends the neighbour canonical frame in
+/// linear premultiplied working space (`RenderNode::Media::temporal_blend`).
+fn fp16_unsupported_feature_in_frame(evaluated: &EvaluatedFrame) -> Option<&'static str> {
+    if cpu_only_transition_in_frame(evaluated) {
+        Some("CPU-only transition")
+    } else if cpu_only_effect_in_frame(evaluated) {
+        Some("CPU-only effect")
+    } else if input_lut_requires_cpu(evaluated) {
+        Some("input LUT")
+    } else {
+        None
+    }
+}
+
+/// Attach evaluated temporal neighbour blends to the graph's Media nodes for
+/// the FP16 quality profile. The graph builder is provider-agnostic; source
+/// frame rate (needed for neighbour selection) lives on the provider, so the
+/// attachment happens here where both are available. Uses the same
+/// `temporal_neighbour` helper as the CPU temporal pre-pass, so CPU and FP16
+/// blend the same neighbour at the same weight.
+fn attach_temporal_blends(
+    graph: &mut ner_render_graph::types::RenderGraph,
+    evaluated: &EvaluatedFrame,
+    providers: &HashMap<String, Arc<dyn FrameProvider>>,
+) {
+    use ner_render_graph::types::{MediaTemporalBlend, RenderNode};
+    for node in &mut graph.nodes {
+        let RenderNode::Media {
+            provider_key,
+            local_time_ms,
+            temporal_blend,
+            ..
+        } = node
+        else {
+            continue;
+        };
+        let Some(media) = evaluated
+            .clips
+            .iter()
+            .filter_map(|clip| clip.media.as_ref())
+            .find(|media| {
+                media.local_time_ms.to_bits() == local_time_ms.to_bits()
+                    && media.provider_key.as_str() == provider_key.as_str()
+            })
+        else {
+            continue;
+        };
+        let source_fps = providers
+            .get(&media.provider_key)
+            .or_else(|| providers.get(&media.src))
+            .map(|provider| provider.fps())
+            .filter(|fps| *fps > 0.0)
+            .unwrap_or(30.0);
+        if let Some((neighbour_time_ms, weight)) =
+            crate::timeline::effects::temporal_neighbour(media, source_fps)
+        {
+            *temporal_blend = Some(MediaTemporalBlend {
+                neighbour_time_ms,
+                weight,
+            });
+        }
+    }
+}
+
 /// RenderPipeline: GPU-first, CPU-fallback render orchestrator.
 ///
 /// At initialization, attempts to create a wgpu device. If successful,
@@ -369,7 +476,6 @@ pub struct RenderPipeline {
     gpu: Option<ner_gpu::RenderGraphExecutor>,
     cpu: TimelineRenderer,
     backend: Backend,
-    color_space: ColorSpace,
     /// Fonts installed via [`RenderPipeline::set_font_store`], retained so a
     /// later [`RenderPipeline::set_size`] can rebuild the CPU fallback without
     /// silently reverting to the default font set.
@@ -405,6 +511,11 @@ pub struct RenderPipeline {
     /// Whether GPU execution reads back rendered textures to CPU `rgba: Vec<u8>`.
     /// True by default (for export/encoding). False for direct GPU presentation (native preview).
     readback_enabled: bool,
+    /// Authoritative rendering profile for this pipeline. Fixed at
+    /// construction: graph working format, GPU execution path and
+    /// `RenderedFrame` metadata are all derived from it, never from separate
+    /// per-subsystem format settings.
+    profile: RenderingProfile,
 }
 
 impl RenderPipeline {
@@ -424,54 +535,90 @@ impl RenderPipeline {
     /// * `Some(Backend::Gpu)` — require GPU; fail if unavailable.
     /// * `Some(Backend::Cpu)` — skip GPU unconditionally.
     pub async fn with_backend(width: u32, height: u32, prefer_backend: Option<Backend>) -> Self {
+        match Self::with_backend_profile(
+            width,
+            height,
+            prefer_backend,
+            RenderingProfile::Rgba8Fast,
+        )
+        .await
+        {
+            Ok(pipeline) => pipeline,
+            Err(error) => {
+                // The default profile construction is infallible; if that
+                // ever changes, preserve the historical CPU fallback.
+                tracing::error!(
+                    "[PIPELINE] default profile initialization failed: {error:#} — using CPU renderer"
+                );
+                Self::cpu_pipeline(width, height)
+            }
+        }
+    }
+
+    /// Fallible profile-aware construction. `Rgba8Fast` keeps the historical
+    /// behaviour (GPU preferred, CPU fallback). `Rgba16FloatQuality` requires
+    /// a GPU whose adapter actually supports the FP16 working format and
+    /// fails explicitly otherwise — it never downgrades to RGBA8 or CPU.
+    pub async fn with_backend_profile(
+        width: u32,
+        height: u32,
+        prefer_backend: Option<Backend>,
+        profile: RenderingProfile,
+    ) -> Result<Self> {
         let force_cpu = matches!(prefer_backend, Some(Backend::Cpu));
 
-        if !force_cpu {
-            match ner_gpu::GpuDevice::new().await {
-                Ok(Some(gpu_device)) => {
-                    tracing::info!(
-                        "[PIPELINE] GPU initialized: {} ({:?})",
-                        gpu_device.adapter_info.name,
-                        gpu_device.adapter_info.device_type,
-                    );
-                    let executor = ner_gpu::RenderGraphExecutor::new(gpu_device);
-                    return Self {
-                        width,
-                        height,
-                        gpu: Some(executor),
-                        cpu: TimelineRenderer::new(width, height),
-                        backend: Backend::Gpu,
-                        color_space: ColorSpace::Srgb,
-                        font_store: None,
-                        matte_provider: None,
-                        cancel: None,
-                        last_backend: Backend::Gpu,
-                        last_src_clips: Vec::new(),
-                        // The renderer is the sample producer only when nothing
-                        // else claimed the role first (the desktop shell does,
-                        // because it owns the queue and delivery stages).
-                        perf_producer: ner_protocol::perf::perf().claim_producer(),
-                        readback_enabled: true,
-                    };
-                }
-                Ok(None) => {
-                    tracing::info!("[PIPELINE] No GPU adapter — using CPU renderer");
-                }
-                Err(e) => {
-                    tracing::warn!("[PIPELINE] GPU init failed: {:?} — using CPU renderer", e);
-                }
+        if force_cpu {
+            if profile.is_quality() {
+                anyhow::bail!(
+                    "rendering profile '{}' requires the GPU renderer, but the backend was forced to CPU",
+                    profile
+                );
             }
-        } else {
             tracing::info!("[PIPELINE] Backend forced to CPU by preflight — GPU skipped");
+            return Ok(Self::cpu_pipeline(width, height));
         }
 
+        match ner_gpu::GpuDevice::new().await {
+            Ok(Some(gpu_device)) => {
+                tracing::info!(
+                    "[PIPELINE] GPU initialized: {} ({:?})",
+                    gpu_device.adapter_info.name,
+                    gpu_device.adapter_info.device_type,
+                );
+                let executor = ner_gpu::RenderGraphExecutor::new(gpu_device);
+                Self::gpu_pipeline(width, height, executor, profile)
+            }
+            Ok(None) => {
+                if profile.is_quality() {
+                    anyhow::bail!(
+                        "rendering profile '{}' requires a GPU adapter, but none is available",
+                        profile
+                    );
+                }
+                tracing::info!("[PIPELINE] No GPU adapter — using CPU renderer");
+                Ok(Self::cpu_pipeline(width, height))
+            }
+            Err(e) => {
+                if profile.is_quality() {
+                    anyhow::bail!(
+                        "rendering profile '{}' requires a GPU device, but initialization failed: {e:?}",
+                        profile
+                    );
+                }
+                tracing::warn!("[PIPELINE] GPU init failed: {:?} — using CPU renderer", e);
+                Ok(Self::cpu_pipeline(width, height))
+            }
+        }
+    }
+
+    /// CPU-only pipeline for the default profile (no adapter or CPU forced).
+    fn cpu_pipeline(width: u32, height: u32) -> Self {
         Self {
             width,
             height,
             gpu: None,
             cpu: TimelineRenderer::new(width, height),
             backend: Backend::Cpu,
-            color_space: ColorSpace::Srgb,
             font_store: None,
             matte_provider: None,
             cancel: None,
@@ -482,7 +629,44 @@ impl RenderPipeline {
             // because it owns the queue and delivery stages).
             perf_producer: ner_protocol::perf::perf().claim_producer(),
             readback_enabled: true,
+            profile: RenderingProfile::Rgba8Fast,
         }
+    }
+
+    /// GPU pipeline around a ready executor, validating the profile's
+    /// working-format capability against the actual adapter.
+    fn gpu_pipeline(
+        width: u32,
+        height: u32,
+        executor: ner_gpu::RenderGraphExecutor,
+        profile: RenderingProfile,
+    ) -> Result<Self> {
+        let format = WorkingFormat::from_profile(profile);
+        if format == WorkingFormat::Rgba16FloatLinear {
+            executor
+                .check_working_format_support(wgpu::TextureFormat::Rgba16Float)
+                .map_err(|e| {
+                    anyhow::anyhow!("rendering profile '{}' is not supported: {e:#}", profile)
+                })?;
+        }
+        Ok(Self {
+            width,
+            height,
+            gpu: Some(executor),
+            cpu: TimelineRenderer::new(width, height),
+            backend: Backend::Gpu,
+            font_store: None,
+            matte_provider: None,
+            cancel: None,
+            last_backend: Backend::Gpu,
+            last_src_clips: Vec::new(),
+            // The renderer is the sample producer only when nothing
+            // else claimed the role first (the desktop shell does,
+            // because it owns the queue and delivery stages).
+            perf_producer: ner_protocol::perf::perf().claim_producer(),
+            readback_enabled: true,
+            profile,
+        })
     }
 
     /// Synchronous [`RenderPipeline::with_backend`] for callers that are not
@@ -497,6 +681,21 @@ impl RenderPipeline {
         block_on(Self::with_backend(width, height, prefer_backend))
     }
 
+    /// Fallible, profile-aware synchronous constructor.
+    pub fn with_backend_profile_blocking(
+        width: u32,
+        height: u32,
+        prefer_backend: Option<Backend>,
+        profile: RenderingProfile,
+    ) -> Result<Self> {
+        block_on(Self::with_backend_profile(
+            width,
+            height,
+            prefer_backend,
+            profile,
+        ))
+    }
+
     /// Build a GPU pipeline around an ALREADY-INITIALIZED device (typically
     /// cloned out of a [`SharedGpuDevice`]).
     ///
@@ -506,30 +705,76 @@ impl RenderPipeline {
     /// `with_backend_blocking` wherever a warm device exists — it is the same
     /// GPU path with the one-time cost removed.
     pub fn with_device(width: u32, height: u32, device: ner_gpu::GpuDevice) -> Self {
+        match Self::with_device_profile(width, height, device, RenderingProfile::Rgba8Fast) {
+            Ok(pipeline) => pipeline,
+            Err(error) => {
+                // The default profile construction is infallible; preserve a
+                // CPU fallback only if that ever changes.
+                tracing::error!(
+                    "[PIPELINE] default profile device attachment failed: {error:#} — using CPU renderer"
+                );
+                Self::cpu_pipeline(width, height)
+            }
+        }
+    }
+
+    /// Build a GPU pipeline around an existing device with an explicit
+    /// profile. `Rgba16FloatQuality` validates the adapter's FP16 working
+    /// format capability and fails explicitly when unsupported.
+    pub fn with_device_profile(
+        width: u32,
+        height: u32,
+        device: ner_gpu::GpuDevice,
+        profile: RenderingProfile,
+    ) -> Result<Self> {
         tracing::info!(
             "[PIPELINE] GPU attached (shared warm device): {} ({:?})",
             device.adapter_info.name,
             device.adapter_info.device_type,
         );
         let executor = ner_gpu::RenderGraphExecutor::new(device);
-        Self {
-            width,
-            height,
-            gpu: Some(executor),
-            cpu: TimelineRenderer::new(width, height),
-            backend: Backend::Gpu,
-            color_space: ColorSpace::Srgb,
-            font_store: None,
-            matte_provider: None,
-            cancel: None,
-            last_backend: Backend::Gpu,
-            last_src_clips: Vec::new(),
-            // The renderer is the sample producer only when nothing
-            // else claimed the role first (the desktop shell does,
-            // because it owns the queue and delivery stages).
-            perf_producer: ner_protocol::perf::perf().claim_producer(),
-            readback_enabled: true,
+        Self::gpu_pipeline(width, height, executor, profile)
+    }
+
+    /// Authoritative rendering profile of this pipeline.
+    pub fn profile(&self) -> RenderingProfile {
+        self.profile
+    }
+
+    /// Explicit, documented RGBA8 boundary for preview presentation.
+    ///
+    /// The preview presenter is qualified for `Rgba8UnormSrgb` textures only.
+    /// A `Rgba16FloatQuality` frame is converted here: its GPU texture goes
+    /// through the executor's `convert_fp16_for_preview` pass and its CPU
+    /// bytes through the canonical `to_rgba8_srgb_straight` conversion. The
+    /// returned frame is [`RenderingProfile::Rgba8Fast`]; an RGBA8 frame is
+    /// returned unchanged (cloned). Callers that need the FP16 frame keep the
+    /// original.
+    pub fn preview_boundary_rgba8(&mut self, frame: &RenderedFrame) -> Result<RenderedFrame> {
+        if !frame.profile.is_quality() {
+            return Ok(frame.clone());
         }
+        let mut converted = RenderedFrame {
+            width: frame.width,
+            height: frame.height,
+            rgba: Vec::new(),
+            profile: RenderingProfile::Rgba8Fast,
+            texture: None,
+            before_texture: None,
+            device_generation: frame.device_generation,
+        };
+        if let Some(texture) = frame.texture.as_ref() {
+            let gpu = self.gpu.as_mut().context(
+                "preview presentation boundary requires the GPU executor that produced the FP16 texture",
+            )?;
+            converted.texture = Some(gpu.convert_fp16_for_preview(texture)?);
+            converted.device_generation = Some(gpu.device.generation());
+        }
+        if !frame.rgba.is_empty() {
+            let canonical = crate::frame::rendered_frame_to_canonical(frame)?;
+            converted.rgba = canonical.to_rgba8_srgb_straight()?.data;
+        }
+        Ok(converted)
     }
 
     pub fn set_readback_enabled(&mut self, enabled: bool) {
@@ -819,12 +1064,12 @@ impl RenderPipeline {
         evaluated: &EvaluatedFrame,
     ) -> Result<ner_render_graph::types::RenderGraph, ner_render_graph::types::RenderGraphBuildError>
     {
-        RenderGraphBuilder::build(
+        RenderGraphBuilder::build_with_format(
             evaluated,
             self.width,
             self.height,
             [0.0, 0.0, 0.0, 1.0], // black background
-            self.color_space,
+            WorkingFormat::from_profile(self.profile),
         )
     }
 
@@ -949,18 +1194,32 @@ impl RenderPipeline {
         // CPU fallback, which re-checks the same flag and returns the
         // cancellation error.
         let cancelled = self.is_cancelled();
-        // Several features are rasterised by the CPU compositor only: a
-        // transition with a donor CPU kernel but no WGSL shader
-        // (see `cpu_only_transition_in_frame`), Time Interpolation (a
-        // two-frame blend the GPU executor cannot express) and the FilmCraft
-        // Input LUT (no WGSL LUT stage). They route THIS frame there rather
-        // than to the executor, which would substitute cross-dissolve or
-        // ignore the blend. This is a routing decision, not a build
-        // failure: it must not reach the error log below.
-        let cpu_only_features = cpu_only_transition_in_frame(evaluated)
-            || cpu_only_effect_in_frame(evaluated)
-            || time_interpolation_requires_cpu(evaluated)
-            || input_lut_requires_cpu(evaluated);
+        // Several features are rasterised by the CPU compositor only in the
+        // legacy RGBA8 profile: a transition with a donor CPU kernel but no
+        // WGSL shader (see `cpu_only_transition_in_frame`), Time Interpolation
+        // and Frame Blend % (two-frame blends the RGBA8 GPU executor does not
+        // express) and the FilmCraft Input LUT (no WGSL LUT stage). The RGBA8
+        // profile routes THIS frame there rather than to the executor, which
+        // would substitute cross-dissolve or ignore the blend. The FP16
+        // quality profile has no CPU fallback: features it cannot render are
+        // rejected before any graph is built or executed, while temporal
+        // blending is implemented natively in the FP16 executor.
+        if self.profile.is_quality() {
+            if let Some(reason) = fp16_unsupported_feature_in_frame(evaluated) {
+                anyhow::bail!(
+                    "rendering profile '{}' does not support {reason} (unsupported component: {reason})",
+                    self.profile
+                );
+            }
+            if self.gpu.is_none() {
+                anyhow::bail!(
+                    "rendering profile '{}' requires the GPU renderer, but this pipeline has no GPU executor",
+                    self.profile
+                );
+            }
+        }
+        let cpu_only_features =
+            !self.profile.is_quality() && cpu_only_feature_in_frame(evaluated).is_some();
         if let Some(gpu) = self
             .gpu
             .as_mut()
@@ -982,15 +1241,21 @@ impl RenderPipeline {
             // without its partner, an unknown transition kind) is an ERROR,
             // not a cross-dissolve and not a panic. The caller holds its
             // last complete frame and reports the problem.
-            let graph = match RenderGraphBuilder::build(
+            let mut graph = match RenderGraphBuilder::build_with_format(
                 evaluated,
                 self.width,
                 self.height,
                 graph_background,
-                self.color_space,
+                WorkingFormat::from_profile(self.profile),
             ) {
                 Ok(graph) => graph,
                 Err(e) => {
+                    if self.profile.is_quality() {
+                        anyhow::bail!(
+                            "rendering profile '{}' cannot build the render graph: {e}",
+                            self.profile
+                        );
+                    }
                     tracing::error!("[RENDER_PIPELINE] cannot build the render graph: {e}");
                     // Fall through to the CPU renderer, which evaluates the
                     // same frame without a graph. If it cannot either, its
@@ -1008,6 +1273,9 @@ impl RenderPipeline {
                     return result.map(|(rendered, timings)| (rendered, timings, Backend::Cpu));
                 }
             };
+            if self.profile.is_quality() {
+                attach_temporal_blends(&mut graph, evaluated, providers);
+            }
             let graph_build_us = t_graph.elapsed().as_micros() as u64;
             // Clip coverage for the black-frame signal, computed exactly like
             // the CPU renderer's: `evaluated` = every clip the evaluator
@@ -1248,12 +1516,22 @@ impl RenderPipeline {
                         width: self.width,
                         height: self.height,
                         rgba,
+                        profile: self.profile,
                         device_generation: gpu.device.generation().into(),
                         texture: Some(output_texture),
                         before_texture,
                     });
                 }
                 Err(e) => {
+                    if self.profile.is_quality() {
+                        // No silent downgrade: the FP16 profile never falls
+                        // back to RGBA8 or CPU. The error names the unsupported
+                        // component / profile.
+                        anyhow::bail!(
+                            "rendering profile '{}' GPU execution failed: {e:#}",
+                            self.profile
+                        );
+                    }
                     tracing::warn!(
                         "[PIPELINE] GPU render failed for frame {}: {:?} — falling back to CPU",
                         evaluated.frame_index,
@@ -1313,6 +1591,17 @@ impl RenderPipeline {
                 }
             }
             return Ok((rendered, gpu_timings, Backend::Gpu));
+        }
+
+        // The FP16 quality profile has no CPU fallback: reaching here means
+        // the GPU path was skipped (cancellation) or produced nothing. Fail
+        // explicitly instead of returning RGBA8 CPU pixels under a quality
+        // profile.
+        if self.profile.is_quality() {
+            anyhow::bail!(
+                "rendering profile '{}' produced no GPU frame (the GPU path was skipped or cancelled)",
+                self.profile
+            );
         }
 
         // CPU fallback: no adapter, a per-frame executor failure, or a request
