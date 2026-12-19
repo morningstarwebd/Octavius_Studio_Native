@@ -21,7 +21,11 @@ import {
 	clearNativePreviewImage,
 	setNativePreviewGate,
 } from "./native-preview";
-import { setNativePreviewEnabled } from "./native-preview-driver";
+import { getRenderingProfile } from "../settings/app-preferences";
+import {
+	setNativePreviewEnabled,
+	setNativePreviewRenderingProfile,
+} from "./native-preview-driver";
 import { refreshNativePreviewNow } from "./native-preview-scrub";
 import { getNativeTransport } from "./native-transport";
 
@@ -31,6 +35,10 @@ const RETRY_MAX_MS = 15_000;
 /** Start the always-on enable loop. Returns a cleanup to stop retries. */
 export function startNativePreviewAlwaysOn(): () => void {
 	if (!isNativeShell()) return () => {};
+	// Apply the persisted application profile before the first enable so the
+	// shell never starts the render worker on the default profile and then
+	// swaps pipelines/cache on the second write.
+	setNativePreviewRenderingProfile(getRenderingProfile());
 	let cancelled = false;
 	let attempt = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;

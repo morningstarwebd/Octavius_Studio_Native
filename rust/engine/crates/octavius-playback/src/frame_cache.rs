@@ -13,9 +13,17 @@
 //! Frames are keyed by *quantized frame index* + render size, because video is
 //! discrete: the preview shows the frame for its index, and two different
 //! preview sizes must never collide.
+//!
+//! Wave 2C-2 adds the precision axis to that identity. A cache entry carries
+//! both the rendering profile that produced it and the exact CPU payload
+//! format. An RGBA8 sRGB straight artifact is a legitimate fast-profile cache
+//! entry and a legitimate RGBA8 *boundary* artifact, but it is never a valid
+//! FP16 cache hit. A profile change clears the cache; a format mismatch is a
+//! miss, not a conversion.
 
 use std::collections::{HashMap, VecDeque};
 
+use ner_protocol::rendering_profile::RenderingProfile;
 use ner_protocol::resource_pressure::{
     current_pressure_tier, request_memory_admission, AdmissionOutcome, AdmissionPriority,
     ResourcePressureTier, SubsystemAccounting, SubsystemMemory,
@@ -23,20 +31,76 @@ use ner_protocol::resource_pressure::{
 
 use crate::scene::DEFAULT_FPS;
 
-/// One cached rasterized frame (mirrors `ner_renderer::RenderedFrame`'s payload).
+/// Exact CPU pixel representation held by a cache entry.
+///
+/// This is deliberately not inferred from the byte length or from the
+/// consumer's rendering profile. The shell's RGBA8 boundary conversion is a
+/// real RGBA8 artifact even when the frame was rendered in FP16; promoting it
+/// to an FP16 cache hit would silently change precision and colour semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CachePixelFormat {
+    /// Packed 8 bits/channel sRGB pixels with straight alpha.
+    Rgba8SrgbStraight,
+    /// Packed half-float linear-light pixels with premultiplied alpha.
+    Rgba16FloatLinearPremultiplied,
+}
+
+impl CachePixelFormat {
+    /// The working CPU format for a production rendering profile.
+    pub const fn from_profile(profile: RenderingProfile) -> Self {
+        match profile {
+            RenderingProfile::Rgba8Fast => Self::Rgba8SrgbStraight,
+            RenderingProfile::Rgba16FloatQuality => Self::Rgba16FloatLinearPremultiplied,
+        }
+    }
+
+    /// Stable spelling for diagnostics.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Rgba8SrgbStraight => "rgba8_srgb_straight",
+            Self::Rgba16FloatLinearPremultiplied => "rgba16_float_linear_premultiplied",
+        }
+    }
+
+    pub const fn bytes_per_pixel(self) -> u8 {
+        match self {
+            Self::Rgba8SrgbStraight => 4,
+            Self::Rgba16FloatLinearPremultiplied => 8,
+        }
+    }
+}
+
+/// One cached rasterized frame.
+///
+/// `format` is part of the frame's identity, not a hint. It travels with the
+/// bytes so a profile change or a boundary conversion can never make an
+/// RGBA8 payload look like FP16 working data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RgbaFrame {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    pub format: CachePixelFormat,
 }
 
 impl RgbaFrame {
+    /// Construct the historical fast-profile RGBA8 payload.
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Self {
+        Self::new_with_format(width, height, rgba, CachePixelFormat::Rgba8SrgbStraight)
+    }
+
+    /// Construct a frame with an explicit CPU pixel format.
+    pub fn new_with_format(
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        format: CachePixelFormat,
+    ) -> Self {
         Self {
             width,
             height,
             rgba,
+            format,
         }
     }
 
@@ -79,6 +143,11 @@ pub enum CacheTier {
 /// Constructors default the raster size to the output size (the Full still:
 /// raster == output). Live Half renders MUST go through [`FrameKey::with_raster`]
 /// so their entries cannot shadow — or be shadowed by — Full stills.
+///
+/// The profile and pixel format are part of the same identity. Switching from
+/// `Rgba8Fast` to `Rgba16FloatQuality` changes the key, and
+/// [`FrameCache::set_profile`] additionally clears entries from the previous
+/// profile so stale artifacts cannot survive under a new key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FrameKey {
     pub frame_index: i64,
@@ -86,6 +155,8 @@ pub struct FrameKey {
     pub height: u32,
     pub raster_width: u32,
     pub raster_height: u32,
+    pub profile: RenderingProfile,
+    pub pixel_format: CachePixelFormat,
 }
 
 impl FrameKey {
@@ -96,6 +167,8 @@ impl FrameKey {
             height,
             raster_width: width,
             raster_height: height,
+            profile: RenderingProfile::Rgba8Fast,
+            pixel_format: CachePixelFormat::Rgba8SrgbStraight,
         }
     }
 
@@ -105,6 +178,25 @@ impl FrameKey {
     pub fn with_raster(mut self, raster_width: u32, raster_height: u32) -> Self {
         self.raster_width = raster_width;
         self.raster_height = raster_height;
+        self
+    }
+
+    /// Re-key this entry for a production rendering profile and its working
+    /// CPU format. This is the only constructor that produces an FP16 key.
+    pub fn with_profile(mut self, profile: RenderingProfile) -> Self {
+        self.profile = profile;
+        self.pixel_format = CachePixelFormat::from_profile(profile);
+        self
+    }
+
+    /// Re-key an RGBA8 boundary artifact produced while a profile was active.
+    ///
+    /// The profile is retained for invalidation, but the payload is explicitly
+    /// RGBA8. A quality-profile boundary artifact therefore cannot satisfy a
+    /// quality-profile FP16 lookup.
+    pub fn with_payload_format(mut self, profile: RenderingProfile, format: CachePixelFormat) -> Self {
+        self.profile = profile;
+        self.pixel_format = format;
         self
     }
 
@@ -156,6 +248,13 @@ pub struct FrameCache {
     /// Project revision; bumping it invalidates everything (native stand-in for
     /// TS hash invalidation — cheaper than hashing the whole project).
     revision: u64,
+    /// Authoritative rendering profile this cache may serve. Any other
+    /// profile is a hard miss, and changing it clears the cache.
+    profile: RenderingProfile,
+    /// Exact CPU payload format this cache may hold. Derived from `profile`
+    /// for working frames; RGBA8 boundary artifacts are not cacheable under
+    /// the FP16 profile.
+    pixel_format: CachePixelFormat,
     accounting: SubsystemAccounting,
 }
 
@@ -181,6 +280,8 @@ impl FrameCache {
             baked_up_to_ms: 0.0,
             cached_ranges: Vec::new(),
             revision: 0,
+            profile: RenderingProfile::Rgba8Fast,
+            pixel_format: CachePixelFormat::Rgba8SrgbStraight,
             accounting: SubsystemAccounting::new(SubsystemMemory::FrameCache),
         }
     }
@@ -222,6 +323,42 @@ impl FrameCache {
         self.revision
     }
 
+    /// Authoritative profile this cache is allowed to serve.
+    pub fn profile(&self) -> RenderingProfile {
+        self.profile
+    }
+
+    /// Exact CPU payload format this cache is allowed to hold.
+    pub fn pixel_format(&self) -> CachePixelFormat {
+        self.pixel_format
+    }
+
+    /// Select the rendering profile for this cache.
+    ///
+    /// A profile change clears ALL entries and coverage, including PNG
+    /// encodings: an RGBA8 fast artifact is never a valid FP16 cache hit and
+    /// must not survive under a new profile key. Calling this with the current
+    /// profile is a no-op on the hot path.
+    pub fn set_profile(&mut self, profile: RenderingProfile) {
+        let format = CachePixelFormat::from_profile(profile);
+        if self.profile == profile && self.pixel_format == format {
+            return;
+        }
+        self.profile = profile;
+        self.pixel_format = format;
+        self.clear();
+    }
+
+    /// Whether a key names an entry this cache may legally serve.
+    pub fn key_is_compatible(&self, key: FrameKey) -> bool {
+        key.profile == self.profile && key.pixel_format == self.pixel_format
+    }
+
+    /// Whether a frame's actual payload matches both its key and this cache.
+    pub fn frame_is_compatible(&self, key: FrameKey, frame: &RgbaFrame) -> bool {
+        self.key_is_compatible(key) && frame.format == key.pixel_format
+    }
+
     /// Cached coverage ranges for the UI cache bar.
     pub fn cached_ranges(&self) -> &[(f64, f64)] {
         &self.cached_ranges
@@ -247,11 +384,14 @@ impl FrameCache {
     }
 
     pub fn get(&self, key: FrameKey) -> Option<&RgbaFrame> {
+        if !self.key_is_compatible(key) {
+            return None;
+        }
         self.frames.get(&key).map(|e| &e.frame)
     }
 
     pub fn contains(&self, key: FrameKey) -> bool {
-        self.frames.contains_key(&key)
+        self.key_is_compatible(key) && self.frames.contains_key(&key)
     }
 
     /// The PNG bytes for a cached frame, if they have already been produced.
@@ -259,6 +399,9 @@ impl FrameCache {
     /// `None` means "cached but never encoded" — a consumer should encode once
     /// and call [`FrameCache::set_encoded`] so the next hit is free.
     pub fn get_encoded(&self, key: FrameKey) -> Option<&[u8]> {
+        if !self.key_is_compatible(key) {
+            return None;
+        }
         self.frames.get(&key).and_then(|e| e.png.as_deref())
     }
 
@@ -268,6 +411,9 @@ impl FrameCache {
     /// payload but must not clone the RGBA buffer to get it. Returns `None`
     /// when the frame is absent *or* not yet encoded.
     pub fn get_encoded_frame(&self, key: FrameKey) -> Option<(u32, u32, &[u8])> {
+        if !self.key_is_compatible(key) {
+            return None;
+        }
         self.frames.get(&key).and_then(|e| {
             e.png
                 .as_deref()
@@ -277,10 +423,14 @@ impl FrameCache {
 
     /// Attach the PNG encoding of an already-cached frame.
     ///
-    /// Returns `false` if the key is not cached — the caller must not create an
-    /// entry for a frame it did not render (that would break eviction ordering,
-    /// since `order` is only appended in [`FrameCache::insert`]).
+    /// Returns `false` if the key is not cached or is not compatible with this
+    /// cache's profile/format — the caller must not create an entry for a frame
+    /// it did not render (that would break eviction ordering, since `order` is
+    /// only appended in [`FrameCache::insert`]).
     pub fn set_encoded(&mut self, key: FrameKey, png: Vec<u8>) -> bool {
+        if !self.key_is_compatible(key) {
+            return false;
+        }
         let png_len = png.len();
         match self.frames.get_mut(&key) {
             Some(entry) => {
@@ -317,7 +467,15 @@ impl FrameCache {
     ///
     /// The frame arrives un-encoded (`png: None`); the first consumer to need
     /// the encoded form stores it via [`FrameCache::set_encoded`].
-    pub fn insert(&mut self, key: FrameKey, frame: RgbaFrame, fps: f64) {
+    ///
+    /// Returns `false` when the key/frame disagrees with this cache's profile
+    /// or exact pixel format. This is a compatibility refusal, not a silent
+    /// conversion: an RGBA8 boundary artifact is never accepted as an FP16
+    /// working frame.
+    pub fn insert(&mut self, key: FrameKey, frame: RgbaFrame, fps: f64) -> bool {
+        if !self.frame_is_compatible(key, &frame) {
+            return false;
+        }
         let safe_fps = if fps > 0.0 { fps } else { DEFAULT_FPS };
         let start = key.frame_index as f64 / safe_fps * 1000.0;
         let end = (key.frame_index + 1) as f64 / safe_fps * 1000.0;
@@ -338,7 +496,7 @@ impl FrameCache {
                 ),
                 AdmissionOutcome::RejectedHardCeiling { .. }
             ) {
-                return;
+                return false;
             }
         }
         if let Some(old) = self.frames.insert(key, entry) {
@@ -355,6 +513,7 @@ impl FrameCache {
         self.bytes_held = self.bytes_held.saturating_add(incoming);
         self.mark_cached(start, end);
         self.evict_if_needed();
+        true
     }
 
     /// Drop everything (project closed, revision bumped, undo/redo).
@@ -585,6 +744,83 @@ mod tests {
         cache.insert(half, frame(640, 360, 3), 30.0);
         assert_eq!(9, cache.get(full).expect("full entry").rgba[0]);
         assert_eq!(3, cache.get(half).expect("half entry").rgba[0]);
+    }
+
+    #[test]
+    fn rgba8_cache_entry_is_never_served_as_fp16() {
+        let mut cache = FrameCache::new(4);
+        let fast_key = FrameKey::new(0, 8, 8);
+        let quality_key = FrameKey::new(0, 8, 8)
+            .with_profile(RenderingProfile::Rgba16FloatQuality);
+
+        assert!(cache.insert(fast_key, frame(8, 8, 7), 30.0));
+        assert!(cache.contains(fast_key));
+        // The same frame index, size and raster must NOT cross the precision
+        // axis: no implicit promotion of RGBA8 bytes to FP16 working data.
+        assert!(!cache.contains(quality_key));
+        assert!(cache.get(quality_key).is_none());
+        assert!(cache.get_encoded_frame(quality_key).is_none());
+    }
+
+    #[test]
+    fn fp16_cache_entry_is_never_served_as_rgba8() {
+        let mut cache = FrameCache::new(4);
+        cache.set_profile(RenderingProfile::Rgba16FloatQuality);
+        let quality_key = FrameKey::new(0, 8, 8)
+            .with_profile(RenderingProfile::Rgba16FloatQuality);
+        let fp16_payload = RgbaFrame::new_with_format(
+            8,
+            8,
+            vec![0u8; (8 * 8 * 8) as usize],
+            CachePixelFormat::Rgba16FloatLinearPremultiplied,
+        );
+
+        assert!(cache.insert(quality_key, fp16_payload, 30.0));
+        assert!(cache.contains(quality_key));
+        // And the reverse direction is equally forbidden: FP16 working data is
+        // not an RGBA8 sRGB straight cache artifact.
+        assert!(!cache.contains(FrameKey::new(0, 8, 8)));
+        assert!(cache.get(FrameKey::new(0, 8, 8)).is_none());
+    }
+
+    #[test]
+    fn insert_refuses_a_format_mismatch_without_converting() {
+        let mut cache = FrameCache::new(4);
+        cache.set_profile(RenderingProfile::Rgba16FloatQuality);
+        // A boundary conversion produces RGBA8 bytes even while the render
+        // profile is quality. Tagging the key FP16 would be a silent upgrade.
+        let quality_key = FrameKey::new(0, 8, 8)
+            .with_profile(RenderingProfile::Rgba16FloatQuality);
+        let boundary_artifact = frame(8, 8, 9);
+        assert_eq!(
+            boundary_artifact.format,
+            CachePixelFormat::Rgba8SrgbStraight
+        );
+
+        assert!(!cache.insert(quality_key, boundary_artifact, 30.0));
+        assert!(cache.is_empty());
+        assert!(cache.cached_ranges().is_empty());
+    }
+
+    #[test]
+    fn profile_change_clears_all_cached_artifacts_and_encodings() {
+        let mut cache = FrameCache::new(4);
+        let key = FrameKey::new(0, 8, 8);
+        assert!(cache.insert(key, frame(8, 8, 4), 30.0));
+        assert!(cache.set_encoded(key, vec![1, 2, 3]));
+
+        cache.set_profile(RenderingProfile::Rgba16FloatQuality);
+        assert!(cache.is_empty());
+        assert_eq!(0, cache.byte_len());
+        assert!(cache.cached_ranges().is_empty());
+        assert_eq!(RenderingProfile::Rgba16FloatQuality, cache.profile());
+        assert_eq!(
+            CachePixelFormat::Rgba16FloatLinearPremultiplied,
+            cache.pixel_format()
+        );
+        // Re-selecting the same profile must not clear newly written entries.
+        cache.set_profile(RenderingProfile::Rgba16FloatQuality);
+        assert!(cache.is_empty());
     }
 
     #[test]

@@ -9,7 +9,7 @@
 
 use crate::browser::region::CssRect;
 use crate::AppState;
-use ner_gpu::{GpuCanonicalFrame, PresentResult, SurfacePresenter};
+use ner_gpu::{GpuCanonicalFrame, PresentResult, SurfacePresenter, GPU_F16_FORMAT};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -397,12 +397,26 @@ pub(crate) fn present(
                     let texture = frame.texture.as_ref().ok_or_else(|| {
                         "preview surface: frame has no GPU texture".to_string()
                     })?;
-                    let canonical = GpuCanonicalFrame::for_preview(
-                        Arc::clone(texture),
-                        frame.device_generation,
-                        frame.time_ms,
-                        frame.key.frame_index,
-                    )
+                    let surface_texture = Arc::clone(texture);
+                    // Explicit representation boundary: a quality-profile
+                    // texture stays FP16 until the presenter's blit converts
+                    // it for the display. RGBA8 frames keep the existing
+                    // preview contract. A mislabelled texture fails loudly.
+                    let canonical = if surface_texture.format() == GPU_F16_FORMAT {
+                        GpuCanonicalFrame::for_working(
+                            surface_texture,
+                            frame.device_generation,
+                            frame.time_ms,
+                            frame.key.frame_index,
+                        )
+                    } else {
+                        GpuCanonicalFrame::for_preview(
+                            surface_texture,
+                            frame.device_generation,
+                            frame.time_ms,
+                            frame.key.frame_index,
+                        )
+                    }
                     .map_err(|error| error.to_string())?;
                     if canonical.descriptor.width != frame.width
                         || canonical.descriptor.height != frame.height

@@ -219,6 +219,7 @@ mod path_tests {
             container: Container::Mp4,
             audio_codec: AudioCodec::Aac,
             quality: Quality::High,
+            rendering_profile: ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
             submitted_project,
             config: None,
         }
@@ -559,6 +560,9 @@ pub struct ExportRequest {
     pub container: ner_protocol::messages::Container,
     pub audio_codec: ner_protocol::messages::AudioCodec,
     pub quality: ner_protocol::messages::Quality,
+    /// Authoritative working precision for this queued export. The canonical
+    /// config supplies it when present; legacy callers keep RGBA8 fast.
+    pub rendering_profile: ner_protocol::rendering_profile::RenderingProfile,
     /// Immutable project snapshot captured at submission (EA-01). The worker
     /// renders exactly this revision — project contents, export range, marks
     /// and matte references all derive from it — and must never substitute
@@ -955,6 +959,9 @@ pub(crate) fn queue_native_export(
     let mut chosen_codec = parse_codec(&codec)?;
     let mut chosen_audio = parse_audio(&audio_codec)?;
     let mut chosen_quality = parse_quality(&quality)?;
+    // Legacy callers with no canonical config keep the default fast profile.
+    let mut chosen_rendering_profile =
+        ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast;
     // EA-02: exact rational rate resolution. Precedence: explicit
     // fps_num/fps_den > canonical config > legacy integer fps (the frozen
     // project's own sequence timebase is applied for historical overrides
@@ -981,6 +988,7 @@ pub(crate) fn queue_native_export(
             ner_protocol::messages::AudioCodec::None
         };
         chosen_quality = c.to_settings().quality;
+        chosen_rendering_profile = c.rendering_profile;
         if explicit_rate.is_none() {
             effective_rate = ner_protocol::messages::rational_from_f64(c.video.frame_rate);
         }
@@ -1085,6 +1093,7 @@ pub(crate) fn queue_native_export(
         container: chosen_container,
         audio_codec: chosen_audio,
         quality: chosen_quality,
+        rendering_profile: chosen_rendering_profile,
         submitted_project,
         config,
     };
@@ -1199,6 +1208,9 @@ fn spawn_export_worker(app: tauri::AppHandle) {
             audio: req.audio_codec,
             quality: req.quality,
             color_range: ner_protocol::messages::ColorRange::Full,
+            // Wave 2C-3/4: the canonical config's profile (or the legacy
+            // default) reaches the production renderer for this job.
+            rendering_profile: req.rendering_profile,
         };
         // Browser rotoscope mattes are staged as files before submission.
         // Build the provider from the SAME project snapshot this job claimed;

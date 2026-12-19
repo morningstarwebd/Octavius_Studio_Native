@@ -118,7 +118,7 @@ fn request(id: u64, gen: u64, rev: u64, key: &str, source_ms: f64, provider: Arc
     let r = StillRequest {
         request_id: id, generation: gen, revision: rev, provider_key: key.to_string(),
         source_ref: StillSourceRef::from_source_ms(source_ms), source_ms,
-        quality: StillQuality::Delivered, cancel: Arc::clone(&cancel),
+        quality: StillQuality::Delivered, canonical: false, cancel: Arc::clone(&cancel),
         correlation: Correlation::new(id, 0, gen, rev, source_ms),
         provider,
     };
@@ -415,4 +415,283 @@ fn unavailable_admission_is_classified_unavailable() {
         "a capacity refusal must be Unavailable, got {r:?}"
     );
     assert_eq!(ex.counters().unavailable, 1);
+}
+
+// ── Wave 2C: the still wrapper must not hide source precision ──────────────
+struct PrecisionProvider(u8);
+impl FrameProvider for PrecisionProvider {
+    fn dimensions(&self) -> (u32, u32) { (2, 2) }
+    fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> { Ok(frame(time_ms)) }
+    fn canonical_source_bits(&self) -> Option<u8> { Some(self.0) }
+}
+
+struct FailingDecode;
+impl StillDecode for FailingDecode {
+    fn decode(&self, _req: &StillRequest, _timeline: Arc<DecodeTimeline>) -> Result<VideoFrame> {
+        Err(anyhow::anyhow!("synthetic provider failure"))
+    }
+}
+
+#[test]
+fn still_wrapper_forwards_precision_and_resolves_failures() {
+    use crate::state::still_acquisition_provider::StillAcquiringProvider;
+    let ex = Arc::new(StillExecutor::with_cancel_bound(
+        Box::new(FailingDecode),
+        Duration::from_millis(50),
+    ));
+    let wrapper = StillAcquiringProvider::new(
+        Arc::new(PrecisionProvider(8)),
+        ex,
+        "clip".to_string(),
+        1,
+        0,
+        7,
+        StillQuality::Delivered,
+        Arc::new(AtomicBool::new(false)),
+        ner_decoder::PreviewDecodeConfig::default(),
+        None,
+        None,
+    );
+    // The wrapper only re-routes acquisition: it must expose the shared
+    // provider's qualification, or FP16 rejects every still.
+    assert_eq!(wrapper.canonical_source_bits(), Some(8));
+    // A provider failure must surface as an error, never pend the request.
+    let started = Instant::now();
+    let err = match wrapper.get_frame(1_000.0) {
+        Ok(_) => panic!("failing decode returned a frame"),
+        Err(e) => e,
+    };
+    assert!(started.elapsed() < Duration::from_secs(5), "still pended: {err}");
+}
+
+// ── WP1/WP4: delegation completeness, canonical precision, job-token
+// cancellation, unified deadline ──────────────────────────────────────────
+
+struct SentinelProvider;
+impl FrameProvider for SentinelProvider {
+    fn dimensions(&self) -> (u32, u32) { (3, 5) }
+    fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> { Ok(frame(time_ms)) }
+    fn canonical_source_bits(&self) -> Option<u8> { Some(8) }
+    fn decoded_color(&self) -> ner_decoder::DecodedColorMetadata {
+        ner_decoder::DecodedColorMetadata::still_image()
+    }
+    fn duration_ms(&self) -> f64 { 1234.0 }
+    fn fps(&self) -> f64 { 29.97 }
+    fn stall_summary(&self) -> Option<ner_decoder::DecodeStallSummary> {
+        Some(ner_decoder::DecodeStallSummary { calls: 7, ..Default::default() })
+    }
+    fn frame_context(&self) -> Option<u64> { Some(42) }
+    fn try_get_frame(&self, time_ms: f64) -> Option<VideoFrame> { Some(frame(time_ms)) }
+}
+
+struct OkStillProvider(u8);
+impl FrameProvider for OkStillProvider {
+    fn dimensions(&self) -> (u32, u32) { (2, 2) }
+    fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> { Ok(frame(time_ms)) }
+    fn canonical_source_bits(&self) -> Option<u8> { Some(self.0) }
+    fn decoded_color(&self) -> ner_decoder::DecodedColorMetadata {
+        ner_decoder::DecodedColorMetadata::still_image()
+    }
+    fn decode_still_for(
+        &self,
+        _c: &str,
+        source_ms: f64,
+        _cancel: Arc<AtomicBool>,
+        _t: Arc<DecodeTimeline>,
+        _timeout: Duration,
+    ) -> Result<VideoFrame> {
+        Ok(frame(source_ms))
+    }
+}
+
+/// 10-bit provider whose still transport is RGBA8 only (no canonical
+/// override): the wrapper must fail explicitly, never qualify the 8-bit
+/// delivery as 10-bit precision.
+struct FakeHighBitProvider;
+impl FrameProvider for FakeHighBitProvider {
+    fn dimensions(&self) -> (u32, u32) { (2, 2) }
+    fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> { Ok(frame(time_ms)) }
+    fn canonical_source_bits(&self) -> Option<u8> { Some(10) }
+    fn decode_still_for(
+        &self,
+        _c: &str,
+        source_ms: f64,
+        _cancel: Arc<AtomicBool>,
+        _t: Arc<DecodeTimeline>,
+        _timeout: Duration,
+    ) -> Result<VideoFrame> {
+        Ok(frame(source_ms))
+    }
+}
+
+/// 10-bit provider with a genuine 16-bit canonical decode.
+struct RealHighBitProvider;
+impl FrameProvider for RealHighBitProvider {
+    fn dimensions(&self) -> (u32, u32) { (1, 1) }
+    fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> { Ok(frame(time_ms)) }
+    fn canonical_source_bits(&self) -> Option<u8> { Some(10) }
+    fn get_canonical_frame(
+        &self,
+        _time_ms: f64,
+    ) -> Result<ner_decoder::CanonicalFrame> {
+        let descriptor = ner_decoder::FrameDescriptor::tight(
+            1,
+            1,
+            ner_decoder::PixelFormat::Rgba16,
+            ner_decoder::AlphaMode::Straight,
+            ner_decoder::ColorInfo::SRGB_FULL,
+        )?;
+        let mut data = Vec::new();
+        for v in [40000u16, 0, 0, 65535] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        Ok(ner_decoder::CanonicalFrame::new(descriptor, data)?)
+    }
+    fn decode_still_for(
+        &self,
+        _c: &str,
+        source_ms: f64,
+        _cancel: Arc<AtomicBool>,
+        _t: Arc<DecodeTimeline>,
+        _timeout: Duration,
+    ) -> Result<VideoFrame> {
+        Ok(frame(source_ms))
+    }
+}
+
+fn wrapper_for(
+    shared: Arc<dyn FrameProvider>,
+    decode: Box<dyn StillDecode>,
+    deadline: Option<Instant>,
+    job_cancel: Option<Arc<AtomicBool>>,
+) -> crate::state::still_acquisition_provider::StillAcquiringProvider {
+    use crate::state::still_acquisition_provider::StillAcquiringProvider;
+    StillAcquiringProvider::new(
+        shared,
+        Arc::new(StillExecutor::with_cancel_bound(decode, Duration::from_millis(50))),
+        "clip".to_string(),
+        1,
+        0,
+        7,
+        StillQuality::Delivered,
+        Arc::new(AtomicBool::new(false)),
+        ner_decoder::PreviewDecodeConfig::default(),
+        deadline,
+        job_cancel,
+    )
+}
+
+#[test]
+fn wrapper_delegation_is_complete_against_sentinel_provider() {
+    use crate::state::still_acquisition_provider::StillAcquiringProvider;
+    let shared = Arc::new(SentinelProvider);
+    let direct_color = shared.decoded_color();
+    let w = wrapper_for(shared, Box::new(FailingDecode), None, None);
+    assert_eq!(w.dimensions(), (3, 5));
+    assert_eq!(w.duration_ms(), 1234.0);
+    assert!((w.fps() - 29.97).abs() < 1e-9);
+    assert_eq!(w.canonical_source_bits(), Some(8));
+    // Colour must be the provider's own record, never the default assumption.
+    assert_eq!(format!("{:?}", w.decoded_color()), format!("{:?}", direct_color));
+    assert_ne!(
+        format!("{:?}", w.decoded_color()),
+        format!("{:?}", ner_decoder::DecodedColorMetadata::transport_default()),
+        "wrapper must not substitute the assumed-sRGB default"
+    );
+    assert_eq!(w.stall_summary().map(|s| s.calls), Some(7));
+    assert_eq!(w.frame_context(), Some(42));
+    // Non-blocking canonical peek delegates (8-bit sentinel try_get hits).
+    match w.try_get_canonical_frame_for("clip", 500.0).unwrap() {
+        ner_decoder::CanonicalFetch::Frame(f) => {
+            assert_eq!(f.format(), ner_decoder::PixelFormat::Rgba8);
+        }
+        other => panic!("expected canonical frame, got {other:?}"),
+    }
+    // Canonical still acquisition through the production decode path.
+    let w2 = wrapper_for(
+        Arc::new(OkStillProvider(8)),
+        Box::new(crate::state::still_acquisition_types::ProviderStillDecode),
+        None,
+        None,
+    );
+    let canonical = w2.get_canonical_frame(1_000.0).unwrap();
+    assert_eq!(canonical.format(), ner_decoder::PixelFormat::Rgba8);
+    assert_eq!((canonical.width(), canonical.height()), (2, 2));
+    let _ = StillAcquiringProvider::default_render_deadline();
+}
+
+#[test]
+fn wrapper_rejects_silent_precision_downgrade_and_delivers_real_16bit() {
+    // 10-bit declaration over an 8-bit still transport: explicit failure.
+    let w = wrapper_for(
+        Arc::new(FakeHighBitProvider),
+        Box::new(crate::state::still_acquisition_types::ProviderStillDecode),
+        None,
+        None,
+    );
+    let err = w.get_canonical_frame(1_000.0).unwrap_err();
+    assert!(
+        format!("{err:#}").contains("InvalidCanonicalFrame"),
+        "8-bit delivery for a 10-bit source must fail as invalid canonical, got: {err:#}"
+    );
+    // Genuine 16-bit canonical delivery passes with its real format.
+    let w = wrapper_for(
+        Arc::new(RealHighBitProvider),
+        Box::new(crate::state::still_acquisition_types::ProviderStillDecode),
+        None,
+        None,
+    );
+    let canonical = w.get_canonical_frame(1_000.0).unwrap();
+    assert_eq!(canonical.format(), ner_decoder::PixelFormat::Rgba16);
+}
+
+struct BlockUntilCancelled;
+impl StillDecode for BlockUntilCancelled {
+    fn decode(&self, req: &StillRequest, _t: Arc<DecodeTimeline>) -> Result<VideoFrame> {
+        while !req.cancel.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Err(anyhow::anyhow!("decode cancelled"))
+    }
+}
+
+#[test]
+fn job_token_cancels_blocked_still_promptly() {
+    let job = Arc::new(AtomicBool::new(false));
+    let w = wrapper_for(
+        Arc::new(PrecisionProvider(8)),
+        Box::new(BlockUntilCancelled),
+        None,
+        Some(job.clone()),
+    );
+    let setter = job.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(120));
+        setter.store(true, Ordering::Release);
+    });
+    let started = Instant::now();
+    let err = w.get_frame(1_000.0).unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(2), "job cancel must wake the wait: {err}");
+    assert!(format!("{err:#}").contains("Cancelled"), "got: {err:#}");
+}
+
+#[test]
+fn unified_render_deadline_bounds_dependency_waits() {
+    let deadline = Instant::now() + Duration::from_millis(300);
+    let w = wrapper_for(
+        Arc::new(PrecisionProvider(8)),
+        Box::new(BlockUntilCancelled),
+        Some(deadline),
+        None,
+    );
+    let started = Instant::now();
+    let err = w.get_frame(1_000.0).unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(2), "deadline must bound the wait: {err}");
+    assert!(format!("{err:#}").contains("Timeout"), "got: {err:#}");
+    // A second dependency under the same (now expired) render deadline
+    // fails immediately instead of buying another full attempt budget.
+    let started = Instant::now();
+    let err = w.get_frame(2_000.0).unwrap_err();
+    assert!(started.elapsed() < Duration::from_millis(500), "expired deadline must not re-arm: {err}");
+    assert!(format!("{err:#}").contains("Timeout"), "got: {err:#}");
 }

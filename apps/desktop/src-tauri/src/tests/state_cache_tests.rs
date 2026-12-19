@@ -313,6 +313,7 @@ fn preview_frame_is_fresh_tracks_the_live_playhead() {
         enabled: true,
         width: 64,
         height: 64,
+        rendering_profile: ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
     };
     app.transport_seek(0.0);
     let key_at_zero = current_preview_key(&app, cfg);
@@ -584,9 +585,11 @@ fn a_revision_change_during_the_insert_never_commits_a_stale_entry() {
     assert!(
         matches!(
             outcome,
-            LiveCacheInsert::Inserted | LiveCacheInsert::Superseded { .. }
+            LiveCacheInsert::Inserted
+                | LiveCacheInsert::Superseded { .. }
+                | LiveCacheInsert::Incompatible { .. }
         ),
-        "the insert must resolve to exactly one of the two defined outcomes"
+        "the insert must resolve to exactly one of the defined outcomes"
     );
     let cache = app.frame_cache.lock();
     assert!(
@@ -788,6 +791,60 @@ fn still_raster_gestures_are_capped_and_inspect_is_explicit() {
     assert_eq!(s, 1.0);
     let (w, h) = raster_size(3840, 2160, s);
     assert_eq!((w, h), (3840, 2160));
+}
+
+#[test]
+fn cached_frame_rgba_never_promotes_rgba8_to_quality_profile() {
+    let app = AppState::new();
+    let fast_key = FrameKey::new(0, 8, 8);
+    let quality_key = FrameKey::new(0, 8, 8)
+        .with_profile(ner_protocol::rendering_profile::RenderingProfile::Rgba16FloatQuality);
+
+    app.frame_cache.lock().insert(
+        fast_key,
+        RgbaFrame::new(8, 8, vec![7u8; 8 * 8 * 4]),
+        30.0,
+    );
+    assert!(cached_frame_rgba(&app.frame_cache, fast_key).is_some());
+    assert!(
+        cached_frame_rgba(&app.frame_cache, quality_key).is_none(),
+        "a quality lookup must not be satisfied by an RGBA8 cache artifact"
+    );
+
+    app.frame_cache
+        .lock()
+        .set_profile(ner_protocol::rendering_profile::RenderingProfile::Rgba16FloatQuality);
+    assert!(
+        cached_frame_rgba(&app.frame_cache, fast_key).is_none(),
+        "changing profile must clear the previous profile's artifacts"
+    );
+}
+
+#[test]
+fn live_cache_insert_rejects_a_quality_profile_rgba8_boundary_artifact() {
+    let app = AppState::new();
+    let revision = app.preview_snapshot.revision();
+    {
+        let mut cache = app.frame_cache.lock();
+        cache.set_profile(ner_protocol::rendering_profile::RenderingProfile::Rgba16FloatQuality);
+    }
+    let quality_key = FrameKey::new(0, 8, 8)
+        .with_profile(ner_protocol::rendering_profile::RenderingProfile::Rgba16FloatQuality);
+    // This is exactly what the shell sees after the documented RGBA8 boundary
+    // conversion: RGBA8 bytes under a quality render. It must not be cached as
+    // though it were FP16 working data.
+    let outcome = app.live_cache_insert(
+        quality_key,
+        RgbaFrame::new(8, 8, vec![9u8; 8 * 8 * 4]),
+        30.0,
+        0,
+        revision,
+    );
+    assert!(
+        matches!(outcome, LiveCacheInsert::Incompatible { .. }),
+        "the insert must explicitly refuse the precision mismatch"
+    );
+    assert!(app.frame_cache.lock().is_empty());
 }
 
 #[test]

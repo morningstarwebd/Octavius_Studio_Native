@@ -33,6 +33,14 @@ EO04–EO18: no dependency evidence.                  [UNKNOWN]
 EO08 (canonical frame contract)
   ├─ prerequisite for EO12 grading/scopes          [INFERRED: quality audit CO-01..04; no EO12 doc]
   └─ interface-critical to decoder/renderer/gpu/encoder/runtime/preview  [VERIFIED: shared types and bridges, 2026-12-18]
+
+Rendering precision waves (human-directed, outside EO numbering)
+  Wave 1 (RGBA8 infrastructure, COMPLETE)
+    └─> Wave 2A (production FP16 integration, COMPLETE / accepted 2026-12-19)
+          └─> Wave 2B (full FP16 subsystem support, IMPLEMENTATION COMPLETE 2026-12-19; substantial completion accepted, formal acceptance pending)
+                └─> Wave 2C (delivery/qualification: preview delivery, precision-aware cache, export, profile selection, KI-28 streaming, E2E qualification; ACTIVE 2026-12-19)
+  [VERIFIED: human directive 2026-12-19; CURRENT_PROJECT_STATE.md §3.1; AD-10..AD-13; AW-20261219-03]
+  Wave 2B depends on Wave 2A's profile contract and the EO08 canonical frame contract.
 ```
 
 ## 3. What can run in parallel safely

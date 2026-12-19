@@ -4,7 +4,8 @@
 > (currently Work Buddy). Agents check this before acting and never edit
 > another agent's entry.
 >
-> Snapshot: 2026-12-17. No new work was launched by this document.
+> Snapshot: 2026-12-19. No new work was launched by this document; entries
+> reflect human directives.
 
 ## 1. Assignment record template
 
@@ -81,6 +82,67 @@ the closeout addendum. The owner remains unnamed in repository records.
 | Status | **ACTIVE (2026-12-18)** — increments 1, 2a, 2b, 3a, 3b, 4, 5a done; 5b, 6, 7 outstanding (increment 4 authorized as parity-gates-only; do not start another increment in the same task) |
 | Evidence | `cargo test -p ner-color` 64/64; `ner-decoder --lib` 130 passed / 2 ignored; `ner-decoder --test color_metadata_test` 5/5 with `OCTAVIUS_GSTREAMER_TEST=1` (4/4 + opt-in skip without); `pipeline_test` 5/5; `cargo test -p ner-encoder` 15/15; `ner-renderer --lib frame::` 3/3; `ner-gpu --lib canonical_tests` 12/12 (5 real-GPU tests, GTX 1650/Vulkan, no SKIP); full `ner-gpu` 30/30 + 53/53; `ner-renderer --lib eo08_4_parity_tests` 2/2 (3 effects + 2 transitions, real GPU, 0–1 LSB); full `ner-renderer --lib` 454/454; `cargo check -p ner-gpu -p ner-renderer -p ner-runtime` exit 0 |
 
+### AW-20261219-01 · Rendering Wave 2A (production FP16 integration)
+
+| Field | Value |
+|---|---|
+| Agent / provider | Work Buddy (human-directed rendering workstream) |
+| Phase | Rendering Wave 2A (outside EO numbering) |
+| Role | Implementer |
+| Scope | `rust/export/crates/{protocol,render-graph,gpu,renderer,decoder,runtime}`, `rust/export/tests`, `rust/engine/crates/octavius-playback`, `apps/desktop/src-tauri/src/commands/export.rs` |
+| Write scope | `protocol/src/rendering_profile.rs`, `protocol/src/{lib,messages,export_config}.rs`; `render-graph/src/types.rs`; `gpu/src/executor/{core,fp16}.rs`, `gpu/tests/executor_test/solids_and_effects.rs`; `renderer/src/{types,frame,pipeline,lib,timeline/core}.rs`, `renderer/src/tests/{mod,rendering_profile_tests}.rs`; `decoder/src/{video_provider,streaming/{types,provider,tests}}.rs`, `decoder/tests/color_metadata_test.rs`; `runtime/src/{error,service,pipeline,job,baseline_recovery_tests}.rs`, `runtime/examples/export_profile.rs`; `rust/export/tests/tests/rendering_profile_e2e_test.rs`; `octavius-playback/src/scene/{context,rendering,tests}.rs`; `apps/desktop/src-tauri/src/commands/export.rs`; `rust/engine/Cargo.lock` |
+| Permissions | Code-write approved by human directive; no staging, commits, resets or cleans |
+| Dependencies | Wave 1 RGBA8 infrastructure (complete); EO08 canonical frame contract (increments 1/2a/2b/3a/3b/4/5a) |
+| Acceptance | One authoritative typed profile (`Rgba8Fast` default / `Rgba16FloatQuality`) propagated through settings → runtime → render session → frame evaluation → render graph → GPU execution → `RenderedFrame`; decoder streaming canonical path for high-bit-depth sources; production GPU integration for the existing qualified subset; explicit RGBA8 preview boundary; unsupported components fail explicitly; no silent RGBA8 fallback |
+| Reporting | Wave 2A report ending `WAVE 2A COMPLETE`; evidence in `CURRENT_PROJECT_STATE.md` §4 |
+| Status | **DONE — ACCEPTED BY HUMAN 2026-12-19** |
+| Evidence | `ner-protocol` 3 new profile tests + 61 lib; `ner-renderer --lib` 462 pass; `ner-gpu --test executor_test` 58 pass / 1 load flake (passes alone); `ner-decoder --test color_metadata_test` 2 pass (with bundled GStreamer DLLs on `PATH`); `integration-tests --test rendering_profile_e2e_test` 1 pass on GTX 1650 (10-bit luma step retained: 0.120666504 vs 0.121398926); `ner-runtime --lib` 58 pass |
+
+Wave 2A limitations preserved (not regressions): at the time of 2A acceptance
+FP16 effects, grading, text, transitions, masks and other unsupported
+operations were out of scope, and GStreamer/image providers were unqualified.
+Wave 2B resolved those items (see AW-20261219-02). Still open: high-bit-depth
+streaming uses one-shot FFmpeg decoding per request, not a continuous 16-bit
+stream; preview cache and complete FP16 export integration remain outstanding;
+the shell has no profile selector; the pre-existing text-glyph golden failure
+and missing `pixel_aspect` fixture are unresolved.
+
+### AW-20261219-02 · Rendering Wave 2B (full FP16 rendering subsystem support)
+
+| Field | Value |
+|---|---|
+| Agent / provider | Work Buddy (human-directed rendering workstream) |
+| Phase | Rendering Wave 2B (outside EO numbering) |
+| Role | Implementer |
+| Scope | `rust/export/crates/{evaluation,gpu,renderer,decoder,runtime,protocol,render-graph}`, `rust/export/tests` |
+| Write scope | Assigned per increment by the coordinator; no commits, staging, resets or cleans |
+| Permissions | Code-write approved by human directive 2026-12-19; RGBA8 stays the default fast profile; unsupported operations must fail explicitly in FP16 quality mode, never silently downgrade |
+| Dependencies | Wave 2A accepted 2026-12-19 |
+| Acceptance | Effects and colour grading; typography and text compositing; transitions and blend modes; masks and compositing; temporal operations and interpolation; media-provider compatibility including GStreamer where technically feasible; correct precision, colour and alpha handling across intermediate resources |
+| Reporting | Wave 2B implementation report per increment |
+| Status | **IMPLEMENTATION COMPLETE — substantial completion accepted by human 2026-12-19; formal acceptance pending integration/qualification gaps** |
+| Evidence | `ner-renderer --lib` 467 pass (FP16 effects/grading/text/masks/transitions/temporal + explicit rejection); `ner-gpu --test executor_test` 68 tests, all FP16 tests pass (2 pre-existing load-sensitive `media_streaming::cold_start_*` timing flakes fail only under full parallel load, pass 2/2 in isolation); `ner-decoder --test color_metadata_test` 9/9 with `OCTAVIUS_GSTREAMER_TEST=1` (8-bit still/GStreamer qualify, 16-bit still and 10-bit GStreamer reject); `ner-protocol --lib` 61 pass; `ner-runtime --lib` 58 pass; FP16 E2E 1 pass; render-graph builder/validation 12/3/34 pass with known text-glyph golden drift. See `CURRENT_PROJECT_STATE.md` §4 |
+
+### AW-20261219-03 · Rendering Wave 2C (end-to-end delivery and qualification)
+
+| Field | Value |
+|---|---|
+| Agent / provider | Work Buddy (human-directed rendering workstream) |
+| Phase | Rendering Wave 2C (outside EO numbering) |
+| Role | Implementer |
+| Scope | `rust/export/crates/{protocol,render-graph,gpu,renderer,decoder,runtime}`, `rust/export/tests`, `rust/engine/crates/octavius-playback`, `apps/desktop/src-tauri`, `apps/editor-ui` as needed |
+| Write scope | Assigned per increment; no commits, staging, resets or cleans; preserve the exact existing working tree |
+| Permissions | Code-write approved by human directive 2026-12-19; RGBA8 stays the default fast profile; unsupported operations must fail explicitly in quality mode, never silently downgrade; do not reopen Wave 2A/2B for broad investigation |
+| Dependencies | Wave 2B implementation complete with substantial completion accepted 2026-12-19; carry unresolved items forward |
+| Acceptance | (1) FP16 frames through real playback/presentation with explicit RGBA8 conversion only at boundaries; (2) precision-aware preview cache formats/metadata/compatibility/invalidation, never serving RGBA8 artifacts as FP16; (3) FP16 through production export with documented preservation/conversion points; (4) application-visible rendering profile propagated through export and preview config; (5) KI-28 high-bit-depth streaming one-shot decode replaced or qualified; (6) end-to-end qualification of playback, seeking, cache reuse, export, colour/alpha, memory/performance on GTX 1650 |
+| Reporting | Wave 2C implementation/qualification report ending `WAVE 2C COMPLETE` or `WAVE 2C INCOMPLETE`; evidence in `CURRENT_PROJECT_STATE.md` §4 |
+| Status | **ACTIVE (started 2026-12-19); 2C-1, 2C-2, 2C-3 and 2C-4 implemented; KI-28/E2E qualification pending** |
+| Evidence | 2C-1: `GpuCanonicalFrame::for_working`, native FP16→display blit, shell RGBA8 boundary conversion, `cargo check -p ner-gpu -p ner-renderer --all-targets` clean, `ner-gpu --lib` 36/36, `ner-renderer --lib` 467/467, `octavius-playback` targeted checks pass (full `--lib` still aborts under host memory pressure). 2C-2: precision-aware `FrameCache` key/entry metadata (`RenderingProfile` + `CachePixelFormat`), profile-change invalidation, incompatible-insert refusal, shell profile-keyed cache probes; `octavius-playback --lib frame_cache` 23/23 pass. 2C-3: `ExportConfiguration`/`BakeSettings` carry the rendering profile, shell export queue propagates it, bake path uses `with_backend_profile`, encoder conversion boundary asserted; `ner-protocol --lib export_config` 9/9, `ner-encoder --lib canonical_frame_tests` 4/4, `ner-runtime --all-targets` check clean. 2C-4: typed profile in shell `PreviewConfig` and `octavius_preview_config` (invalid spellings rejected), persisted in app preferences and selectable in Playback preferences plus the export workspace; applied to live/paused/historical/baked contexts and the precision-aware cache; canonical export config TS mirror updated; targeted editor tests 25/25 + 21/21 + 30/30 pass and the broader related UI suite 133/133 pass, `git diff --check` clean; shell crate check still blocked by `whisper-rs-sys` missing `libclang`, and `npm run typecheck` has one pre-existing unrelated `agent-harness.test.ts` cast error. |
+
+The human explicitly distinguished FP16 working precision from high-bit-depth
+source preservation: 8-bit GStreamer streams and stills participating in FP16
+rendering does not recover original source precision.
+
 ### AW-20261217-03 · Engineering Productivity / Build Performance
 
 | Field | Value |
@@ -122,6 +184,9 @@ the closeout addendum. The owner remains unnamed in repository records.
 | EO03B technology/performance audit | `EXECUTION_03B_TECHNOLOGY_EXPLORATION_PERFORMANCE_AUDIT.md` | Delivered (untracked) |
 | Professional quality audit (12 domains) | `docs/quality-audit/` (6 files) | Delivered (untracked) |
 | EO16 · KI-19 combine stale-head fix | `docs/engineering-control/phases/EO16.md`; `apps/editor-ui/tests/ki19-combine-stale-head.test.ts`; `apps/desktop/src-tauri/src/tests/vcs_command_path_tests.rs` | Accepted 2026-12-17 (code + tests); live WebView2 E2E not run (KI-02) |
+| Rendering Wave 1 · RGBA8 infrastructure | `CURRENT_PROJECT_STATE.md` §3.1 | Complete |
+| Rendering Wave 2A · production FP16 integration | `CURRENT_PROJECT_STATE.md` §3.1, §4; AW-20261219-01 | Accepted 2026-12-19 (limitations preserved) |
+| Rendering Wave 2B · full FP16 subsystem support | `CURRENT_PROJECT_STATE.md` §3.1, §4; AW-20261219-02 | Implementation complete 2026-12-19; substantial completion accepted, formal acceptance pending |
 
 ## 4. Rules
 

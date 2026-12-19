@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::rendering_profile::RenderingProfile;
 use crate::snapshot;
 
 /// Color range for export encoding metadata.
@@ -134,6 +135,10 @@ pub struct ExportSettings {
     /// rather than silently changing its audio.
     #[serde(default)]
     pub audio: AudioCodec,
+    /// Authoritative rendering profile for this export. Missing on older
+    /// clients -> `Rgba8Fast`, the historical RGBA8 behaviour.
+    #[serde(default)]
+    pub rendering_profile: RenderingProfile,
 }
 
 /// The format an older client gets when it says nothing.
@@ -155,6 +160,7 @@ impl Default for ExportSettings {
             quality: Quality::High,
             color_range: ColorRange::Full,
             audio: AudioCodec::Unknown,
+            rendering_profile: RenderingProfile::Rgba8Fast,
         }
     }
 }
@@ -529,6 +535,10 @@ pub struct BakeSettings {
     pub alpha: bool,
     #[serde(default)]
     pub codec: BakeCodec,
+    /// Working precision for this bake. Older clients omit it and keep the
+    /// historical RGBA8 fast profile.
+    #[serde(default)]
+    pub rendering_profile: RenderingProfile,
 }
 
 impl BakeSettings {

@@ -133,6 +133,7 @@ fn snapshot_with_effect(effect_kind: Option<&str>) -> ExportSnapshot {
             params: HashMap::new(),
         },
         master_volume: 1.0,
+        pixel_aspect: None,
     }
 }
 

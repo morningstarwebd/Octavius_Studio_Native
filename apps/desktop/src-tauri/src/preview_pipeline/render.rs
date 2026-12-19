@@ -5,6 +5,22 @@ use octavius_core::time::FrameRate;
 // Rendered-frame construction
 // ---------------------------------------------------------------------------
 
+/// Convert a renderer frame's CPU pixel payload to the shell's RGBA8 contract.
+///
+/// Quality-profile frames carry 8 bytes/pixel FP16 working data and an
+/// `Rgba16Float` GPU texture. Only the CPU payload crossing into the shell's
+/// cache/IPC path is converted here; the texture stays FP16 for the native
+/// presenter, which converts explicitly at the swapchain boundary.
+pub(crate) fn shell_rgba8_bytes(
+    rendered: &ner_renderer::RenderedFrame,
+) -> anyhow::Result<Vec<u8>> {
+    if rendered.rgba.is_empty() || !rendered.profile.is_quality() {
+        return Ok(rendered.rgba.clone());
+    }
+    let canonical = ner_renderer::rendered_frame_to_canonical(rendered)?;
+    Ok(canonical.to_rgba8_srgb_straight()?.data)
+}
+
 /// The fps the scene pass is evaluated and rasterized at.
 ///
 /// A named seam rather than an inline `snapshot.state.fps` so the rule is
@@ -210,7 +226,7 @@ pub fn render_frame_cancellable(
             time_ms,
             width: rendered.width,
             height: rendered.height,
-            rgba: rendered.rgba,
+            rgba: shell_rgba8_bytes(&rendered)?,
             texture: rendered.texture,
             before_texture: rendered.before_texture,
             device_generation: rendered.device_generation,

@@ -800,6 +800,26 @@ pub fn is_preview_cancel_error(e: &anyhow::Error) -> bool {
         .any(|cause| cause.to_string().contains(PREVIEW_CANCEL_MESSAGE))
 }
 
+/// Outcome of a non-blocking canonical peek
+/// ([`FrameProvider::try_get_canonical_frame_for`]). Decode failures that
+/// actually ran are `Err` at the call site instead; this enum carries only
+/// the states a peek can honestly report without blocking.
+#[derive(Debug)]
+pub enum CanonicalFetch {
+    /// A canonical frame is buffered and may be consumed now. Its delivered
+    /// precision has been checked against the provider's declaration by the
+    /// producing provider path.
+    Frame(ner_color::frame::CanonicalFrame),
+    /// Nothing is buffered yet (cold start, producer behind, high-bit-depth
+    /// delivery that needs a blocking decode). The caller holds its last
+    /// complete frame; this is a timing outcome, not a fault.
+    NotReady,
+    /// The provider cannot deliver canonical frames at its declared source
+    /// precision (e.g. an 8-bit-capped transport over a deeper source).
+    /// Hard, explicit failure — never a silent precision downgrade.
+    UnsupportedPrecision,
+}
+
 pub trait FrameProvider: Send + Sync {
     fn dimensions(&self) -> (u32, u32);
 
@@ -829,6 +849,76 @@ pub trait FrameProvider: Send + Sync {
     fn set_loop_range(&self, _range: Option<(f64, f64)>) {}
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame>;
+
+    /// Decode into an explicitly described frame for precision-aware consumers.
+    /// Legacy providers keep their RGBA8 transport; providers with a higher
+    /// precision decoder override this method rather than pretending that
+    /// their `VideoFrame` bytes contain more than eight bits per channel.
+    fn get_canonical_frame(&self, time_ms: f64) -> Result<ner_color::frame::CanonicalFrame> {
+        let frame = self.get_frame(time_ms)?;
+        if frame.synthetic {
+            anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
+        }
+        crate::frame::video_frame_to_canonical_with_color(&frame, &self.decoded_color())
+            .map_err(Into::into)
+    }
+
+    /// `None` means the provider's precision behavior has not been qualified.
+    /// FP16 execution must reject it before decoding, even if its legacy
+    /// `get_frame` method returns valid RGBA8 bytes.
+    fn canonical_source_bits(&self) -> Option<u8> { None }
+
+    /// Non-blocking canonical peek for live precision-aware rendering.
+    ///
+    /// States are deliberately distinct ([`CanonicalFetch`]): a frame that is
+    /// merely not decoded yet is `NotReady` (the caller holds its last frame);
+    /// a provider that cannot deliver its declared precision is
+    /// `UnsupportedPrecision` (a hard, explicit failure); a decode that ran
+    /// and failed is `Err` with the underlying cause. Provider absence is the
+    /// caller's map lookup, never this method's concern.
+    ///
+    /// The default serves ≤8-bit providers from their RGBA8 peek, converted
+    /// with this provider's own colour metadata. Providers whose canonical
+    /// frames require a blocking decode (high-bit-depth one-shot decoders)
+    /// return `NotReady` here and leave blocking acquisition to the still
+    /// executor / warmer; they must never block the live render thread.
+    fn try_get_canonical_frame(&self, time_ms: f64) -> Result<CanonicalFetch> {
+        self.try_get_canonical_frame_for("", time_ms)
+    }
+
+    /// Consumer-scoped form of [`FrameProvider::try_get_canonical_frame`]:
+    /// a windowed provider may only answer from the named consumer's window,
+    /// exactly as [`FrameProvider::try_get_frame_for`] requires.
+    fn try_get_canonical_frame_for(&self, consumer: &str, time_ms: f64) -> Result<CanonicalFetch> {
+        let Some(bits) = self.canonical_source_bits() else {
+            return Ok(CanonicalFetch::UnsupportedPrecision);
+        };
+        if bits > 8 {
+            // No peekable canonical buffer by default: high-bit-depth delivery
+            // needs a blocking decode, which live rendering must not perform.
+            return Ok(CanonicalFetch::NotReady);
+        }
+        match self.try_get_frame_for(consumer, time_ms) {
+            Some(frame) => {
+                if frame.synthetic {
+                    anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
+                }
+                let canonical: ner_color::frame::CanonicalFrame =
+                    crate::frame::video_frame_to_canonical_with_color(&frame, &self.decoded_color())
+                        .map_err(anyhow::Error::from)?;
+                Ok(CanonicalFetch::Frame(canonical))
+            }
+            None => Ok(CanonicalFetch::NotReady),
+        }
+    }
+
+    /// Still-acquisition decode configuration, scoped to the private still
+    /// path only. The default ignores it (providers whose still decode does
+    /// not negotiate output size). This is deliberately separate from
+    /// [`FrameProvider::set_decode_config`]: a still's Full-edge geometry must
+    /// never mutate the configuration the shared live stream negotiates
+    /// under. Never installs live-path state.
+    fn set_still_decode_config(&self, _config: PreviewDecodeConfig) {}
     fn duration_ms(&self) -> f64 {
         0.0
     }

@@ -83,7 +83,8 @@ fn text_graph() -> RenderGraph {
         frame_width: 2,
         frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -123,7 +124,8 @@ fn unknown_transition_graph() -> RenderGraph {
         frame_width: 2,
         frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -157,7 +159,8 @@ fn unknown_effect_graph() -> RenderGraph {
         frame_width: 2,
         frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -213,7 +216,8 @@ fn hsl_composite_graph() -> RenderGraph {
         frame_width: 2,
         frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }

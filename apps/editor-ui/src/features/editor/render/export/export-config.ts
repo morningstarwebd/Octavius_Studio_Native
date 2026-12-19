@@ -11,6 +11,13 @@
  */
 
 import {
+  getRenderingProfile,
+  type RenderingProfile,
+} from "../../settings/app-preferences";
+import {
+  coerceRenderingProfile,
+} from "../../player/preview-quality";
+import {
   AUDIO_BY_CONTAINER,
   CODECS_BY_CONTAINER,
   type ExportAudioCodec,
@@ -24,6 +31,8 @@ export type AccelMode = "auto" | "hardware" | "software";
 
 export interface ExportConfiguration {
   version: 1;
+  /** Authoritative working precision; mirrored from the canonical Rust config. */
+  renderingProfile: RenderingProfile;
   container: Container;
   video: {
     enabled: boolean;
@@ -192,6 +201,7 @@ export function defaultConfig(source?: {
 }): ExportConfiguration {
   return {
     version: CONFIG_VERSION,
+    renderingProfile: getRenderingProfile(),
     container: "mp4",
     video: {
       enabled: true,
@@ -252,6 +262,7 @@ export function coerceConfig(raw: unknown, caps?: EncoderCapabilities | null): E
 
   return {
     version: CONFIG_VERSION,
+    renderingProfile: coerceRenderingProfile(root.renderingProfile),
     container,
     video: {
       enabled: typeof v.enabled === "boolean" ? v.enabled : base.video.enabled,

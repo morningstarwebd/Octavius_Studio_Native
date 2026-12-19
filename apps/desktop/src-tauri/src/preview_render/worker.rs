@@ -22,16 +22,22 @@
 //! definition — the pixels the new profile would produce are NOT the
 //! pixels the chunk promises.
 //!
-//! # Interactive priority
+//! # Interactive priority (cooperative bounded slices)
 //!
-//! The bake is a background preparation task, never a competing one: while
-//! the transport is playing (or a play preroll is armed) it makes no
-//! progress at all, so it can never push the live render over its frame
-//! budget and degrade the very preview it exists to smooth.
+//! The bake is a background preparation task, never a competing one, but
+//! it must still make measurable progress while playback is active — a job
+//! that can only run while paused strands indefinitely under continuous
+//! playback and never reaches a terminal state. The worker therefore runs
+//! in bounded slices: at most `BAKE_SLICE_FRAMES` frames (or
+//! `BAKE_SLICE_BUDGET` of wall time) of work, then a bounded yield sleep,
+//! repeating. Playback keeps priority because bake work between yields is
+//! a few frames at preview tier; the bake keeps progressing because every
+//! yield is finite. When paused, slices run back-to-back with no yields.
 
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use tauri::Manager;
 
@@ -65,16 +71,12 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
             break;
         }
 
-        // INTERACTIVE PRIORITY: while the transport is playing (or a play
-        // preroll is armed), the bake makes no progress — the live render
-        // owns the machine, and a bake that competes with it only degrades
-        // the preview it exists to smooth. Check BEFORE taking a chunk so
-        // work remains safely queued. The 250 ms gate wait is the
-        // re-check interval; queued jobs resume on pause.
+        // INTERACTIVE PRIORITY is enforced INSIDE the bake as bounded
+        // slices (see render_and_encode): pickup is always allowed, so an
+        // accepted job starts making measurable progress immediately and
+        // reaches a terminal state even under continuous playback. The
+        // chunk's own frame loop yields in finite sleeps between slices.
         let app_state = shared.app.state::<AppState>();
-        if is_interactive(&app_state) {
-            continue;
-        }
 
         let Some((job, chunk)) = shared.queue.take_next() else {
             if shared.queue.pending_chunks() == 0 {
@@ -96,13 +98,6 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
 
         if !shared.enabled.load(Ordering::Acquire) || job.is_cancelled() {
             let _ = shared.queue.set_state(&job.id, PreviewJobState::Cancelled);
-            continue;
-        }
-
-        // Re-check immediately before expensive work: if playback became active
-        // between the initial check and queue extraction, requeue and yield.
-        if is_interactive(&app_state) {
-            shared.queue.requeue_front(&job.id, chunk);
             continue;
         }
 
@@ -180,11 +175,33 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
 
 /// TRUE while the interactive playback path owns the machine: the
 /// transport is playing or a play preroll is armed. The bake defers to
-/// interactive playback unconditionally — it is a background preparation
-/// task, never a competing one.
+/// interactive playback through bounded slices (below) — it is a
+/// background preparation task, never a competing one, but never a
+/// permanently starved one either.
 fn is_interactive(app_state: &AppState) -> bool {
     app_state.playback.lock().transport.playing
         || app_state.playback_preroll.lock().is_some()
+}
+
+/// Maximum frames rendered back-to-back while interactive before yielding.
+const BAKE_SLICE_FRAMES: u64 = 2;
+/// Maximum wall time of one interactive work slice, whichever bound hits
+/// first (a slow frame must not stretch a slice indefinitely).
+const BAKE_SLICE_BUDGET: Duration = Duration::from_millis(24);
+/// One bounded yield between interactive slices. Finite by construction:
+/// the loop re-checks cancellation/stop after every single yield sleep.
+const BAKE_INTERACTIVE_YIELD: Duration = Duration::from_millis(120);
+
+/// Pure slice-exhaustion decision (WP scheduling): yield only while
+/// interactive, and only once the slice budget (frames or time) is spent.
+/// When paused this is always false — rendering runs back-to-back.
+fn bake_slice_exhausted(
+    interactive: bool,
+    frames_in_slice: u64,
+    slice_elapsed: Duration,
+) -> bool {
+    interactive
+        && (frames_in_slice >= BAKE_SLICE_FRAMES || slice_elapsed >= BAKE_SLICE_BUDGET)
 }
 
 /// The terminal outcomes of one chunk.
@@ -330,6 +347,10 @@ fn bake_chunk(
     // must never pay a cold wgpu acquisition.
     let mut ctx =
         PreviewRenderContext::new_paused_preview(app_state.shared_gpu_device.clone());
+    // Baked segments are preview deliveries: they inherit the application's
+    // active rendering profile and convert to RGBA8 only at the encoder below.
+    // A profile change therefore reaches cached preview segments too.
+    ctx.set_rendering_profile(app_state.preview.lock().rendering_profile);
     // The bake ends in the encoder: it needs CPU pixels, never a
     // zero-readback GPU texture frame (empty `rgba`). Same rule as the
     // still path (`state/render.rs`): a request that ends in an encoder
@@ -514,6 +535,14 @@ fn render_and_encode(
 ) -> Result<(), LoopBreak> {
     let fps = isolated.state.fps;
     let mut frames_done: u64 = 0;
+    // Cooperative slice accounting (see module header): while interactive,
+    // render at most one slice of work, then ONE bounded yield sleep and
+    // re-check from the loop top. The yield is finite — the loop can never
+    // park indefinitely inside a chunk, so an accepted job always reaches
+    // a terminal outcome even if playback never pauses. While paused the
+    // slice budget never triggers and frames run back-to-back.
+    let mut slice_frames: u64 = 0;
+    let mut slice_started = Instant::now();
     loop {
         // Per-frame progress publish; the broadcaster coalesces to ~8 Hz.
         publish(
@@ -533,18 +562,19 @@ fn render_and_encode(
             return Err(LoopBreak::Cancelled);
         }
 
-        // INTERACTIVE PRIORITY, mid-chunk: a chunk can take seconds; if
-        // the user hits Play (or a preroll arms) mid-bake, sleep BETWEEN
-        // frames instead of competing for the shared GPU device and the
-        // decoders. The open encoder child simply waits for input — a
-        // stretched wall clock does not change the artifact bytes, and no
-        // partial work is discarded.
-        while is_interactive(app_state)
-            && !shared.stop.load(Ordering::Acquire)
-            && shared.enabled.load(Ordering::Acquire)
-            && !isolated.is_cancelled()
-        {
-            std::thread::sleep(std::time::Duration::from_millis(100));
+        // INTERACTIVE PRIORITY, mid-chunk: bounded cooperative slices.
+        // A chunk can take seconds; while the user is playing (or a
+        // preroll is armed) the bake renders one small slice, then yields
+        // for one bounded sleep and re-checks cancellation/stop/interactive
+        // state from the loop top. Progress publishes every frame, so the
+        // bar shows real advancement; the open encoder child simply waits
+        // during yields — a stretched wall clock does not change the
+        // artifact bytes, and no partial work is discarded.
+        if bake_slice_exhausted(is_interactive(app_state), slice_frames, slice_started.elapsed()) {
+            std::thread::sleep(BAKE_INTERACTIVE_YIELD);
+            slice_frames = 0;
+            slice_started = Instant::now();
+            continue;
         }
 
         let frame_index = chunk.frames.start_inclusive + frames_done as i64;
@@ -602,6 +632,7 @@ fn render_and_encode(
         }
 
         frames_done += 1;
+        slice_frames += 1;
         if frames_done >= total {
             return Ok(());
         }
@@ -684,4 +715,41 @@ fn publish(
 #[allow(dead_code)]
 fn _state_reference() {
     let _ = PreviewSegmentState::Ready.is_servable();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WP scheduling: while interactive, a slice yields only once its
+    /// frame/time budget is spent; the yield itself is one bounded sleep,
+    /// so a job always keeps making progress and terminates.
+    #[test]
+    fn interactive_slice_exhausts_on_frames_or_time_not_before() {
+        // Paused: never yields, however much work was done.
+        assert!(!bake_slice_exhausted(false, 1_000, Duration::from_secs(60)));
+        // Interactive, fresh slice: keep rendering.
+        assert!(!bake_slice_exhausted(true, 0, Duration::ZERO));
+        assert!(!bake_slice_exhausted(
+            true,
+            BAKE_SLICE_FRAMES - 1,
+            BAKE_SLICE_BUDGET - Duration::from_millis(1)
+        ));
+        // Interactive, frame budget spent: yield.
+        assert!(bake_slice_exhausted(true, BAKE_SLICE_FRAMES, Duration::ZERO));
+        // Interactive, time budget spent with few frames (slow frames): yield.
+        assert!(bake_slice_exhausted(true, 1, BAKE_SLICE_BUDGET));
+        assert!(bake_slice_exhausted(true, 0, BAKE_SLICE_BUDGET * 2));
+    }
+
+    #[test]
+    fn slice_bounds_are_finite_and_positive() {
+        // The anti-starvation invariant in constants: every bound that
+        // gates progress is finite and non-zero, so no accepted job can
+        // wait forever behind an unbounded sleep or a zero-frame slice.
+        assert!(BAKE_SLICE_FRAMES >= 1);
+        assert!(BAKE_SLICE_BUDGET > Duration::ZERO);
+        assert!(BAKE_INTERACTIVE_YIELD > Duration::ZERO);
+        assert!(BAKE_INTERACTIVE_YIELD < Duration::from_secs(1));
+    }
 }

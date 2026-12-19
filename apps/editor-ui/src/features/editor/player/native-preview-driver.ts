@@ -35,6 +35,11 @@
 
 import { invokeNative, isNativeShell } from "../bridge/native-event-bridge";
 import { pvLog } from "../bridge/preview-diag";
+import {
+	coerceRenderingProfile,
+	DEFAULT_RENDERING_PROFILE,
+	type RenderingProfile,
+} from "./preview-quality";
 
 /** Mirror of the shell's `PreviewConfig` (serialized with no rename attribute). */
 export interface NativePreviewConfig {
@@ -44,6 +49,8 @@ export interface NativePreviewConfig {
 	width: number;
 	/** Streamed frame height in pixels, after canvas-derivation and clamping. */
 	height: number;
+	/** Working precision the shell actually applied, in canonical snake_case. */
+	rendering_profile: RenderingProfile;
 }
 
 /** Mirror of the shell's `RenderedFrameView` — the scrub/seek payload. */
@@ -74,11 +81,12 @@ export interface NativeRenderedFrame {
 	revision?: number;
 }
 
-/** The three wire fields of `NativePreviewConfig`, for the contract test. */
+/** The four wire fields of `NativePreviewConfig`, for the contract test. */
 export const NATIVE_PREVIEW_CONFIG_FIELDS = [
 	"enabled",
 	"width",
 	"height",
+	"rendering_profile",
 ] as const satisfies readonly (keyof NativePreviewConfig)[];
 
 /** The five wire fields of `NativeRenderedFrame`, for the contract test. */
@@ -102,6 +110,7 @@ export interface NativePreviewRouter {
 		enabled: boolean,
 		width?: number,
 		height?: number,
+		renderingProfile?: RenderingProfile,
 	): Promise<NativePreviewConfig | null>;
 	/** Render one frame at `timeMs`. `0` size means "use the active preview size". */
 	renderFrame(
@@ -111,6 +120,13 @@ export interface NativePreviewRouter {
 		opts?: { reqId?: number; reason?: string; stillQuality?: string },
 	): Promise<NativeRenderedFrame | null>;
 }
+
+/**
+ * The rendering profile the UI intends the shell to use. Resize/cancel/adopt
+ * writes must replay this value, just as they replay `previewRequested`, or a
+ * geometry-only write would silently restore the default precision.
+ */
+let requestedRenderingProfile: RenderingProfile = DEFAULT_RENDERING_PROFILE;
 
 /**
  * Build the router over an injectable `invoke`.
@@ -133,10 +149,16 @@ export function createNativePreviewRouter(
 		// command was even issued and with what args. No rev here: this
 		// module is pinned to bridge-only imports, and the toggle/scrub/
 		// mirror lines already carry it.
-		configure: (enabled: boolean, width = 0, height = 0) => {
+		configure: (
+			enabled: boolean,
+			width = 0,
+			height = 0,
+			renderingProfile = requestedRenderingProfile,
+		) => {
+			const profile = coerceRenderingProfile(renderingProfile);
 			if (isNativeShell()) {
 				pvLog(
-					`ipc preview_config enabled=${enabled} ${width}x${height}`,
+					`ipc preview_config enabled=${enabled} ${width}x${height} profile=${profile}`,
 				);
 			}
 			return settle(
@@ -144,6 +166,8 @@ export function createNativePreviewRouter(
 					enabled,
 					width,
 					height,
+					// Tauri renames Rust's `rendering_profile` to camelCase.
+					renderingProfile: profile,
 				}),
 			);
 		},
@@ -434,6 +458,48 @@ export function resizeNativePreview(width: number, height: number): void {
 		});
 }
 
+/** The rendering profile the UI will replay on every future preview write. */
+export function getNativePreviewRenderingProfile(): RenderingProfile {
+	return requestedRenderingProfile;
+}
+
+/**
+ * Select the working precision for the native preview session.
+ *
+ * This is a config WRITE, not a frame request: the shell retires its GPU
+ * pipelines, clears the precision-aware cache and reconfigures both preview
+ * contexts in one `octavius_preview_config` transition. The call replays the
+ * current enable intent and size so a precision change can never park the
+ * worker or swap the monitor resolution behind the user's back.
+ */
+export function setNativePreviewRenderingProfile(profile: RenderingProfile): void {
+	const next = coerceRenderingProfile(profile);
+	if (next === requestedRenderingProfile) return;
+	requestedRenderingProfile = next;
+	if (!isNativeShell()) return;
+	const intent = replayedEnabled();
+	void nativePreviewRouter
+		.configure(
+			intent,
+			displaySize?.width ?? 0,
+			displaySize?.height ?? 0,
+			next,
+		)
+		.then((config) => {
+			// Only an affirmative answer can raise the belief; a precision
+			// write must never be the write that turns the stream off.
+			if (config?.enabled) previewEnabled = true;
+			if (isNativeShell()) {
+				pvLog(
+					`ipc preview_config profile=${next} enabled=${config?.enabled ?? "null"} intent=${intent}`,
+				);
+			}
+		})
+		.catch(() => {
+			/* best-effort: the always-on retry replays the requested profile */
+		});
+}
+
 /**
  * Cancel the in-flight scrub render without changing what is on screen.
  *
@@ -472,4 +538,9 @@ export function cancelInFlightNativePreviewRender(): void {
  */
 export function __resetNativePreviewDisplayForTests(): void {
 	displaySize = null;
+}
+
+/** Test seam: forget the requested profile so module state cannot leak. */
+export function __resetNativePreviewRenderingProfileForTests(): void {
+	requestedRenderingProfile = DEFAULT_RENDERING_PROFILE;
 }

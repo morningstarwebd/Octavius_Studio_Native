@@ -4,6 +4,7 @@ use crate::types::*;
 
 #[derive(Debug)]
 pub enum RenderGraphValidationError {
+    FormatContractMismatch { format: WorkingFormat, alpha: AlphaMode, color: ColorSpace },
     OutputNodeNotFound(String),
     PortTargetsMissingNode {
         port_node_id: String,
@@ -37,6 +38,7 @@ pub enum RenderGraphValidationError {
 impl std::fmt::Display for RenderGraphValidationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            RenderGraphValidationError::FormatContractMismatch { format, alpha, color } => write!(f, "graph {:?} requires {:?} alpha and {:?} colour, got {:?} and {:?}", format, format.alpha_mode(), format.color_space(), alpha, color),
             RenderGraphValidationError::OutputNodeNotFound(id) => {
                 write!(f, "Output node '{}' not found in node list", id)
             }
@@ -102,6 +104,12 @@ impl std::error::Error for RenderGraphValidationError {}
 /// Validate a RenderGraph before execution.
 /// Returns Ok(()) if the graph is valid, or the first error encountered.
 pub fn validate(graph: &RenderGraph) -> Result<(), RenderGraphValidationError> {
+    if graph.alpha_mode != graph.working_format.alpha_mode()
+        || graph.color_space != graph.working_format.color_space() {
+        return Err(RenderGraphValidationError::FormatContractMismatch {
+            format: graph.working_format, alpha: graph.alpha_mode, color: graph.color_space,
+        });
+    }
     let mut node_ids = HashSet::new();
     let mut id_to_index: HashMap<&str, usize> = HashMap::new();
 
@@ -196,13 +204,22 @@ fn check_nan(node: &RenderNode) -> Result<(), RenderGraphValidationError> {
             local_time_ms,
             width,
             height,
+            temporal_blend,
             ..
         } => {
-            vec![
+            let mut props = vec![
                 ("local_time_ms", *local_time_ms),
                 ("width", *width as f64),
                 ("height", *height as f64),
-            ]
+            ];
+            if let Some(blend) = temporal_blend {
+                props.push((
+                    "temporal_blend.neighbour_time_ms",
+                    blend.neighbour_time_ms,
+                ));
+                props.push(("temporal_blend.weight", blend.weight as f64));
+            }
+            props
         }
         RenderNode::SolidColor { .. } | RenderNode::Copy { .. } => vec![],
         RenderNode::Shape {

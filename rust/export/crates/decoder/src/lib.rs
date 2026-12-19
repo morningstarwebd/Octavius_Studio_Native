@@ -46,3 +46,10 @@ pub use still_decode::*;
 pub use still_timeline::*;
 pub use types::*;
 pub use video_provider::*;
+
+/// Canonical-frame types re-exported so shell-side still acquisition can
+/// name them without a direct `ner-color` dependency (WP1.2). Same types
+/// the trait signatures use — no conversion boundary is introduced.
+pub use ner_color::frame::{AlphaMode, CanonicalFrame, FrameDescriptor, PixelFormat};
+pub use ner_color::source::DecodedColorMetadata;
+pub use ner_color::ColorInfo;

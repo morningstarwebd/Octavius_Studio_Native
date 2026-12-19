@@ -258,6 +258,7 @@ pub(crate) async fn export_with_config(
             quality: Quality::High,
             color_range: ColorRange::Full,
             audio: AudioCodec::Aac,
+            rendering_profile: Default::default(),
         },
         config,
         assets_dir: dir.to_path_buf(),

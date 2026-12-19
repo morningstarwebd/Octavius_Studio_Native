@@ -199,10 +199,21 @@ async fn main() {
             "-t", &secs, "-c:a", "pcm_s16le", &audio.to_string_lossy()]);
     }
 
+    // Wave 2C qualification: the same workload can be exported under either
+    // rendering profile so baseline and FP16 numbers come from one harness.
+    // `rgba8_fast` (the default) keeps the historical behaviour.
+    let rendering_profile = match std::env::var("OCTAVIUS_PROFILE_RENDERING").as_deref() {
+        Ok("rgba16_float_quality") | Ok("fp16") => {
+            ner_protocol::rendering_profile::RenderingProfile::Rgba16FloatQuality
+        }
+        _ => ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
+    };
+
     let config = ExportConfiguration::from_settings(
         &ExportSettings {
             width: w, height: h, fps, fps_num: 0, fps_den: 0, codec: VideoCodec::H264, container: Container::Mp4,
             quality: Quality::High, color_range: ColorRange::Full, audio: AudioCodec::Aac,
+            rendering_profile,
         },
         w, h,
     );

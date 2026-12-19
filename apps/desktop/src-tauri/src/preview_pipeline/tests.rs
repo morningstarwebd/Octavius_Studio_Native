@@ -1,4 +1,5 @@
 ﻿use super::*;
+    use octavius_playback::frame_cache::CachePixelFormat;
 
     use super::*;
 
@@ -1432,6 +1433,32 @@
                 t += 7.0; // deliberately off the frame grid to hit boundaries
             }
         }
+    }
+
+    /// Precision is part of a cache key. The two profiles deliberately share
+    /// frame index, output size and raster size, so a profile collision here
+    /// would serve RGBA8 bytes to an FP16 presentation path.
+    #[test]
+    fn cache_key_distinguishes_rendering_profiles() {
+        let key = PreviewFrameKey { frame_index: 7, width: 640, height: 360 };
+        let fast = key.to_cache_key_for_profile(
+            30.0,
+            320,
+            180,
+            ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
+        );
+        let quality = key.to_cache_key_for_profile(
+            30.0,
+            320,
+            180,
+            ner_protocol::rendering_profile::RenderingProfile::Rgba16FloatQuality,
+        );
+        assert_ne!(fast, quality);
+        assert_eq!(fast.pixel_format, CachePixelFormat::Rgba8SrgbStraight);
+        assert_eq!(
+            quality.pixel_format,
+            CachePixelFormat::Rgba16FloatLinearPremultiplied
+        );
     }
 
     /// STREAMING REGRESSION: continuous native playback must deliver an

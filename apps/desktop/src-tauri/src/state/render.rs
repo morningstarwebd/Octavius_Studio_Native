@@ -378,8 +378,16 @@ impl AppState {
             if interactive { "half" } else { "full" },
         );
         check_cancel(CancelCheckpoint::PreSnapshot)?;
+        // WP4.2: one absolute deadline bounds snapshot rebuild + every
+        // dependency decode for this render. Ticket waits clamp to the
+        // remaining slice; the budget is never multiplied per media node.
+        let render_deadline = std::time::Instant::now()
+            + super::still_acquisition_types::STILL_RENDER_BUDGET;
+        let snapshot_budget = render_deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .min(preview_pipeline::SNAPSHOT_BUDGET);
         let snapshot_t0 = std::time::Instant::now();
-        let snapshot = ensure_snapshot(self).ok_or_else(|| {
+        let snapshot = ensure_snapshot_with_budget(self, snapshot_budget).ok_or_else(|| {
             "preview snapshot unavailable: no render state has been built yet".to_string()
         })?;
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
@@ -409,13 +417,16 @@ impl AppState {
         // still bounded by the CURRENT measured capability edge (1920). This
         // P0 change makes the geometry exact; it does not raise the cap.
         const STILL_MAX_DECODE_EDGE: u32 = 1920;
+        // WP2.2: still geometry is STILL-SCOPED. It is carried by the
+        // wrappers below into each provider's dedicated still field; the
+        // shared providers' live decode configuration (and the cache config
+        // for future opens) is NOT mutated by a still request, so live
+        // playback windows/memos are never invalidated by paused renders.
         let decode_config = ner_decoder::PreviewDecodeConfig::with_output_box_limited(
             decode_width,
             decode_height,
             STILL_MAX_DECODE_EDGE,
         );
-        self.media.set_decode_config(decode_config);
-        AppState::apply_decode_config(&snapshot.providers, decode_config);
         check_cancel(CancelCheckpoint::PreRaster)?;
         if !self.render_generation_is_current(generation) {
             tracing::info!(
@@ -597,6 +608,9 @@ impl AppState {
                         still_request_id,
                         still_quality,
                         Arc::clone(&cancel),
+                        decode_config,
+                        Some(render_deadline),
+                        job_cancel.map(|c| c.arc()),
                     );
                     (key.clone(), std::sync::Arc::new(w) as std::sync::Arc<dyn ner_decoder::FrameProvider>)
                 })

@@ -47,6 +47,7 @@ struct ReadbackSlot {
     height: u32,
     /// The padded row pitch the buffer was sized for.
     padded_row_pitch: u32,
+    bytes_per_pixel: u32,
 }
 
 /// A bounded pool of GPU-mappable readback buffers.
@@ -61,6 +62,18 @@ fn compute_free_bytes(free: &[ReadbackSlot]) -> u64 {
     free.iter()
         .map(|s| (s.padded_row_pitch as u64).saturating_mul(s.height as u64))
         .sum()
+}
+
+/// Exact row allocation for the two supported colour formats.
+pub fn row_pitch_for_format(width: u32, format: wgpu::TextureFormat) -> Option<u32> {
+    let bpp = match format {
+        wgpu::TextureFormat::Rgba8UnormSrgb => 4u32,
+        wgpu::TextureFormat::Rgba16Float => 8,
+        _ => return None,
+    };
+    let row = width.checked_mul(bpp)?;
+    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    row.checked_add(align - 1).map(|v| v / align * align)
 }
 
 impl ReadbackRing {
@@ -112,10 +125,18 @@ impl ReadbackRing {
     ///
     /// The returned slot's `padded_row_pitch` is what the copy must use.
     pub fn acquire(&self, device: &wgpu::Device, width: u32, height: u32) -> (wgpu::Buffer, u32) {
-        let row_pitch = width * 4;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded_row_pitch = ((row_pitch + align - 1) / align) * align;
-        let buffer_size = (padded_row_pitch * height) as u64;
+        self.acquire_for_format(device, width, height, wgpu::TextureFormat::Rgba8UnormSrgb)
+    }
+
+    /// Acquire a buffer with a row pitch appropriate for the texture format.
+    pub fn acquire_for_format(&self, device: &wgpu::Device, width: u32, height: u32, format: wgpu::TextureFormat) -> (wgpu::Buffer, u32) {
+        let bytes_per_pixel = match format {
+            wgpu::TextureFormat::Rgba8UnormSrgb => 4,
+            wgpu::TextureFormat::Rgba16Float => 8,
+            _ => panic!("unsupported readback texture format: {format:?}"),
+        };
+        let padded_row_pitch = row_pitch_for_format(width, format).expect("readback row pitch overflow");
+        let buffer_size = u64::from(padded_row_pitch) * u64::from(height);
 
         if self.capacity > 0 {
             let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
@@ -123,7 +144,7 @@ impl ReadbackRing {
             // a different row pitch and a different buffer size.
             if let Some(idx) = free
                 .iter()
-                .position(|s| s.buffer.is_some() && s.width == width && s.height == height)
+                .position(|s| s.buffer.is_some() && s.width == width && s.height == height && s.bytes_per_pixel == bytes_per_pixel)
             {
                 let mut slot = free.swap_remove(idx);
                 if let Some(buffer) = slot.buffer.take() {
@@ -156,11 +177,26 @@ impl ReadbackRing {
     /// before calling this — a mapped buffer cannot be re-used, and one whose
     /// map has not resolved still belongs to the GPU.
     pub fn release(&self, buffer: wgpu::Buffer, width: u32, height: u32, padded_row_pitch: u32) {
+        self.release_for_format(buffer, width, height, padded_row_pitch, wgpu::TextureFormat::Rgba8UnormSrgb)
+    }
+
+    pub fn release_for_format(&self, buffer: wgpu::Buffer, width: u32, height: u32, padded_row_pitch: u32, format: wgpu::TextureFormat) {
+        let bytes_per_pixel = match format {
+            wgpu::TextureFormat::Rgba8UnormSrgb => 4,
+            wgpu::TextureFormat::Rgba16Float => 8,
+            _ => return,
+        };
+        if row_pitch_for_format(width, format) != Some(padded_row_pitch)
+            || buffer.size() < u64::from(padded_row_pitch) * u64::from(height)
+        {
+            return;
+        }
         self.push_slot(ReadbackSlot {
             buffer: Some(buffer),
             width,
             height,
             padded_row_pitch,
+            bytes_per_pixel,
         });
     }
 
@@ -225,6 +261,7 @@ mod tests {
             width,
             height,
             padded_row_pitch: wgpu::COPY_BYTES_PER_ROW_ALIGNMENT,
+            bytes_per_pixel: 4,
         }
     }
 
@@ -269,5 +306,12 @@ mod tests {
             ring.push_slot(placeholder(4, 4));
         }
         assert!(ring.free_slots() <= READBACK_RING_CAPACITY);
+    }
+
+    #[test]
+    fn row_pitch_respects_format_and_alignment() {
+        assert_eq!(row_pitch_for_format(40, wgpu::TextureFormat::Rgba8UnormSrgb), Some(256));
+        assert_eq!(row_pitch_for_format(40, wgpu::TextureFormat::Rgba16Float), Some(512));
+        assert_eq!(row_pitch_for_format(u32::MAX, wgpu::TextureFormat::Rgba16Float), None);
     }
 }

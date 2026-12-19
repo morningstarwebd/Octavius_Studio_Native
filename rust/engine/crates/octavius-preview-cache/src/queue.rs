@@ -234,6 +234,18 @@ impl PreviewRenderQueue {
             .unwrap_or(0)
     }
 
+    /// A job's remaining queued chunks (cloned). Used by the service to
+    /// publish terminal cancelled status for chunks that never started.
+    pub fn job_chunks(&self, job_id: &str) -> Vec<ChunkJob> {
+        self.inner
+            .lock()
+            .jobs
+            .iter()
+            .find(|job| job.id == job_id)
+            .map(|job| job.chunks.clone())
+            .unwrap_or_default()
+    }
+
     /// Return a chunk to the front of its job (e.g. if the worker yielded to playback).
     pub fn requeue_front(&self, job_id: &str, chunk: ChunkJob) {
         let mut inner = self.inner.lock();
@@ -533,5 +545,32 @@ mod tests {
             queue.state("cancel-me"),
             Some(PreviewJobState::Cancelled)
         );
+    }
+
+    #[test]
+    fn cancelling_frees_the_identity_for_a_superseding_job() {
+        let queue = PreviewRenderQueue::new();
+        queue.enqueue(job(
+            "first",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 0, 60)],
+        ));
+        // The service reads the queued chunks before cancelling so it can
+        // publish their terminal cancelled status.
+        assert_eq!(queue.job_chunks("first").len(), 1);
+        assert!(queue.cancel("first"));
+
+        // Restarting the same range after cancel must queue (not dedupe
+        // against the dead job) and must be the chunk taken next.
+        let outcome = queue.enqueue(job(
+            "second",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 0, 60)],
+        ));
+        assert_eq!(outcome.queued_chunks, 1);
+        assert_eq!(outcome.duplicate_chunks, 0);
+        let (taken, taken_chunk) = queue.take_next().unwrap();
+        assert_eq!(taken.id, "second");
+        assert_eq!(taken_chunk.frames, FrameRange::new(0, 60));
     }
 }

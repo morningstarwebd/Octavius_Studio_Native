@@ -72,6 +72,7 @@ function capsWith(overrides: Partial<ExportCapabilities>): ExportCapabilities {
 test("defaultConfig has the canonical v1 camelCase shape", () => {
   const config = defaultConfig({ width: 1080, height: 1920, fps: 24 });
   assert.equal(config.version, 1);
+  assert.equal(config.renderingProfile, "rgba8_fast");
   assert.equal(config.container, "mp4");
   assert.equal(config.video.width, 1080);
   assert.equal(config.video.height, 1920);
@@ -82,6 +83,20 @@ test("defaultConfig has the canonical v1 camelCase shape", () => {
   assert.equal(config.audio.channels, "stereo");
   assert.equal(config.processing.hdr, false);
   assert.equal(config.output.directory, "");
+});
+
+test("renderingProfile survives canonical coercion and rejects unknown spellings", () => {
+  const quality = coerceConfig({
+    ...defaultConfig(),
+    renderingProfile: "rgba16_float_quality",
+  });
+  assert.equal(quality.renderingProfile, "rgba16_float_quality");
+
+  const bogus = coerceConfig({
+    ...defaultConfig(),
+    renderingProfile: "not-a-profile",
+  });
+  assert.equal(bogus.renderingProfile, "rgba8_fast", "unknown profiles never silently become FP16");
 });
 
 test("coerceConfig clamps numbers, rejects illegal pairings and drops extras", () => {

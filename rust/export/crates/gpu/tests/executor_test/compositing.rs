@@ -46,7 +46,8 @@ fn composite_graph(w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -125,7 +126,8 @@ async fn test_composite_semi_red_over_blue_is_linear() {
         frame_width: 2,
         frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     };
     let pixels = executor.execute(&graph, &HashMap::new(), 0, 0).unwrap();
@@ -182,7 +184,8 @@ fn placed_composite_graph(w: u32, h: u32, dest: LayerRect) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -372,7 +375,8 @@ async fn test_composite_placement_blend_opacity_applies() {
         frame_width: 2,
         frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     };
     let pixels = executor.execute(&graph, &HashMap::new(), 0, 0).unwrap();

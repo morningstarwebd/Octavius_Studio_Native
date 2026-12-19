@@ -22,7 +22,58 @@ pub struct StillTicket {
 }
 impl StillTicket {
     pub fn wait(self, executor: &StillExecutor, deadline: Instant) -> std::result::Result<ner_decoder::VideoFrame, StillError> {
-        executor.wait(self.request_id, self.cancel, self.completion, deadline)
+        self.wait_detailed(executor, deadline, None).0
+    }
+
+    /// Wait for the RGBA8 transport outcome, preserving the decoder cause.
+    pub fn wait_detailed(
+        self,
+        executor: &StillExecutor,
+        deadline: Instant,
+        extra_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    ) -> (
+        std::result::Result<ner_decoder::VideoFrame, StillError>,
+        Option<String>,
+    ) {
+        match executor.wait_outcome(self.request_id, self.cancel, self.completion.clone(), deadline, extra_cancel) {
+            (Ok(StillOutcome::Frame(frame)), cause) => (Ok(frame), cause),
+            (Ok(StillOutcome::Canonical(_)), cause) => (Err(StillError::DecodeFailed), cause),
+            (Err(e), cause) => (Err(e), cause),
+        }
+    }
+
+    /// Wait for the canonical outcome, preserving the decoder cause.
+    pub fn wait_canonical_detailed(
+        self,
+        executor: &StillExecutor,
+        deadline: Instant,
+        extra_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    ) -> (
+        std::result::Result<ner_decoder::CanonicalFrame, StillError>,
+        Option<String>,
+    ) {
+        match executor.wait_outcome(self.request_id, self.cancel, self.completion.clone(), deadline, extra_cancel) {
+            (Ok(StillOutcome::Canonical(frame)), cause) => (Ok(frame), cause),
+            (Ok(StillOutcome::Frame(_)), cause) => (Err(StillError::InvalidCanonicalFrame), cause),
+            (Err(e), cause) => (Err(e), cause),
+        }
+    }
+}
+
+/// Classify a decoder error into the still error taxonomy, preserving the
+/// cause string separately for the caller's diagnostics (WP3.2).
+fn classify_still_error(err: &anyhow::Error, cancelled: bool) -> StillError {
+    let msg = format!("{err:#}");
+    if msg.contains("unsupported precision") || msg.contains("no qualified canonical") {
+        StillError::UnsupportedPrecision
+    } else if msg.contains("InvalidCanonicalFrame") {
+        StillError::InvalidCanonicalFrame
+    } else if msg.contains("timed out") {
+        StillError::Timeout
+    } else if cancelled {
+        StillError::Cancelled
+    } else {
+        StillError::DecodeFailed
     }
 }
 
@@ -120,27 +171,24 @@ impl StillExecutor {
             let completion = queued.completion;
             drop(s);
 
-            // TEMP DIAGNOSTIC (read-only): one line per still request, correlated
-            // by request_id, so submission -> decode -> timeout -> fallback can
-            // be followed as a single trace.
-            let decode_t0 = std::time::Instant::now();
             let timeline = Arc::new(DecodeTimeline::default());
             // A panicking decoder must not kill the single worker and strand
             // all future stills as Busy forever.
+            let canonical_req = req.canonical;
             let decode_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                inner.decode.decode(&req, Arc::clone(&timeline))
+                if canonical_req {
+                    inner
+                        .decode
+                        .decode_canonical(&req, Arc::clone(&timeline))
+                        .map(StillOutcome::Canonical)
+                } else {
+                    inner
+                        .decode
+                        .decode(&req, Arc::clone(&timeline))
+                        .map(StillOutcome::Frame)
+                }
             }))
             .unwrap_or_else(|_| Err(anyhow::anyhow!("still decoder panicked")));
-            tracing::debug!(
-                target: "native_preview",
-                subsystem = "still_diag",
-                request_id = req.request_id,
-                source_ms = req.source_ms,
-                ok = decode_result.is_ok(),
-                error = decode_result.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default(),
-                elapsed_us = decode_t0.elapsed().as_micros() as u64,
-                "[DIAG] still.decode"
-            );
 
             let mut s = inner.state.lock();
             // Layer-4 publication gate: strict EPOCH equality (generation,
@@ -158,24 +206,28 @@ impl StillExecutor {
             // current request wants. (Register F5.)
             let reusable = s.newest.provider_key == req.provider_key
                 && s.newest.source_ref == req.source_ref;
-            let result = match decode_result {
-                Ok(frame) if publish || reusable => {
+            let (result, cause) = match decode_result {
+                Ok(outcome) if publish || reusable => {
                     inner.counters.add(StillCounter::Delivered);
                     super::still_acquisition_types::STILL_GLOBAL_DELIVERED.fetch_add(1, Ordering::Relaxed);
-                    Ok(frame)
+                    (Ok(outcome), None)
                 }
                 Ok(_) => {
                     inner.counters.add(StillCounter::RejectedStale);
-                    Err(StillError::Stale)
+                    (Err(StillError::Stale), None)
                 }
-                Err(_) => {
-                    if req.cancel.load(Ordering::Acquire) {
-                        inner.counters.add(StillCounter::CancelledInflight);
-                        Err(StillError::Cancelled)
-                    } else {
-                        inner.counters.add(StillCounter::DecodeFailed);
-                        Err(StillError::DecodeFailed)
+                Err(e) => {
+                    let cancelled = req.cancel.load(Ordering::Acquire);
+                    let classified = classify_still_error(&e, cancelled);
+                    match classified {
+                        StillError::Cancelled => inner.counters.add(StillCounter::CancelledInflight),
+                        StillError::Timeout => inner.counters.add(StillCounter::TimedOut),
+                        StillError::UnsupportedPrecision | StillError::InvalidCanonicalFrame => {
+                            inner.counters.add(StillCounter::DecodeFailed)
+                        }
+                        _ => inner.counters.add(StillCounter::DecodeFailed),
                     }
+                    (Err(classified), Some(format!("{e:#}")))
                 }
             };
             s.timeline.cancel_observed_us = timeline.cancel_observed_us();
@@ -189,7 +241,7 @@ impl StillExecutor {
                 publish_cancel_to_perf(finished);
             }
             s.inflight = None;
-            completion.set(result);
+            completion.set_with_cause(result, cause);
             // A quarantined worker MUST retire; never flip back to Ready and
             // process another decode while its old child may still be active.
             if s.retire {
@@ -212,15 +264,6 @@ impl StillExecutor {
         }
         let identity = req.identity();
         let request_id = req.request_id;
-        // TEMP DIAGNOSTIC: creation timestamp of the trace (see still.decode).
-        tracing::debug!(
-            target: "native_preview",
-            subsystem = "still_diag",
-            request_id,
-            source_ms = req.source_ms,
-            quality = ?req.quality,
-            "[DIAG] still.submit"
-        );
         let cancel = Arc::clone(&req.cancel);
         let completion = Arc::new(StillCompletion::new());
         let mut s = self.inner.state.lock();
@@ -269,9 +312,35 @@ impl StillExecutor {
     }
 
     /// Wait for a submitted still. Bounded; quarantines an overdue worker.
-    pub fn wait(&self, request_id: u64, cancel: Arc<std::sync::atomic::AtomicBool>, completion: Arc<StillCompletion>, deadline: Instant) -> std::result::Result<ner_decoder::VideoFrame, StillError> {
+    /// `extra_cancel` is the render job's scheduler token (WP4.1): when the
+    /// scheduler supersedes this render, the wait wakes promptly, cancels
+    /// the private decode, and returns `Cancelled` instead of riding out
+    /// the full ticket deadline. Polled in short slices only when present.
+    pub fn wait_outcome(
+        &self,
+        request_id: u64,
+        cancel: Arc<std::sync::atomic::AtomicBool>,
+        completion: Arc<StillCompletion>,
+        deadline: Instant,
+        extra_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    ) -> (
+        std::result::Result<StillOutcome, StillError>,
+        Option<String>,
+    ) {
         loop {
-            if let Some(r) = completion.result.lock().take() { return r; }
+            if let Some(r) = completion.result.lock().take() {
+                let cause = completion.cause.lock().take();
+                return (r, cause);
+            }
+            if let Some(extra) = &extra_cancel {
+                if extra.load(Ordering::Acquire) {
+                    // Scheduler superseded this render: stop the private
+                    // decode now. The worker observes the flag (2 ms GStreamer
+                    // poll / ffmpeg kill) and completes into a drained slot.
+                    cancel.store(true, Ordering::Release);
+                    return (Err(StillError::Cancelled), None);
+                }
+            }
             let now = Instant::now();
             if now >= deadline {
                 // A caller that gave up must stop its own decode rather than
@@ -288,10 +357,14 @@ impl StillExecutor {
                 }
                 self.quarantine_if_overdue();
                 self.inner.counters.add(StillCounter::TimedOut);
-                return Err(StillError::Timeout);
+                return (Err(StillError::Timeout), None);
             }
+            let slice = match &extra_cancel {
+                Some(_) => std::time::Duration::from_millis(25).min(deadline.saturating_duration_since(now)),
+                None => deadline.saturating_duration_since(now),
+            };
             let mut guard = completion.result.lock();
-            let _ = completion.cvar.wait_for(&mut guard, deadline.saturating_duration_since(now));
+            let _ = completion.cvar.wait_for(&mut guard, slice);
         }
     }
 

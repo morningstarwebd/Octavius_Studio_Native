@@ -410,6 +410,15 @@ pub enum LiveCacheInsert {
     /// refused. `cache_revision` is what the cache actually held, which is
     /// what the caller logs.
     Superseded { cache_revision: u64 },
+    /// The frame's key or payload disagrees with the cache's rendering profile
+    /// or exact pixel format. No conversion is attempted: an RGBA8 boundary
+    /// artifact must never be stored as an FP16 working frame.
+    Incompatible {
+        expected_profile: ner_protocol::rendering_profile::RenderingProfile,
+        expected_format: octavius_playback::frame_cache::CachePixelFormat,
+        actual_profile: ner_protocol::rendering_profile::RenderingProfile,
+        actual_format: octavius_playback::frame_cache::CachePixelFormat,
+    },
 }
 
 impl AppState {
@@ -1130,6 +1139,14 @@ impl AppState {
         revision: u64,
     ) -> LiveCacheInsert {
         let mut cache = self.frame_cache.lock();
+        if !cache.frame_is_compatible(key, &frame) {
+            return LiveCacheInsert::Incompatible {
+                expected_profile: cache.profile(),
+                expected_format: cache.pixel_format(),
+                actual_profile: key.profile,
+                actual_format: frame.format,
+            };
+        }
         if !self.cache_insert_is_current_holding(&cache, generation, revision) {
             return LiveCacheInsert::Superseded {
                 cache_revision: cache.revision(),

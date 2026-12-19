@@ -25,6 +25,7 @@ pub use grading::*;
 pub use lumetri::*;
 pub use parallel::*;
 pub use pipeline::{Backend, RenderPipeline, SharedGpuDevice};
+pub use ner_protocol::rendering_profile::RenderingProfile;
 pub use vendor::*;
 
 pub use color::*;

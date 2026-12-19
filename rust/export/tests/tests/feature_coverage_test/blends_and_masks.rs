@@ -113,7 +113,8 @@ fn coverage_blend_overlay() {
             frame_width: w,
             frame_height: h,
             background_color: [0.0, 0.0, 0.0, 1.0],
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space: ColorSpace::Srgb,
         };
         executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
@@ -242,7 +243,8 @@ fn coverage_mask_rectangle() {
             frame_width: w,
             frame_height: h,
             background_color: [0.0, 0.0, 0.0, 1.0],
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space: ColorSpace::Srgb,
         };
         executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
@@ -309,7 +311,8 @@ fn coverage_mask_oval() {
             frame_width: w,
             frame_height: h,
             background_color: [0.0, 0.0, 0.0, 1.0],
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space: ColorSpace::Srgb,
         };
         executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()

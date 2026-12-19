@@ -921,10 +921,20 @@ pub(crate) async fn run_export_pipeline(
         .await;
     }
 
-    let mut pipeline =
-        RenderPipeline::with_backend(settings.width, settings.height, prefer_backend)
-            .await
-            .with_font_store(font_store.clone());
+    let rendering_profile = settings.rendering_profile;
+    let mut pipeline = RenderPipeline::with_backend_profile(
+        settings.width,
+        settings.height,
+        prefer_backend,
+        rendering_profile,
+    )
+    .await
+    .map_err(|error| {
+        anyhow::anyhow!(
+            "rendering profile '{rendering_profile}' unsupported: {error:#}"
+        )
+    })?
+    .with_font_store(font_store.clone());
 
     let selected_backend = if pipeline.has_gpu() { "GPU" } else { "CPU" };
     send_log(

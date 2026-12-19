@@ -37,6 +37,44 @@
 export type PreviewQualityMode = "performance" | "balanced" | "quality" | "full";
 
 /**
+ * Authoritative rendering-profile spellings. These are the TypeScript mirrors
+ * of `ner_protocol::rendering_profile::RenderingProfile`, including the same
+ * canonical snake_case wire values. Rendering precision is deliberately kept
+ * separate from the resolution caps above: a profile selects the working
+ * format, while preview quality selects how many pixels are delivered.
+ */
+export type RenderingProfile = "rgba8_fast" | "rgba16_float_quality";
+
+export const DEFAULT_RENDERING_PROFILE: RenderingProfile = "rgba8_fast";
+
+export const RENDERING_PROFILES: ReadonlyArray<{
+	id: RenderingProfile;
+	label: string;
+	title: string;
+}> = [
+	{
+		id: "rgba8_fast",
+		label: "8-bit fast",
+		title:
+			"RGBA8 sRGB, straight alpha. The default path: fastest and fully backward compatible.",
+	},
+	{
+		id: "rgba16_float_quality",
+		label: "16-bit float quality",
+		title:
+			"RGBA16F linear light, premultiplied alpha. Unsupported operations fail explicitly instead of downgrading.",
+	},
+];
+
+/** Coerce untrusted persisted/wire values to a supported profile. */
+export function coerceRenderingProfile(value: unknown): RenderingProfile {
+	if (value === "rgba16_float_quality" || value === "rgba16_float" || value === "fp16") {
+		return "rgba16_float_quality";
+	}
+	return DEFAULT_RENDERING_PROFILE;
+}
+
+/**
  * Premiere-style playback resolution: a literal fraction of the sequence
  * frame (Full / 1/2 / 1/4), independent of the absolute quality-mode cap
  * above. The delivered frame is capped by BOTH (the smaller cap wins).

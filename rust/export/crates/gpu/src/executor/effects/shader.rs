@@ -19,6 +19,27 @@ pub const LEGACY_SHADER_KINDS: &[&str] = &[
 ];
 
 impl RenderGraphExecutor {
+    /// FP16 variant of [`Self::effect_fragment_shader`]: same effect math in
+    /// byte/display space, but the input is a linear premultiplied
+    /// `Rgba16Float` texture. Only the `sample_byte` / `emit_byte` helpers are
+    /// swapped so every qualified effect body is reused verbatim.
+    pub(crate) fn fp16_effect_fragment_shader(effect: &EffectOp) -> Result<String> {
+        const RGBA8_SAMPLE: &str = "fn sample_byte(uv: vec2<f32>) -> vec4<f32> {\n    let s = textureSample(input_texture, input_sampler, uv);\n    return vec4(linear_to_srgb(s.r), linear_to_srgb(s.g), linear_to_srgb(s.b), s.a);\n}";
+        const FP16_SAMPLE: &str = "fn sample_byte(uv: vec2<f32>) -> vec4<f32> {\n    let s = textureSample(input_texture, input_sampler, uv);\n    let straight = select(vec3<f32>(0.0), s.rgb / max(s.a, 0.000001), s.a > 0.000001);\n    return vec4(linear_to_srgb(straight.r), linear_to_srgb(straight.g), linear_to_srgb(straight.b), s.a);\n}";
+        const RGBA8_EMIT: &str = "fn emit_byte(rgb: vec3<f32>, a: f32) -> vec4<f32> {\n    return vec4(srgb_to_linear(rgb.r), srgb_to_linear(rgb.g), srgb_to_linear(rgb.b), a);\n}";
+        const FP16_EMIT: &str = "fn emit_byte(rgb: vec3<f32>, a: f32) -> vec4<f32> {\n    let aa = clamp(a, 0.0, 1.0);\n    return vec4(srgb_to_linear(rgb.r) * aa, srgb_to_linear(rgb.g) * aa, srgb_to_linear(rgb.b) * aa, aa);\n}";
+        let source = Self::effect_fragment_shader(effect)?;
+        if !source.contains(RGBA8_SAMPLE) || !source.contains(RGBA8_EMIT) {
+            anyhow::bail!(
+                "effect '{}' cannot be compiled for FP16: byte-space helpers missing",
+                effect.kind
+            );
+        }
+        Ok(source
+            .replacen(RGBA8_SAMPLE, FP16_SAMPLE, 1)
+            .replacen(RGBA8_EMIT, FP16_EMIT, 1))
+    }
+
     pub(crate) fn effect_fragment_shader(effect: &EffectOp) -> Result<String> {
         let header = r"
 @group(0) @binding(0) var input_texture: texture_2d<f32>;

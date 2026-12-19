@@ -62,6 +62,8 @@ pub struct SurfacePresenter {
     config: wgpu::SurfaceConfiguration,
     bind_group_layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    /// Explicit FP16 → display blit for quality-profile frames.
+    fp16_pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
     generation: u64,
 }
@@ -78,7 +80,8 @@ impl SurfacePresenter {
                 frame: Some(frame.device_generation),
                 presenter: self.generation,
             })?;
-        self.present(&frame.texture, Some(frame.device_generation))
+        let fp16 = frame.descriptor.format == ner_color::frame::PixelFormat::Rgba16Float;
+        self.present_with_pipeline(&frame.texture, Some(frame.device_generation), fp16)
     }
     /// Create a presenter for `hwnd` using the process's existing warm device.
     ///
@@ -108,7 +111,9 @@ impl SurfacePresenter {
         }
 
         let config = Self::build_config(&surface, &device, width, height)?;
-        let (bind_group_layout, pipeline, sampler) = blit::build_blit(&device, config.format);
+        let bind_group_layout = blit::create_blit_layout(&device);
+        let (pipeline, sampler) = blit::build_blit(&device, config.format, &bind_group_layout);
+        let (fp16_pipeline, _) = blit::build_fp16_blit(&device, config.format, &bind_group_layout);
         // Configure BEFORE handing the presenter out: `get_current_texture()`
         // panics ("Surface was not configured?") on an unconfigured surface.
         surface.configure(&device.device, &config);
@@ -120,6 +125,7 @@ impl SurfacePresenter {
             config,
             bind_group_layout,
             pipeline,
+            fp16_pipeline,
             sampler,
             generation,
         })
@@ -150,9 +156,12 @@ impl SurfacePresenter {
         let previous_format = self.config.format;
         self.config = Self::build_config(&self.surface, &self.device, width, height)?;
         if self.config.format != previous_format {
-            let (layout, pipeline, sampler) = blit::build_blit(&self.device, self.config.format);
-            self.bind_group_layout = layout;
+            let (pipeline, sampler) =
+                blit::build_blit(&self.device, self.config.format, &self.bind_group_layout);
+            let (fp16_pipeline, _) =
+                blit::build_fp16_blit(&self.device, self.config.format, &self.bind_group_layout);
             self.pipeline = pipeline;
+            self.fp16_pipeline = fp16_pipeline;
             self.sampler = sampler;
         }
         self.surface.configure(&self.device.device, &self.config);
@@ -167,6 +176,15 @@ impl SurfacePresenter {
         &mut self,
         texture: &wgpu::Texture,
         device_generation: Option<u64>,
+    ) -> Result<PresentResult, SurfacePresentError> {
+        self.present_with_pipeline(texture, device_generation, false)
+    }
+
+    fn present_with_pipeline(
+        &mut self,
+        texture: &wgpu::Texture,
+        device_generation: Option<u64>,
+        fp16: bool,
     ) -> Result<PresentResult, SurfacePresentError> {
         if self.device.is_lost() {
             return Err(SurfacePresentError::DeviceLost);
@@ -235,7 +253,11 @@ impl SurfacePresenter {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(if fp16 {
+                &self.fp16_pipeline
+            } else {
+                &self.pipeline
+            });
             pass.set_bind_group(0, &bind_group, &[]);
             pass.draw(0..6, 0..1);
         }
@@ -274,6 +296,26 @@ impl SurfacePresenter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn fp16_and_rgba8_blit_pipelines_build_on_real_device() {
+        let Ok(Some(dev)) = GpuDevice::new().await else {
+            eprintln!("SKIP fp16 blit pipeline build: no GPU adapter");
+            return;
+        };
+        for format in [
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+            wgpu::TextureFormat::Rgba8Unorm,
+        ] {
+            let layout = blit::create_blit_layout(&dev);
+            let (rgba_pipeline, _) = blit::build_blit(&dev, format, &layout);
+            let (fp16_pipeline, _) = blit::build_fp16_blit(&dev, format, &layout);
+            let _ = rgba_pipeline.get_bind_group_layout(0);
+            let _ = fp16_pipeline.get_bind_group_layout(0);
+        }
+        eprintln!("[2C_PREVIEW] FP16/RGBA8 blit pipelines built on {}", dev.adapter_info.name);
+    }
 
     #[test]
     fn present_result_is_copy_eq() {

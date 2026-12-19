@@ -107,7 +107,8 @@ pub fn test_effect_gpu(
             frame_width: w,
             frame_height: h,
             background_color: [0.0, 0.0, 0.0, 1.0],
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space: ColorSpace::Srgb,
         };
         executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
@@ -200,7 +201,8 @@ pub fn test_blend_gpu(
             frame_width: w,
             frame_height: h,
             background_color: [0.0, 0.0, 0.0, 1.0],
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space: ColorSpace::Srgb,
         };
         executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()

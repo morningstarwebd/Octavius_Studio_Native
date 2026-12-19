@@ -27,6 +27,90 @@ use ner_decoder::{
     find_ffmpeg, FrameProvider, GStreamerVideoProvider, ImageProvider, StreamingVideoProvider,
     VideoFrame, VideoProvider,
 };
+use ner_color::frame::PixelFormat;
+
+#[test]
+fn ffmpeg_canonical_decode_retains_ten_bit_gradient() {
+    let dir = std::env::temp_dir().join(format!("octavius_fp16_decode_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let raw = dir.join("gradient_10bit.yuv");
+    let encoded = dir.join("gradient_10bit.mkv");
+    let mut pixels = Vec::with_capacity((W * H * 3) as usize);
+    for _y in 0..H {
+        for x in 0..W {
+            let luma = if x < W / 2 { 400u16 } else { 401u16 };
+            pixels.extend_from_slice(&luma.to_le_bytes());
+        }
+    }
+    for _ in 0..(W * H / 2) {
+        pixels.extend_from_slice(&512u16.to_le_bytes());
+    }
+    std::fs::write(&raw, pixels).unwrap();
+    run_ffmpeg(&[
+        "-y".into(), "-hide_banner".into(), "-loglevel".into(), "error".into(),
+        "-f".into(), "rawvideo".into(), "-pix_fmt".into(), "yuv420p10le".into(),
+        "-s".into(), format!("{W}x{H}"), "-r".into(), "25".into(),
+        "-i".into(), raw.to_string_lossy().into_owned(), "-frames:v".into(), "1".into(),
+        "-c:v".into(), "ffv1".into(), encoded.to_string_lossy().into_owned(),
+    ]);
+    let provider = open_ffmpeg(&encoded);
+    let canonical = provider.get_canonical_frame(0.0).unwrap();
+    assert_eq!(canonical.descriptor.format, PixelFormat::Rgba16);
+    assert_eq!(canonical.data.len(), (W * H * 8) as usize);
+    assert!(canonical.descriptor.source_color.is_some());
+    let x0 = u16::from_le_bytes(canonical.data[0..2].try_into().unwrap());
+    let midpoint = (W / 2 * 8) as usize;
+    let x1 = u16::from_le_bytes(canonical.data[midpoint..midpoint + 2].try_into().unwrap());
+    assert!(x0 < x1, "10-bit adjacent luma samples were lost: {x0} and {x1}");
+    assert_eq!(canonical.to_working().unwrap().descriptor.format, PixelFormat::Rgba16Float);
+    let _ = std::fs::remove_file(raw);
+    let _ = std::fs::remove_file(encoded);
+    let _ = std::fs::remove_dir(dir);
+}
+
+#[test]
+fn streaming_canonical_decode_retains_ten_bit_gradient() {
+    let dir = std::env::temp_dir().join(format!("octavius_fp16_stream_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let raw = dir.join("gradient_10bit.yuv");
+    let encoded = dir.join("gradient_10bit.mkv");
+    let mut pixels = Vec::with_capacity((W * H * 3) as usize);
+    for _y in 0..H {
+        for x in 0..W {
+            let luma = if x < W / 2 { 400u16 } else { 401u16 };
+            pixels.extend_from_slice(&luma.to_le_bytes());
+        }
+    }
+    for _ in 0..(W * H / 2) {
+        pixels.extend_from_slice(&512u16.to_le_bytes());
+    }
+    std::fs::write(&raw, pixels).unwrap();
+    run_ffmpeg(&[
+        "-y".into(), "-hide_banner".into(), "-loglevel".into(), "error".into(),
+        "-f".into(), "rawvideo".into(), "-pix_fmt".into(), "yuv420p10le".into(),
+        "-s".into(), format!("{W}x{H}"), "-r".into(), "25".into(),
+        "-i".into(), raw.to_string_lossy().into_owned(), "-frames:v".into(), "1".into(),
+        "-c:v".into(), "ffv1".into(), encoded.to_string_lossy().into_owned(),
+    ]);
+    let provider = open_streaming(&encoded);
+    // The streaming provider is qualified for the FP16 profile.
+    assert_eq!(
+        ner_decoder::FrameProvider::canonical_source_bits(&provider),
+        Some(10)
+    );
+    let canonical = ner_decoder::FrameProvider::get_canonical_frame(&provider, 0.0).unwrap();
+    assert_eq!(canonical.descriptor.format, PixelFormat::Rgba16);
+    assert_eq!(canonical.data.len(), (W * H * 8) as usize);
+    assert!(canonical.descriptor.source_color.is_some());
+    let x0 = u16::from_le_bytes(canonical.data[0..2].try_into().unwrap());
+    let midpoint = (W / 2 * 8) as usize;
+    let x1 = u16::from_le_bytes(canonical.data[midpoint..midpoint + 2].try_into().unwrap());
+    assert!(x0 < x1, "10-bit adjacent luma samples were lost: {x0} and {x1}");
+    assert_eq!(canonical.to_working().unwrap().descriptor.format, PixelFormat::Rgba16Float);
+    let _ = std::fs::remove_file(raw);
+    let _ = std::fs::remove_file(encoded);
+    let _ = std::fs::remove_dir(dir);
+}
 
 const W: u32 = 64;
 const H: u32 = 64;
@@ -354,6 +438,35 @@ fn image_provider_reports_explicit_still_assumptions() {
     assert!(meta.assumptions.source_metadata_missing);
 }
 
+#[test]
+fn image_provider_qualifies_only_eight_bit_stills_for_fp16() {
+    let dir = &fixtures().dir;
+    let path8 = dir.join("still_8bit_fp16.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]))
+        .save(&path8)
+        .expect("write 8-bit still");
+    let p8 = ImageProvider::open(&path8).expect("open 8-bit still");
+    assert_eq!(
+        FrameProvider::canonical_source_bits(&p8),
+        Some(8),
+        "in-process 8-bit still must qualify for the FP16 profile"
+    );
+
+    // A 16-bit PNG decoded in-process is not down-converted silently: the
+    // provider reports no qualified precision path so FP16 execution rejects
+    // it explicitly instead of rendering 8-bit data as FP16.
+    let path16 = dir.join("still_16bit_fp16.png");
+    let img16: image::ImageBuffer<image::Rgba<u16>, Vec<u16>> =
+        image::ImageBuffer::from_pixel(2, 2, image::Rgba([1000u16, 2000, 3000, 65535]));
+    img16.save(&path16).expect("write 16-bit still");
+    let p16 = ImageProvider::open(&path16).expect("open 16-bit still");
+    assert_eq!(
+        FrameProvider::canonical_source_bits(&p16),
+        None,
+        "16-bit still has no qualified FP16 delivery path"
+    );
+}
+
 // ─── Actual conversion behaviour (pixels, not just metadata) ────────────────
 
 #[test]
@@ -478,6 +591,12 @@ fn gstreamer_agrees_with_ffmpeg_on_metadata_and_pixels() {
     for (path, expected, label) in cases {
         let gst = GStreamerVideoProvider::open_blocking_with_timeout(path, Duration::from_secs(10))
             .unwrap_or_else(|e| panic!("open {} with GStreamer: {e:#}", path.display()));
+        // 8-bit streams are delivered at native precision and qualify for FP16.
+        assert_eq!(
+            FrameProvider::canonical_source_bits(&gst),
+            Some(8),
+            "{label}: 8-bit GStreamer stream must qualify for FP16"
+        );
         let ffmpeg = open_ffmpeg(path);
 
         let gst_meta = gst.decoded_color();
@@ -516,4 +635,62 @@ fn gstreamer_agrees_with_ffmpeg_on_metadata_and_pixels() {
         assert_pixel_near(gst_px, expected, &format!("{label} (GStreamer)"));
         assert_pixel_near(ff_px, expected, &format!("{label} (FFmpeg)"));
     }
+}
+
+#[test]
+fn gstreamer_rejects_high_bit_depth_for_fp16() {
+    if !gst_enabled() {
+        return;
+    }
+    setup_gst_env();
+    let dir = std::env::temp_dir().join(format!("octavius_fp16_gst_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let raw = dir.join("gradient_10bit_gst.yuv");
+    let encoded = dir.join("gradient_10bit_gst.mkv");
+    let mut pixels = Vec::with_capacity((W * H * 3) as usize);
+    for _y in 0..H {
+        for x in 0..W {
+            let luma = if x < W / 2 { 400u16 } else { 401u16 };
+            pixels.extend_from_slice(&luma.to_le_bytes());
+        }
+    }
+    for _ in 0..(W * H / 2) {
+        pixels.extend_from_slice(&512u16.to_le_bytes());
+    }
+    std::fs::write(&raw, pixels).unwrap();
+    run_ffmpeg(&[
+        "-y".into(),
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-f".into(),
+        "rawvideo".into(),
+        "-pix_fmt".into(),
+        "yuv420p10le".into(),
+        "-s".into(),
+        format!("{W}x{H}"),
+        "-r".into(),
+        "25".into(),
+        "-i".into(),
+        raw.to_string_lossy().into_owned(),
+        "-frames:v".into(),
+        "1".into(),
+        "-c:v".into(),
+        "ffv1".into(),
+        encoded.to_string_lossy().into_owned(),
+    ]);
+    let gst = GStreamerVideoProvider::open_blocking_with_timeout(&encoded, Duration::from_secs(10))
+        .expect("open 10-bit file with GStreamer");
+    assert_eq!(
+        FrameProvider::canonical_source_bits(&gst),
+        None,
+        "GStreamer outputs 8-bit RGBA only and must not qualify a 10-bit source"
+    );
+    let err = FrameProvider::get_canonical_frame(&gst, 0.0)
+        .expect_err("10-bit GStreamer canonical fetch must be rejected")
+        .to_string();
+    assert!(err.contains("8-bit") && err.contains("10"), "{err}");
+    let _ = std::fs::remove_file(raw);
+    let _ = std::fs::remove_file(encoded);
+    let _ = std::fs::remove_dir(dir);
 }

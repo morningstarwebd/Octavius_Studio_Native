@@ -19,6 +19,7 @@ use crate::shaders;
 pub mod composite;
 pub mod core;
 pub mod effects;
+pub mod fp16;
 pub mod matte_texture;
 pub mod media;
 pub mod passes;

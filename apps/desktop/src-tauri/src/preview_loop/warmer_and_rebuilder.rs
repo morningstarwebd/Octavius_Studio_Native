@@ -159,6 +159,16 @@ impl Drop for SnapshotBuildGuard<'_> {
 /// blacking the preview ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â a bad source degrades one rebuild, never the
 /// pipeline. Nothing is published on failure.
 pub(crate) fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::RenderSnapshot>> {
+    ensure_snapshot_with_budget(state, preview_pipeline::SNAPSHOT_BUDGET)
+}
+
+/// Budget-scoped form (WP4.2): the caller is a still render with an absolute
+/// deadline; the rebuild must fit inside the remaining slice instead of
+/// spending a fresh full snapshot budget on top of decode waits.
+pub(crate) fn ensure_snapshot_with_budget(
+    state: &AppState,
+    budget: std::time::Duration,
+) -> Option<Arc<preview_pipeline::RenderSnapshot>> {
     let expected_revision = state.preview_snapshot.revision();
     let edit_generation = state
         .preview_generation
@@ -244,7 +254,7 @@ pub(crate) fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::
     match preview_pipeline::build_snapshot(
         project_arc,
         &state.media,
-        preview_pipeline::SNAPSHOT_BUDGET,
+        budget,
         fallback_fonts,
     ) {
         Ok(mut snap) => {

@@ -9,6 +9,11 @@ use tracing::debug;
 // ─── ImageProvider ───────────────────────────────────────────────────────────
 pub struct ImageProvider {
     frame: VideoFrame,
+    /// Bit depth of the decoded source when the in-process decoder was used:
+    /// 8 (qualified precision path), 16/32 (decoded to RGBA8 only), or 0 when
+    /// the ffmpeg RGBA8 fallback produced the frame (precision path not
+    /// qualified). `canonical_source_bits` only reports `Some` for 8-bit.
+    source_bit_depth: u8,
 }
 
 impl ImageProvider {
@@ -27,19 +32,37 @@ impl ImageProvider {
         // `formats::IMAGE_EXTENSIONS` is editable rather than "recognised but
         // dead". An unrecognised extension never fails the open outright: it
         // goes to ffmpeg, which probes the content itself.
-        let img = match load_with_image_crate(path) {
-            Ok(img) => img,
+        let (img, source_bit_depth) = match load_with_image_crate(path) {
+            Ok(img) => {
+                let depth = match &img {
+                    image::DynamicImage::ImageLuma8(_)
+                    | image::DynamicImage::ImageLumaA8(_)
+                    | image::DynamicImage::ImageRgb8(_)
+                    | image::DynamicImage::ImageRgba8(_) => 8u8,
+                    image::DynamicImage::ImageLuma16(_)
+                    | image::DynamicImage::ImageLumaA16(_)
+                    | image::DynamicImage::ImageRgb16(_)
+                    | image::DynamicImage::ImageRgba16(_) => 16,
+                    image::DynamicImage::ImageRgb32F(_)
+                    | image::DynamicImage::ImageRgba32F(_) => 32,
+                    _ => 0,
+                };
+                (img, depth)
+            }
             Err(native_err) => {
                 debug!(
                     "image crate could not decode {} ({native_err:#}); retrying via ffmpeg",
                     path.display()
                 );
-                load_with_ffmpeg(path).with_context(|| {
+                let img = load_with_ffmpeg(path).with_context(|| {
                     format!(
                         "Failed to open image: {} (in-process decoder: {native_err:#})",
                         path.display()
                     )
-                })?
+                })?;
+                // The ffmpeg fallback transports raw RGBA8 only; its source
+                // precision is not qualified for the precision-aware path.
+                (img, 0)
             }
         };
         let rgba = img.to_rgba8();
@@ -52,6 +75,7 @@ impl ImageProvider {
                 pts_ms: 0.0,
                 synthetic: false,
             },
+            source_bit_depth,
         })
     }
 }
@@ -248,6 +272,17 @@ impl FrameProvider for ImageProvider {
     }
     fn get_frame(&self, _time_ms: f64) -> Result<VideoFrame> {
         Ok(self.frame.clone())
+    }
+    /// Only 8-bit stills decoded in-process are qualified for the
+    /// precision-aware renderer: their RGBA8 transport preserves the source
+    /// depth exactly. Higher-bit-depth stills (16/32-bit) and ffmpeg-fallback
+    /// decodes are not qualified and are rejected explicitly by FP16 execution.
+    fn canonical_source_bits(&self) -> Option<u8> {
+        if self.source_bit_depth == 8 {
+            Some(8)
+        } else {
+            None
+        }
     }
     /// Still images are decoded straight to RGBA8 without probed source
     /// colour tags: sRGB full range is assumed and flagged explicitly.

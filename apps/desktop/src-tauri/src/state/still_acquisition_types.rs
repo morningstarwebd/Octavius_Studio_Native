@@ -48,16 +48,67 @@ pub fn bounded_join(handle: std::thread::JoinHandle<()>) {
 
 /// One result slot for a submitted still; waited on by the caller.
 pub struct StillCompletion {
-    pub result: Mutex<Option<std::result::Result<VideoFrame, StillError>>>,
+    pub result: Mutex<Option<std::result::Result<StillOutcome, StillError>>>,
+    /// The underlying decoder cause for a failed decode, preserved verbatim
+    /// so callers never receive an opaque `DecodeFailed` (WP3.2).
+    pub cause: Mutex<Option<String>>,
     pub cvar: parking_lot::Condvar,
 }
 impl StillCompletion {
     pub fn new() -> Self {
-        Self { result: Mutex::new(None), cvar: parking_lot::Condvar::new() }
+        Self { result: Mutex::new(None), cause: Mutex::new(None), cvar: parking_lot::Condvar::new() }
     }
-    pub fn set(&self, r: std::result::Result<VideoFrame, StillError>) {
+    pub fn set(&self, r: std::result::Result<StillOutcome, StillError>) {
+        self.set_with_cause(r, None);
+    }
+    pub fn set_with_cause(
+        &self,
+        r: std::result::Result<StillOutcome, StillError>,
+        cause: Option<String>,
+    ) {
+        if cause.is_some() {
+            *self.cause.lock() = cause;
+        }
         *self.result.lock() = Some(r);
         self.cvar.notify_all();
+    }
+}
+
+/// A delivered still: legacy RGBA8 transport frame, or a genuine canonical
+/// (precision-carrying) frame for the FP16 path. The two are never silently
+/// interconverted inside the executor.
+#[derive(Clone)]
+pub enum StillOutcome {
+    Frame(ner_decoder::VideoFrame),
+    Canonical(ner_decoder::CanonicalFrame),
+}
+
+/// Validate that a delivered canonical frame's actual format can carry the
+/// provider's declared source precision. This is the anti-silent-quantization
+/// gate (WP1.2): an 8-bit transport frame for a 10-bit source is an explicit
+/// `InvalidCanonicalFrame` failure, never a qualified delivery.
+pub fn validate_canonical_precision(
+    frame: &ner_decoder::CanonicalFrame,
+    declared_bits: Option<u8>,
+) -> Result<(), StillError> {
+    let Some(bits) = declared_bits else {
+        return Err(StillError::UnsupportedPrecision);
+    };
+    let format = frame.format();
+    // Container-bits rule: delivery must carry AT LEAST the declared
+    // precision in an integer format. Delivering 16-bit samples for an
+    // 8-bit source is lossless (more precision, not less); delivering
+    // 8-bit samples for a 10-bit source is silent quantization and fails.
+    let ok = matches!(
+        format,
+        ner_decoder::PixelFormat::Rgba8
+            | ner_decoder::PixelFormat::Bgra8
+            | ner_decoder::PixelFormat::Rgba16
+    ) && format.bits_per_component() >= bits as u32;
+    if ok {
+        Ok(())
+    } else {
+        Err(StillError::InvalidCanonicalFrame)
     }
 }
 
@@ -82,6 +133,10 @@ pub struct StillRequest {
     pub source_ref: StillSourceRef,
     pub source_ms: f64,
     pub quality: StillQuality,
+    /// True when the caller needs a genuine canonical (precision-carrying)
+    /// frame; the worker then runs `decode_canonical` instead of the RGBA8
+    /// transport decode. Set only by the wrapper's canonical entry point.
+    pub canonical: bool,
     /// Installed ONLY on the private fallback child.
     pub cancel: Arc<AtomicBool>,
     pub correlation: Correlation,
@@ -109,7 +164,20 @@ pub enum StillError {
     Timeout,
     Unavailable,
     DecodeFailed,
+    /// The provider cannot deliver its declared precision (no qualified
+    /// canonical path, or 8-bit transport over a deeper source).
+    UnsupportedPrecision,
+    /// A canonical frame arrived but its delivered precision/format does
+    /// not match the provider's declaration — never publish it as qualified.
+    InvalidCanonicalFrame,
+    /// No provider exists for the requested key at acquisition time.
+    ProviderUnavailable,
 }
+
+/// Unified absolute budget for one complete still render across ALL media
+/// dependencies (WP4.2): the per-dependency ticket deadline is clamped to
+/// the remaining slice of this budget, never multiplied per node.
+pub const STILL_RENDER_BUDGET: Duration = Duration::from_secs(30);
 
 /// Full cancellation interval table (v13 Phase 4 §2.5). Zero = not observed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -137,6 +205,38 @@ impl CancellationTimeline {
 /// without spawning ffmpeg.
 pub trait StillDecode: Send + Sync {
     fn decode(&self, req: &StillRequest, timeline: Arc<DecodeTimeline>) -> Result<VideoFrame>;
+
+    /// Canonical (precision-carrying) still decode. The default routes the
+    /// RGBA8 transport decode and converts with the provider's own colour
+    /// metadata, then validates delivered precision against the declaration
+    /// — so a provider whose still path can only deliver 8-bit over a deeper
+    /// source fails explicitly instead of being silently qualified.
+    /// Production overrides for providers with a genuine high-bit-depth
+    /// canonical decode.
+    fn decode_canonical(
+        &self,
+        req: &StillRequest,
+        timeline: Arc<DecodeTimeline>,
+    ) -> Result<ner_decoder::CanonicalFrame> {
+        let declared = req.provider.canonical_source_bits();
+        if declared.is_none() {
+            anyhow::bail!(
+                "unsupported precision: provider for '{}' has no qualified canonical path",
+                req.provider_key
+            );
+        }
+        let frame = self.decode(req, timeline)?;
+        if frame.synthetic {
+            anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
+        }
+        let canonical = ner_decoder::video_frame_to_canonical_with_color(
+            &frame,
+            &req.provider.decoded_color(),
+        )?;
+        validate_canonical_precision(&canonical, declared)
+            .map_err(|e| anyhow::anyhow!("{e:?}: delivered format {:?} cannot carry declared {}-bit source", canonical.format(), declared.unwrap()))?;
+        Ok(canonical)
+    }
 }
 
 /// Production decoder: private, cancellable one-shot via the provider trait.
@@ -150,6 +250,52 @@ impl StillDecode for ProviderStillDecode {
             timeline,
             STILL_DECODE_TIMEOUT,
         )
+    }
+
+    fn decode_canonical(
+        &self,
+        req: &StillRequest,
+        timeline: Arc<DecodeTimeline>,
+    ) -> Result<ner_decoder::CanonicalFrame> {
+        let declared = req.provider.canonical_source_bits();
+        let Some(bits) = declared else {
+            anyhow::bail!(
+                "unsupported precision: provider for '{}' has no qualified canonical path",
+                req.provider_key
+            );
+        };
+        if bits > 8 {
+            // Genuine high-bit-depth delivery: the provider's own canonical
+            // decode (16-bit samples), never the RGBA8 still transport.
+            let canonical = req.provider.get_canonical_frame(req.source_ms)?;
+            validate_canonical_precision(&canonical, declared).map_err(|e| {
+                anyhow::anyhow!(
+                    "{e:?}: delivered format {:?} cannot carry declared {}-bit source",
+                    canonical.format(),
+                    bits
+                )
+            })?;
+            Ok(canonical)
+        } else {
+            // ≤8-bit: bounded still transport + conversion with the
+            // provider's true colour metadata.
+            let frame = self.decode(req, timeline)?;
+            if frame.synthetic {
+                anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
+            }
+            let canonical = ner_decoder::video_frame_to_canonical_with_color(
+                &frame,
+                &req.provider.decoded_color(),
+            )?;
+            validate_canonical_precision(&canonical, declared).map_err(|e| {
+                anyhow::anyhow!(
+                    "{e:?}: delivered format {:?} cannot carry declared {}-bit source",
+                    canonical.format(),
+                    bits
+                )
+            })?;
+            Ok(canonical)
+        }
     }
 }
 

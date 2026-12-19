@@ -21,6 +21,12 @@ pub enum ExportError {
     #[error("no supported backend: {0}")]
     UnsupportedBackend(String),
 
+    /// The selected rendering profile cannot run on the available renderer or
+    /// adapter (for example FP16 quality without a GPU that supports it).
+    /// Export stops instead of silently downgrading the profile.
+    #[error("rendering profile unsupported: {0}")]
+    UnsupportedRenderingProfile(String),
+
     /// A transition kind requires GPU but only CPU is available.
     #[error("transition requires GPU: {0}")]
     GpuRequired(String),

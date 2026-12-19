@@ -602,6 +602,7 @@ fn preview_dimensions_are_clamped_at_the_boundary() {
         enabled: true,
         width: PreviewConfig::MAX_DIMENSION,
         height: PreviewConfig::MAX_DIMENSION,
+        rendering_profile: ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
     };
     assert_eq!(
         3840 * 3840 * 4,

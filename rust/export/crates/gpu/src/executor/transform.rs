@@ -27,9 +27,10 @@ impl RenderGraphExecutor {
             node_id, input.node_id
         ))?;
         let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let fp16 = src_texture.format() == TextureFormat::Rgba16Float;
 
         // Create pipeline on first use
-        if self.transform_pipeline.is_none() {
+        if if fp16 { self.fp16_transform_pipeline.is_none() } else { self.transform_pipeline.is_none() } {
             let layout =
                 self.device
                     .device
@@ -78,18 +79,19 @@ impl RenderGraphExecutor {
             );
             let vert = self.shader("fullscreen_quad")?;
             let frag = self.shader("transform_frag")?;
-            let pipe = self.build_fullscreen_pipeline(
+            let pipe = self.build_fullscreen_pipeline_for_format(
                 "transform_pipeline",
                 vert,
                 frag,
                 "fs_transform",
                 &layout,
+                src_texture.format(),
             );
-            self.transform_pipeline = Some(Arc::new((pipe, layout)));
+            if fp16 { self.fp16_transform_pipeline = Some(Arc::new((pipe, layout))); }
+            else { self.transform_pipeline = Some(Arc::new((pipe, layout))); }
         }
 
-        let arc = self
-            .transform_pipeline
+        let arc = (if fp16 { &self.fp16_transform_pipeline } else { &self.transform_pipeline })
             .as_ref()
             .context("Transform pipeline not created")?;
         let (ref pipeline, ref layout) = **arc;
@@ -116,8 +118,9 @@ impl RenderGraphExecutor {
             (box_w as u32, box_h as u32)
         };
 
-        let (target, target_view) =
-            self.create_render_target(out_w, out_h, &format!("transform_out_{}", node_id));
+        let (target, target_view) = self.create_render_target_for_format(
+            out_w, out_h, &format!("transform_out_{}", node_id), src_texture.format(),
+        );
 
         // Build the transform uniform via the shared typed struct. Its
         // #[repr(C)] layout matches the WGSL `TransformParams` struct
@@ -551,12 +554,13 @@ impl RenderGraphExecutor {
             "Crop '{}' input '{}' not found",
             node_id, input.node_id
         ))?;
+        let fp16 = src_texture.format() == TextureFormat::Rgba16Float;
 
         if top <= 0.0 && right <= 0.0 && bottom <= 0.0 && left <= 0.0 {
             return Ok(Arc::clone(src_texture));
         }
 
-        if self.crop_pipeline.is_none() {
+        if if fp16 { self.fp16_crop_pipeline.is_none() } else { self.crop_pipeline.is_none() } {
             let layout =
                 self.device
                     .device
@@ -621,13 +625,14 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 .get_or_compile(&self.device.device, "crop_frag", crop_frag);
             let vert = self.shader("fullscreen_quad")?;
             let frag = self.shader("crop_frag")?;
-            let pipe =
-                self.build_fullscreen_pipeline("crop_pipeline", vert, frag, "fs_crop", &layout);
-            self.crop_pipeline = Some(Arc::new((pipe, layout)));
+            let pipe = self.build_fullscreen_pipeline_for_format(
+                "crop_pipeline", vert, frag, "fs_crop", &layout, src_texture.format(),
+            );
+            if fp16 { self.fp16_crop_pipeline = Some(Arc::new((pipe, layout))); }
+            else { self.crop_pipeline = Some(Arc::new((pipe, layout))); }
         }
 
-        let arc = self
-            .crop_pipeline
+        let arc = (if fp16 { &self.fp16_crop_pipeline } else { &self.crop_pipeline })
             .as_ref()
             .context("Crop pipeline not created")?;
         let (ref pipeline, ref layout) = **arc;
@@ -643,8 +648,9 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         let out_w = ((uv_max_x - uv_min_x) as f64 * src_w).max(1.0) as u32;
         let out_h = ((uv_max_y - uv_min_y) as f64 * src_h).max(1.0) as u32;
 
-        let (target, target_view) =
-            self.create_render_target(out_w, out_h, &format!("crop_out_{}", node_id));
+        let (target, target_view) = self.create_render_target_for_format(
+            out_w, out_h, &format!("crop_out_{}", node_id), src_texture.format(),
+        );
 
         let params: [f32; 4] = [uv_min_x, uv_min_y, uv_max_x, uv_max_y];
         let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {

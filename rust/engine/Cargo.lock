@@ -2390,6 +2390,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "image",
+ "ner-color",
  "ner-decoder",
  "ner-evaluation",
  "ner-forensic",

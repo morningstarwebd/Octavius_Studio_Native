@@ -1355,6 +1355,7 @@ fn test_regression_gpu_backed_frame_with_empty_rgba_buffer() {
         width: 1920,
         height: 1080,
         rgba: Vec::new(),
+        profile: ner_renderer::RenderingProfile::Rgba8Fast,
         texture: None,
         before_texture: None,
         device_generation: None,

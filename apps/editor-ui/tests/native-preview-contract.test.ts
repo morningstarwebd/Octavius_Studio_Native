@@ -978,7 +978,12 @@ test("production handoff: a late paused response cannot overwrite a newer live f
 	const host = installFakeHost({
 		onInvoke: (cmd) => {
 			if (cmd === "octavius_preview_config") {
-				return Promise.resolve({ enabled: true, width: 640, height: 360 });
+				return Promise.resolve({
+					enabled: true,
+					width: 640,
+					height: 360,
+					rendering_profile: "rgba8_fast",
+				});
 			}
 			if (cmd === "octavius_render_frame") {
 				return new Promise<NativeRenderedFrame>((resolve) => {
@@ -996,7 +1001,12 @@ test("production handoff: a late paused response cannot overwrite a newer live f
 		setNativePreviewGate(true);
 		const config = await setNativePreviewEnabled(true);
 		await flush();
-		assert.deepEqual(config, { enabled: true, width: 640, height: 360 });
+		assert.deepEqual(config, {
+			enabled: true,
+			width: 640,
+			height: 360,
+			rendering_profile: "rgba8_fast",
+		});
 		assert.equal(nativePreviewStreamState(), "ready");
 
 		const paused: NativePlaybackTransport = {

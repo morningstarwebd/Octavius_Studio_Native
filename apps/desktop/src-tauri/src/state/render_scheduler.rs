@@ -277,6 +277,37 @@ impl<T: Send + 'static> RenderScheduler<T> {
         cvar.notify_all();
     }
 
+    /// Cancel jobs belonging to ONE generation/revision (WP4.1/4.2): used
+    /// when an IPC deadline fires so the blocked render is cancelled
+    /// cooperatively (its ticket wait observes the job token) without
+    /// disturbing unrelated generations. Pending matches reply immediately;
+    /// the active match observes its token at the next checkpoint/poll.
+    pub fn cancel_generation(
+        &self,
+        generation: u64,
+        revision: u64,
+        superseded_err: &'static str,
+    ) {
+        let (lock, cvar) = &*self.inner;
+        let mut g = lock.lock().unwrap_or_else(|p| p.into_inner());
+        for a in &g.active {
+            if a.generation == generation && a.revision == revision {
+                a.cancel.cancel();
+            }
+        }
+        let mut kept = VecDeque::with_capacity(g.pending.len());
+        while let Some(job) = g.pending.pop_front() {
+            if job.ctx.generation == generation && job.ctx.revision == revision {
+                job.ctx.cancel.cancel();
+                let _ = job.reply.send(Err(superseded_err.to_string()));
+            } else {
+                kept.push_back(job);
+            }
+        }
+        g.pending = kept;
+        cvar.notify_all();
+    }
+
     /// Submit a render job with bounded admission, newest-wins supersession for
     /// matching targets, and cooperative cancellation of obsolete active work.
     pub fn submit(

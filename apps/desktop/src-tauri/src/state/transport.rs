@@ -754,7 +754,30 @@ impl AppState {
         }
     }
 
+    /// Legacy/default entry point. Internal callers and older frontends keep
+    /// the historical RGBA8 fast path; the typed command uses the explicit
+    /// [`Self::preview_configure_with_profile`] spelling.
     pub(crate) fn preview_configure(&self, enabled: bool, width: u32, height: u32) -> PreviewConfig {
+        self.preview_configure_with_profile(
+            enabled,
+            width,
+            height,
+            ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
+        )
+    }
+
+    /// Configure the render-preview loop with an authoritative rendering
+    /// profile. The profile is mirrored into the paused one-shot context and
+    /// the precision-aware frame cache in the same state transition, so a
+    /// later still cannot silently reuse RGBA8 pixels for an FP16 session (or
+    /// the reverse).
+    pub(crate) fn preview_configure_with_profile(
+        &self,
+        enabled: bool,
+        width: u32,
+        height: u32,
+        rendering_profile: ner_protocol::rendering_profile::RenderingProfile,
+    ) -> PreviewConfig {
         let (w, h) = if width == 0 || height == 0 {            let geometry = {
                 let s = self.store.lock();
                 let (canvas_width, canvas_height) = select_canvas(&s.project);
@@ -810,10 +833,20 @@ impl AppState {
             enabled,
             width: w,
             height: h,
+            rendering_profile,
         };
         *self.preview.lock() = cfg;
+        // Retire pipelines and payloads that belong to the previous working
+        // format. `set_rendering_profile` is a no-op when unchanged, and
+        // `set_profile` clears the cache only on a real profile change.
+        self.paused_preview_context
+            .lock()
+            .set_rendering_profile(rendering_profile);
+        self.frame_cache.lock().set_profile(rendering_profile);
         // Enabling/disabling changes the render worker's run condition:
-        // wake it so the transition applies without polling delay.
+        // wake it so the transition applies without polling delay. A profile
+        // change also retires the live worker's GPU pipelines; its next tick
+        // observes the new `PreviewConfig` and rebuilds them.
         self.bump_preview_generation();
         // Enabling preview is explicit user intent to render: make sure the
         // GPU is warming (no-op when already warm or CPU-forced) so the
