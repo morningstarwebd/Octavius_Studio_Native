@@ -388,7 +388,48 @@ async fn preview_gpu_frame_keeps_texture_and_rejects_stale_generation() {
     let wrong = FrameDescriptor::tight(4, 2, PixelFormat::Rgba16Float,
         AlphaMode::Premultiplied, ColorInfo::LINEAR_REC709_FULL).unwrap();
     assert!(matches!(
-        GpuCanonicalFrame::new(wrong, texture, Some(dev.generation())),
+        GpuCanonicalFrame::new(wrong, Arc::clone(&texture), Some(dev.generation())),
+        Err(GpuFrameError::RepresentationMismatch)
+    ));
+    let fp16_texture = Arc::new(dev.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("preview_fp16_contract"),
+        size: wgpu::Extent3d { width: 4, height: 2, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: GPU_F16_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    }));
+    assert!(matches!(
+        GpuCanonicalFrame::for_preview(Arc::clone(&fp16_texture), Some(dev.generation()), 12.5, 8),
+        Err(GpuFrameError::RepresentationMismatch)
+    ));
+    // Wave 2C: the native presenter labels FP16 working textures honestly via
+    // `for_working` instead of manufacturing an RGBA8 artifact here.
+    let working = GpuCanonicalFrame::for_working(
+        Arc::clone(&fp16_texture), Some(dev.generation()), 12.5, 8,
+    ).expect("FP16 working frame");
+    assert_eq!(working.descriptor.format, PixelFormat::Rgba16Float);
+    assert_eq!(working.descriptor.alpha, AlphaMode::Premultiplied);
+    assert_eq!(working.descriptor.color, ColorInfo::LINEAR_REC709_FULL);
+    assert_eq!(working.descriptor.timestamp.unwrap().pts, 12_500);
+    assert_eq!(working.descriptor.frame_id.unwrap().0, 8);
+    assert!(matches!(
+        GpuCanonicalFrame::for_working(Arc::clone(&texture), Some(dev.generation()), 12.5, 7),
+        Err(GpuFrameError::RepresentationMismatch)
+    ));
+    let fp16_descriptor = FrameDescriptor::tight(4, 2, PixelFormat::Rgba16Float,
+        AlphaMode::Premultiplied, ColorInfo::LINEAR_REC709_FULL).unwrap();
+    let fp16_frame = GpuCanonicalFrame::new(fp16_descriptor, Arc::clone(&fp16_texture), Some(dev.generation())).unwrap();
+    assert_eq!(fp16_frame.descriptor.format, PixelFormat::Rgba16Float);
+    assert_eq!(fp16_frame.descriptor.alpha, AlphaMode::Premultiplied);
+    assert_eq!(fp16_frame.descriptor.color, ColorInfo::LINEAR_REC709_FULL);
+    assert_eq!(fp16_frame.descriptor.stride, 32);
+    let wrong_alpha = FrameDescriptor::tight(4, 2, PixelFormat::Rgba16Float,
+        AlphaMode::Straight, ColorInfo::LINEAR_REC709_FULL).unwrap();
+    assert!(matches!(
+        GpuCanonicalFrame::new(wrong_alpha, fp16_texture, Some(dev.generation())),
         Err(GpuFrameError::RepresentationMismatch)
     ));
     eprintln!("[EO08_5B_GPU] adapter={} backend={:?}; no readback/upload", dev.adapter_info.name, dev.adapter_info.backend);
