@@ -63,7 +63,8 @@ fn test_transition_gpu_parity(
             frame_width: w,
             frame_height: h,
             background_color: [0.0, 0.0, 0.0, 1.0],
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space: ColorSpace::Srgb,
         };
         executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
@@ -169,7 +170,8 @@ fn parity_transition_push() {
             frame_width: w,
             frame_height: h,
             background_color: [0.0, 0.0, 0.0, 1.0],
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space: ColorSpace::Srgb,
         };
         executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
@@ -225,7 +227,8 @@ fn test_mask_gpu_parity(masks: Vec<MaskParams>, inside_color: u8, outside_alpha:
             frame_width: w,
             frame_height: h,
             background_color: [0.0, 0.0, 0.0, 1.0],
-            alpha_mode: AlphaMode::Premultiplied,
+            working_format: ner_render_graph::types::WorkingFormat::Rgba8Srgb,
+            alpha_mode: AlphaMode::Straight,
             color_space: ColorSpace::Srgb,
         };
         executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
