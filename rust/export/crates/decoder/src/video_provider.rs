@@ -49,6 +49,94 @@ mod cpu_decode_threads_tests {
 
 // ─── VideoProvider (ffmpeg CLI) ──────────────────────────────────────────────
 
+/// Reject source colour tags that have no qualified high-precision decode
+/// interpretation. Shared by every precision-aware FFmpeg provider so the
+/// failure is explicit and identical across one-shot and streaming paths.
+pub(crate) fn ensure_supported_high_precision_color(
+    color: &DecodedColorMetadata,
+) -> Result<()> {
+    for (name, tag) in [
+        ("matrix", color.source.matrix.unsupported_name()),
+        ("range", color.source.range.unsupported_name()),
+        ("transfer", color.source.transfer.unsupported_name()),
+        ("primaries", color.source.primaries.unsupported_name()),
+    ] {
+        if let Some(raw) = tag {
+            anyhow::bail!("unsupported high-precision source {name} tag: {raw}");
+        }
+    }
+    Ok(())
+}
+
+/// Decode one frame as 16-bit RGBA samples straight from the source file —
+/// no intermediate RGBA8 transport — and wrap it in the canonical contract.
+///
+/// Shared by `VideoProvider` and `StreamingVideoProvider` so both FFmpeg
+/// decode paths retain identical precision, colour metadata and timestamp
+/// semantics. FFmpeg converts the source matrix and range to full-range RGB,
+/// but emits 16-bit components so 10/12/16-bit samples do not cross the
+/// legacy RGBA8 transport. Transfer and primaries retain the probed source
+/// interpretation in `color`.
+pub(crate) fn decode_high_precision_canonical(
+    path: &Path,
+    width: u32,
+    height: u32,
+    time_ms: f64,
+    threads: u32,
+    color: &DecodedColorMetadata,
+    cancel_requested: &dyn Fn() -> bool,
+) -> Result<ner_color::frame::CanonicalFrame> {
+    use ner_color::frame::{
+        AlphaMode, CanonicalFrame, FrameDescriptor, FrameTimestamp, PixelFormat, TimeBase,
+    };
+
+    if !time_ms.is_finite() || time_ms < 0.0 {
+        anyhow::bail!("invalid high-precision decode timestamp {time_ms}");
+    }
+    if cancel_requested() {
+        return Err(preview_cancel_error());
+    }
+    let mut cmd = StdCommand::new(find_ffmpeg()?);
+    crate::ffmpeg::no_window::no_window(&mut cmd);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-threads"])
+        .arg(threads.to_string())
+        .arg("-ss")
+        .arg(format!("{:.6}", time_ms / 1000.0))
+        .arg("-i")
+        .arg(path)
+        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba64le", "-"]);
+    let output = run_ffmpeg_bounded(
+        &mut cmd,
+        FFMPEG_DECODE_TIMEOUT,
+        "decode-rgba64",
+        path,
+        cancel_requested,
+    )?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "high-precision decode failed for {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let mut descriptor = FrameDescriptor::tight(
+        width,
+        height,
+        PixelFormat::Rgba16,
+        AlphaMode::Straight,
+        color.color,
+    )?;
+    descriptor.source_color = Some(color.clone());
+    let micros = (time_ms * 1000.0).round();
+    if micros >= i64::MIN as f64 && micros <= i64::MAX as f64 {
+        descriptor.timestamp = Some(FrameTimestamp {
+            time_base: TimeBase::MICROSECONDS,
+            pts: micros as i64,
+        });
+    }
+    CanonicalFrame::new(descriptor, output.stdout).map_err(Into::into)
+}
+
 pub struct VideoProvider {
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -60,6 +148,9 @@ pub struct VideoProvider {
     /// Immutable decode configuration captured when this provider was opened.
     /// Never re-read from the process environment.
     pub(crate) decode_config: std::sync::Mutex<PreviewDecodeConfig>,
+    /// Still-scoped decode geometry (WP2.2). `None` = stills use
+    /// `decode_config`. Only the private still decode reads this.
+    pub(crate) still_decode_config: std::sync::Mutex<Option<PreviewDecodeConfig>>,
     /// Per-source decode policy chosen at open. Reused for every retry rung,
     /// so a failed HW attempt falls back to bounded software without
     /// re-probing capabilities or re-spawning an expensive session.
@@ -105,6 +196,9 @@ pub struct VideoProvider {
     /// conversion record (EO08 increment 2b). Exposed through
     /// [`FrameProvider::decoded_color`].
     pub(crate) color: DecodedColorMetadata,
+    /// Depth of the probed source samples. The legacy `get_frame` path remains
+    /// RGBA8; `get_canonical_frame` uses this to retain high-bit-depth input.
+    pub(crate) source_bit_depth: u8,
 }
 
 impl VideoProvider {
@@ -149,6 +243,15 @@ impl VideoProvider {
     /// `last_pts_ms` is the last video packet's PTS: the tail seek lands on
     /// it, so the tail resolves in ONE spawn instead of a zero-byte seek plus
     /// a step-back.
+    /// Still-scoped geometry when installed, else the provider config. Only
+    /// the private still decode consumes this (WP2.2).
+    pub(crate) fn still_decode_config_or_live(&self) -> PreviewDecodeConfig {
+        self.still_decode_config
+            .lock()
+            .unwrap()
+            .unwrap_or_else(|| self.decode_config())
+    }
+
     pub(crate) fn from_parts_with_last_pts(
         width: u32,
         height: u32,
@@ -166,6 +269,7 @@ impl VideoProvider {
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: Self::DEFAULT_CACHE_SIZE,
             decode_config: std::sync::Mutex::new(preview_decode_config()),
+            still_decode_config: std::sync::Mutex::new(None),
             // Geometry-only software policy for construction sites that did
             // not run a probe (streaming fallback instance, unit tests).
             decode_policy: choose_source_decode_policy(
@@ -187,6 +291,7 @@ impl VideoProvider {
             last_pts_ms,
             // Explicit fallback until a probe installs the real metadata.
             color: DecodedColorMetadata::transport_default(),
+            source_bit_depth: 8,
         }
     }
 
@@ -217,6 +322,7 @@ impl VideoProvider {
         // `from_parts` above installed the geometry-only software fallback.
         provider.decode_policy = crate::ffmpeg::decode_policy_for(&info);
         provider.color = info.decoded_color(ConversionBackend::FfmpegSwscale);
+        provider.source_bit_depth = info.decode_info().bit_depth;
         Ok(provider)
     }
 
@@ -254,6 +360,7 @@ impl VideoProvider {
         );
         provider.decode_policy = crate::ffmpeg::decode_policy_for(&info);
         provider.color = info.decoded_color(ConversionBackend::FfmpegSwscale);
+        provider.source_bit_depth = info.decode_info().bit_depth;
         Ok(provider)
     }
 
@@ -889,6 +996,7 @@ impl VideoProvider {
 }
 
 impl FrameProvider for VideoProvider {
+    fn canonical_source_bits(&self) -> Option<u8> { Some(self.source_bit_depth) }
     fn dimensions(&self) -> (u32, u32) {
         (self.width, self.height)
     }
@@ -897,6 +1005,10 @@ impl FrameProvider for VideoProvider {
     }
     fn decode_config(&self) -> PreviewDecodeConfig {
         *self.decode_config.lock().unwrap()
+    }
+
+    fn set_still_decode_config(&self, config: PreviewDecodeConfig) {
+        *self.still_decode_config.lock().unwrap() = Some(config);
     }
     fn duration_ms(&self) -> f64 {
         self.duration_ms
@@ -907,6 +1019,25 @@ impl FrameProvider for VideoProvider {
 
     fn decoded_color(&self) -> DecodedColorMetadata {
         self.color.clone()
+    }
+
+    fn get_canonical_frame(&self, time_ms: f64) -> Result<ner_color::frame::CanonicalFrame> {
+        ensure_supported_high_precision_color(&self.color)?;
+
+        if self.source_bit_depth <= 8 {
+            let frame = self.get_frame(time_ms)?;
+            return crate::frame::video_frame_to_canonical_with_color(&frame, &self.color)
+                .map_err(Into::into);
+        }
+        decode_high_precision_canonical(
+            &self.path,
+            self.width,
+            self.height,
+            time_ms,
+            self.decode_policy.threads,
+            &self.color,
+            &|| self.cancel_requested(),
+        )
     }
 
     /// Tail-zone EOF status for one-shot providers. `None` until the first
@@ -1004,7 +1135,7 @@ impl FrameProvider for VideoProvider {
             fps: self.fps,
             last_pts_ms: self.last_pts_ms,
             source_ms,
-            decode_config: Some(self.decode_config()),
+            decode_config: Some(self.still_decode_config_or_live()),
             cancel,
             timeline,
             timeout,
