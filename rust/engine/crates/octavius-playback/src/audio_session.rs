@@ -1927,6 +1927,8 @@ impl AudioSession {
         window_budget_bytes: u64,
     ) -> Result<Self> {
         ner_protocol::resource_pressure::enforce_pressure_policy(false);
+        // TEMP DIAGNOSTIC: inner phase clock (sync window prep vs assembly vs finish).
+        let diag_t0 = std::time::Instant::now();
         let mixer = ner_audio::AudioMixer::new(SESSION_RATE, SESSION_CHANNELS);
 
         // Deterministic clip order — the same ordering `render_audio` mixes in
@@ -2119,6 +2121,8 @@ impl AudioSession {
             synced_any = true;
         }
 
+        // TEMP DIAGNOSTIC: end of synchronous preparation.
+        let diag_prep = diag_t0.elapsed();
         // Assembly in deterministic sorted order (bit-exact mixing order is
         // preserved). Pending clips get registered slots with empty PCM so
         // the worker plan, total duration, and readiness map all include
@@ -2223,6 +2227,10 @@ impl AudioSession {
                 });
             }
         }
+        // TEMP DIAGNOSTIC: end of slot assembly.
+        let diag_assemble = diag_t0.elapsed();
+        // Captured before `snapshot` moves into `finish_create`.
+        let diag_clips = clips.len();
         // Background preparation jobs are derived from the assembled slots
         // inside `finish_create` (whole-clip pending slots and pending
         // windows of windowed clips).
@@ -2237,6 +2245,22 @@ impl AudioSession {
             clip_start_frame(priority_ms),
         )?;
         session.accounting.set(session_pcm_bytes as u64);
+        // TEMP DIAGNOSTIC: one line per session create with the phase split.
+        // This crate has no tracing dependency, so it goes to stderr (captured
+        // in the app's err log) with a wall-clock microsecond stamp.
+        eprintln!(
+            "[DIAG] audio.session.inner t_us={} clips={} pending={} session_pcm_bytes={} prep_us={} assemble_us={} finish_us={}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_micros())
+                .unwrap_or(0),
+            diag_clips,
+            pending_sorted.len(),
+            session_pcm_bytes,
+            diag_prep.as_micros(),
+            (diag_assemble - diag_prep).as_micros(),
+            (diag_t0.elapsed() - diag_assemble).as_micros(),
+        );
         Ok(session)
     }
 

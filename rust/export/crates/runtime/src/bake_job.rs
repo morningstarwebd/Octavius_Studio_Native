@@ -5,7 +5,7 @@ use ner_muxer::{find_ffmpeg, find_ffprobe, Mp4Muxer};
 use ner_protocol::messages::{
     BakeSettings, ConnectorBakeCompleted, ConnectorBakeSubmit, ExportFailed, ServerMessage,
 };
-use ner_renderer::{FontStore, RenderPipeline};
+use ner_renderer::{rendered_frame_into_canonical_at, FontStore, RenderPipeline};
 use ner_snapshot::ProjectState;
 use std::path::PathBuf;
 use tokio::sync::mpsc;
@@ -219,7 +219,8 @@ async fn render_bake_to_prores(
         };
         let evaluated = eval_engine.evaluate(&project, &ctx);
         let rendered = pipeline.render_frame(&evaluated, &providers)?;
-        encoder.encode_frame(&rendered.rgba, frame_idx)?;
+        let canonical = rendered_frame_into_canonical_at(rendered, frame_idx, frame_idx, fps_num, fps_den)?;
+        encoder.encode_canonical_frame(&canonical, frame_idx)?;
     }
 
     let frames = encoder.take_frames();

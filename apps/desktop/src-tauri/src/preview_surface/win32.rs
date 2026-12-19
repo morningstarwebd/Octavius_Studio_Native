@@ -124,20 +124,23 @@ pub(crate) fn set_bounds(
             .map_err(|error| error.code().to_string())?;
         // SAFETY: `hwnd` was created by `create` and has not yet been destroyed.
         unsafe {
-            if !plan.visible || !visible {
-                let _ = ShowWindow(HWND(hwnd as *mut c_void), SW_HIDE);
-            } else {
-                let bounds = plan.bounds;
-                let _ = MoveWindow(
-                    HWND(hwnd as *mut c_void),
-                    bounds.x,
-                    bounds.y,
-                    bounds.width as i32,
-                    bounds.height as i32,
-                    true,
-                );
-                let _ = ShowWindow(HWND(hwnd as *mut c_void), SW_SHOW);
-            }
+            // Always place the window, even while hidden: a later
+            // visibility-only show (after the first successful native
+            // presentation) must expose it at the current bounds, not at
+            // the 1x1 creation size. Moving a hidden window is harmless.
+            let bounds = plan.bounds;
+            let _ = MoveWindow(
+                HWND(hwnd as *mut c_void),
+                bounds.x,
+                bounds.y,
+                bounds.width as i32,
+                bounds.height as i32,
+                true,
+            );
+            let _ = ShowWindow(
+                HWND(hwnd as *mut c_void),
+                if plan.visible && visible { SW_SHOW } else { SW_HIDE },
+            );
         }
         Ok(plan)
     })

@@ -11,7 +11,7 @@ pub mod surface;
 pub use canonical::{
     canonical_to_gpu_bytes, canonical_working_f16_bytes, gpu_readback_to_canonical,
     readback_canonical, upload_canonical_texture, upload_canonical_working_texture,
-    GpuRepresentation, GPU_COPY_ROW_ALIGNMENT, GPU_F16_BYTES_PER_PIXEL, GPU_F16_FORMAT,
+    GpuCanonicalFrame, GpuFrameError, GpuRepresentation, GPU_COPY_ROW_ALIGNMENT, GPU_F16_BYTES_PER_PIXEL, GPU_F16_FORMAT,
     GPU_WORKING_ALPHA, GPU_WORKING_BYTES_PER_PIXEL, GPU_WORKING_COLOR, GPU_WORKING_FORMAT,
 };
 pub use device::{device_loss_event_count, mark_shutdown, GpuDevice};

@@ -129,6 +129,18 @@ pub(crate) fn publish_identity_is_current(
     frame_generation == current_generation && frame_revision == current_revision
 }
 
+/// Whether a native-presentation outcome must fall through to the ORPV/
+/// WebView send with the frame intact. Only an actual swapchain
+/// presentation (`Presented`) completes delivery natively; `Skipped`
+/// (texture-less frame, swapchain timeout, surface raced inactive) and
+/// `Err` (genuine failure — `present` has already deactivated and hidden
+/// the surface) both fall through so the frame is never dropped.
+pub(crate) fn native_result_falls_through(
+    result: &Result<ner_gpu::PresentResult, String>,
+) -> bool {
+    !matches!(result, Ok(ner_gpu::PresentResult::Presented))
+}
+
 pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
     use crate::monitor_presentation::PresentationDecision;
     // The throttle stamp for the PRESENTATION line (one per second).
@@ -329,33 +341,32 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             crate::preview_identity::PreviewContextKind::Live.as_u32(),
         );
         trace_perf(state.inner(), "delivery.tap", tap_t0);
-        // Native presentation branch. Fail-closed: any error deactivates the
-        // surface inside `present`, and the NEXT frame takes the unchanged
-        // ORPV/WebView path below. The identity gate above is shared.
+        // Native presentation branch. Fail-closed: any genuine error
+        // deactivates (and hides) the surface inside `present`. Only an
+        // actual swapchain presentation completes delivery here; every
+        // other outcome — texture-less skip, swapchain timeout, or error —
+        // falls through to the ORPV/WebView send below with the frame
+        // intact, so a native miss never drops the frame. The identity
+        // gate above is shared.
         if crate::preview_surface::active_for(&*state) {
             let sink_started = std::time::Instant::now();
-            let presented = match crate::preview_surface::present(&state, &frame) {
-                Ok(ner_gpu::PresentResult::Presented) => {
-                    state.perf.increment("render-loop.native-presented");
-                    let sink_us = sink_started.elapsed().as_micros() as u64;
-                    let previous = state.preview_sink_us_ema.load(Ordering::Relaxed);
-                    let next = if previous == 0 {
-                        sink_us
-                    } else {
-                        (previous.saturating_mul(7).saturating_add(sink_us)) / 8
-                    };
-                    state.preview_sink_us_ema.store(next, Ordering::Relaxed);
-                    true
-                }
-                Ok(ner_gpu::PresentResult::Skipped) => false,
-                Err(error) => {
-                    state.perf.increment("render-loop.native-present-failed");
-                    tracing::warn!(target: "native_preview", error = %error,
-                        "[NATIVE-PREVIEW][SINK] native presentation failed");
-                    false
-                }
-            };
+            let result = crate::preview_surface::present(&state, &frame);
+            if let Err(error) = &result {
+                state.perf.increment("render-loop.native-present-failed");
+                tracing::warn!(target: "native_preview", error = %error,
+                    "[NATIVE-PREVIEW][SINK] native presentation failed");
+            }
+            let presented = !native_result_falls_through(&result);
             if presented {
+                state.perf.increment("render-loop.native-presented");
+                let sink_us = sink_started.elapsed().as_micros() as u64;
+                let previous = state.preview_sink_us_ema.load(Ordering::Relaxed);
+                let next = if previous == 0 {
+                    sink_us
+                } else {
+                    (previous.saturating_mul(7).saturating_add(sink_us)) / 8
+                };
+                state.preview_sink_us_ema.store(next, Ordering::Relaxed);
                 // The decision admitted this frame and the GPU→GPU blit
                 // succeeded: record the same accepted-presentation state the
                 // WebView leg records below.
@@ -378,16 +389,18 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
                         "[NATIVE-PREVIEW][PRESENT] frame presented to native swapchain",
                     );
                 }
+                // MEASUREMENT ONLY: no IPC on the native surface path.
+                state
+                    .perf
+                    .frame_latency
+                    .record_frame(frame_timings, decision_key, age_us);
+                // Same slot contract as the channel path (L248): a dropped
+                // frame must never wedge its slot in CONSUMED.
+                state.preview_delivery.release(descriptor.slot());
+                continue;
             }
-            // MEASUREMENT ONLY: no IPC on the native surface path.
-            state
-                .perf
-                .frame_latency
-                .record_frame(frame_timings, decision_key, age_us);
-            // Same slot contract as the channel path (L248): a dropped frame
-            // must never wedge its slot in CONSUMED.
-            state.preview_delivery.release(descriptor.slot());
-            continue;
+            // Fall through: the ORPV send below delivers this frame and
+            // releases the slot exactly once (its own completion path).
         }
         // MEASUREMENT ONLY: the IPC send boundary for this frame.
         frame_timings.ipc_send_at = Some(std::time::Instant::now());

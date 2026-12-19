@@ -30,6 +30,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::source::DecodedColorMetadata;
 use crate::spaces::{apply3, gamut_matrix, to_f32, Gamut};
 use crate::{linear_to_srgb, to_linear, ColorInfo, HdrMetadata, Primaries, Range, Transfer};
 
@@ -207,6 +208,14 @@ pub struct FrameDescriptor {
     pub hdr: HdrMetadata,
     pub timestamp: Option<FrameTimestamp>,
     pub frame_id: Option<FrameId>,
+    /// Decoded-colour record (source tags, backend conversion choices and
+    /// assumptions) carried from the decoder bridge, when this frame came
+    /// from a decoder. `None` for frames that never crossed that bridge
+    /// (renderer output, GPU readback) — never invented. Preserved verbatim
+    /// by every canonical conversion: it describes the SOURCE
+    /// interpretation, while `color` describes the values as stored here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_color: Option<DecodedColorMetadata>,
 }
 
 impl FrameDescriptor {
@@ -238,6 +247,7 @@ impl FrameDescriptor {
             hdr: HdrMetadata::default(),
             timestamp: None,
             frame_id: None,
+            source_color: None,
         })
     }
 
@@ -341,7 +351,8 @@ impl CanonicalFrame {
 
     /// Convert this frame to the canonical working representation:
     /// `Rgba16Float`, linear light, Rec.709 primaries, premultiplied alpha,
-    /// full range. HDR metadata, timestamp and frame identity are preserved.
+    /// full range. HDR metadata, timestamp, frame identity and the decoded
+    /// source-colour record are preserved.
     ///
     /// A frame already in the canonical working representation is copied
     /// unchanged.
@@ -356,6 +367,7 @@ impl CanonicalFrame {
         out_descriptor.hdr = self.descriptor.hdr;
         out_descriptor.timestamp = self.descriptor.timestamp;
         out_descriptor.frame_id = self.descriptor.frame_id;
+        out_descriptor.source_color = self.descriptor.source_color.clone();
 
         if self.descriptor.is_canonical_working() {
             return CanonicalFrame::new(out_descriptor, self.data.clone());
@@ -427,7 +439,8 @@ impl CanonicalFrame {
 
     /// Convert this frame to the renderer/encoder compatibility encoding:
     /// `Rgba8`, sRGB transfer, Rec.709 primaries, **straight** alpha, full
-    /// range. HDR metadata, timestamp and frame identity are preserved.
+    /// range. HDR metadata, timestamp, frame identity and the decoded
+    /// source-colour record are preserved.
     ///
     /// A frame already in this encoding (for example a `RenderedFrame`) is
     /// copied byte-for-byte, so the existing renderer/export path stays
@@ -443,6 +456,7 @@ impl CanonicalFrame {
         out_descriptor.hdr = self.descriptor.hdr;
         out_descriptor.timestamp = self.descriptor.timestamp;
         out_descriptor.frame_id = self.descriptor.frame_id;
+        out_descriptor.source_color = self.descriptor.source_color.clone();
 
         if self.descriptor.is_renderer_rgba8() {
             return CanonicalFrame::new(out_descriptor, self.data.clone());

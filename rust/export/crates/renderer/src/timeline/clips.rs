@@ -189,6 +189,7 @@ impl TimelineRenderer {
             );
             return Ok(());
         }
+        let frame = ner_decoder::video_frame_for_renderer(frame, &provider.decoded_color())?;
         // Phase 0 frame-identity trace (diagnostic only): timeline frame →
         // requested source time → decoded frame identity. No behavior change.
         let fetch_us = fetch_t0.elapsed().as_micros() as u64;
@@ -1186,6 +1187,16 @@ impl TimelineRenderer {
                                 }
                             };
                             {
+                                let frame = match ner_decoder::video_frame_for_renderer(
+                                    frame,
+                                    &provider.decoded_color(),
+                                ) {
+                                    Ok(frame) => frame,
+                                    Err(error) => {
+                                        warn!("[DECODE] merged entry colour/frame rejected: {error}");
+                                        continue;
+                                    }
+                                };
                                 let mut working = frame.data.clone();
                                 let evaluated_effects: Vec<EvaluatedEffect> = entry
                                     .effects

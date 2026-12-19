@@ -349,6 +349,51 @@ async fn gpu_or_skip(test_name: &str) -> Option<GpuDevice> {
     }
 }
 
+#[tokio::test]
+async fn preview_gpu_frame_keeps_texture_and_rejects_stale_generation() {
+    let Some(dev) = gpu_or_skip("preview_gpu_frame_keeps_texture_and_rejects_stale_generation").await
+    else {
+        return;
+    };
+    let texture = Arc::new(dev.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("preview_contract"),
+        size: wgpu::Extent3d { width: 4, height: 2, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: GPU_WORKING_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    }));
+    let frame = GpuCanonicalFrame::for_preview(Arc::clone(&texture), Some(dev.generation()), 12.5, 7)
+        .expect("valid GPU frame");
+    assert!(Arc::ptr_eq(&frame.texture, &texture));
+    assert_eq!(frame.descriptor.timestamp.unwrap().pts, 12_500);
+    assert_eq!(frame.descriptor.frame_id.unwrap().0, 7);
+    assert_eq!(frame.descriptor.color, GPU_WORKING_COLOR);
+    assert_eq!(frame.descriptor.alpha, GPU_WORKING_ALPHA);
+    assert!(frame.validate_consumer_generation(dev.generation()).is_ok());
+    assert!(matches!(
+        frame.validate_consumer_generation(dev.generation() + 1),
+        Err(GpuFrameError::DeviceMismatch { .. })
+    ));
+    assert!(matches!(
+        GpuCanonicalFrame::for_preview(Arc::clone(&texture), None, 12.5, 7),
+        Err(GpuFrameError::MissingGeneration)
+    ));
+    assert!(matches!(
+        GpuCanonicalFrame::for_preview(Arc::clone(&texture), Some(dev.generation()), f64::NAN, 7),
+        Err(GpuFrameError::InvalidTimestamp)
+    ));
+    let wrong = FrameDescriptor::tight(4, 2, PixelFormat::Rgba16Float,
+        AlphaMode::Premultiplied, ColorInfo::LINEAR_REC709_FULL).unwrap();
+    assert!(matches!(
+        GpuCanonicalFrame::new(wrong, texture, Some(dev.generation())),
+        Err(GpuFrameError::RepresentationMismatch)
+    ));
+    eprintln!("[EO08_5B_GPU] adapter={} backend={:?}; no readback/upload", dev.adapter_info.name, dev.adapter_info.backend);
+}
+
 /// Capability probe + representation cost measurement. Prints evidence used
 /// by the EO08 3b architecture decision; never claims a GPU pass without an
 /// adapter.

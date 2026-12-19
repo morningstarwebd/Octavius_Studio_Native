@@ -13,7 +13,7 @@ use ner_muxer::Mp4Muxer;
 use ner_preflight::{analyze_project_requirements, CapabilityRegistry, PreflightChecker};
 use ner_protocol::messages::*;
 use ner_protocol::snapshot::ExportSnapshot;
-use ner_renderer::{Backend, FontStore, RenderPipeline};
+use ner_renderer::{rendered_frame_into_canonical_at, Backend, FontStore, RenderPipeline};
 use ner_snapshot::ProjectState;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{broadcast, mpsc};
@@ -1136,8 +1136,13 @@ pub(crate) async fn run_export_pipeline(
         diag_reached.renderer_enter = true;
         diag_reached.renderer_exit = true;
 
+        let canonical = rendered_frame_into_canonical_at(
+            rendered, start_frame.checked_add(frame_idx).ok_or_else(|| anyhow::anyhow!("timeline frame overflow"))?,
+            frame_idx, fps_num, fps_den,
+        )?;
+
         let t_encode = std::time::Instant::now();
-        encoder.encode_frame(&rendered.rgba, frame_idx)?;
+        encoder.encode_canonical_frame(&canonical, frame_idx)?;
         let encode_ms = t_encode.elapsed().as_millis();
         diag_reached.encoder_enter = true;
         diag_reached.encoder_exit = true;
@@ -1147,7 +1152,7 @@ pub(crate) async fn run_export_pipeline(
                 "[FRAME_TIMING] frame={} eval_ms={} render_ms={} encode_ms={} total_ms={} rgba_bytes={}",
                 frame_idx, eval_ms, render_ms, encode_ms,
                 eval_ms + render_ms + encode_ms,
-                rendered.rgba.len(),
+                canonical.data.len(),
             );
         }
 
@@ -1167,7 +1172,7 @@ pub(crate) async fn run_export_pipeline(
                 .join("diag-frames");
             let _ = std::fs::create_dir_all(&diag_dir);
             let path = diag_dir.join(format!("frame_{}.rgba", frame_idx));
-            match std::fs::write(&path, &rendered.rgba) {
+            match std::fs::write(&path, &canonical.data) {
                 Ok(()) => tracing::info!("[DIAG_FRAME] wrote frame {} to {:?}", frame_idx, path),
                 Err(e) => {
                     tracing::warn!("[DIAG_FRAME] failed to write frame {}: {:?}", frame_idx, e)
@@ -1177,14 +1182,14 @@ pub(crate) async fn run_export_pipeline(
 
         // â”€â”€â”€ STEP 7: Encoder Boundary â”€â”€â”€
         if frame_idx == 0 {
-            let expected_bytes = (rendered.width * rendered.height * 4) as usize;
+            let expected_bytes = (canonical.width() * canonical.height() * 4) as usize;
             tracing::info!(
                 "[ENCODER_INPUT] frame=0 width={} height={} bytes={} expected={} match={}",
-                rendered.width,
-                rendered.height,
-                rendered.rgba.len(),
+                canonical.width(),
+                canonical.height(),
+                canonical.data.len(),
                 expected_bytes,
-                rendered.rgba.len() == expected_bytes
+                canonical.data.len() == expected_bytes
             );
         }
 
@@ -1192,9 +1197,9 @@ pub(crate) async fn run_export_pipeline(
         export_diag::log_frame_final(
             frame_idx,
             time_ms,
-            &rendered.rgba,
-            rendered.width,
-            rendered.height,
+            &canonical.data,
+            canonical.width(),
+            canonical.height(),
             &mut diag,
         );
     }

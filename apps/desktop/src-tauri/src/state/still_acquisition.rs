@@ -120,6 +120,10 @@ impl StillExecutor {
             let completion = queued.completion;
             drop(s);
 
+            // TEMP DIAGNOSTIC (read-only): one line per still request, correlated
+            // by request_id, so submission -> decode -> timeout -> fallback can
+            // be followed as a single trace.
+            let decode_t0 = std::time::Instant::now();
             let timeline = Arc::new(DecodeTimeline::default());
             // A panicking decoder must not kill the single worker and strand
             // all future stills as Busy forever.
@@ -127,6 +131,16 @@ impl StillExecutor {
                 inner.decode.decode(&req, Arc::clone(&timeline))
             }))
             .unwrap_or_else(|_| Err(anyhow::anyhow!("still decoder panicked")));
+            tracing::debug!(
+                target: "native_preview",
+                subsystem = "still_diag",
+                request_id = req.request_id,
+                source_ms = req.source_ms,
+                ok = decode_result.is_ok(),
+                error = decode_result.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default(),
+                elapsed_us = decode_t0.elapsed().as_micros() as u64,
+                "[DIAG] still.decode"
+            );
 
             let mut s = inner.state.lock();
             // Layer-4 publication gate: strict EPOCH equality (generation,
@@ -198,6 +212,15 @@ impl StillExecutor {
         }
         let identity = req.identity();
         let request_id = req.request_id;
+        // TEMP DIAGNOSTIC: creation timestamp of the trace (see still.decode).
+        tracing::debug!(
+            target: "native_preview",
+            subsystem = "still_diag",
+            request_id,
+            source_ms = req.source_ms,
+            quality = ?req.quality,
+            "[DIAG] still.submit"
+        );
         let cancel = Arc::clone(&req.cancel);
         let completion = Arc::new(StillCompletion::new());
         let mut s = self.inner.state.lock();

@@ -54,11 +54,20 @@ pub fn video_frame_to_canonical(frame: &VideoFrame) -> Result<CanonicalFrame, Fr
 ///
 /// The descriptor's `ColorInfo` is `color.color` — the interpretation of the
 /// decoded RGBA8 pixels established by the backend measurement record. The
-/// record's `assumptions` stay on the caller's side (the canonical frame
-/// contract itself is unchanged); HDR static metadata is not probed and stays
-/// at its default.
+/// full record (source tags, conversion choices, assumptions) is carried on
+/// `descriptor.source_color` and survives every canonical conversion; the
+/// provider remains the authority that produced it. HDR static metadata is
+/// not probed and stays at its default.
 pub fn video_frame_to_canonical_with_color(
     frame: &VideoFrame,
+    color: &DecodedColorMetadata,
+) -> Result<CanonicalFrame, FrameError> {
+    video_frame_into_canonical_with_color(frame.clone(), color)
+}
+
+/// Ownership-taking form for the renderer hot path; no pixel copy is needed.
+pub fn video_frame_into_canonical_with_color(
+    frame: VideoFrame,
     color: &DecodedColorMetadata,
 ) -> Result<CanonicalFrame, FrameError> {
     let mut descriptor = FrameDescriptor::tight(
@@ -69,6 +78,7 @@ pub fn video_frame_to_canonical_with_color(
         color.color,
     )?;
     descriptor.hdr = HdrMetadata::default();
+    descriptor.source_color = Some(color.clone());
     if frame.pts_ms.is_finite() {
         let micros = (frame.pts_ms * 1000.0).round();
         if micros >= i64::MIN as f64 && micros <= i64::MAX as f64 {
@@ -78,12 +88,57 @@ pub fn video_frame_to_canonical_with_color(
             });
         }
     }
-    CanonicalFrame::new(descriptor, frame.data.clone())
+    CanonicalFrame::new(descriptor, frame.data)
+}
+
+/// Validate a decoder frame with its provider's colour record before the
+/// legacy RGBA8 renderer consumes it. Tagged non-Rec.709 input crosses the
+/// existing canonical conversion boundary once; compatible input keeps its
+/// allocation and exact bytes. The canonical intermediate carries the full
+/// record on `descriptor.source_color`; the returned transport `VideoFrame`
+/// has no colour field, so the provider remains the record's authority for
+/// legacy consumers.
+pub fn video_frame_for_renderer(
+    frame: VideoFrame,
+    color: &DecodedColorMetadata,
+) -> anyhow::Result<VideoFrame> {
+    if frame.synthetic {
+        anyhow::bail!("synthetic decoder frame cannot enter renderer");
+    }
+    for (name, tag) in [
+        ("matrix", color.source.matrix.unsupported_name()),
+        ("range", color.source.range.unsupported_name()),
+        ("transfer", color.source.transfer.unsupported_name()),
+        ("primaries", color.source.primaries.unsupported_name()),
+    ] {
+        if let Some(raw) = tag {
+            anyhow::bail!("unsupported source {name} tag: {raw}");
+        }
+    }
+    let pts_ms = frame.pts_ms;
+    let canonical = video_frame_into_canonical_with_color(frame, color)?;
+    let width = canonical.width();
+    let height = canonical.height();
+    let data = if canonical.descriptor.color.transfer == ner_color::Transfer::Srgb
+        || canonical.descriptor.color.transfer == ner_color::Transfer::Bt709
+    {
+        if canonical.descriptor.color.primaries == ner_color::Primaries::Bt709
+            && canonical.descriptor.color.range == ner_color::Range::Full
+        {
+            canonical.data
+        } else {
+            canonical.to_rgba8_srgb_straight()?.data
+        }
+    } else {
+        canonical.to_rgba8_srgb_straight()?.data
+    };
+    Ok(VideoFrame { width, height, data, pts_ms, synthetic: false })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ner_color::source::{ConversionBackend, SourceColorMetadata};
 
     fn video_frame(width: u32, height: u32, data: Vec<u8>, pts_ms: f64) -> VideoFrame {
         VideoFrame {
@@ -93,6 +148,50 @@ mod tests {
             pts_ms,
             synthetic: false,
         }
+    }
+
+    #[test]
+    fn renderer_bridge_preserves_compatible_bytes_without_copy() {
+        let source = video_frame(1, 1, vec![17, 34, 51, 255], 33.3);
+        let pointer = source.data.as_ptr();
+        let color = DecodedColorMetadata::transport_default();
+        assert!(color.assumptions.source_metadata_missing);
+        let result = video_frame_for_renderer(source, &color).unwrap();
+        assert_eq!(result.data.as_ptr(), pointer);
+        assert_eq!(result.data, [17, 34, 51, 255]);
+        assert_eq!(result.pts_ms, 33.3);
+    }
+
+    #[test]
+    fn renderer_bridge_converts_tagged_primaries_once() {
+        let source = video_frame(1, 1, vec![200, 100, 30, 255], 40.0);
+        let color = DecodedColorMetadata::backend_converted(
+            SourceColorMetadata::from_raw_tags(Some("pc"), Some("bt2020nc"), Some("bt709"), Some("bt2020")),
+            ConversionBackend::FfmpegSwscale,
+        );
+        let canonical = video_frame_to_canonical_with_color(&source, &color).unwrap();
+        assert_eq!(canonical.descriptor.color, color.color);
+        assert_eq!(canonical.descriptor.source_color.as_ref(), Some(&color));
+        assert_eq!(canonical.descriptor.timestamp.unwrap().pts, 40_000);
+        let expected = canonical.to_rgba8_srgb_straight().unwrap();
+        let result = video_frame_for_renderer(source, &color).unwrap();
+        assert_eq!(result.data, expected.data);
+        assert_eq!(result.pts_ms, 40.0);
+    }
+
+    #[test]
+    fn renderer_bridge_rejects_unsupported_tag_and_bad_layout() {
+        let unsupported = DecodedColorMetadata::backend_converted(
+            SourceColorMetadata::from_raw_tags(Some("pc"), Some("bt709"), Some("mystery"), Some("bt709")),
+            ConversionBackend::GStreamerConvert,
+        );
+        let err = video_frame_for_renderer(video_frame(1, 1, vec![1, 2, 3, 255], 0.0), &unsupported)
+            .unwrap_err().to_string();
+        assert!(err.contains("unsupported source transfer"), "{err}");
+        assert!(video_frame_for_renderer(
+            video_frame(1, 1, vec![1, 2, 3], 0.0),
+            &DecodedColorMetadata::transport_default(),
+        ).is_err());
     }
 
     #[test]
@@ -158,6 +257,63 @@ mod tests {
         assert_eq!(color.conversion.range, ConversionChoice::SourceTag(Range::Limited));
         assert!(color.assumptions.none());
         assert_eq!(frame.data, vf.data);
+        // The full record travels on the descriptor, not just `color.color`.
+        assert_eq!(frame.descriptor.source_color.as_ref(), Some(&color));
+        let working = frame.to_working().unwrap();
+        assert_eq!(working.descriptor.color, ColorInfo::LINEAR_REC709_FULL);
+        assert_eq!(working.descriptor.source_color.as_ref(), Some(&color));
+        let compat = frame.to_rgba8_srgb_straight().unwrap();
+        assert_eq!(compat.descriptor.color, ColorInfo::SRGB_FULL);
+        assert_eq!(compat.descriptor.source_color.as_ref(), Some(&color));
+    }
+
+    #[test]
+    fn each_frame_keeps_its_own_colour_record_through_conversions() {
+        use ner_color::source::{ConversionChoice, Tagged};
+        use ner_color::{Matrix, Range};
+
+        // A: fully known BT.709 limited source. B: nothing probed (Missing).
+        // C: unsupported transfer name. D: explicitly unspecified tags.
+        let known = DecodedColorMetadata::backend_converted(
+            SourceColorMetadata::from_raw_tags(Some("tv"), Some("bt709"), Some("bt709"), Some("bt709")),
+            ConversionBackend::FfmpegSwscale,
+        );
+        let missing = DecodedColorMetadata::backend_converted(
+            SourceColorMetadata::missing(),
+            ConversionBackend::FfmpegSwscale,
+        );
+        let unsupported = DecodedColorMetadata::backend_converted(
+            SourceColorMetadata::from_raw_tags(Some("pc"), Some("bt2020nc"), Some("smpte428"), Some("bt2020")),
+            ConversionBackend::GStreamerConvert,
+        );
+        let unspecified = DecodedColorMetadata::backend_converted(
+            SourceColorMetadata::from_raw_tags(Some("unknown"), Some("unknown"), Some("unknown"), Some("unknown")),
+            ConversionBackend::FfmpegSwscale,
+        );
+        let records = [&known, &missing, &unsupported, &unspecified];
+
+        for (i, record) in records.iter().enumerate() {
+            let vf = video_frame(1, 1, vec![10 + i as u8, 20, 30, 255], 0.0);
+            let frame = video_frame_to_canonical_with_color(&vf, record).unwrap();
+            assert_eq!(frame.descriptor.source_color.as_ref(), Some(*record), "frame {i} bridge");
+            let working = frame.to_working().unwrap();
+            assert_eq!(working.descriptor.source_color.as_ref(), Some(*record), "frame {i} working");
+            let compat = frame.to_rgba8_srgb_straight().unwrap();
+            assert_eq!(compat.descriptor.source_color.as_ref(), Some(*record), "frame {i} compat");
+        }
+
+        // The four states stay mutually distinguishable after the trip.
+        assert!(known.assumptions.none());
+        assert!(matches!(missing.source.matrix, Tagged::Missing));
+        assert_eq!(missing.conversion.matrix, ConversionChoice::BackendDefault(Matrix::Bt601));
+        assert_eq!(missing.conversion.range, ConversionChoice::BackendDefault(Range::Limited));
+        assert!(missing.assumptions.source_metadata_missing);
+        assert_eq!(unsupported.source.transfer, Tagged::Unsupported("smpte428".into()));
+        assert!(unsupported.assumptions.transfer_assumed_srgb);
+        assert!(!unsupported.assumptions.primaries_assumed_rec709);
+        assert!(matches!(unspecified.source.range, Tagged::Unspecified));
+        assert!(matches!(unspecified.source.matrix, Tagged::Unspecified));
+        assert_eq!(unspecified.conversion.matrix, ConversionChoice::BackendDefault(Matrix::Bt601));
     }
 
     #[test]
@@ -166,6 +322,7 @@ mod tests {
         let frame = video_frame_to_canonical(&vf).unwrap();
         assert_eq!(frame.descriptor.color, ColorInfo::SRGB_FULL);
         let fallback = DecodedColorMetadata::transport_default();
+        assert_eq!(frame.descriptor.source_color.as_ref(), Some(&fallback));
         assert_eq!(fallback.color, DECODER_TRANSPORT_COLOR);
         assert!(fallback.assumptions.transfer_assumed_srgb);
         assert!(fallback.assumptions.primaries_assumed_rec709);

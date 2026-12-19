@@ -31,7 +31,7 @@ use ner_preflight::{analyze_project_requirements, CapabilityRegistry, PreflightC
 use ner_protocol::messages::ExportSettings;
 use ner_protocol::snapshot::ExportSnapshot;
 use ner_renderer::FontStore;
-use ner_renderer::{Backend, RenderPipeline};
+use ner_renderer::{rendered_frame_into_canonical_at, Backend, RenderPipeline};
 use ner_snapshot::ProjectState;
 use tokio_util::sync::CancellationToken;
 
@@ -845,15 +845,25 @@ pub async fn run_export_job(
             },
             1,
         );
-        crate::profile::record_count("frame.readback_bytes", rendered.rgba.len() as u64);
+        let timeline_frame = start_frame.checked_add(frame_idx).ok_or_else(|| ExportError::Render {
+            frame: frame_idx,
+            source: anyhow::anyhow!("timeline frame overflow"),
+        })?;
+        let canonical = rendered_frame_into_canonical_at(rendered, timeline_frame, frame_idx, fps_num, fps_den).map_err(|source| {
+            ExportError::Render {
+                frame: frame_idx,
+                source: source.into(),
+            }
+        })?;
+        crate::profile::record_count("frame.readback_bytes", canonical.data.len() as u64);
         let written = {
             let _timer = crate::profile::StageGuard::new("frame_encode_write");
             match stream.as_mut() {
                 Some(handle) => handle
-                    .write_frame(&rendered.rgba)
+                    .write_frame(&canonical.data)
                     .map_err(|e| format!("{e:#}")),
                 None => encoder
-                    .encode_frame(&rendered.rgba, frame_idx)
+                    .encode_canonical_frame(&canonical, frame_idx)
                     .map_err(|e| format!("{e}")),
             }
         };

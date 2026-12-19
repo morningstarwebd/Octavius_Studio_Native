@@ -2185,6 +2185,34 @@ impl FrameProvider for GStreamerVideoProvider {
                 return Ok(frame);
             }
             if Instant::now() >= deadline {
+                // TEMP DIAGNOSTIC: the timeout is the 5 s still deadline; record
+                // everything the poll loop had at expiry so the mismatch is
+                // identifiable (requested vs newest available, epoch, lease).
+                let miss = window.queue.last_miss_detail.lock().unwrap().clone();
+                let (buffered, newest_ms) = {
+                    let buf = window.queue.buf.lock().unwrap();
+                    (
+                        buf.len(),
+                        buf.iter()
+                            .map(|envelope| envelope.frame.pts_ms)
+                            .fold(f64::NEG_INFINITY, f64::max),
+                    )
+                };
+                tracing::warn!(
+                    target: "native_preview",
+                    subsystem = "still_diag",
+                    consumer,
+                    source_ms,
+                    frame_duration,
+                    window_epoch = window.epoch.load(Ordering::Acquire),
+                    lease,
+                    buffered,
+                    oldest_ms = ?window.queue.oldest_buffered_ms(),
+                    newest_ms,
+                    miss = %miss,
+                    wait_ms = timeout.as_millis() as u64,
+                    "[DIAG] still.timeout"
+                );
                 return Err(anyhow!("GStreamer still decode timed out"));
             }
             if window.ended.load(Ordering::Acquire) {

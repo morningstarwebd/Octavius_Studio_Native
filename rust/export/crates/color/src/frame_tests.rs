@@ -333,8 +333,41 @@ fn descriptor_serialization_roundtrip() {
     };
     d.timestamp = Some(FrameTimestamp { time_base: TimeBase::new(1, 30).unwrap(), pts: 7 });
     d.frame_id = Some(FrameId(9));
+    d.source_color = Some(crate::source::DecodedColorMetadata::transport_default());
     let json = serde_json::to_string(&d).unwrap();
     let back: FrameDescriptor = serde_json::from_str(&json).unwrap();
     assert_eq!(back, d);
     assert_eq!(back.stride, 1920 * 4);
+    // Frames without a decoder record serialize without the field and read
+    // back as None (pre-carrier JSON stays readable).
+    let mut bare = FrameDescriptor::tight(2, 2, PixelFormat::Rgba8, AlphaMode::Straight, ColorInfo::SRGB_FULL).unwrap();
+    bare.source_color = None;
+    let json = serde_json::to_string(&bare).unwrap();
+    assert!(!json.contains("source_color"), "None carrier must be skipped: {json}");
+    let back: FrameDescriptor = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.source_color, None);
+}
+
+#[test]
+fn source_color_record_survives_canonical_conversions() {
+    use crate::source::{ConversionBackend, DecodedColorMetadata, SourceColorMetadata, Tagged};
+
+    // BT.2020 / PQ source decoded by FFmpeg: every tag known, no assumptions.
+    let record = DecodedColorMetadata::backend_converted(
+        SourceColorMetadata::from_raw_tags(Some("tv"), Some("bt2020nc"), Some("smpte2084"), Some("bt2020")),
+        ConversionBackend::FfmpegSwscale,
+    );
+    let mut frame = rgba8(1, 1, &[[200, 100, 30, 255]], AlphaMode::Opaque, record.color);
+    frame.descriptor.source_color = Some(record.clone());
+
+    let working = frame.to_working().unwrap();
+    assert_eq!(working.descriptor.color, ColorInfo::LINEAR_REC709_FULL);
+    assert_eq!(working.descriptor.source_color.as_ref(), Some(&record));
+
+    let compat = frame.to_rgba8_srgb_straight().unwrap();
+    assert_eq!(compat.descriptor.color, ColorInfo::SRGB_FULL);
+    assert_eq!(compat.descriptor.source_color.as_ref(), Some(&record));
+    // Source facts inside the carrier are untouched by conversion.
+    assert_eq!(record.source.transfer, Tagged::Known(Transfer::Pq));
+    assert!(record.assumptions.none());
 }

@@ -83,6 +83,8 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
             continue;
         };
 
+        // TEMP DIAGNOSTIC: chunk clock for the bake lifecycle trace.
+        let diag_t0 = std::time::Instant::now();
         shared.status.set_active_job(Some(job.id.clone()));
         tracing::info!(
             target: "preview_render",
@@ -150,6 +152,25 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
             },
         };
         let _ = shared.queue.set_state(&job.id, job_state);
+
+        // TEMP DIAGNOSTIC: terminal outcome + duration per bake chunk.
+        let outcome_name = match &outcome {
+            BakeOutcome::Committed => "committed",
+            BakeOutcome::Cancelled => "cancelled",
+            BakeOutcome::Stale => "stale",
+            BakeOutcome::Failed(_) => "failed",
+        };
+        tracing::info!(
+            target: "preview_render",
+            subsystem = "bake_diag",
+            job = %job.id,
+            start_frame = chunk.frames.start_inclusive,
+            end_frame = chunk.frames.end_exclusive,
+            outcome = outcome_name,
+            elapsed_us = diag_t0.elapsed().as_micros() as u64,
+            remaining,
+            "[DIAG] bake.chunk"
+        );
 
         if shared.queue.pending_chunks() == 0 {
             shared.status.set_active_job(None);

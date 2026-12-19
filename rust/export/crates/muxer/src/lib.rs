@@ -1158,6 +1158,20 @@ mod frame_rate_tests {
     use super::*;
 
     #[test]
+    fn muxer_rejects_unverified_colour_and_precision_requests() {
+        let mut config = ner_protocol::export_config::ExportConfiguration::from_settings(
+            &ner_protocol::messages::ExportSettings::default(), 64, 64,
+        );
+        config.processing.transfer = Some("smpte2084".into());
+        let err = format!("{:#}", Mp4Muxer::new(64, 64, 30).try_with_config(&config).err().unwrap());
+        assert!(err.contains("output colour tags"), "{err}");
+        config.processing.transfer = None;
+        config.video.bit_depth = Some(10);
+        let err = format!("{:#}", Mp4Muxer::new(64, 64, 30).try_with_config(&config).err().unwrap());
+        assert!(err.contains("RGBA8 export pipeline"), "{err}");
+    }
+
+    #[test]
     fn fractional_rates_reach_ffmpeg_as_exact_rationals_ea02() {
         assert_eq!(Mp4Muxer::new_with_frame_rate(1280, 720, 24000, 1001).fps_arg(), "24000/1001");
         assert_eq!(Mp4Muxer::new_with_frame_rate(1280, 720, 30000, 1001).fps_arg(), "30000/1001");

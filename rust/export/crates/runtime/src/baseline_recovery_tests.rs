@@ -537,6 +537,72 @@ async fn color_lut_and_curve_export_matches_preview_and_forces_cpu() {
     assert!(mean < 20.0, "export diverged from preview: mean {mean}");
 }
 
+/// EO08 5b: decoded media through the real GPU renderer versus the encoded
+/// export frame. Compression is measured, never hidden by an average alone.
+#[tokio::test]
+async fn gpu_preview_and_export_media_meet_psnr_gate() {
+    let dir = tempfile::tempdir().unwrap();
+    let (video, _) = fixtures(dir.path());
+    let snap = snapshot(vec![src_clip("video", "video", "v1", &video)]);
+    let out = export_snapshot(dir.path(), snap.clone(), "eo08-gpu-parity.mp4").await;
+
+    let project = ProjectState::from_snapshot(snap.clone()).unwrap();
+    let evaluated = EvaluationEngine::new().evaluate(&project, &FrameContext {
+        frame_index: 0,
+        time_ms: 0.0,
+        fps: snap.fps,
+        width: W,
+        height: H,
+        cancellation: EvalCancellation::new(),
+        measurer: None,
+    });
+    let source = VideoProvider::open_blocking(&video).unwrap();
+    let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::from([(
+        video.to_string_lossy().into_owned(),
+        Arc::new(source) as Arc<dyn FrameProvider>,
+    )]);
+    let mut preview_pipeline = RenderPipeline::with_backend_blocking(W, H, Some(Backend::Gpu));
+    let preview = preview_pipeline.render_frame(&evaluated, &providers).unwrap();
+    assert_eq!(preview_pipeline.last_backend(), Backend::Gpu, "real GPU execution required");
+    let mut export_renderer = RenderPipeline::with_backend_blocking(W, H, None);
+    let raw_export = export_renderer.render_frame(&evaluated, &providers).unwrap();
+    assert_eq!(export_renderer.last_backend(), Backend::Gpu);
+    assert_eq!(preview.rgba, raw_export.rgba, "preview and export renderers differ before encoding");
+
+    let png = dir.path().join("eo08-exported-frame-0.png");
+    let status = Command::new(ffmpeg())
+        .args(["-y", "-i", out.to_string_lossy().as_ref(), "-frames:v", "1", png.to_string_lossy().as_ref()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status().unwrap();
+    assert!(status.success());
+    let exported = image::open(&png).unwrap().to_rgba8();
+    assert_eq!(preview.rgba.len(), exported.len());
+    let mut squared = 0.0f64;
+    let mut absolute = 0u64;
+    let mut maximum = 0u8;
+    let mut above_one = 0usize;
+    let mut pixels_above_one = 0usize;
+    let mut count = 0usize;
+    for (a, b) in preview.rgba.chunks_exact(4).zip(exported.as_raw().chunks_exact(4)) {
+        let mut pixel_above_one = false;
+        for c in 0..3 {
+            let diff = a[c].abs_diff(b[c]);
+            squared += f64::from(diff) * f64::from(diff);
+            absolute += u64::from(diff);
+            maximum = maximum.max(diff);
+            above_one += usize::from(diff > 1);
+            pixel_above_one |= diff > 1;
+            count += 1;
+        }
+        pixels_above_one += usize::from(pixel_above_one);
+    }
+    let mse = squared / count as f64;
+    let psnr = if mse == 0.0 { f64::INFINITY } else { 10.0 * (255.0 * 255.0 / mse).log10() };
+    eprintln!("[EO08_5B_PARITY] psnr={psnr:.3}dB max={maximum} mean={:.3} channels_gt_1={above_one}/{count} pixels_gt_1={pixels_above_one}/{}", absolute as f64 / count as f64, count / 3);
+    assert!(psnr >= 40.0, "BQ-06 preview/export PSNR {psnr:.3} dB < 40 dB");
+}
+
 /// Native Creative Look integration: the semantic look must change pixels in
 /// BOTH the live preview renderer and the normal export job, and the decoded
 /// exported frame must match the preview. No CSS filter participates in either
