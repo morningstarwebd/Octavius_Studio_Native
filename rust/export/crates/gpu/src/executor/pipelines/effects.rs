@@ -385,7 +385,19 @@ impl RenderGraphExecutor {
     }
 
     pub(crate) fn grading_pipeline(&mut self) -> Result<Arc<PipelinePair>> {
-        if let Some(ref arc) = self.grading_pipeline {
+        self.grading_pipeline_for_format(wgpu::TextureFormat::Rgba8UnormSrgb)
+    }
+
+    /// Global grading pipeline for a specific working format. RGBA8 keeps the
+    /// existing byte-space shader; FP16 compiles the linear-premultiplied
+    /// helper variant into an `Rgba16Float` target.
+    pub(crate) fn grading_pipeline_for_format(
+        &mut self,
+        target_format: wgpu::TextureFormat,
+    ) -> Result<Arc<PipelinePair>> {
+        let fp16 = target_format == wgpu::TextureFormat::Rgba16Float;
+        let slot = if fp16 { &self.fp16_grading_pipeline } else { &self.grading_pipeline };
+        if let Some(arc) = slot {
             return Ok(Arc::clone(arc));
         }
 
@@ -429,26 +441,52 @@ impl RenderGraphExecutor {
             "fullscreen_quad",
             shaders::FULLSCREEN_QUAD_VERT,
         );
-        let _ = self.shaders.get_or_compile(
-            &self.device.device,
-            "global_grading_frag",
-            shaders::GLOBAL_GRADING_FRAG,
-        );
+        let frag_name = if fp16 { "global_grading_frag_fp16" } else { "global_grading_frag" };
+        let frag_source = if fp16 {
+            shaders::fp16_grading_fragment()
+        } else {
+            shaders::GLOBAL_GRADING_FRAG.to_string()
+        };
+        let _ = self
+            .shaders
+            .get_or_compile(&self.device.device, frag_name, &frag_source);
         let vert = self.shader("fullscreen_quad")?;
-        let frag = self.shader("global_grading_frag")?;
-        let pipe =
-            self.build_fullscreen_pipeline("grading_pipeline", vert, frag, "fs_grading", &layout);
+        let frag = self.shader(frag_name)?;
+        let pipe = self.build_fullscreen_pipeline_for_format(
+            if fp16 { "grading_pipeline_fp16" } else { "grading_pipeline" },
+            vert,
+            frag,
+            "fs_grading",
+            &layout,
+            target_format,
+        );
 
         let pair = Arc::new((pipe, layout));
-        self.grading_pipeline = Some(pair.clone());
+        if fp16 {
+            self.fp16_grading_pipeline = Some(pair.clone());
+        } else {
+            self.grading_pipeline = Some(pair.clone());
+        }
         Ok(pair)
     }
 
     // â”€â”€ Effect pipeline helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     pub(crate) fn effect_pipeline(&mut self, effect: &EffectOp) -> Result<Arc<PipelinePair>> {
-        let key = effect.kind.clone();
-        if let Some(ref arc) = self.effect_pipelines.get(&key) {
+        self.effect_pipeline_for_format(effect, wgpu::TextureFormat::Rgba8UnormSrgb)
+    }
+
+    /// Effect pipeline for a specific working format. The FP16 variant keeps
+    /// the same effect body and uniform layout but swaps the byte-space
+    /// sampling helpers and targets an `Rgba16Float` attachment.
+    pub(crate) fn effect_pipeline_for_format(
+        &mut self,
+        effect: &EffectOp,
+        target_format: wgpu::TextureFormat,
+    ) -> Result<Arc<PipelinePair>> {
+        let fp16 = target_format == wgpu::TextureFormat::Rgba16Float;
+        let key = format!("{}::{:?}", effect.kind, target_format);
+        if let Some(arc) = self.effect_pipelines.get(&key) {
             return Ok(Arc::clone(arc));
         }
 
@@ -487,8 +525,16 @@ impl RenderGraphExecutor {
                     ],
                 });
 
-        let fs_source = Self::effect_fragment_shader(effect)?;
-        let frag_name = format!("effect_frag_{}", &key);
+        let fs_source = if fp16 {
+            Self::fp16_effect_fragment_shader(effect)?
+        } else {
+            Self::effect_fragment_shader(effect)?
+        };
+        let frag_name = if fp16 {
+            format!("effect_frag_fp16_{}", effect.kind)
+        } else {
+            format!("effect_frag_{}", &key)
+        };
         let _ = self.shaders.get_or_compile(
             &self.device.device,
             "fullscreen_quad",
@@ -499,12 +545,13 @@ impl RenderGraphExecutor {
             .get_or_compile(&self.device.device, &frag_name, &fs_source);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(&frag_name)?;
-        let pipe = self.build_fullscreen_pipeline(
+        let pipe = self.build_fullscreen_pipeline_for_format(
             &format!("effect_pipeline_{}", key),
             vert,
             frag,
             "fs_effect",
             &layout,
+            target_format,
         );
 
         let pair = Arc::new((pipe, layout));
