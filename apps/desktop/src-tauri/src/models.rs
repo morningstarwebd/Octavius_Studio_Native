@@ -326,6 +326,11 @@ pub struct PreviewConfig {
     pub enabled: bool,
     pub width: u32,
     pub height: u32,
+    /// Authoritative working precision for both the live preview context and
+    /// the paused one-shot context. Defaulted so an older frontend that omits
+    /// the field keeps the RGBA8 fast path instead of silently selecting FP16.
+    #[serde(default)]
+    pub rendering_profile: ner_protocol::rendering_profile::RenderingProfile,
 }
 
 /// Longest edge of a preview frame.
@@ -375,6 +380,7 @@ impl Default for PreviewConfig {
             enabled: octavius_app::preview_default::default_preview_enabled(),
             width: 640,
             height: 360,
+            rendering_profile: ner_protocol::rendering_profile::RenderingProfile::default(),
         }
     }
 }
@@ -446,5 +452,36 @@ pub struct PreviewFrame {
     /// a project state. Defaulted so older frontends keep parsing.
     #[serde(default)]
     pub revision: u64,
+}
+
+#[cfg(test)]
+mod rendering_profile_config_tests {
+    use super::*;
+    use ner_protocol::rendering_profile::RenderingProfile;
+
+    #[test]
+    fn preview_config_defaults_to_rgba8_fast() {
+        let cfg = PreviewConfig::default();
+        assert_eq!(cfg.rendering_profile, RenderingProfile::Rgba8Fast);
+    }
+
+    #[test]
+    fn preview_config_profile_roundtrips_and_defaults_when_absent() {
+        let cfg = PreviewConfig {
+            enabled: true,
+            width: 640,
+            height: 360,
+            rendering_profile: RenderingProfile::Rgba16FloatQuality,
+        };
+        let json = serde_json::to_value(cfg).unwrap();
+        assert_eq!(json["rendering_profile"], "rgba16_float_quality");
+        let parsed: PreviewConfig = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(parsed, cfg);
+
+        let mut legacy = json;
+        legacy.as_object_mut().unwrap().remove("rendering_profile");
+        let parsed: PreviewConfig = serde_json::from_value(legacy).unwrap();
+        assert_eq!(parsed.rendering_profile, RenderingProfile::Rgba8Fast);
+    }
 }
 
