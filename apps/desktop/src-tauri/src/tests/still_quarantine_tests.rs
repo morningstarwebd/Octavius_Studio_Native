@@ -39,7 +39,7 @@ fn request(
     let r = StillRequest {
         request_id: id, generation: gen, revision: rev, provider_key: key.to_string(),
         source_ref: StillSourceRef::from_source_ms(source_ms), source_ms,
-        quality: StillQuality::Delivered, cancel: Arc::clone(&cancel),
+        quality: StillQuality::Delivered, canonical: false, cancel: Arc::clone(&cancel),
         correlation: Correlation::new(id, 0, gen, rev, source_ms),
         provider,
     };
