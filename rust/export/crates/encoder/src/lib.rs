@@ -220,6 +220,9 @@ mod canonical_frame_tests {
     fn canonical_working_frame_is_converted_before_storing() {
         let source = rgba8(1, 1, vec![255, 128, 0, 255]);
         let working = source.to_working().unwrap();
+        // Wave 2C-3: the renderer/canonical path preserves FP16 working data;
+        // the encoder is the explicit RGBA8 delivery conversion boundary.
+        assert_eq!(working.descriptor.format, PixelFormat::Rgba16Float);
         let mut enc = VideoEncoder::new(1, 1, 30);
         enc.encode_canonical_frame(&working, 40).unwrap();
         let stored = &enc.frames()[0];
