@@ -318,3 +318,53 @@ use super::fixtures::*;
             "the two renders must differ: with={with:.1} without={without:.1}"
         );
     }
+
+    /// WP4.4: a transient open failure must not suppress the source forever.
+    /// The failure is recorded with backoff; a later snapshot after the
+    /// backoff retries and recovers once the underlying file is valid,
+    /// clearing the failure record. Before the backoff elapses the recorded
+    /// failure is still honoured (no per-frame respawn).
+    #[test]
+    fn transient_failure_recovers_after_backoff() {
+        require_ffmpeg();
+        let dir = std::env::temp_dir().join("octavius-preview-recovery");
+        std::fs::create_dir_all(&dir).unwrap();
+        let media_path = dir.join("recover.mp4");
+        std::fs::write(&media_path, b"not a video file at all").unwrap();
+
+        let cache = MediaProviderCache::new(dir.clone());
+        let project = project_with(vec![clip_with_src("v1", "video", Some("recover.mp4"))]);
+
+        // First snapshot: corrupt bytes fail the probe and are recorded.
+        assert!(cache.snapshot(&project).is_empty());
+        assert_eq!(cache.failed_count(), 1);
+
+        // Replace the corrupt file with a valid clip WITHOUT waiting: the
+        // backoff has not elapsed, so the recorded failure still suppresses
+        // a retry (bounded respawn, not per-frame).
+        let ffmpeg_path = ner_decoder::find_ffmpeg().expect("ffmpeg present (require_ffmpeg)");
+        let ffmpeg = std::process::Command::new(ffmpeg_path)
+            .args([
+                "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64:d=1",
+                "-pix_fmt", "yuv420p",
+            ])
+            .arg(&media_path)
+            .output()
+            .expect("ffmpeg spawn for recovery fixture");
+        assert!(ffmpeg.status.success(), "ffmpeg fixture generation failed");
+        assert!(
+            cache.snapshot(&project).is_empty(),
+            "backoff must suppress an immediate retry"
+        );
+        assert_eq!(cache.failed_count(), 1);
+
+        // After the first backoff slice the source is retried and recovers.
+        std::thread::sleep(Duration::from_millis(1_150));
+        let providers = cache.snapshot(&project);
+        assert!(
+            !providers.is_empty(),
+            "transient failure must recover after backoff, unresolved={:?}",
+            cache.unresolved_sources()
+        );
+        assert_eq!(cache.failed_count(), 0, "recovery clears the failure record");
+    }
