@@ -14,14 +14,22 @@
 
 use ner_color::frame::{AlphaMode, CanonicalFrame, FrameDescriptor, FrameError, FrameId, FrameTimestamp, PixelFormat, TimeBase};
 use ner_color::{ColorInfo, HdrMetadata};
+use ner_protocol::rendering_profile::RenderingProfile;
 
 use crate::types::RenderedFrame;
 
-/// Colour metadata of the renderer output encoding.
+/// Colour metadata of the RGBA8 renderer output encoding.
 pub const RENDERER_OUTPUT_COLOR: ColorInfo = ColorInfo::SRGB_FULL;
 
-/// Alpha semantics of the renderer output encoding.
+/// Alpha semantics of the RGBA8 renderer output encoding.
 pub const RENDERER_OUTPUT_ALPHA: AlphaMode = AlphaMode::Straight;
+
+/// Colour metadata of the FP16 quality working encoding: linear light,
+/// Rec.709 primaries, full range.
+pub const RENDERER_FP16_COLOR: ColorInfo = ColorInfo::LINEAR_REC709_FULL;
+
+/// Alpha semantics of the FP16 quality working encoding: premultiplied.
+pub const RENDERER_FP16_ALPHA: AlphaMode = AlphaMode::Premultiplied;
 
 /// Wrap a [`RenderedFrame`]'s CPU payload as a validated [`CanonicalFrame`].
 pub fn rendered_frame_to_canonical(frame: &RenderedFrame) -> Result<CanonicalFrame, FrameError> {
@@ -29,6 +37,7 @@ pub fn rendered_frame_to_canonical(frame: &RenderedFrame) -> Result<CanonicalFra
         width: frame.width,
         height: frame.height,
         rgba: frame.rgba.clone(),
+        profile: frame.profile,
         texture: None,
         before_texture: None,
         device_generation: None,
@@ -36,15 +45,25 @@ pub fn rendered_frame_to_canonical(frame: &RenderedFrame) -> Result<CanonicalFra
 }
 
 /// Move a renderer CPU payload into the frame contract without copying its pixels.
-/// GPU-only output still requires readback before this boundary can be crossed.
+///
+/// The frame's `profile` decides the canonical descriptor: `Rgba8Fast` maps
+/// to RGBA8 sRGB straight, `Rgba16FloatQuality` maps to the canonical working
+/// representation (RGBA16F linear premultiplied). GPU-only output still
+/// requires readback before this boundary can be crossed.
 pub fn rendered_frame_into_canonical(frame: RenderedFrame) -> Result<CanonicalFrame, FrameError> {
-    let mut descriptor = FrameDescriptor::tight(
-        frame.width,
-        frame.height,
-        PixelFormat::Rgba8,
-        RENDERER_OUTPUT_ALPHA,
-        RENDERER_OUTPUT_COLOR,
-    )?;
+    let (format, alpha, color) = match frame.profile {
+        RenderingProfile::Rgba8Fast => (
+            PixelFormat::Rgba8,
+            RENDERER_OUTPUT_ALPHA,
+            RENDERER_OUTPUT_COLOR,
+        ),
+        RenderingProfile::Rgba16FloatQuality => (
+            PixelFormat::Rgba16Float,
+            RENDERER_FP16_ALPHA,
+            RENDERER_FP16_COLOR,
+        ),
+    };
+    let mut descriptor = FrameDescriptor::tight(frame.width, frame.height, format, alpha, color)?;
     descriptor.hdr = HdrMetadata::default();
     CanonicalFrame::new(descriptor, frame.rgba)
 }
@@ -67,20 +86,41 @@ pub fn rendered_frame_into_canonical_at(
 }
 
 /// Build a CPU [`RenderedFrame`] from a canonical frame, converting to the
-/// renderer encoding (`Rgba8` straight-alpha sRGB) when needed.
+/// renderer RGBA8 encoding (`Rgba8` straight-alpha sRGB) when needed.
 ///
-/// The returned frame carries no GPU texture (`texture: None`,
-/// `device_generation: None`); the GPU presenter uploads the CPU payload.
+/// The returned frame carries the default [`RenderingProfile::Rgba8Fast`]
+/// profile and no GPU texture (`texture: None`, `device_generation: None`);
+/// the GPU presenter uploads the CPU payload.
 pub fn rendered_frame_from_canonical(frame: &CanonicalFrame) -> Result<RenderedFrame, FrameError> {
     let compat = frame.to_rgba8_srgb_straight()?;
     Ok(RenderedFrame {
         width: compat.descriptor.width,
         height: compat.descriptor.height,
         rgba: compat.data,
+        profile: RenderingProfile::Rgba8Fast,
         texture: None,
         before_texture: None,
         device_generation: None,
     })
+}
+
+/// Documented CPU boundary conversion to the preview/presenter RGBA8
+/// representation (sRGB-encoded, full range, straight alpha).
+///
+/// A `Rgba8Fast` frame is returned unchanged (no copy). A
+/// `Rgba16FloatQuality` frame is un-premultiplied in linear light, sRGB
+/// encoded and quantised to 8 bits through [`CanonicalFrame::to_rgba8_srgb_straight`].
+/// The returned frame carries [`RenderingProfile::Rgba8Fast`] and no GPU
+/// texture; callers with a GPU texture should use the executor's
+/// `convert_fp16_for_preview` instead.
+pub fn rendered_frame_to_preview_rgba8(
+    frame: RenderedFrame,
+) -> Result<RenderedFrame, FrameError> {
+    if !frame.profile.is_quality() {
+        return Ok(frame);
+    }
+    let canonical = rendered_frame_into_canonical(frame)?;
+    rendered_frame_from_canonical(&canonical)
 }
 
 #[cfg(test)]
@@ -92,6 +132,7 @@ mod tests {
             width,
             height,
             rgba,
+            profile: RenderingProfile::Rgba8Fast,
             texture: None,
             before_texture: None,
             device_generation: None,
@@ -148,6 +189,65 @@ mod tests {
             rendered_frame_into_canonical(source),
             Err(FrameError::BufferSizeMismatch { expected: 64, actual: 0 })
         );
+    }
+
+    #[test]
+    fn fp16_rendered_frame_crosses_canonical_boundary_as_working() {
+        let mut bytes = Vec::new();
+        for v in [0.25f32, 0.0, 0.0, 0.5] {
+            bytes.extend_from_slice(&ner_color::frame::f32_to_f16(v).to_le_bytes());
+        }
+        let frame = RenderedFrame {
+            width: 1,
+            height: 1,
+            rgba: bytes.clone(),
+            profile: RenderingProfile::Rgba16FloatQuality,
+            texture: None,
+            before_texture: None,
+            device_generation: None,
+        };
+        assert_eq!(frame.pixel_format(), PixelFormat::Rgba16Float);
+        assert_eq!(frame.alpha_mode(), AlphaMode::Premultiplied);
+        assert_eq!(frame.color_info(), ColorInfo::LINEAR_REC709_FULL);
+        assert_eq!(frame.bytes_per_pixel(), 8);
+        assert!(frame.is_fp16());
+
+        let canonical = rendered_frame_into_canonical(frame).unwrap();
+        assert_eq!(canonical.descriptor.format, PixelFormat::Rgba16Float);
+        assert!(canonical.descriptor.is_canonical_working());
+        assert_eq!(canonical.data, bytes);
+
+        let preview = rendered_frame_from_canonical(&canonical).unwrap();
+        assert_eq!(preview.profile, RenderingProfile::Rgba8Fast);
+        assert_eq!(preview.rgba.len(), 4);
+        assert_eq!(preview.pixel_format(), PixelFormat::Rgba8);
+    }
+
+    #[test]
+    fn preview_boundary_converts_fp16_and_leaves_rgba8_untouched() {
+        let rgba8 = rendered(1, 1, vec![1, 2, 3, 255]);
+        let same = rendered_frame_to_preview_rgba8(rgba8).unwrap();
+        assert_eq!(same.rgba, vec![1, 2, 3, 255]);
+        assert_eq!(same.profile, RenderingProfile::Rgba8Fast);
+
+        let mut bytes = Vec::new();
+        for v in [0.5f32, 0.0, 0.0, 1.0] {
+            bytes.extend_from_slice(&ner_color::frame::f32_to_f16(v).to_le_bytes());
+        }
+        let fp16 = RenderedFrame {
+            width: 1,
+            height: 1,
+            rgba: bytes,
+            profile: RenderingProfile::Rgba16FloatQuality,
+            texture: None,
+            before_texture: None,
+            device_generation: None,
+        };
+        let preview = rendered_frame_to_preview_rgba8(fp16).unwrap();
+        assert_eq!(preview.profile, RenderingProfile::Rgba8Fast);
+        assert_eq!(preview.rgba.len(), 4);
+        assert!((i32::from(preview.rgba[0]) - 188).abs() <= 2, "{:?}", preview.rgba);
+        assert_eq!(preview.rgba[3], 255);
     }
 
     #[test]
