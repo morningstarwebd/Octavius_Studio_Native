@@ -38,7 +38,8 @@ fn dissolve_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -130,7 +131,8 @@ fn push_transition_graph(progress: f64, direction: f64, w: u32, h: u32) -> Rende
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -239,7 +241,8 @@ fn slide_transition_graph(progress: f64, direction: f64, w: u32, h: u32) -> Rend
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -356,7 +359,8 @@ fn wipe_transition_graph(
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -424,7 +428,8 @@ fn iris_circle_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -492,7 +497,8 @@ fn clock_wipe_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -560,7 +566,8 @@ fn rectangle_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -628,7 +635,8 @@ fn dip_to_black_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -686,7 +694,8 @@ fn additive_dissolve_transition_graph(progress: f64, w: u32, h: u32) -> RenderGr
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
