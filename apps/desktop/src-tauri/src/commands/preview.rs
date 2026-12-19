@@ -592,9 +592,25 @@ pub(crate) async fn octavius_render_frame(
             )
         }),
     );
-    let outcome = rx
-        .await
-        .map_err(|_| RENDER_SUPERSEDED_MESSAGE.to_string())?;
+    // WP4.2: IPC-level deadline. The render itself is bounded by
+    // STILL_RENDER_BUDGET inside render_frame_with_cancel; this outer bound
+    // covers queue wait + snapshot joins so a frontend request can never
+    // pend indefinitely. On expiry the job is cancelled cooperatively and
+    // the caller receives a defined terminal error.
+    const RENDER_IPC_BUDGET: std::time::Duration = std::time::Duration::from_secs(45);
+    let outcome = match tokio::time::timeout(RENDER_IPC_BUDGET, rx).await {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(_)) => Err(RENDER_SUPERSEDED_MESSAGE.to_string()),
+        Err(_) => {
+            state
+                .render_scheduler
+                .cancel_generation(generation, revision, RENDER_SUPERSEDED_MESSAGE);
+            Err(format!(
+                "RENDER_TIMEOUT: render exceeded {}s budget and was cancelled",
+                RENDER_IPC_BUDGET.as_secs()
+            ))
+        }
+    };
     if outcome.is_ok() {
         state.render_scheduler.record_frame_publish();
     }
@@ -656,8 +672,19 @@ pub(crate) fn octavius_preview_config(
     enabled: bool,
     width: u32,
     height: u32,
-) -> PreviewConfig {
-    state.preview_configure(enabled, width, height)
+    rendering_profile: Option<String>,
+) -> Result<PreviewConfig, String> {
+    // Tauri sends command arguments in camelCase, but the wire value is the
+    // canonical snake_case profile spelling. An unknown spelling is rejected:
+    // guessing RGBA8 here would silently ignore the application's quality
+    // selection, while guessing FP16 would change precision behind the user's
+    // back. Legacy callers that omit the field keep the default fast profile.
+    let profile = match rendering_profile {
+        Some(raw) => ner_protocol::rendering_profile::RenderingProfile::parse(&raw)
+            .ok_or_else(|| format!("unknown rendering profile '{raw}'"))?,
+        None => ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
+    };
+    Ok(state.preview_configure_with_profile(enabled, width, height, profile))
 }
 
 /// Read the current preview configuration.
