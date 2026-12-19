@@ -190,6 +190,34 @@ impl FrameProvider for PrefetchProvider {
     fn decoded_color(&self) -> DecodedColorMetadata {
         self.inner.provider.decoded_color()
     }
+
+    // WP1.1: canonical/precision contract delegates to the wrapped provider
+    // so a prefetch wrapper can never silently downgrade precision or colour
+    // (the same failure mode as the still wrapper). The buffer only
+    // prefetches RGBA8 transport frames; canonical delivery stays the inner
+    // provider's own qualified path.
+    fn canonical_source_bits(&self) -> Option<u8> {
+        self.inner.provider.canonical_source_bits()
+    }
+
+    fn get_canonical_frame(
+        &self,
+        time_ms: f64,
+    ) -> Result<ner_color::frame::CanonicalFrame> {
+        self.inner.provider.get_canonical_frame(time_ms)
+    }
+
+    fn try_get_canonical_frame_for(
+        &self,
+        consumer: &str,
+        time_ms: f64,
+    ) -> Result<crate::CanonicalFetch> {
+        self.inner.provider.try_get_canonical_frame_for(consumer, time_ms)
+    }
+
+    fn set_still_decode_config(&self, config: crate::PreviewDecodeConfig) {
+        self.inner.provider.set_still_decode_config(config);
+    }
 }
 
 #[cfg(test)]
