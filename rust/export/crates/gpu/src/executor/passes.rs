@@ -18,6 +18,18 @@ impl RenderGraphExecutor {
         height: u32,
         label: &str,
     ) -> (wgpu::Texture, wgpu::TextureView) {
+        self.create_render_target_for_format(width, height, label, TextureFormat::Rgba8UnormSrgb)
+    }
+
+    /// Format-specific allocation shared by the RGBA8 and supported FP16 passes.
+    pub(crate) fn create_render_target_for_format(
+        &self,
+        width: u32,
+        height: u32,
+        label: &str,
+        format: TextureFormat,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        assert!(matches!(format, TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba16Float));
         let w = width.max(1);
         let h = height.max(1);
         let limit = self.device.limits.max_texture_dimension_2d;
@@ -33,16 +45,14 @@ impl RenderGraphExecutor {
         let h = h.min(limit).max(1);
         let popped = {
             let mut pool = self.texture_pool.borrow_mut();
-            let tex = pool.get_mut(&(w, h)).and_then(|bucket| bucket.pop());
+            let key = TexturePoolKey { width: w, height: h, format, usage: RENDER_TARGET_USAGE };
+            let tex = pool.get_mut(&key).and_then(|bucket| bucket.pop());
             if tex.is_some() {
                 let remaining_bytes: u64 = pool
                     .values()
                     .flatten()
                     .filter_map(|t| {
-                        let s = t.size();
-                        (s.width as u64)
-                            .checked_mul(s.height as u64)
-                            .and_then(|px| px.checked_mul(4))
+                        TexturePoolKey::from_texture(t).bytes().map(|b| b as u64)
                     })
                     .sum();
                 self.pool_accounting.set(remaining_bytes);
@@ -66,12 +76,9 @@ impl RenderGraphExecutor {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: TextureFormat::Rgba8UnormSrgb,
-            usage: TextureUsages::TEXTURE_BINDING
-                | TextureUsages::RENDER_ATTACHMENT
-                | TextureUsages::COPY_SRC
-                | TextureUsages::COPY_DST,
-            view_formats: &[TextureFormat::Rgba8UnormSrgb],
+            format,
+            usage: RENDER_TARGET_USAGE,
+            view_formats: &[format],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         (texture, view)
@@ -205,6 +212,99 @@ impl RenderGraphExecutor {
         );
     }
 
+    /// Upload CPU RGBA16F data (`width * height * 8` bytes, row-major) to an
+    /// `Rgba16Float` texture, padding rows to the 256-byte copy alignment.
+    pub(crate) fn write_texture_fp16_aligned(
+        &self,
+        texture: &wgpu::Texture,
+        data: &[u8],
+        width: u32,
+        height: u32,
+        label: &str,
+    ) {
+        let row_bytes = width * 8;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row_bytes = ((row_bytes + align - 1) / align) * align;
+        if padded_row_bytes == row_bytes {
+            self.device.queue.write_texture(
+                wgpu::ImageCopyTexture {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                data,
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_bytes),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            return;
+        }
+        let Some(needed) = (padded_row_bytes as usize).checked_mul(height as usize) else {
+            tracing::error!(
+                target: "native_preview",
+                subsystem = "gpu_upload",
+                label = label,
+                "checked size overflow in write_texture_fp16_aligned; skipping upload"
+            );
+            return;
+        };
+        let mut padded = self.upload_scratch.borrow_mut();
+        if padded.len() < needed {
+            let extra = needed - padded.len();
+            if padded.try_reserve_exact(extra).is_err() {
+                tracing::error!(
+                    target: "native_preview",
+                    subsystem = "gpu_upload",
+                    label = label,
+                    requested_bytes = needed,
+                    "allocation pressure in write_texture_fp16_aligned; skipping upload"
+                );
+                return;
+            }
+            padded.resize(needed, 0);
+        }
+        for (row, dst) in padded[..needed].chunks_mut(padded_row_bytes as usize).enumerate() {
+            let src_off = row * row_bytes as usize;
+            let end = (src_off + row_bytes as usize).min(data.len());
+            if src_off < end {
+                let copy_len = end - src_off;
+                dst[..copy_len].copy_from_slice(&data[src_off..end]);
+                if copy_len < dst.len() {
+                    dst[copy_len..].fill(0);
+                }
+            } else {
+                dst.fill(0);
+            }
+        }
+        self.device.queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &padded[..needed],
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row_bytes),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
     /// Write a CPU RGBA buffer to disk as a PNG (diagnostics only).
     pub(crate) fn dump_png_diag(label: &str, rgba: &[u8], width: u32, height: u32) {
         if !diag_enabled() {
@@ -283,6 +383,21 @@ impl RenderGraphExecutor {
         entry_point: &str,
         layout: &wgpu::BindGroupLayout,
     ) -> wgpu::RenderPipeline {
+        self.build_fullscreen_pipeline_for_format(
+            label, vert_module, frag_module, entry_point, layout,
+            TextureFormat::Rgba8UnormSrgb,
+        )
+    }
+
+    pub(crate) fn build_fullscreen_pipeline_for_format(
+        &self,
+        label: &str,
+        vert_module: &wgpu::ShaderModule,
+        frag_module: &wgpu::ShaderModule,
+        entry_point: &str,
+        layout: &wgpu::BindGroupLayout,
+        target_format: TextureFormat,
+    ) -> wgpu::RenderPipeline {
         // Counted so a slow frame can be attributed to "this frame compiled
         // N pipeline variants" rather than to the GPU hardware. Compiled once
         // per variant per executor, cached in the maps above. Each build is
@@ -314,7 +429,7 @@ impl RenderGraphExecutor {
                     module: frag_module,
                     entry_point,
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: TextureFormat::Rgba8UnormSrgb,
+                        format: target_format,
                         blend: Some(wgpu::BlendState {
                             // Fullscreen passes render onto freshly-cleared targets
                             // (load = Clear(0,0,0,0)) and every fragment shader below
@@ -664,6 +779,12 @@ impl RenderGraphExecutor {
         height: u32,
         frame_idx: u64,
     ) -> Result<Vec<u8>> {
+        // This production helper returns packed four-byte RGBA pixels.
+        // FP16 uses the separate canonical readback boundary until pass
+        // migration supplies a format-aware output conversion.
+        if !matches!(texture.format(), TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm) {
+            bail!("production RGBA8 readback does not support {:?}", texture.format());
+        }
         // Clamp readback dimensions to actual texture size to avoid GPU copy errors
         let tex_w = texture.size().width;
         let tex_h = texture.size().height;
