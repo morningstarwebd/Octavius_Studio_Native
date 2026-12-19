@@ -73,6 +73,10 @@ pub(crate) fn begin(state: &AppState, project_value: serde_json::Value, commit_i
     let timebase_num = rate.num.clamp(1, u32::MAX as i64) as u32;
     let timebase_den = rate.den.clamp(1, u32::MAX as i64) as u32;
     let mut context = PreviewRenderContext::new_paused_preview(state.shared_gpu_device.clone());
+    // A historical replay paints the same program monitor as the live preview,
+    // so it uses the application's active working precision instead of always
+    // falling back to RGBA8.
+    context.set_rendering_profile(state.preview.lock().rendering_profile);
     context.set_readback_enabled(true);
     context.set_matte_provider(state.preview_matte_provider());
     // Freeze the live transport at the exact wall-clock position of entry.
