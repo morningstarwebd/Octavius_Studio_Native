@@ -2,6 +2,42 @@
 
 use super::*;
 
+#[tokio::test]
+async fn texture_pool_never_reuses_other_format() {
+    let Some(device) = GpuDevice::new().await.unwrap() else { return };
+    let executor = RenderGraphExecutor::new(device);
+    let (fp16, _) = executor.create_render_target_for_format(8, 8, "fp16", TextureFormat::Rgba16Float);
+    assert!(executor.readback_texture(&fp16, 8, 8, 0).unwrap_err().to_string().contains("does not support"));
+    let fp16 = Arc::new(fp16);
+    let key = TexturePoolKey::from_texture(&fp16);
+    executor.texture_pool.borrow_mut().entry(key).or_default().push(fp16);
+    let (rgba8, _) = executor.create_render_target(8, 8, "rgba8");
+    assert_eq!(rgba8.format(), TextureFormat::Rgba8UnormSrgb);
+    assert_eq!(executor.texture_pool.borrow().get(&key).unwrap().len(), 1);
+    let (fp16_again, _) = executor.create_render_target_for_format(8, 8, "fp16_again", TextureFormat::Rgba16Float);
+    assert_eq!(fp16_again.format(), TextureFormat::Rgba16Float);
+    assert!(executor.texture_pool.borrow().get(&key).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn readback_ring_keeps_format_specific_slots() {
+    let Some(device) = GpuDevice::new().await.unwrap() else { return };
+    let ring = ReadbackRing::with_capacity(4);
+    let (rgba8, pitch8) = ring.acquire_for_format(&device.device, 40, 2, TextureFormat::Rgba8UnormSrgb);
+    assert_eq!(pitch8, 256);
+    ring.release_for_format(rgba8, 40, 2, pitch8, TextureFormat::Rgba8UnormSrgb);
+    assert_eq!(ring.free_bytes(), 512);
+    let (fp16, pitch16) = ring.acquire_for_format(&device.device, 40, 2, TextureFormat::Rgba16Float);
+    assert_eq!(pitch16, 512);
+    assert_eq!(ring.free_slots(), 1, "FP16 must not consume an RGBA8 slot");
+    ring.release_for_format(fp16, 40, 2, pitch16, TextureFormat::Rgba16Float);
+    assert_eq!(ring.free_bytes(), 1536);
+    let (invalid, pitch) = ring.acquire_for_format(&device.device, 40, 2, TextureFormat::Rgba8UnormSrgb);
+    let parked = ring.free_slots();
+    ring.release_for_format(invalid, 40, 2, pitch * 2, TextureFormat::Rgba8UnormSrgb);
+    assert_eq!(ring.free_slots(), parked, "invalid row pitch must not enter the pool");
+}
+
 #[cfg(test)]
 mod transform_regression_tests {
     use super::*;
