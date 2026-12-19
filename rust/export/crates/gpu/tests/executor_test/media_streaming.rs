@@ -43,6 +43,8 @@ fn stalled_media_graph(w: u32, h: u32) -> RenderGraph {
                 local_time_ms: 1000.0,
                 width: w as f32,
                 height: h as f32,
+
+                temporal_blend: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -53,7 +55,8 @@ fn stalled_media_graph(w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -133,6 +136,8 @@ fn shared_source_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph 
                 local_time_ms: 8867.0,
                 width: w as f32,
                 height: h as f32,
+
+                temporal_blend: None,
             },
             RenderNode::Media {
                 node_id: "in-media".into(),
@@ -141,6 +146,8 @@ fn shared_source_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph 
                 local_time_ms: 0.0,
                 width: w as f32,
                 height: h as f32,
+
+                temporal_blend: None,
             },
             RenderNode::Transition {
                 node_id: "add-dissolve".into(),
@@ -162,7 +169,8 @@ fn shared_source_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph 
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -318,6 +326,8 @@ fn media_dissolve_graph(src_a: &str, src_b: &str, progress: f64, w: u32, h: u32)
                 local_time_ms: 8867.0,
                 width: w as f32,
                 height: h as f32,
+
+                temporal_blend: None,
             },
             RenderNode::Media {
                 node_id: "in-media".into(),
@@ -326,6 +336,8 @@ fn media_dissolve_graph(src_a: &str, src_b: &str, progress: f64, w: u32, h: u32)
                 local_time_ms: 0.0,
                 width: w as f32,
                 height: h as f32,
+
+                temporal_blend: None,
             },
             RenderNode::Transition {
                 node_id: "add-dissolve".into(),
@@ -347,7 +359,8 @@ fn media_dissolve_graph(src_a: &str, src_b: &str, progress: f64, w: u32, h: u32)
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -643,6 +656,8 @@ fn cold_media_graph(w: u32, h: u32) -> RenderGraph {
                 local_time_ms: 1000.0,
                 width: w as f32,
                 height: h as f32,
+
+                temporal_blend: None,
             },
             RenderNode::Output {
                 node_id: "output".into(),
@@ -653,7 +668,8 @@ fn cold_media_graph(w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
