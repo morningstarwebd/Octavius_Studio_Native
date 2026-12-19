@@ -1309,6 +1309,14 @@ impl MuxProfile {
             args.push(traits.pixel_format.into());
         }
 
+        // EO08 5b / BQ-06: area-averaged chroma decimation in the auto-inserted
+        // RGB->YUV scaler. The default (bicubic) scaler aliases chroma when
+        // decimating to 4:2:0 at 1:1 luma size (measured 39.468 -> 45.088 dB on
+        // the preview/export parity fixture at identical CRF/preset/format).
+        // Scaler kernel only: no colour tags, range, or quality change here.
+        args.push("-sws_flags".into());
+        args.push("area".into());
+
         // The canonical config may override the legacy CRF with its own
         // 0..100 quality value, or replace it entirely with CBR/VBR.
         if let Some(q) = self.options.crf(self.video, self.quality_factor().as_deref()) {
@@ -1429,7 +1437,8 @@ mod tests {
     fn the_default_profile_reproduces_the_interactive_export_args() {
         // The streaming path used to hardcode exactly these, and it is the path
         // every interactive export takes. Reproducing them is what makes this a
-        // refactor rather than a behaviour change.
+        // refactor rather than a behaviour change. The one deliberate difference
+        // is `-sws_flags area` (EO08 5b / BQ-06 chroma-decimation correction).
         let p = ok(Container::Mp4, VideoCodec::H264);
         assert_eq!(
             p.video_args(),
@@ -1438,6 +1447,8 @@ mod tests {
                 "libx264",
                 "-pix_fmt",
                 "yuv420p",
+                "-sws_flags",
+                "area",
                 "-crf",
                 "18",
                 "-preset",
@@ -1447,6 +1458,22 @@ mod tests {
             ]
         );
         assert_eq!(p.ffmpeg_format(), Some("mp4"));
+    }
+
+    #[test]
+    fn video_args_request_area_chroma_downsampling() {
+        // BQ-06: the shared args must select area-averaged chroma decimation for
+        // the auto-inserted RGB->YUV scaler on the delivery-codec paths.
+        for (container, codec) in [
+            (Container::Mp4, VideoCodec::H264),
+            (Container::Mp4, VideoCodec::H265),
+        ] {
+            let args = ok(container, codec).video_args();
+            assert!(
+                args.windows(2).any(|w| w == ["-sws_flags", "area"]),
+                "{container:?}/{codec:?} must request -sws_flags area: {args:?}"
+            );
+        }
     }
 
     #[test]
