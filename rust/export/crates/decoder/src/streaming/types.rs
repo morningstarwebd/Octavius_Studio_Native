@@ -297,6 +297,10 @@ pub struct StreamingVideoProvider {
     /// conversion record (EO08 increment 2b). Exposed through
     /// [`crate::FrameProvider::decoded_color`].
     pub(crate) color: DecodedColorMetadata,
+    /// Depth of the probed source samples. The legacy `get_frame` streaming
+    /// transport remains RGBA8; `get_canonical_frame` uses this to select the
+    /// 16-bit RGBA decode path for high-bit-depth sources.
+    pub(crate) source_bit_depth: u8,
     pub(crate) path: PathBuf,
     pub(crate) cache: Mutex<HashMap<i64, VideoFrame>>,
     pub(crate) cache_size: usize,
@@ -306,6 +310,10 @@ pub struct StreamingVideoProvider {
     /// Immutable decode configuration captured at open; never re-read from
     /// the process environment after construction.
     pub(crate) decode_config: Mutex<PreviewDecodeConfig>,
+    /// Still-scoped decode geometry (WP2.2), installed only by the still
+    /// wrapper. `None` = stills use `decode_config`. Never read by the
+    /// streaming leg.
+    pub(crate) still_decode_config: Mutex<Option<PreviewDecodeConfig>>,
     /// Export sequential-fetch hint. When set, new memo insertions are
     /// suppressed before any frame payload is cloned; existing memo entries
     /// remain readable. Preview providers leave this false.
