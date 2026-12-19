@@ -12,6 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::messages::{AudioCodec, ColorRange, Container, ExportSettings, Quality, VideoCodec};
+use crate::rendering_profile::RenderingProfile;
 
 pub const EXPORT_CONFIG_VERSION: u32 = 1;
 
@@ -136,6 +137,12 @@ pub struct ExportConfiguration {
     #[serde(default)]
     pub processing: ProcessingConfig,
     pub output: OutputConfig,
+    /// Working precision for the production render. This is independent of
+    /// the final delivery format: `Rgba16FloatQuality` preserves FP16 through
+    /// the renderer and canonical bridge, then converts explicitly at the
+    /// RGBA8 encoder boundary. Older configs omit it and default to RGBA8.
+    #[serde(default)]
+    pub rendering_profile: RenderingProfile,
 }
 
 /// Intrinsic configuration errors. Container/codec incompatibility is a
@@ -303,6 +310,7 @@ impl ExportConfiguration {
                 filename: String::new(),
                 overwrite: true,
             },
+            rendering_profile: settings.rendering_profile,
         }
     }
 
@@ -333,6 +341,9 @@ impl ExportConfiguration {
             quality,
             color_range: ColorRange::Full,
             audio: self.audio.codec,
+            // Wave 2C-3: the canonical config is now the owner of the export
+            // working profile, not a second RGBA8-only legacy surface.
+            rendering_profile: self.rendering_profile,
         }
     }
 }
@@ -402,6 +413,37 @@ mod tests {
         assert_eq!(c.validate(), Err(ConfigError::UnknownBackend("magic".into())));
         c.video.backend = Some("native-h264".into());
         assert_eq!(c.validate(), Err(ConfigError::UnknownBackend("native-h264".into())));
+    }
+
+    #[test]
+    fn rendering_profile_survives_settings_config_and_json() {
+        let mut settings = ExportSettings::default();
+        settings.rendering_profile = RenderingProfile::Rgba16FloatQuality;
+        let c = ExportConfiguration::from_settings(&settings, 64, 64);
+        assert_eq!(c.rendering_profile, RenderingProfile::Rgba16FloatQuality);
+        assert_eq!(
+            c.to_settings().rendering_profile,
+            RenderingProfile::Rgba16FloatQuality
+        );
+        // The canonical config owns the profile; the final 8-bit delivery
+        // format is a separate decision enforced at the encoder boundary.
+        assert!(c.validate().is_ok());
+
+        let json = serde_json::to_string(&c).expect("serialize");
+        assert!(json.contains("\"renderingProfile\":\"rgba16_float_quality\""), "{json}");
+        let back: ExportConfiguration = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.rendering_profile, RenderingProfile::Rgba16FloatQuality);
+    }
+
+    #[test]
+    fn configs_without_profile_default_to_rgba8_fast() {
+        let mut value = serde_json::to_value(config()).expect("serialize");
+        value
+            .as_object_mut()
+            .expect("object")
+            .remove("renderingProfile");
+        let back: ExportConfiguration = serde_json::from_value(value).expect("deserialize");
+        assert_eq!(back.rendering_profile, RenderingProfile::Rgba8Fast);
     }
 
     #[test]
