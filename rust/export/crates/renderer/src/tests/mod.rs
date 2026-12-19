@@ -19,6 +19,7 @@ mod gpu_device_loss_tests;
 mod input_lut_tests;
 mod matte_mask_tests;
 mod matte_refine_tests;
+mod rendering_profile_tests;
 mod shapes_masks_tests;
 mod temporal_live_tests;
 mod transform_composite_tests;
