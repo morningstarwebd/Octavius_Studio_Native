@@ -48,6 +48,7 @@
 | Track | Status | Evidence |
 |---|---|---|
 | **Engineering Productivity** (Rust / Next.js / Tauri builds and tests) | **IN PROGRESS / UNKNOWN** | `docs/build-performance-audit/BUILD_PERFORMANCE_AUDIT_SCOPE.md`; measurements incomplete |
+| **Rendering precision waves** (human-directed, outside EO numbering) | **Wave 1 COMPLETE · Wave 2A COMPLETE (accepted 2026-12-19) · Wave 2B IMPLEMENTATION COMPLETE (substantial completion accepted 2026-12-19, formal acceptance pending) · Wave 2C ACTIVE** | `CURRENT_PROJECT_STATE.md` §3.1, §4; `ACTIVE_WORK_REGISTER.md` AW-20261219-01/02/03; AD-10..AD-13 |
 
 ## Governing rules for this roadmap
 
