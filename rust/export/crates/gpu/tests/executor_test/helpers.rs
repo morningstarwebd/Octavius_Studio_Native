@@ -33,7 +33,8 @@ pub(crate) fn solid_graph(color: [f32; 4], w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
@@ -60,7 +61,8 @@ pub(crate) fn copy_graph(w: u32, h: u32) -> RenderGraph {
         frame_width: w,
         frame_height: h,
         background_color: [0.0, 0.0, 0.0, 1.0],
-        alpha_mode: AlphaMode::Premultiplied,
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
         color_space: ColorSpace::Srgb,
     }
 }
