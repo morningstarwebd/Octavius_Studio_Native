@@ -36,7 +36,7 @@ use crate::AppState;
 
 use super::isolate::{projection_for, sequence_frame_count, CHUNK_SECONDS};
 use super::resolver::{resolve, CachedSegment, FrameSource};
-use super::status::{state_to_wire, SegmentStatusDto, StatusBroadcaster};
+use super::status::{cancelled_wire, state_to_wire, SegmentStatusDto, StatusBroadcaster};
 
 /// The current render context: WHAT the cache is keyed against right now.
 ///
@@ -486,19 +486,52 @@ impl PreviewRenderService {
     }
 
     /// Cancel one job (or everything with `None`).
+    ///
+    /// Queued chunks that never started get a terminal `cancelled` status
+    /// published here: the queue drops them silently, and without this the
+    /// bar would keep showing their stale `queued` DTO forever. A running
+    /// chunk publishes its own cancelled state from the bake loop; the
+    /// table merge makes the duplicate publish idempotent.
     pub fn cancel(&self, job_id: Option<&str>) -> usize {
-        match job_id {
-            Some(id) => usize::from(self.shared.queue.cancel(id)),
-            None => {
-                let mut cancelled = 0usize;
-                for (id, _state) in self.shared.queue.jobs() {
-                    if self.shared.queue.cancel(&id) {
-                        cancelled += 1;
-                    }
+        let ids: Vec<String> = match job_id {
+            Some(id) => vec![id.to_string()],
+            None => self
+                .shared
+                .queue
+                .jobs()
+                .into_iter()
+                .map(|(id, _state)| id)
+                .collect(),
+        };
+        let mut cancelled = 0usize;
+        for id in &ids {
+            let chunks = self.shared.queue.job_chunks(id);
+            if self.shared.queue.cancel(id) {
+                cancelled += 1;
+                let dtos: Vec<(FrameRange, SegmentStatusDto)> = chunks
+                    .iter()
+                    .map(|c| {
+                        (
+                            c.frames,
+                            SegmentStatusDto {
+                                start_frame: c.frames.start_inclusive,
+                                end_frame_exclusive: c.frames.end_exclusive,
+                                state: cancelled_wire().to_string(),
+                                expected_key_hash: c.key.short_hash().to_string(),
+                                completed_frames: 0,
+                                total_frames: c.frames.len().max(0) as u64,
+                                failure_code: None,
+                                failure_message: None,
+                            },
+                        )
+                    })
+                    .collect();
+                if !dtos.is_empty() {
+                    self.shared.status.publish(dtos);
                 }
-                cancelled
             }
         }
+        cancelled
     }
 
     /// A cached frame for `frame_index`, if one is validated and current.
