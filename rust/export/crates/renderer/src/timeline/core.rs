@@ -626,6 +626,7 @@ impl TimelineRenderer {
                 width: self.width,
                 height: self.height,
                 rgba: canvas,
+                profile: ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
                 texture: None,
                 before_texture: None,
                 device_generation: None,
