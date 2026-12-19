@@ -167,6 +167,10 @@ function installFakeShell(): FakeShell {
 					enabled: Boolean(args?.enabled),
 					width: 640,
 					height: 360,
+					rendering_profile:
+						typeof args?.renderingProfile === "string"
+							? args.renderingProfile
+							: "rgba8_fast",
 				});
 			case "octavius_render_frame":
 				// Deliberately `skipped_sources: []` — a frame that skipped media
