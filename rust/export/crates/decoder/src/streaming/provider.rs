@@ -35,6 +35,7 @@ impl StreamingVideoProvider {
     /// file cannot be probed within `timeout`.
     pub fn open_blocking_with_timeout(path: &Path, timeout: Duration) -> Result<Self> {
         let info = probe_video_sync_with_timeout(path, timeout)?;
+        let source_bit_depth = info.decode_info().bit_depth;
         info!(
             "Video (streaming): {}x{} @ {:.2}fps, {:.1}s",
             info.width,
@@ -49,6 +50,7 @@ impl StreamingVideoProvider {
             fps: info.fps,
             last_pts_ms: info.last_pts_ms,
             color: info.decoded_color(ner_color::source::ConversionBackend::FfmpegSwscale),
+            source_bit_depth,
             path: path.to_path_buf(),
             cache: Mutex::new(HashMap::new()),
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
@@ -58,6 +60,7 @@ impl StreamingVideoProvider {
                 ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
             ),
             decode_config: Mutex::new(crate::preview_decode_config()),
+            still_decode_config: Mutex::new(None),
             sequential_fetch: AtomicBool::new(false),
             decode_policy: crate::ffmpeg::decode_policy_for(&info),
             state: Mutex::new(StreamState::Idle),
@@ -145,6 +148,15 @@ impl StreamingVideoProvider {
     }
 
     /// How often the ffmpeg child was (re)spawned. Diagnostic/test counter:
+    /// Still-scoped geometry when installed, else the live config. Only the
+    /// private still decode consumes this; the streaming leg never reads it.
+    pub(crate) fn still_decode_config_or_live(&self) -> crate::PreviewDecodeConfig {
+        self.still_decode_config
+            .lock()
+            .unwrap()
+            .unwrap_or_else(|| self.decode_config())
+    }
+
     /// sequential playback must not increase it, seeks must increase it by one
     /// per large jump.
     pub fn stream_restarts(&self) -> u64 {
@@ -195,6 +207,10 @@ impl FrameProvider for StreamingVideoProvider {
         *self.decode_config.lock().unwrap()
     }
 
+    fn set_still_decode_config(&self, config: crate::PreviewDecodeConfig) {
+        *self.still_decode_config.lock().unwrap() = Some(config);
+    }
+
     fn set_sequential_fetch(&self, enabled: bool) {
         self.sequential_fetch.store(enabled, Ordering::Relaxed);
     }
@@ -209,6 +225,34 @@ impl FrameProvider for StreamingVideoProvider {
 
     fn decoded_color(&self) -> ner_color::source::DecodedColorMetadata {
         self.color.clone()
+    }
+
+    fn canonical_source_bits(&self) -> Option<u8> {
+        Some(self.source_bit_depth)
+    }
+
+    /// Precision-aware decode for the streaming FFmpeg provider.
+    ///
+    /// 8-bit sources use the existing streaming transport; high-bit-depth
+    /// sources decode directly to 16-bit RGBA samples (`rgba64le`) so the
+    /// legacy RGBA8 stream never quantises them. The stream itself is not
+    /// disturbed by a canonical request.
+    fn get_canonical_frame(&self, time_ms: f64) -> Result<ner_color::frame::CanonicalFrame> {
+        crate::video_provider::ensure_supported_high_precision_color(&self.color)?;
+        if self.source_bit_depth <= 8 {
+            let frame = self.get_frame(time_ms)?;
+            return crate::frame::video_frame_to_canonical_with_color(&frame, &self.color)
+                .map_err(Into::into);
+        }
+        crate::video_provider::decode_high_precision_canonical(
+            &self.path,
+            self.width,
+            self.height,
+            time_ms,
+            self.decode_policy.threads,
+            &self.color,
+            &|| self.cancel_requested(),
+        )
     }
 
     /// The streaming leg's cumulative stall totals, so a caller holding
@@ -782,7 +826,7 @@ impl FrameProvider for StreamingVideoProvider {
             fps: self.fps,
             last_pts_ms: self.last_pts_ms,
             source_ms,
-            decode_config: Some(self.decode_config()),
+            decode_config: Some(self.still_decode_config_or_live()),
             cancel,
             timeline,
             timeout,
