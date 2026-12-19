@@ -21,6 +21,7 @@ fn an_active_codec_legal_monitor_owns_the_bake_size() {
         enabled: true,
         width: 1920,
         height: 1080,
+        rendering_profile: ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
     };
     assert_eq!(monitor_bake_size(cfg, &proxy()), Some((1920, 1080)));
 }
@@ -31,6 +32,7 @@ fn a_disabled_monitor_falls_back_to_the_canvas_tiers() {
         enabled: false,
         width: 1920,
         height: 1080,
+        rendering_profile: ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
     };
     assert_eq!(monitor_bake_size(cfg, &proxy()), None);
 }
@@ -45,6 +47,7 @@ fn an_odd_monitor_size_cannot_be_keyed_exactly_so_it_falls_back() {
         enabled: true,
         width: 1365,
         height: 768,
+        rendering_profile: ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
     };
     assert_eq!(monitor_bake_size(cfg, &proxy()), None);
 }
