@@ -7,7 +7,7 @@ use ner_evaluation::types::EvaluatedFrame;
 use ner_evaluation::EvaluationEngine;
 use ner_renderer::{
     Backend as RenderBackend, FontStore, FrameFetchFailure, PreviewRenderCancelled, RenderPipeline,
-    RenderedFrame, SharedGpuDevice, TimelineRenderer,
+    RenderedFrame, RenderingProfile, SharedGpuDevice, TimelineRenderer,
 };
 
 use super::projection::*;
@@ -206,6 +206,11 @@ pub struct PreviewRenderContext {
     /// Whether preview rendering reads back GPU textures to CPU `rgba`.
     /// Defaults to false for native WGPU direct presentation (zero CPU readback).
     readback_enabled: bool,
+    /// Authoritative rendering profile for this preview render session.
+    /// Defaults to `Rgba8Fast`; the GPU pipeline is built with this profile
+    /// and a profile change retires the old pipeline instead of reusing
+    /// incompatible resources.
+    rendering_profile: RenderingProfile,
 }
 
 /// A [`RenderPipeline`] sized to the current raster, plus the font store it
@@ -312,6 +317,28 @@ impl PreviewRenderContext {
         self.readback_enabled
     }
 
+    /// Authoritative rendering profile of this preview render session.
+    pub fn rendering_profile(&self) -> RenderingProfile {
+        self.rendering_profile
+    }
+
+    /// Select the rendering profile for this context.
+    ///
+    /// A profile change retires any existing GPU pipeline (its graph working
+    /// format, pipelines and held media textures belong to the previous
+    /// profile), so incompatible resources are never reused. The next frame
+    /// builds a fresh pipeline for the new profile.
+    pub fn set_rendering_profile(&mut self, profile: RenderingProfile) {
+        if self.rendering_profile == profile {
+            return;
+        }
+        self.rendering_profile = profile;
+        self.gpu = None;
+        self.gpu_init_attempted = false;
+        self.gpu_recovering = false;
+        self.gpu_recover_after = None;
+    }
+
     /// True while a FAILED device-loss recovery is still inside its cooldown:
     /// re-initialization is withheld for this frame so a GPU that cannot
     /// come back is retried at most once per [`GPU_RECOVERY_COOLDOWN`].
@@ -363,6 +390,12 @@ impl PreviewRenderContext {
         let live_tick = self.live_tick;
 
         if self.gpu_policy == GpuBackendPolicy::Disabled {
+            if self.rendering_profile.is_quality() {
+                anyhow::bail!(
+                    "rendering profile '{}' requires the GPU preview backend, but the GPU backend policy is disabled",
+                    self.rendering_profile
+                );
+            }
             return Ok(GpuRender::Unavailable);
         }
         if self.gpu.is_none() {
@@ -372,7 +405,16 @@ impl PreviewRenderContext {
             // distinguishable from a cold init in diagnostics.
             let warm = self.shared_device.clone().and_then(|shared| shared.get());
             if let Some(device) = warm {
-                let mut pipeline = RenderPipeline::with_device(raster_w, raster_h, device);
+                let mut pipeline = match RenderPipeline::with_device_profile(
+                    raster_w,
+                    raster_h,
+                    device,
+                    self.rendering_profile,
+                ) {
+                    Ok(pipeline) => pipeline,
+                    Err(error) if self.rendering_profile.is_quality() => return Err(error),
+                    Err(_) => return Ok(GpuRender::Unavailable),
+                };
                 pipeline.set_font_store(Arc::clone(font_store));
                 pipeline.set_matte_provider(self.matte_provider.clone());
                 pipeline.set_readback_enabled(self.readback_enabled);
@@ -385,11 +427,23 @@ impl PreviewRenderContext {
                 self.gpu_recovering = false;
                 self.gpu_recover_after = None;
             } else if self.gpu_policy == GpuBackendPolicy::Shared {
+                if self.rendering_profile.is_quality() {
+                    anyhow::bail!(
+                        "rendering profile '{}' requires the GPU preview backend, but no warm GPU device is available",
+                        self.rendering_profile
+                    );
+                }
                 // `Shared` stills never pay cold acquisition: without a warm
                 // device this frame is a CPU frame, with the same fail-loudly
                 // verdict the still path has always had.
                 return Ok(GpuRender::Unavailable);
             } else if self.gpu_recovery_cooldown_active() {
+                if self.rendering_profile.is_quality() {
+                    anyhow::bail!(
+                        "rendering profile '{}' cannot recover a GPU device during cooldown",
+                        self.rendering_profile
+                    );
+                }
                 // Device-loss recovery failed recently: stay CPU this frame
                 // instead of paying another failed acquisition every frame.
                 return Ok(GpuRender::Unavailable);
@@ -435,7 +489,16 @@ impl PreviewRenderContext {
                     // check below compares by pointer, so without this the
                     // first snapshot's frames would render with default
                     // fonts on both the GPU text path and the CPU fallback.
-                    let mut pipeline = RenderPipeline::with_device(raster_w, raster_h, device);
+                    let mut pipeline = match RenderPipeline::with_device_profile(
+                        raster_w,
+                        raster_h,
+                        device,
+                        self.rendering_profile,
+                    ) {
+                        Ok(pipeline) => pipeline,
+                        Err(error) if self.rendering_profile.is_quality() => return Err(error),
+                        Err(_) => return Ok(GpuRender::Unavailable),
+                    };
                     pipeline.set_font_store(Arc::clone(font_store));
                     pipeline.set_matte_provider(self.matte_provider.clone());
                     pipeline.set_readback_enabled(self.readback_enabled);
@@ -458,6 +521,17 @@ impl PreviewRenderContext {
                     // recovery — `gpu_init_attempted` stays true and the
                     // session stays CPU exactly as before this integration.
                     self.gpu_recover_after = Some(Instant::now() + GPU_RECOVERY_COOLDOWN);
+                    if self.rendering_profile.is_quality() {
+                        anyhow::bail!(
+                            "rendering profile '{}' requires a GPU adapter, but none is available",
+                            self.rendering_profile
+                        );
+                    }
+                } else if self.rendering_profile.is_quality() {
+                    anyhow::bail!(
+                        "rendering profile '{}' requires a GPU adapter, but none is available",
+                        self.rendering_profile
+                    );
                 }
                 // No adapter: `self.gpu` stays `None` with `gpu_init_attempted`
                 // set, so the session stays on CPU without retrying every frame.
@@ -525,11 +599,24 @@ impl PreviewRenderContext {
         match outcome? {
             None => Ok(GpuRender::Cancelled),
             Some((rendered, raster, backend)) => {
+                if self.rendering_profile.is_quality() && backend != RenderBackend::Gpu {
+                    anyhow::bail!(
+                        "rendering profile '{}' produced a non-GPU frame (no silent downgrade)",
+                        self.rendering_profile
+                    );
+                }
                 stages.raster = raster;
                 stages.backend = match backend {
                     RenderBackend::Gpu => PreviewBackend::Gpu,
                     RenderBackend::Cpu => PreviewBackend::Cpu,
                 };
+                // Wave 2C: quality frames stay in their working
+                // representation through playback. The native presenter now
+                // accepts FP16 working textures and converts explicitly in its
+                // blit; CPU consumers convert at their own boundary
+                // (`preview_pipeline::render.rs` for RGBA8 cache/IPC pixels,
+                // `render_preview_cancellable_with_state` for CPU scaling).
+                // No RGBA8 artifact is manufactured here.
                 Ok(GpuRender::Frame(rendered))
             }
         }
@@ -692,6 +779,19 @@ impl PreviewRenderContext {
             // (bake encoder, CPU stills) asked for an exact size and must get it.
             return Ok(Some((rendered, stages)));
         }
+        // CPU scaling consumes RGBA8 bytes by contract. An FP16 payload uses
+        // 8 bytes/pixel and must be converted explicitly, never resized as if
+        // it were RGBA8.
+        let rendered = if rendered.profile.is_quality() && !rendered.rgba.is_empty() {
+            let Some(slot) = self.gpu.as_mut() else {
+                anyhow::bail!(
+                    "quality profile frame needs its GPU pipeline for the RGBA8 scaling boundary"
+                );
+            };
+            slot.pipeline.preview_boundary_rgba8(&rendered)?
+        } else {
+            rendered
+        };
         let t0 = Instant::now();
         let Some(scaled) =
             scale_rgba_cancellable(&rendered.rgba, raster_w, raster_h, width, height, cancel)?
