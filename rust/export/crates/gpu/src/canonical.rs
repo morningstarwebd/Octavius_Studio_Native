@@ -103,6 +103,12 @@ impl GpuCanonicalFrame {
         time_ms: f64,
         frame_index: u64,
     ) -> Result<Self, GpuFrameError> {
+        // The current presenter is qualified for RGBA8 sRGB frames only.
+        // A working FP16 texture must be explicitly converted before it is
+        // labelled as a preview frame.
+        if texture.format() != GPU_WORKING_FORMAT {
+            return Err(GpuFrameError::RepresentationMismatch);
+        }
         let micros = (time_ms * 1000.0).round();
         if !micros.is_finite() || micros < i64::MIN as f64 || micros > i64::MAX as f64 {
             return Err(GpuFrameError::InvalidTimestamp);
@@ -123,6 +129,42 @@ impl GpuCanonicalFrame {
         Self::new(descriptor, texture, device_generation)
     }
 
+    /// Describe an FP16 working texture at the native presentation boundary.
+    ///
+    /// Unlike [`Self::for_preview`], this does not convert the texture: it
+    /// labels the `Rgba16Float` linear-premultiplied working frame honestly so
+    /// the presenter can apply the explicit working→display conversion in its
+    /// blit shader. No RGBA8 artifact is manufactured here.
+    pub fn for_working(
+        texture: Arc<wgpu::Texture>,
+        device_generation: Option<u64>,
+        time_ms: f64,
+        frame_index: u64,
+    ) -> Result<Self, GpuFrameError> {
+        let representation = GpuRepresentation::Rgba16FloatLinearPremultiplied;
+        if texture.format() != representation.texture_format() {
+            return Err(GpuFrameError::RepresentationMismatch);
+        }
+        let micros = (time_ms * 1000.0).round();
+        if !micros.is_finite() || micros < i64::MIN as f64 || micros > i64::MAX as f64 {
+            return Err(GpuFrameError::InvalidTimestamp);
+        }
+        let size = texture.size();
+        let mut descriptor = FrameDescriptor::tight(
+            size.width,
+            size.height,
+            PixelFormat::Rgba16Float,
+            representation.alpha(),
+            representation.color(),
+        )?;
+        descriptor.timestamp = Some(FrameTimestamp {
+            time_base: TimeBase::MICROSECONDS,
+            pts: micros as i64,
+        });
+        descriptor.frame_id = Some(FrameId(frame_index));
+        Self::new(descriptor, texture, device_generation)
+    }
+
     /// Attach metadata to an existing texture. Does not upload or read pixels.
     pub fn new(
         descriptor: FrameDescriptor,
@@ -132,14 +174,18 @@ impl GpuCanonicalFrame {
         descriptor.validate()?;
         let generation = device_generation.ok_or(GpuFrameError::MissingGeneration)?;
         let size = texture.size();
+        let representation = match descriptor.format {
+            PixelFormat::Rgba8 => GpuRepresentation::Rgba8UnormSrgbStraight,
+            PixelFormat::Rgba16Float => GpuRepresentation::Rgba16FloatLinearPremultiplied,
+            _ => return Err(GpuFrameError::RepresentationMismatch),
+        };
         if descriptor.width != size.width
             || descriptor.height != size.height
             || size.depth_or_array_layers != 1
             || texture.dimension() != wgpu::TextureDimension::D2
-            || texture.format() != GPU_WORKING_FORMAT
-            || descriptor.format != PixelFormat::Rgba8
-            || descriptor.alpha != GPU_WORKING_ALPHA
-            || descriptor.color != GPU_WORKING_COLOR
+            || texture.format() != representation.texture_format()
+            || descriptor.alpha != representation.alpha()
+            || descriptor.color != representation.color()
             || descriptor.stride as usize != descriptor.row_bytes()
             || texture.sample_count() != 1
         {
@@ -169,8 +215,7 @@ pub const GPU_WORKING_COLOR: ColorInfo = ColorInfo::SRGB_FULL;
 /// Row pitch alignment required by WebGPU buffer↔texture copies.
 pub const GPU_COPY_ROW_ALIGNMENT: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
 
-/// Texture format of the higher-precision linear-light representation
-/// evaluated in EO08 3b (not used by the production renderer).
+/// Texture format of the higher-precision linear-light representation.
 pub const GPU_F16_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Bytes per pixel of the `Rgba16Float` representation.
@@ -184,7 +229,7 @@ pub enum GpuRepresentation {
     /// blending is performed by the texture format's automatic sRGB decode /
     /// encode, not by the shaders.
     Rgba8UnormSrgbStraight,
-    /// Evaluated alternative: `Rgba16Float` texture, linear light, premultiplied
+    /// Higher-precision path: `Rgba16Float` texture, linear light, premultiplied
     /// alpha (canonical working values uploaded directly), full range,
     /// Rec.709 primaries. No automatic transfer conversion exists for this
     /// format; a shader must handle transfer encoding explicitly.
@@ -417,8 +462,7 @@ pub fn upload_canonical_texture(
 /// Create a `Rgba16Float` texture and upload the canonical working
 /// (linear-light, premultiplied) values of `frame`.
 ///
-/// This is the evaluated alternative GPU representation; it is not used by
-/// the production renderer.
+/// The FP16 graph path uses this upload boundary for qualified media providers.
 pub fn upload_canonical_working_texture(
     device: &GpuDevice,
     frame: &CanonicalFrame,
