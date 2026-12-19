@@ -246,6 +246,19 @@ test("invalid stored preference values fall back individually", () => {
     timeline: { snapByDefault: "yes" },
   });
   assert.equal(parsed.timeline.snapByDefault, true);
+  assert.equal(parsed.rendering.profile, "rgba8_fast");
+});
+
+test("rendering profile preferences are typed and fail safe", () => {
+  assert.equal(parseAppPreferences(null).rendering.profile, "rgba8_fast");
+  assert.equal(
+    parseAppPreferences({ version: 2, rendering: { profile: "rgba16_float_quality" } }).rendering.profile,
+    "rgba16_float_quality",
+  );
+  assert.equal(
+    parseAppPreferences({ version: 2, rendering: { profile: "magic" } }).rendering.profile,
+    "rgba8_fast",
+  );
 });
 
 test("native mirroring: Rust has both commands, validation and render invalidation", () => {
