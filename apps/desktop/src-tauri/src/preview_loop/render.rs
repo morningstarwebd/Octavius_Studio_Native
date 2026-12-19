@@ -208,6 +208,16 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // below.
         let generation = state.preview_waker.generation();
         let cfg = *state.preview.lock();
+        // Wave 2C-4: the application-owned profile is authoritative for this
+        // long-lived context too. `set_rendering_profile` retires the GPU
+        // pipeline when the profile changes, so graph format, bind groups and
+        // held media textures can never carry RGBA8/FP16 state across the
+        // switch. The cache is aligned here as well for the live worker's own
+        // probes; `set_profile` is a no-op unless the profile really changed.
+        if render_ctx.rendering_profile() != cfg.rendering_profile {
+            render_ctx.set_rendering_profile(cfg.rendering_profile);
+            state.frame_cache.lock().set_profile(cfg.rendering_profile);
+        }
         let transport = state.playback.lock().transport;
         let preroll_render = state.playback_preroll.lock().is_some();
         if PreviewRunState::from_parts(cfg.enabled, transport.playing || preroll_render)
@@ -627,10 +637,20 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // output size are different pixels and must never collide. It is
         // derived from the LEADED target so a hit serves exactly the pixels
         // the lead path would have rendered.
-        let cache_key = target.to_cache_key(fps, raster_w, raster_h);
+        // Wave 2C-2: the cache key carries the authoritative rendering
+        // profile. A quality-profile lookup asks for FP16 working data; an
+        // RGBA8 boundary artifact cannot satisfy it. Selecting the profile
+        // here also clears the cache once when the profile actually changes.
+        let rendering_profile = render_ctx.rendering_profile();
+        let cache_key =
+            target.to_cache_key_for_profile(fps, raster_w, raster_h, rendering_profile);
         // Single `contains` probe whose result is reused below (diagnostic
         // trace only ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the lookup itself is unchanged).
-        let cache_hit = state.frame_cache.lock().contains(cache_key);
+        let cache_hit = {
+            let mut cache = state.frame_cache.lock();
+            cache.set_profile(rendering_profile);
+            cache.contains(cache_key)
+        };
         tracing::debug!(
             target: "native_preview",
             desired_frame = desired.frame_index,
@@ -1425,6 +1445,27 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                         snapshot_revision,
                     ) {
                         LiveCacheInsert::Inserted => {}
+                        LiveCacheInsert::Incompatible {
+                            expected_profile,
+                            expected_format,
+                            actual_profile,
+                            actual_format,
+                        } => {
+                            // The shell's CPU payload is an RGBA8 boundary
+                            // artifact. It is never stored under an FP16 key;
+                            // the quality path keeps its texture and re-renders
+                            // rather than serving a promoted cache hit.
+                            trace_counter(state.inner(), "render-loop.cache-insert-incompatible");
+                            tracing::debug!(
+                                target: "native_preview",
+                                frame_index = cache_key.frame_index,
+                                expected_profile = expected_profile.as_str(),
+                                expected_format = expected_format.as_str(),
+                                actual_profile = actual_profile.as_str(),
+                                actual_format = actual_format.as_str(),
+                                "render.cache-insert-incompatible",
+                            );
+                        }
                         LiveCacheInsert::Superseded { cache_revision } => {
                             // A content edit (or an explicit transition) committed
                             // between the supersede check above and this insert.
@@ -1774,7 +1815,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                     width: cfg.width,
                     height: cfg.height,
                 }
-                .to_cache_key(fps, raster_w, raster_h);
+                .to_cache_key_for_profile(fps, raster_w, raster_h, rendering_profile);
                 let ahead_cached = cache.contains(ahead_key);
                 let warm_cached = warm_index
                     .map(|index| {
@@ -1783,7 +1824,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                             width: cfg.width,
                             height: cfg.height,
                         }
-                        .to_cache_key(fps, raster_w, raster_h);
+                        .to_cache_key_for_profile(fps, raster_w, raster_h, rendering_profile);
                         cache.contains(key)
                     })
                     .unwrap_or(true);
@@ -1813,7 +1854,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                     width: cfg.width,
                     height: cfg.height,
                 }
-                .to_cache_key(fps, raster_w, raster_h);
+                .to_cache_key_for_profile(fps, raster_w, raster_h, rendering_profile);
                 trace_counter(state.inner(), "render-loop.prime-attempt");
                 // Own token only — see the live path above; shared providers
                 // must never inherit this operation's cancellation.
@@ -1861,6 +1902,23 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                                     kind = ?plan,
                                     prime_ms = prime_t0.elapsed().as_micros() as u64,
                                     "render.primed",
+                                );
+                            }
+                            LiveCacheInsert::Incompatible {
+                                expected_profile,
+                                expected_format,
+                                actual_profile,
+                                actual_format,
+                            } => {
+                                trace_counter(state.inner(), "render-loop.prime-incompatible");
+                                tracing::debug!(
+                                    target: "native_preview",
+                                    primed_frame = prime_index,
+                                    expected_profile = expected_profile.as_str(),
+                                    expected_format = expected_format.as_str(),
+                                    actual_profile = actual_profile.as_str(),
+                                    actual_format = actual_format.as_str(),
+                                    "render.prime-incompatible",
                                 );
                             }
                             LiveCacheInsert::Superseded { .. } => {
