@@ -87,8 +87,24 @@ FFprobe validation.
 The EO (Execution Order) programme is tracked in
 `docs/engineering-control/MASTER_EXECUTION_ROADMAP.md`. As of this draft:
 EO01 is accepted/closed, EO02 is complete, EO03 is in progress with
-EO03-TEPA-A active and EO03-CRAFT paused. EO04–EO18 have no repository-defined
-scope yet.
+EO03-TEPA-A closed and EO03-CRAFT paused. EO04–EO18 have no repository-defined
+scope yet (EO08 canonical frame contract and EO16 KI-19 are the exceptions
+recorded in the roadmap).
+
+A separate human-directed **rendering precision workstream** (outside the EO
+numbering) is tracked in `CURRENT_PROJECT_STATE.md` §3.1 and AD-10/AD-11:
+Wave 1 (RGBA8 infrastructure) complete; Wave 2A (production FP16 integration)
+complete and accepted 2026-12-19; Wave 2B (full FP16 rendering subsystem
+support) implementation-complete with substantial completion accepted
+2026-12-19 and formal acceptance pending integration/qualification gaps;
+Wave 2C (preview delivery, precision-aware cache, export integration, profile
+selection, KI-28 streaming, end-to-end qualification) ACTIVE 2026-12-19.
+`Rgba8Fast` remains the default profile; `Rgba16FloatQuality` must fail
+explicitly rather than silently downgrade. FP16 working precision is distinct
+from high-bit-depth source preservation: 8-bit GStreamer streams and stills
+participating in FP16 rendering does not recover original source precision.
+Wave 2A/2B unresolved items are carried forward, not reopened for broad
+investigation; see `CURRENT_PROJECT_STATE.md` §3.1 and AW-20261219-03.
 
 ## 7. Evidence rules for agents
 
