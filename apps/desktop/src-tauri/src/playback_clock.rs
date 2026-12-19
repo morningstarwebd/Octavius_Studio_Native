@@ -340,6 +340,14 @@ pub(crate) fn spawn_playback_clock(app: tauri::AppHandle) {
     });
 }
 
+// TEMP DIAGNOSTIC: shared wall-clock microsecond stamp for log correlation.
+fn diag_t_us() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_micros() as u64)
+        .unwrap_or(0)
+}
+
 /// Body of the playback clock, split out so the spawn site can wrap it in the
 /// diagnostic panic guard without changing what it does.
 fn playback_clock_main(app: tauri::AppHandle) {
@@ -370,6 +378,9 @@ fn playback_clock_main(app: tauri::AppHandle) {
         let mut last_audio_recovery = std::time::Instant::now()
             .checked_sub(std::time::Duration::from_millis(250))
             .unwrap_or_else(std::time::Instant::now);
+        // TEMP DIAGNOSTIC: last observed clock sample, so the first valid
+        // sample after a gap is logged once as a timeline edge.
+        let mut diag_last_sample: Option<f64> = None;
 
         loop {
             let state = app.state::<AppState>();
@@ -438,6 +449,20 @@ fn playback_clock_main(app: tauri::AppHandle) {
                         let loop_span_ms = playback.effective_loop_span_ms(upper);
                         let clock_drift_ms =
                             session.clock_playhead_ms().map(|audio_ms| audio_ms - video_ms);
+                        // TEMP DIAGNOSTIC: edge-triggered first valid clock sample
+                        // (session installed / clock recovered), with both sides.
+                        if clock_drift_ms.is_some() && diag_last_sample.is_none() {
+                            let drift = clock_drift_ms.unwrap_or(0.0);
+                            tracing::debug!(
+                                target: "native_preview",
+                                video_ms,
+                                audio_ms = video_ms + drift,
+                                drift_ms = drift,
+                                t_us = diag_t_us(),
+                                "[DIAG] audio.clock.first-sample"
+                            );
+                        }
+                        diag_last_sample = clock_drift_ms;
                         // Phase B: matched when the worker conversion rate
                         // equals the transport rate (set via set_rate /
                         // mirror / sync / session play paths).
@@ -474,6 +499,8 @@ fn playback_clock_main(app: tauri::AppHandle) {
                             DriftAction::Reseek => {
                                 tracing::debug!(
                                     target: "native_preview", video_ms, clock_drift_ms, rate, looping,
+                                    audio_ms = video_ms + clock_drift_ms.unwrap_or(0.0),
+                                    t_us = diag_t_us(),
                                     "audio.clock-realign",
                                 );
                                 trace_counter(state.inner(), "clock.audio-reseek");
