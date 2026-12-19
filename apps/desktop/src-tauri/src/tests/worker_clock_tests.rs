@@ -277,6 +277,8 @@ fn export_queue_starts_empty_and_round_trips_a_job() {
                 // snapshot; this test is about queueing rather than formats.
                 submitted_project: octavius_core::model::create_empty_project("queue-test"),
                 config: None,
+                rendering_profile:
+                    ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast,
             },
         );
         id
