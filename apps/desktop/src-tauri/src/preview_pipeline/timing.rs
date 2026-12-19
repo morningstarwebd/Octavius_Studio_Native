@@ -393,5 +393,23 @@ impl PreviewFrameKey {
         FrameKey::new(self.frame_index as i64, self.width, self.height)
             .with_raster(raster_width, raster_height)
     }
+
+    /// Cache identity for the authoritative rendering profile.
+    ///
+    /// The key's pixel format is the profile's WORKING format. An RGBA8
+    /// boundary artifact produced while the quality profile is active is
+    /// deliberately tagged RGBA8 by the caller and therefore cannot satisfy
+    /// this key: no RGBA8 cache hit is ever promoted to FP16.
+    pub fn to_cache_key_for_profile(
+        self,
+        _fps: f64,
+        raster_width: u32,
+        raster_height: u32,
+        profile: ner_protocol::rendering_profile::RenderingProfile,
+    ) -> FrameKey {
+        FrameKey::new(self.frame_index as i64, self.width, self.height)
+            .with_raster(raster_width, raster_height)
+            .with_profile(profile)
+    }
 }
 
