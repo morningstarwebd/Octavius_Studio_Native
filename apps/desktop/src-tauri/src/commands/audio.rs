@@ -197,12 +197,15 @@ pub(crate) async fn octavius_audio_session_create(
     assets_dir: String,
     follow_transport: Option<bool>,
 ) -> Result<AudioSessionInfo, String> {
+    // TEMP DIAGNOSTIC: phase clock for the session-create breakdown.
+    let diag_t0 = std::time::Instant::now();
     let epoch = state.audio_session_epoch.fetch_add(1, Ordering::AcqRel);
     // Decode runs on a blocking worker. Stamp the transport generation now so
     // a session installed after a newer play/seek/stop cannot arm from the
     // stale intent that started the create.
     let audio_seq = state.audio_transition_seq.load(Ordering::Acquire);
     let (project, dir, report) = resolve_project_media(&state, &assets_dir)?;
+    let diag_resolve = diag_t0.elapsed();
     let project_id = project.id.clone();
     // PRA-08-FU1 Phase A: prepare around the live transport position when
     // playing, else the parked playhead. The session installs as soon as
@@ -222,12 +225,14 @@ pub(crate) async fn octavius_audio_session_create(
     .await
     .map_err(|e| format!("audio session worker failed: {e}"))?
     .map_err(|e| format!("audio session create failed: {e:#}"))?;
+    let diag_create = diag_t0.elapsed();
     // PRA-08-FU1 Phase B: initialize worker conversion at the live
     // transport rate (a project restored at 2x must not start at 1x).
     {
         let rate_now = state.playback.lock().transport.playback_rate;
         session.set_playback_rate(rate_now);
     }
+    let diag_rate = diag_t0.elapsed();
     let prep_at_install = session.prep_readiness();
     let info = AudioSessionInfo {
         clip_count: session.clip_count(),
@@ -272,6 +277,17 @@ pub(crate) async fn octavius_audio_session_create(
         slot.replace(session)
     };
     drop(previous);
+    let diag_install = diag_t0.elapsed();
+    tracing::info!(
+        target: "native_preview",
+        subsystem = "audio_diag",
+        resolve_us = diag_resolve.as_micros() as u64,
+        create_us = (diag_create - diag_resolve).as_micros() as u64,
+        rate_us = (diag_rate - diag_create).as_micros() as u64,
+        install_us = (diag_install - diag_rate).as_micros() as u64,
+        total_us = diag_install.as_micros() as u64,
+        "[DIAG] audio.session.phases"
+    );
     tracing::info!(
         target: "native_preview",
         clip_count = info.clip_count,
@@ -1105,6 +1121,9 @@ pub(crate) async fn octavius_audio_waveform_peaks(
     buckets: usize,
     asset_id: Option<String>,
 ) -> Result<WaveformPeaksView, String> {
+    // TEMP DIAGNOSTIC: total time for one waveform window request (cache hit
+    // or decode+envelope), so the waveform workstream gets real numbers.
+    let diag_t0 = std::time::Instant::now();
     let dir = state.sync_project_assets()?;
     let project = {
         let store = state.store.lock();
@@ -1218,6 +1237,18 @@ pub(crate) async fn octavius_audio_waveform_peaks(
         let cache = state.waveform_peaks.lock();
         (cache.owned_bytes(), cache.len())
     };
+    tracing::debug!(
+        target: "native_preview",
+        subsystem = "waveform_diag",
+        cache = cache_state,
+        buckets,
+        start_sec,
+        duration_sec,
+        elapsed_us = diag_t0.elapsed().as_micros() as u64,
+        cache_owned_bytes,
+        cache_entries,
+        "[DIAG] waveform.peaks"
+    );
     Ok(WaveformPeaksView {
         asset_id: asset_id.unwrap_or_else(|| canonical),
         analysis_version: ner_audio::analysis::ANALYSIS_VERSION,
