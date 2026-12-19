@@ -10,6 +10,7 @@
 
 import { Expandable, Field, NumberInput, Select, TextInput, Toggle, UnsupportedRow } from "./ui";
 import { hasCapabilities, featureReason, gpuVerified } from "../render/export/export-capabilities";
+import { RENDERING_PROFILES, type RenderingProfile } from "../player/preview-quality";
 import type { AccelMode, ExportConfiguration } from "../render/export/export-config";
 import type { WorkspaceController } from "./use-export-workspace";
 
@@ -45,6 +46,26 @@ export function RenderingSection({ controller }: { controller: WorkspaceControll
       <section className="border-b border-[#26262E] px-5 py-4">
         <div className="mb-3 text-[13px] font-semibold text-[#EEEef4]">Rendering</div>
         <div className="flex flex-col gap-2.5">
+          <Field
+            label="Rendering precision"
+            hint="Working precision; output bit depth is a separate codec setting."
+          >
+            <Select
+              ariaLabel="Rendering precision"
+              value={config.renderingProfile}
+              options={RENDERING_PROFILES.map((profile) => ({
+                value: profile.id,
+                label: profile.label,
+                reason: profile.title,
+              }))}
+              onChange={(profile) =>
+                controller.update((current) => ({
+                  ...current,
+                  renderingProfile: profile as RenderingProfile,
+                }))
+              }
+            />
+          </Field>
           <Field label="Encoder backend" reason={backendReason}>
             <Select
               ariaLabel="Encoder backend"
