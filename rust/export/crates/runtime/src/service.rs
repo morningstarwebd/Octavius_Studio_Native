@@ -257,6 +257,7 @@ fn error_code(e: &ExportError) -> &'static str {
         ExportError::InvalidSnapshot(_) => "INVALID_SNAPSHOT",
         ExportError::PreflightBlocked(_) => "PREFLIGHT_BLOCKED",
         ExportError::UnsupportedBackend(_) => "UNSUPPORTED_BACKEND",
+        ExportError::UnsupportedRenderingProfile(_) => "UNSUPPORTED_RENDERING_PROFILE",
         ExportError::GpuRequired(_) => "GPU_REQUIRED",
         ExportError::MissingMatteStaging(_) => "MATTE_STAGING_INCOMPLETE",
         ExportError::Asset(_) => "ASSET_ERROR",
