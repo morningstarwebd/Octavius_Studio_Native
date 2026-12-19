@@ -15,9 +15,60 @@ pub enum ColorSpace {
     Linear,
 }
 
+/// Storage and colour semantics of graph colour textures. FP16 execution is
+/// limited to nodes whose linear-premultiplied passes are qualified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum WorkingFormat {
+    Rgba8Srgb,
+    Rgba16FloatLinear,
+}
+
+impl Default for WorkingFormat {
+    fn default() -> Self { Self::Rgba8Srgb }
+}
+
+impl WorkingFormat {
+    pub const fn bytes_per_pixel(self) -> u32 {
+        match self { Self::Rgba8Srgb => 4, Self::Rgba16FloatLinear => 8 }
+    }
+    pub const fn alpha_mode(self) -> AlphaMode {
+        match self { Self::Rgba8Srgb => AlphaMode::Straight, Self::Rgba16FloatLinear => AlphaMode::Premultiplied }
+    }
+    pub const fn color_space(self) -> ColorSpace {
+        match self { Self::Rgba8Srgb => ColorSpace::Srgb, Self::Rgba16FloatLinear => ColorSpace::Linear }
+    }
+    /// The graph working format selected by the authoritative production
+    /// rendering profile. This is the only mapping profile -> graph format.
+    pub const fn from_profile(profile: ner_protocol::rendering_profile::RenderingProfile) -> Self {
+        match profile {
+            ner_protocol::rendering_profile::RenderingProfile::Rgba8Fast => Self::Rgba8Srgb,
+            ner_protocol::rendering_profile::RenderingProfile::Rgba16FloatQuality => Self::Rgba16FloatLinear,
+        }
+    }
+}
+
 impl Default for ColorSpace {
     fn default() -> Self {
         ColorSpace::Srgb
+    }
+}
+
+#[cfg(test)]
+mod profile_format_tests {
+    use super::*;
+    use ner_protocol::rendering_profile::RenderingProfile;
+
+    #[test]
+    fn profile_maps_to_working_format() {
+        let fast = WorkingFormat::from_profile(RenderingProfile::Rgba8Fast);
+        assert_eq!(fast, WorkingFormat::Rgba8Srgb);
+        assert_eq!(fast.alpha_mode(), AlphaMode::Straight);
+        assert_eq!(fast.color_space(), ColorSpace::Srgb);
+
+        let quality = WorkingFormat::from_profile(RenderingProfile::Rgba16FloatQuality);
+        assert_eq!(quality, WorkingFormat::Rgba16FloatLinear);
+        assert_eq!(quality.alpha_mode(), AlphaMode::Premultiplied);
+        assert_eq!(quality.color_space(), ColorSpace::Linear);
     }
 }
 
@@ -29,9 +80,10 @@ pub struct RenderGraph {
     pub frame_width: u32,
     pub frame_height: u32,
     pub background_color: [f32; 4],
-    /// Alpha mode for the working pipeline (premultiplied for compositing)
+    pub working_format: WorkingFormat,
+    /// Alpha representation stored in colour textures; must match `working_format`.
     pub alpha_mode: AlphaMode,
-    /// Color space of the working pipeline
+    /// Colour encoding stored in colour textures; must match `working_format`.
     pub color_space: ColorSpace,
 }
 
@@ -68,6 +120,20 @@ impl From<&str> for Port {
     }
 }
 
+/// Evaluated temporal neighbour blend attached to a `RenderNode::Media`.
+///
+/// The executor decodes the neighbour source frame at `neighbour_time_ms` and
+/// blends it over the primary frame with `weight` (0..1) in the graph working
+/// format: linear premultiplied for the FP16 quality profile, the same
+/// semantics as the CPU `vendor::temporal::blend_frames` cross-fade.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct MediaTemporalBlend {
+    /// Source-local time of the neighbour frame, in milliseconds.
+    pub neighbour_time_ms: f64,
+    /// Weight of the neighbour frame (0 = primary only, 1 = neighbour only).
+    pub weight: f32,
+}
+
 // ─── Render Nodes ─────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize)]
@@ -90,6 +156,13 @@ pub enum RenderNode {
         /// Native dimensions of the decoded frame
         width: f32,
         height: f32,
+        /// Optional temporal neighbour blend (Time Interpolation or legacy
+        /// Frame Blend %). Evaluated concrete values: the neighbour source
+        /// time and the neighbour's blend weight. `None` means the primary
+        /// frame is used unchanged. Omitted from serialized graphs when
+        /// absent so existing graph dumps/fixtures stay byte-identical.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        temporal_blend: Option<MediaTemporalBlend>,
     },
 
     /// Copy/passthrough: samples input texture into a new render target.
