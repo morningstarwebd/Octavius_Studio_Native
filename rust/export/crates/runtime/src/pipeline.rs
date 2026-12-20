@@ -768,6 +768,13 @@ pub async fn run_export_job(
     } else {
         None
     };
+    // Streaming encoders consume RGBA8. Keep FP16 in the working graph and
+    // perform the one required conversion on the GPU at this output boundary.
+    // Image sequences still use the canonical FP16 path below.
+    let gpu_fp16_stream_delivery = stream.is_some() && rendering_profile.is_quality();
+    if gpu_fp16_stream_delivery {
+        pipeline.set_readback_enabled(false);
+    }
 
     // ── Frame loop: evaluate → render → encode ──────────────────────────
     for frame_idx in 0..total_frames {
@@ -823,7 +830,7 @@ pub async fn run_export_job(
         // additionally returns the raster sub-stage microsecond counters the
         // renderer already measures. Export profiling used to discard them,
         // which is why `render_eval` looked like one opaque 72 s stage.
-        let (rendered, raster, actual_backend) = {
+        let (mut rendered, raster, actual_backend) = {
             let _timer = crate::profile::StageGuard::new("render_eval");
             pipeline
                 .render_frame_timed(&evaluated, &providers)
@@ -859,12 +866,21 @@ pub async fn run_export_job(
             frame: frame_idx,
             source: anyhow::anyhow!("timeline frame overflow"),
         })?;
-        let canonical = rendered_frame_into_canonical_at(rendered, timeline_frame, frame_idx, fps_num, fps_den).map_err(|source| {
-            ExportError::Render {
-                frame: frame_idx,
-                source: source.into(),
-            }
-        })?;
+        if gpu_fp16_stream_delivery {
+            let _timer = crate::profile::StageGuard::new("frame_conversion");
+            rendered = pipeline.export_boundary_rgba8(&rendered).map_err(|source| {
+                ExportError::Render { frame: frame_idx, source }
+            })?;
+        }
+        let canonical = {
+            let _timer = crate::profile::StageGuard::new("frame_contract");
+            rendered_frame_into_canonical_at(rendered, timeline_frame, frame_idx, fps_num, fps_den).map_err(|source| {
+                ExportError::Render {
+                    frame: frame_idx,
+                    source: source.into(),
+                }
+            })?
+        };
         crate::profile::record_count("frame.readback_bytes", canonical.data.len() as u64);
         let written = {
             let _timer = crate::profile::StageGuard::new("frame_encode_write");
@@ -875,12 +891,19 @@ pub async fn run_export_job(
                     // A renderer-RGBA8 frame is written byte-exact; a working
                     // FP16 frame is converted through the canonical contract.
                     let write_result = if canonical.descriptor.is_renderer_rgba8() {
+                        let _timer = crate::profile::StageGuard::new("frame_stream_write");
                         handle.write_frame(&canonical.data)
                     } else {
-                        canonical
-                            .to_rgba8_srgb_straight()
-                            .map_err(|e| anyhow::anyhow!("canonical frame rejected: {e}"))
-                            .and_then(|compat| handle.write_frame(&compat.data))
+                        let compat = {
+                            let _timer = crate::profile::StageGuard::new("frame_conversion");
+                            canonical
+                                .to_rgba8_srgb_straight()
+                                .map_err(|e| anyhow::anyhow!("canonical frame rejected: {e}"))
+                        };
+                        compat.and_then(|compat| {
+                            let _timer = crate::profile::StageGuard::new("frame_stream_write");
+                            handle.write_frame(&compat.data)
+                        })
                     };
                     write_result.map_err(|e| format!("{e:#}"))
                 }
