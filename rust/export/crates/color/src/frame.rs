@@ -383,6 +383,99 @@ impl CanonicalFrame {
             Some(to_f32(&gamut_matrix(src_gamut, dst_gamut)))
         };
 
+        // Bit-exact fast path for the overwhelmingly common decoder frame:
+        // tight 8-bit, full range, Rec.709 primaries (no gamut matrix),
+        // sRGB/BT.709 transfer, straight or opaque alpha. The generic loop
+        // below evaluates `powf` three times per pixel; here the identical
+        // `srgb_to_linear(byte/255)` values come from a 256-entry table
+        // computed with the same function, so output bytes are unchanged —
+        // only the redundant transcendentals are gone. Every descriptor
+        // outside this class keeps the generic semantics exactly.
+        if gamut.is_none()
+            && matches!(self.descriptor.format, PixelFormat::Rgba8 | PixelFormat::Bgra8)
+            && self.descriptor.color.range == Range::Full
+            && matches!(self.descriptor.color.transfer, Transfer::Srgb | Transfer::Bt709)
+            && matches!(self.descriptor.alpha, AlphaMode::Straight | AlphaMode::Opaque)
+            && self.descriptor.stride as usize == self.descriptor.width as usize * 4
+        {
+            {
+                let mut lin = [0.0f32; 256];
+                let mut alp = [0.0f32; 256];
+                for (i, (l, a)) in lin.iter_mut().zip(alp.iter_mut()).enumerate() {
+                    let v = i as f32 / 255.0;
+                    *l = crate::srgb_to_linear(v);
+                    *a = v;
+                }
+                let straight = self.descriptor.alpha == AlphaMode::Straight;
+                let bgra = self.descriptor.format == PixelFormat::Bgra8;
+                let pixels = self.descriptor.width as usize * self.descriptor.height as usize;
+                let mut out = vec![0u8; pixels * 8];
+                let src = &self.data[..pixels * 4];
+                for (px, opx) in src.chunks_exact(4).zip(out.chunks_exact_mut(8)) {
+                    let (r, g, b, a) = if bgra {
+                        (px[2], px[1], px[0], px[3])
+                    } else {
+                        (px[0], px[1], px[2], px[3])
+                    };
+                    let av = if straight { alp[a as usize] } else { 1.0 };
+                    let vals = [
+                        lin[r as usize] * av,
+                        lin[g as usize] * av,
+                        lin[b as usize] * av,
+                        av,
+                    ];
+                    for (i, v) in vals.iter().enumerate() {
+                        opx[i * 2..i * 2 + 2]
+                            .copy_from_slice(&f32_to_f16(finite_half(*v)).to_le_bytes());
+                    }
+                }
+                return CanonicalFrame::new(out_descriptor, out);
+            }
+        }
+
+        // Same bit-exact LUT treatment for Rgba16 (the 10-bit FFV1 overlay
+        // path, limited range in practice): tables computed with the same
+        // norm + transfer functions the generic loop calls per pixel.
+        if gamut.is_none()
+            && self.descriptor.format == PixelFormat::Rgba16
+            && matches!(self.descriptor.color.range, Range::Full | Range::Limited)
+            && matches!(self.descriptor.color.transfer, Transfer::Srgb | Transfer::Bt709)
+            && matches!(self.descriptor.alpha, AlphaMode::Straight | AlphaMode::Opaque)
+            && self.descriptor.stride as usize == self.descriptor.width as usize * 8
+        {
+            let limited = self.descriptor.color.range == Range::Limited;
+            let mut lin = vec![0.0f32; 65536];
+            let mut alp = vec![0.0f32; 65536];
+            for i in 0..65536 {
+                let v = i as f32 / 65535.0;
+                alp[i] = v;
+                lin[i] = if limited {
+                    // Generic limited norm for 16-bit: scale = 1<<(16-8) = 256.
+                    let norm = (i as f32 - 16.0 * 256.0) / (219.0 * 256.0);
+                    crate::srgb_to_linear(norm)
+                } else {
+                    crate::srgb_to_linear(v)
+                };
+            }
+            let straight = self.descriptor.alpha == AlphaMode::Straight;
+            let pixels = self.descriptor.width as usize * self.descriptor.height as usize;
+            let mut out = vec![0u8; pixels * 8];
+            let src = &self.data[..pixels * 8];
+            for (px, opx) in src.chunks_exact(8).zip(out.chunks_exact_mut(8)) {
+                let rd = u16::from_le_bytes([px[0], px[1]]) as usize;
+                let gd = u16::from_le_bytes([px[2], px[3]]) as usize;
+                let bd = u16::from_le_bytes([px[4], px[5]]) as usize;
+                let ad = u16::from_le_bytes([px[6], px[7]]) as usize;
+                let av = if straight { alp[ad] } else { 1.0 };
+                let vals = [lin[rd] * av, lin[gd] * av, lin[bd] * av, av];
+                for (i, v) in vals.iter().enumerate() {
+                    opx[i * 2..i * 2 + 2]
+                        .copy_from_slice(&f32_to_f16(finite_half(*v)).to_le_bytes());
+                }
+            }
+            return CanonicalFrame::new(out_descriptor, out);
+        }
+
         let pixels = self.descriptor.width as usize * self.descriptor.height as usize;
         let mut out = Vec::with_capacity(pixels * 8);
         for y in 0..self.descriptor.height as usize {
