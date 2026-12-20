@@ -25,7 +25,8 @@ use ner_protocol::messages::{
     AudioCodec, ColorRange, Container, ExportSettings, Quality, VideoCodec,
 };
 use ner_protocol::snapshot::{
-    ExportClip, ExportSnapshot, ExportTrack, TimeRange, Transform, SNAPSHOT_VERSION,
+    Effect, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading, TimeRange,
+    Transform, SNAPSHOT_VERSION,
 };
 use ner_snapshot::ProjectState;
 use tokio_util::sync::CancellationToken;
@@ -150,6 +151,160 @@ fn media_clip(id: &str, path: &Path) -> ExportClip {
     }
 }
 
+/// Multilayer qualification timeline (OCTAVIUS_PROFILE_MULTILAYER=1):
+/// two overlapping video clips with a fade transition on V1, a scaled
+/// 10-bit FFV1 overlay clip on V2, a brightness effect on the outgoing
+/// clip, global grading, and an audio clip on A1 — the same feature mix
+/// the editor export gate requires, driven through the real pipeline.
+fn multilayer_timeline(
+    w: u32,
+    h: u32,
+    fps: u32,
+    frames: u32,
+    video8: &Path,
+    video10: &Path,
+    audio: &Path,
+) -> ExportSnapshot {
+    let duration_ms = f64::from(frames) / f64::from(fps) * 1000.0;
+    let clip = |id: &str,
+                track: &str,
+                path: &Path,
+                display: TimeRange,
+                trim_from: f64,
+                transform: Transform,
+                effects: Vec<Effect>|
+     -> ExportClip {
+        let mut details = HashMap::new();
+        details.insert(
+            "src".into(),
+            serde_json::Value::String(path.to_string_lossy().into_owned()),
+        );
+        let len = display.to - display.from;
+        ExportClip {
+            id: id.into(),
+            name: id.into(),
+            clip_type: if track == "a1" { "audio".into() } else { "video".into() },
+            track_id: track.into(),
+            display,
+            trim: TimeRange { from: trim_from, to: trim_from + 2.0 * len },
+            transform,
+            details,
+            applied_effects: effects,
+            keyframe_ids: vec![],
+            source_fps: None,
+            source_duration: None,
+            is_merged: Some(false),
+            merged_clip_data: None,
+        }
+    };
+    let t = identity();
+    let mut overlay_t = identity();
+    overlay_t.scale_x = 0.5;
+    overlay_t.scale_y = 0.5;
+    overlay_t.x = 0.25;
+    overlay_t.y = 0.25;
+    let brightness = |v: f64| {
+        let mut p = HashMap::new();
+        p.insert("brightness".into(), serde_json::json!(v));
+        Effect { id: "adj-brightness".into(), kind: "brightness".into(), params: p, enabled: true }
+    };
+    let track = |id: &str, ty: &str, order: u32, clips: Vec<&str>| ExportTrack {
+        id: id.into(),
+        track_type: ty.into(),
+        group: String::new(),
+        name: id.into(),
+        order,
+        locked: false,
+        muted: false,
+        hidden: false,
+        clip_ids: clips.into_iter().map(str::to_string).collect(),
+        format: None,
+        solo: false,
+        effects: vec![],
+    };
+    ExportSnapshot {
+        version: SNAPSHOT_VERSION,
+        evaluator_version: 2,
+        scene_revision: 1,
+        id: "profile-multilayer".into(),
+        name: "profile-multilayer".into(),
+        fps: f64::from(fps),
+        width: w,
+        height: h,
+        duration_ms,
+        start_frame: 0,
+        end_frame: frames,
+        total_frames: frames,
+        background: Default::default(),
+        tracks: vec![
+            track("v1", "video", 0, vec!["out", "inc"]),
+            track("v2", "video", 1, vec!["overlay"]),
+            track("a1", "audio", 2, vec!["tone"]),
+        ],
+        clips: vec![
+            clip(
+                "out",
+                "v1",
+                video8,
+                TimeRange { from: 0.0, to: duration_ms * 2.0 / 3.0 },
+                500.0,
+                t.clone(),
+                vec![brightness(150.0)],
+            ),
+            clip(
+                "inc",
+                "v1",
+                video8,
+                TimeRange { from: duration_ms * 2.0 / 3.0 - 160.0, to: duration_ms },
+                500.0,
+                t.clone(),
+                vec![],
+            ),
+            clip(
+                "overlay",
+                "v2",
+                video10,
+                TimeRange { from: duration_ms / 6.0, to: duration_ms * 5.0 / 6.0 },
+                0.0,
+                overlay_t,
+                vec![],
+            ),
+            clip(
+                "tone",
+                "a1",
+                audio,
+                TimeRange { from: 0.0, to: duration_ms },
+                0.0,
+                t,
+                vec![],
+            ),
+        ],
+        transitions: vec![ExportTransition {
+            id: "tr".into(),
+            kind: "fade".into(),
+            outgoing_clip_id: "out".into(),
+            incoming_clip_id: Some("inc".into()),
+            duration_ms: 160.0,
+            alignment: "center".into(),
+            easing: "linear".into(),
+            params: HashMap::new(),
+            resolved_controls: HashMap::new(),
+            family: String::new(),
+            shader: String::new(),
+            reverse: false,
+            placement: Some("BETWEEN".into()),
+        }],
+        keyframes_by_clip: Default::default(),
+        fonts: vec![],
+        global_grading: GlobalGrading {
+            enabled: true,
+            params: [("exposure".to_string(), serde_json::json!(1.1))].into_iter().collect(),
+        },
+        master_volume: 1.0,
+        pixel_aspect: None,
+    }
+}
+
 fn timeline(w: u32, h: u32, fps: u32, frames: u32, video: &Path, audio: &Path) -> ExportSnapshot {
     ExportSnapshot {
         version: SNAPSHOT_VERSION, evaluator_version: 2, scene_revision: 1,
@@ -198,6 +353,13 @@ async fn main() {
         run_tool(&ffmpeg, &["-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
             "-t", &secs, "-c:a", "pcm_s16le", &audio.to_string_lossy()]);
     }
+    let multilayer = std::env::var("OCTAVIUS_PROFILE_MULTILAYER").is_ok_and(|v| v == "1");
+    let video10 = work.join("source10.mkv");
+    if multilayer && !video10.is_file() {
+        run_tool(&ffmpeg, &["-y", "-f", "lavfi", "-i", &format!("testsrc2=size={size}:rate={rate}"),
+            "-t", &secs, "-c:v", "ffv1", "-pix_fmt", "yuv420p10le",
+            &video10.to_string_lossy()]);
+    }
 
     // Wave 2C qualification: the same workload can be exported under either
     // rendering profile so baseline and FP16 numbers come from one harness.
@@ -226,7 +388,18 @@ async fn main() {
     let mut walls = Vec::new();
     for run in 0..runs {
         let out = work.join(format!("out-{run}.mp4"));
-        let snap = timeline(w, h, fps, frames, &video, &audio);
+        let snap = if multilayer {
+            // Diagnostic split (OCTAVIUS_PROFILE_OVERLAY8=1): overlay from the
+            // 8-bit source isolates the 10-bit decode+convert cost.
+            let overlay_src = if std::env::var("OCTAVIUS_PROFILE_OVERLAY8").is_ok_and(|v| v == "1") {
+                &video
+            } else {
+                &video10
+            };
+            multilayer_timeline(w, h, fps, frames, &video, overlay_src, &audio)
+        } else {
+            timeline(w, h, fps, frames, &video, &audio)
+        };
         let state = ProjectState::from_snapshot(snap.clone()).expect("snapshot must convert");
         let input = PipelineInput {
             job_id: format!("profile-{run}"), snapshot: snap, state, settings: config.to_settings(),
