@@ -638,7 +638,7 @@ fn gstreamer_agrees_with_ffmpeg_on_metadata_and_pixels() {
 }
 
 #[test]
-fn gstreamer_rejects_high_bit_depth_for_fp16() {
+fn gstreamer_delivers_high_bit_depth_canonical_for_fp16() {
     if !gst_enabled() {
         return;
     }
@@ -681,15 +681,19 @@ fn gstreamer_rejects_high_bit_depth_for_fp16() {
     ]);
     let gst = GStreamerVideoProvider::open_blocking_with_timeout(&encoded, Duration::from_secs(10))
         .expect("open 10-bit file with GStreamer");
+    // The provider now requests integer 16-bit RGBA for a >8-bit source and
+    // declares the deliverable precision instead of rejecting it.
     assert_eq!(
         FrameProvider::canonical_source_bits(&gst),
-        None,
-        "GStreamer outputs 8-bit RGBA only and must not qualify a 10-bit source"
+        Some(10),
+        "a 10-bit source must be declared, not silently downgraded"
     );
-    let err = FrameProvider::get_canonical_frame(&gst, 0.0)
-        .expect_err("10-bit GStreamer canonical fetch must be rejected")
-        .to_string();
-    assert!(err.contains("8-bit") && err.contains("10"), "{err}");
+    let canonical = FrameProvider::get_canonical_frame(&gst, 0.0)
+        .expect("10-bit GStreamer canonical fetch must deliver");
+    // Genuine 16-bit storage: never an 8-bit transport frame presented as
+    // qualified precision.
+    assert_eq!(canonical.format(), ner_color::frame::PixelFormat::Rgba16);
+    assert_eq!((canonical.width(), canonical.height()), (W, H));
     let _ = std::fs::remove_file(raw);
     let _ = std::fs::remove_file(encoded);
     let _ = std::fs::remove_dir(dir);
