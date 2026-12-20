@@ -57,6 +57,7 @@
 //!   (`taskkill /PID /T /F` on Windows).
 
 pub(crate) mod lag;
+pub mod canonical;
 pub mod process;
 pub mod provider;
 pub mod tail;

@@ -29,6 +29,8 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::streaming::types::StreamPixelFormat;
+
 use crate::{
     preview_stream_dimensions_with, DecodeStallSummary, FrameProvider, PreviewDecodeConfig,
     StreamDiagnostics, VideoFrame,
@@ -40,6 +42,22 @@ use ner_protocol::resource_pressure::{
 
 const APPSINK_MAX_BUFFERS: u32 = 2;
 const QUEUE_CAPACITY: usize = 8;
+
+/// Byte budget for retained raw frames in a 16-bit window queue. 8-bit
+/// windows keep their historical depth exactly; 16-bit frames are twice as
+/// large, so their depth is reduced to stay inside this budget (never below
+/// one frame, so acquisition can always make progress).
+const GST_QUEUE_MAX_BYTES_16BIT: usize = 64 * 1024 * 1024;
+
+/// Queue depth for a window of `frame_bytes` at `format`. Pure so the
+/// memory bound is pinned without a live pipeline.
+fn window_queue_capacity(frame_bytes: usize, format: StreamPixelFormat) -> usize {
+    match format {
+        StreamPixelFormat::Rgba8 => QUEUE_CAPACITY,
+        StreamPixelFormat::Rgba16 => (GST_QUEUE_MAX_BYTES_16BIT / frame_bytes.max(1))
+            .clamp(1, QUEUE_CAPACITY),
+    }
+}
 const PULL_TIMEOUT: Duration = Duration::from_millis(100);
 const MAX_WINDOWS: usize = 2;
 const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(5);
@@ -235,6 +253,7 @@ fn still_decide_after_miss(
     target_ms: f64,
     frame_duration_ms: f64,
     first_ms: f64,
+    oldest_ms: Option<f64>,
     covers: bool,
     buffered: usize,
     ended: bool,
@@ -246,8 +265,19 @@ fn still_decide_after_miss(
             StillPollAction::FailEnded
         };
     }
-    if target_ms < first_ms - frame_duration_ms * 0.5 && buffered > 0 {
-        return StillPollAction::ServeOldest;
+    if buffered > 0 {
+        // The seek anchor (`first_ms`) can precede the first frame the
+        // pipeline actually produces (measured: anchor 0, oldest 40 ms).
+        // Waiting for that impossible earlier frame deadlocks the first
+        // render, so serve the oldest buffered frame when the gap is a
+        // start-of-stream clamp, not a raced-ahead producer. A large gap
+        // keeps the Reposition path below: the window overshot the target.
+        let first_available = oldest_ms.unwrap_or(first_ms);
+        if target_ms < first_available - frame_duration_ms * 0.5
+            && first_available - target_ms <= frame_duration_ms * 2.0
+        {
+            return StillPollAction::ServeOldest;
+        }
     }
     if !covers {
         return StillPollAction::Reposition;
@@ -315,6 +345,13 @@ impl ReaderState {
 struct WindowQueue {
     buf: Mutex<VecDeque<GstFrameEnvelope>>,
     free: Mutex<Vec<Vec<u8>>>,
+    /// Pixel format the window negotiates (RGBA8 for ≤8-bit sources,
+    /// integer RGBA16 for deeper ones). Carried with the bytes so a reader
+    /// can never reinterpret a 16-bit buffer as 8-bit or vice versa.
+    pixel_format: StreamPixelFormat,
+    /// Byte-aware queue bound (see `window_queue_capacity`): full for RGBA8,
+    /// reduced for 16-bit frames so retained raw frames stay bounded.
+    capacity: usize,
     /// D6: the most recently served frame. A requester whose target is still
     /// inside this frame's display interval gets it again ("show the current
     /// frame again") instead of a false underrun.
@@ -353,10 +390,12 @@ struct WindowQueue {
 }
 
 impl WindowQueue {
-    fn new(frame_bytes: usize, first_ms: f64, epoch: u64) -> Self {
+    fn new(frame_bytes: usize, first_ms: f64, epoch: u64, pixel_format: StreamPixelFormat, capacity: usize) -> Self {
         Self {
             buf: Mutex::new(VecDeque::new()),
             free: Mutex::new(Vec::new()),
+            pixel_format,
+            capacity,
             held: Mutex::new(None),
             cvar: Condvar::new(),
             shutdown: AtomicBool::new(false),
@@ -396,12 +435,12 @@ impl WindowQueue {
     /// such a window instead of mistaking it for a parked one.
     fn push_tracked(&self, envelope: GstFrameEnvelope, state: Option<&AtomicU8>) -> bool {
         let mut buf = self.buf.lock().unwrap();
-        if buf.len() >= QUEUE_CAPACITY {
+        if buf.len() >= self.capacity {
             if let Some(slot) = state {
                 ReaderState::transition(slot, ReaderState::Producing, ReaderState::Blocked);
             }
         }
-        while buf.len() >= QUEUE_CAPACITY && !self.shutdown.load(Ordering::Acquire) {
+        while buf.len() >= self.capacity && !self.shutdown.load(Ordering::Acquire) {
             let (next, _) = self
                 .cvar
                 .wait_timeout(buf, PULL_TIMEOUT)
@@ -460,7 +499,7 @@ impl WindowQueue {
             return;
         }
         let mut pool = self.free.lock().unwrap();
-        if pool.len() < QUEUE_CAPACITY {
+        if pool.len() < self.capacity {
             pool.push(data);
         }
     }
@@ -952,16 +991,20 @@ fn build_window(
     consumer: &str,
     epoch: u64,
     fps: f64,
+    format: StreamPixelFormat,
 ) -> Result<GstWindow> {
     let forced_software = std::env::var("OCTAVIUS_PREVIEW_CONVERT")
         .map(|value| value.eq_ignore_ascii_case("software"))
         .unwrap_or(false);
-    let gpu_available = !forced_software
+    // The D3D11 conversion chain is RGBA8-only; 16-bit windows take the
+    // software convert path rather than risking a negotiation failure.
+    let gpu_available = format == StreamPixelFormat::Rgba8
+        && !forced_software
         && ElementFactory::find("d3d11upload").is_some()
         && ElementFactory::find("d3d11convert").is_some()
         && ElementFactory::find("d3d11download").is_some();
     if gpu_available {
-        match build_window_path(path, width, height, start_ms, consumer, epoch, true, fps) {
+        match build_window_path(path, width, height, start_ms, consumer, epoch, true, fps, format) {
             Ok(window) => return Ok(window),
             Err(error) => {
                 tracing::warn!(
@@ -973,7 +1016,7 @@ fn build_window(
             }
         }
     }
-    build_window_path(path, width, height, start_ms, consumer, epoch, false, fps)
+    build_window_path(path, width, height, start_ms, consumer, epoch, false, fps, format)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -986,9 +1029,16 @@ fn build_window_path(
     epoch: u64,
     use_gpu: bool,
     fps: f64,
+    format: StreamPixelFormat,
 ) -> Result<GstWindow> {
     let caps = gstreamer::Caps::builder("video/x-raw")
-        .field("format", "RGBA")
+        .field(
+            "format",
+            match format {
+                StreamPixelFormat::Rgba8 => "RGBA",
+                StreamPixelFormat::Rgba16 => "RGBA64_LE",
+            },
+        )
         .field("width", width as i32)
         .field("height", height as i32)
         .build();
@@ -1088,9 +1138,15 @@ fn build_window_path(
 
     let frame_bytes = (width as usize)
         .checked_mul(height as usize)
-        .and_then(|v| v.checked_mul(4))
+        .and_then(|v| v.checked_mul(format.bytes_per_pixel()))
         .ok_or_else(|| anyhow!("preview frame size overflow"))?;
-    let queue = Arc::new(WindowQueue::new(frame_bytes, start_ms, epoch));
+    let queue = Arc::new(WindowQueue::new(
+        frame_bytes,
+        start_ms,
+        epoch,
+        format,
+        window_queue_capacity(frame_bytes, format),
+    ));
     let shutdown = Arc::new(AtomicBool::new(false));
     let dead = Arc::new(AtomicBool::new(false));
     let ended = Arc::new(AtomicBool::new(false));
@@ -1327,10 +1383,22 @@ fn preview_reader_loop(
                     Ok(info) => info,
                     Err(_) => continue,
                 };
-                if info.format() != gstreamer_video::VideoFormat::Rgba {
-                    // The capsfilter requests RGBA; anything else is a
-                    // negotiation failure, reported rather than mis-copied.
-                    *error.lock().unwrap() = format!("unexpected format: {:?}", info.format());
+                let negotiated_format = caps
+                    .structure(0)
+                    .and_then(|s| s.get::<&str>("format").ok())
+                    .unwrap_or("");
+                let expected_format = match queue.pixel_format {
+                    StreamPixelFormat::Rgba8 => "RGBA",
+                    StreamPixelFormat::Rgba16 => "RGBA64_LE",
+                };
+                if negotiated_format != expected_format {
+                    // The capsfilter requests the window's format; anything
+                    // else is a negotiation failure, reported rather than
+                    // mis-copied (an 8-bit buffer must never be read as 16-bit
+                    // or vice versa). Compared by caps string because the
+                    // binding's Rgba64Le variant is version-feature gated.
+                    *error.lock().unwrap() =
+                        format!("unexpected format: {negotiated_format}");
                     dead.store(true, Ordering::Release);
                     queue.shutdown();
                     return;
@@ -1380,7 +1448,7 @@ fn preview_reader_loop(
 
                 let w = info.width() as usize;
                 let h = info.height() as usize;
-                let row_bytes = w * 4;
+                let row_bytes = w * queue.pixel_format.bytes_per_pixel();
                 let stride = info
                     .stride()
                     .first()
@@ -1413,7 +1481,12 @@ fn preview_reader_loop(
                 let mut data = queue.take_buffer();
                 if data.len() != expected {
                     // Allocation failure or a malformed buffer: mark the
-                    // window dead instead of aborting the process.
+                    // window dead instead of aborting the process. The
+                    // reason is recorded so a dead window is diagnosable.
+                    *error.lock().unwrap() = format!(
+                        "window buffer {} bytes, expected {expected}",
+                        data.len()
+                    );
                     dead.store(true, Ordering::Release);
                     queue.shutdown();
                     return;
@@ -1594,6 +1667,18 @@ impl GStreamerVideoProvider {
 
     fn preview_dims(&self) -> (u32, u32) {
         preview_stream_dimensions_with(self.width, self.height, self.decode_config())
+    }
+
+    /// Caps format for windows opened by this provider: 8-bit transport for
+    /// ≤8-bit sources (unchanged), integer 16-bit for deeper ones so source
+    /// precision is never silently down-converted. The reader VALIDATES the
+    /// negotiated format against this expectation.
+    fn preview_format(&self) -> StreamPixelFormat {
+        if self.source_bit_depth <= 8 {
+            StreamPixelFormat::Rgba8
+        } else {
+            StreamPixelFormat::Rgba16
+        }
     }
 
     /// Geometry for the dedicated still window: the still-scoped config when
@@ -1940,6 +2025,7 @@ impl GStreamerVideoProvider {
             consumer,
             epoch,
             self.fps,
+            self.preview_format(),
         );
         let build_us = build_t0.elapsed().as_micros() as u64;
         let window = match built {
@@ -2104,6 +2190,7 @@ impl GStreamerVideoProvider {
             STILL_CONSUMER,
             epoch,
             self.fps,
+            self.preview_format(),
         )?);
         let lease = window.queue.access_lease.load(Ordering::Acquire);
         let mut slot = self.still_window.lock().unwrap();
@@ -2189,10 +2276,15 @@ impl FrameProvider for GStreamerVideoProvider {
     /// would be down-converted by the caps negotiation and is therefore not
     /// qualified (`None` → explicit rejection by FP16 execution).
     fn canonical_source_bits(&self) -> Option<u8> {
-        if self.source_bit_depth <= 8 {
-            Some(8)
-        } else {
-            None
+        // What this provider can DELIVER: the windows request 8-bit RGBA for
+        // ≤8-bit sources and integer 16-bit for deeper ones, so the delivered
+        // container is at least the source depth up to 16 bits. The reader
+        // validates the negotiated format; a mismatch kills the window rather
+        // than mis-reporting precision.
+        match self.source_bit_depth {
+            0..=8 => Some(8),
+            b if b <= 16 => Some(b),
+            _ => None,
         }
     }
 
@@ -2200,18 +2292,32 @@ impl FrameProvider for GStreamerVideoProvider {
         &self,
         time_ms: f64,
     ) -> Result<ner_color::frame::CanonicalFrame> {
-        if self.source_bit_depth > 8 {
-            anyhow::bail!(
-                "GStreamer provider outputs 8-bit RGBA only and cannot deliver {} -bit precision",
-                self.source_bit_depth
-            );
+        if self.source_bit_depth <= 8 {
+            let frame = self.get_frame(time_ms)?;
+            if frame.synthetic {
+                anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
+            }
+            return crate::frame::video_frame_to_canonical_with_color(
+                &frame,
+                &self.decoded_color(),
+            )
+            .map_err(Into::into);
         }
-        let frame = self.get_frame(time_ms)?;
-        if frame.synthetic {
-            anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
-        }
-        crate::frame::video_frame_to_canonical_with_color(&frame, &self.decoded_color())
-            .map_err(Into::into)
+        // >8-bit: the dedicated still window owns acquisition (never the live
+        // pointer), and the caller is the bounded still executor.
+        const STILL_CANONICAL_TIMEOUT: Duration = Duration::from_secs(5);
+        let frame = self.decode_still_for(
+            STILL_CONSUMER,
+            time_ms,
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(crate::DecodeTimeline::default()),
+            STILL_CANONICAL_TIMEOUT,
+        )?;
+        crate::frame::video_frame_into_canonical_rgba16_with_color(
+            frame,
+            &self.decoded_color(),
+        )
+        .map_err(Into::into)
     }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
@@ -2492,7 +2598,15 @@ impl FrameProvider for GStreamerVideoProvider {
             let first_ms = *window.first_ms.lock().unwrap();
             let covers = window.queue.covers(source_ms, frame_duration, first_ms);
             let ended = window.ended.load(Ordering::Acquire);
-            match still_decide_after_miss(source_ms, frame_duration, first_ms, covers, buffered, ended) {
+            match still_decide_after_miss(
+                source_ms,
+                frame_duration,
+                first_ms,
+                window.queue.oldest_buffered_ms(),
+                covers,
+                buffered,
+                ended,
+            ) {
                 StillPollAction::ServeOldest => {
                     if let Some(frame) = window.queue.take_oldest_owned(window_epoch) {
                         self.still_memoize(source_ms, &frame);
@@ -2562,28 +2676,28 @@ impl FrameProvider for GStreamerVideoProvider {
         consumer: &str,
         time_ms: f64,
     ) -> Result<crate::CanonicalFetch> {
-        if self.source_bit_depth > 8 {
-            // 8-bit RGBA caps cannot deliver deeper precision; say so
-            // explicitly instead of reporting NotReady forever.
-            return Ok(crate::CanonicalFetch::UnsupportedPrecision);
+        // Non-blocking in every arm: a live canonical peek may only read an
+        // already-decoded window frame; anything missing is NotReady so the
+        // renderer holds its last frame (RGBA8 semantics unchanged).
+        let Some(frame) = self.try_get_frame_for(consumer, time_ms) else {
+            return Ok(crate::CanonicalFetch::NotReady);
+        };
+        if frame.synthetic {
+            anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
         }
-        // ≤8-bit: the trait-default peek logic, from the NAMED consumer's
-        // window only (try_get_frame_for is window-scoped here).
-        match self.try_get_frame_for(consumer, time_ms) {
-            Some(frame) => {
-                if frame.synthetic {
-                    anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
-                }
-                let canonical: ner_color::frame::CanonicalFrame =
-                    crate::frame::video_frame_to_canonical_with_color(
-                        &frame,
-                        &self.decoded_color(),
-                    )
-                    .map_err(anyhow::Error::from)?;
-                Ok(crate::CanonicalFetch::Frame(canonical))
-            }
-            None => Ok(crate::CanonicalFetch::NotReady),
-        }
+        let canonical: ner_color::frame::CanonicalFrame = match self.preview_format() {
+            StreamPixelFormat::Rgba8 => crate::frame::video_frame_to_canonical_with_color(
+                &frame,
+                &self.decoded_color(),
+            )
+            .map_err(anyhow::Error::from)?,
+            StreamPixelFormat::Rgba16 => crate::frame::video_frame_into_canonical_rgba16_with_color(
+                frame,
+                &self.decoded_color(),
+            )
+            .map_err(anyhow::Error::from)?,
+        };
+        Ok(crate::CanonicalFetch::Frame(canonical))
     }
 }
 
@@ -2621,47 +2735,71 @@ mod tests {
         }
     }
 
-    // ── WP2.4: still poll decision — the F1 timestamp contract ────────────
+    // ── WP2.4: still poll decision — the F1 timestamp contract ────────────    #[test]
+    fn window_queue_capacity_is_byte_bounded_for_16bit_only() {
+        let f8 = 1920 * 1080 * 4;
+        let f16 = 1920 * 1080 * 8;
+        // RGBA8 depth is byte-for-byte unchanged.
+        assert_eq!(window_queue_capacity(f8, StreamPixelFormat::Rgba8), QUEUE_CAPACITY);
+        // 16-bit frames are bounded by bytes, never zero.
+        let expected = (GST_QUEUE_MAX_BYTES_16BIT / f16).clamp(1, QUEUE_CAPACITY);
+        assert_eq!(window_queue_capacity(f16, StreamPixelFormat::Rgba16), expected);
+        assert_eq!(window_queue_capacity(7680 * 4320 * 8, StreamPixelFormat::Rgba16), 1);
+    }
+
     #[test]
     fn still_decide_covers_all_timestamp_cases() {
         // Target before the first stream frame (40 ms container start),
         // buffer already producing: serve the first frame, never wait for
         // the impossible pts=0.
         assert_eq!(
-            still_decide_after_miss(0.0, 40.0, 40.0, false, 8, false),
+            still_decide_after_miss(0.0, 40.0, 40.0, Some(40.0), false, 8, false),
+            StillPollAction::ServeOldest
+        );
+        // The measured cold-start case: the seek anchor is 0 but the first
+        // buffered frame is 40 ms. The anchor alone must not keep the target
+        // waiting forever.
+        assert_eq!(
+            still_decide_after_miss(0.0, 40.0, 0.0, Some(40.0), true, 8, false),
             StillPollAction::ServeOldest
         );
         // Inside a covering window: wait for the producer.
         assert_eq!(
-            still_decide_after_miss(1_000.0, 40.0, 0.0, true, 4, false),
+            still_decide_after_miss(1_000.0, 40.0, 0.0, Some(1_000.0), true, 4, false),
             StillPollAction::Wait
         );
         // Beyond the window / producer overshot the target: reposition.
         assert_eq!(
-            still_decide_after_miss(60_000.0, 40.0, 0.0, false, 8, false),
+            still_decide_after_miss(60_000.0, 40.0, 0.0, Some(60_000.0), false, 8, false),
+            StillPollAction::Reposition
+        );
+        // A raced-ahead producer (target 470 ms, buffered from 6100 ms) must
+        // reposition, not serve the far-future oldest frame.
+        assert_eq!(
+            still_decide_after_miss(470.0, 33.3333, 0.0, Some(6_100.0), false, 8, false),
             StillPollAction::Reposition
         );
         // EOS with a buffered tail: hold the newest buffered frame.
         assert_eq!(
-            still_decide_after_miss(9_000.0, 40.0, 0.0, false, 3, true),
+            still_decide_after_miss(9_000.0, 40.0, 0.0, Some(9_000.0), false, 3, true),
             StillPollAction::ServeNewestAtEos
         );
         // EOS with nothing buffered: terminal failure, not a hang.
         assert_eq!(
-            still_decide_after_miss(9_000.0, 40.0, 0.0, false, 0, true),
+            still_decide_after_miss(9_000.0, 40.0, 0.0, None, false, 0, true),
             StillPollAction::FailEnded
         );
         // Target before first frame but nothing buffered yet: wait for the
         // producer (still_decide requires buffered>0 for the clamp).
         assert_eq!(
-            still_decide_after_miss(0.0, 40.0, 40.0, false, 0, false),
+            still_decide_after_miss(0.0, 40.0, 40.0, None, false, 0, false),
             StillPollAction::Reposition
         );
     }
 
     #[test]
     fn still_queue_take_oldest_and_newest_are_epoch_scoped() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         assert!(queue.push(envelope("clip", 1, 1, 40.0)));
         assert!(queue.push(envelope("clip", 1, 1, 80.0)));
         assert!(queue.push(envelope("clip", 1, 1, 120.0)));
@@ -2789,7 +2927,7 @@ mod tests {
     // ── D1: the stale-age bound is a FULL frame interval, not half ────────
     #[test]
     fn stale_age_bound_is_a_full_frame_interval() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         // Nominal only: one full 40ms interval.
         assert!((queue.stale_age_bound(40.0) - 40.0).abs() < 1e-9);
         // A measured VFR gap widens it to the full observed gap.
@@ -2839,7 +2977,7 @@ mod tests {
     //    (999ms with 30fps frames at 966.7 and 1000) must still be served. ──
     #[test]
     fn take_for_serves_the_covering_frame_just_before_a_boundary() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         assert!(queue.push(envelope("clip", 1, 1, 966.6667)));
         assert!(queue.push(envelope("clip", 1, 1, 1000.0)));
         // 999ms is covered by the 966.7ms frame; the 1000ms frame is not due.
@@ -2852,7 +2990,7 @@ mod tests {
     // ── D1/D2: newest DUE frame only; a future frame is not served ────────
     #[test]
     fn take_for_serves_the_newest_due_frame_and_never_a_future_one() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         assert!(queue.push(envelope("clip", 1, 1, 0.0)));
         assert!(queue.push(envelope("clip", 1, 1, 40.0)));
 
@@ -2872,7 +3010,7 @@ mod tests {
     // ── F4 regression: a late producer must not empty the window ──────────
     #[test]
     fn take_for_serves_the_newest_frame_when_the_producer_runs_late() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         assert!(queue.push(envelope("clip", 1, 1, 0.0)));
         assert!(queue.push(envelope("clip", 1, 1, 40.0)));
         // Target 400 ms with 40 ms frames: both frames are far behind the age
@@ -2893,7 +3031,7 @@ mod tests {
     // it survives the age cut as the newest owned frame.
     #[test]
     fn take_for_still_holds_when_only_future_frames_are_queued() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         assert!(queue.push(envelope("clip", 1, 1, 300.0)));
         assert!(queue.take_for("clip", 1, 100.0, 40.0, true).is_none());
     }
@@ -2901,7 +3039,7 @@ mod tests {
     // ── D6: repeat the held frame for peeks, never for exact callers ──────
     #[test]
     fn held_frame_is_reused_only_for_peeks_and_cleared_on_seek() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         assert!(queue.push(envelope("clip", 1, 1, 0.0)));
         assert_eq!(
             queue.take_for("clip", 1, 0.0, 40.0, false).map(|f| f.pts_ms),
@@ -2922,7 +3060,7 @@ mod tests {
     // ── D2: frames from a superseded seek epoch are rejected ──────────────
     #[test]
     fn take_for_rejects_frames_from_a_stale_segment_epoch() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         queue.reset_for_seek(0.0, 2); // current epoch is now 2
         // A frame stamped under the pre-seek epoch must never be served.
         assert!(queue.push(envelope("clip", 1, 1, 0.0)));
@@ -2938,7 +3076,7 @@ mod tests {
     // ── D5: a large backward jump is not "covered" by the old window ──────
     #[test]
     fn covers_rejects_a_backwards_jump_beyond_one_frame() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         *queue.last_served_ms.lock().unwrap() = 100.0;
         assert!(queue.covers(90.0, 33.0, 0.0), "within one frame stays covered");
         assert!(!queue.covers(0.0, 33.0, 0.0), "a real seek must rebuild");
@@ -2949,7 +3087,7 @@ mod tests {
     //    This is the exact runtime stall: target 470 ms, buffered 6100..6333.
     #[test]
     fn covers_rejects_when_the_buffered_window_is_ahead_of_the_target() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         for source_ms in [6100.0, 6133.333, 6166.667, 6200.0, 6333.333] {
             assert!(queue.push(envelope("clip", 1, 1, source_ms)));
         }
@@ -2971,7 +3109,7 @@ mod tests {
     // as long as the held frame still covers the (just-advanced) target.
     #[test]
     fn covers_keeps_a_decoding_ahead_window_after_a_serve() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         assert!(queue.push(envelope("clip", 1, 1, 0.0)));
         assert_eq!(
             queue.take_for("clip", 1, 0.0, 33.3333, true).map(|f| f.pts_ms),
@@ -2999,7 +3137,7 @@ mod tests {
     // is preserved.
     #[test]
     fn covers_rejects_a_request_far_ahead_of_the_window() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         // 30 fps, `WINDOW_ADVANCE_MAX_FRAMES` = 480 frames (~16 s).
         assert!(queue.covers(10_000.0, 33.3333, 0.0), "inside the advance window");
         assert!(!queue.covers(30_000.0, 33.3333, 0.0), "far ahead must reposition");
@@ -3009,7 +3147,7 @@ mod tests {
     // built/just-seeked window would be restarted on every tick.
     #[test]
     fn covers_keeps_an_empty_or_just_seeked_window_covered() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         assert!(queue.covers(470.0, 33.3333, 0.0), "empty buffer is not overshoot");
         // A seek drains the buffer and re-anchors; the very next tick must not
         // trigger another reposition (no restart storm).
@@ -3121,7 +3259,7 @@ mod tests {
 
     #[test]
     fn a_full_queue_publishes_blocked_not_parked() {
-        let queue = Arc::new(WindowQueue::new(4, 0.0, 1));
+        let queue = Arc::new(WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY));
         for i in 0..QUEUE_CAPACITY {
             assert!(queue.push(envelope("clip", 1, 1, i as f64 * 40.0)));
         }
@@ -3152,7 +3290,7 @@ mod tests {
 
     #[test]
     fn a_stale_lease_cannot_take_or_purge_after_a_handover() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         assert!(queue.push(envelope("clip-a", 1, 1, 0.0)));
         let lease = queue.access_lease.load(Ordering::Acquire);
         // Handover: the lease advances and the queue is reset to a new segment.
@@ -3185,7 +3323,7 @@ mod tests {
     //    `served_count` to 0 while `dropped_stale` grew without bound).
     #[test]
     fn take_for_serves_frames_to_every_alias_key_of_the_cursor() {
-        let queue = WindowQueue::new(4, 0.0, 1);
+        let queue = WindowQueue::new(4, 0.0, 1, StreamPixelFormat::Rgba8, QUEUE_CAPACITY);
         // Frames were produced while the window's owner key was "clip-a".
         assert!(queue.push(envelope("clip-a", 1, 1, 0.0)));
         assert!(queue.push(envelope("clip-a", 1, 1, 40.0)));

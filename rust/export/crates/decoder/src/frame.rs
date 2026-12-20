@@ -91,6 +91,38 @@ pub fn video_frame_into_canonical_with_color(
     CanonicalFrame::new(descriptor, frame.data)
 }
 
+/// Wrap a decoder [`VideoFrame`] whose payload is integer 16-bit RGBA
+/// (`rgba64le`, 8 bytes/pixel, straight alpha) as a validated
+/// [`CanonicalFrame`] with `PixelFormat::Rgba16`.
+///
+/// The descriptor's colour comes from `color` exactly as the 8-bit bridge
+/// does; converting to the linear working representation remains a separate,
+/// single `to_working()` step, so range/transfer are applied exactly once.
+pub fn video_frame_into_canonical_rgba16_with_color(
+    frame: VideoFrame,
+    color: &DecodedColorMetadata,
+) -> Result<CanonicalFrame, FrameError> {
+    let mut descriptor = FrameDescriptor::tight(
+        frame.width,
+        frame.height,
+        PixelFormat::Rgba16,
+        AlphaMode::Straight,
+        color.color,
+    )?;
+    descriptor.hdr = HdrMetadata::default();
+    descriptor.source_color = Some(color.clone());
+    if frame.pts_ms.is_finite() {
+        let micros = (frame.pts_ms * 1000.0).round();
+        if micros >= i64::MIN as f64 && micros <= i64::MAX as f64 {
+            descriptor.timestamp = Some(FrameTimestamp {
+                time_base: TimeBase::MICROSECONDS,
+                pts: micros as i64,
+            });
+        }
+    }
+    CanonicalFrame::new(descriptor, frame.data)
+}
+
 /// Validate a decoder frame with its provider's colour record before the
 /// legacy RGBA8 renderer consumes it. Tagged non-Rec.709 input crosses the
 /// existing canonical conversion boundary once; compatible input keeps its

@@ -777,6 +777,25 @@ impl RenderPipeline {
         Ok(converted)
     }
 
+    /// Convert a GPU-only FP16 working frame at the encoder's RGBA8 input
+    /// boundary, then read back only the four-byte delivery pixels. The
+    /// production RGBA8 path keeps its existing readback and byte output.
+    pub fn export_boundary_rgba8(&mut self, frame: &RenderedFrame) -> Result<RenderedFrame> {
+        anyhow::ensure!(frame.profile.is_quality(), "export GPU boundary requires an FP16 frame");
+        anyhow::ensure!(frame.rgba.is_empty(), "export GPU boundary requires a GPU-only working frame");
+        anyhow::ensure!(
+            frame.device_generation == self.gpu.as_ref().map(|gpu| gpu.device.generation()),
+            "export GPU boundary requires the device that rendered the frame"
+        );
+        let mut delivered = self.preview_boundary_rgba8(frame)?;
+        let texture = delivered.texture.as_ref().context("FP16 export conversion produced no RGBA8 texture")?;
+        let gpu = self.gpu.as_ref().context("FP16 export conversion lost its GPU executor")?;
+        delivered.rgba = gpu.readback_rgba8_delivery(texture, delivered.width, delivered.height)?;
+        delivered.texture = None;
+        delivered.device_generation = None;
+        Ok(delivered)
+    }
+
     pub fn set_readback_enabled(&mut self, enabled: bool) {
         self.readback_enabled = enabled;
     }

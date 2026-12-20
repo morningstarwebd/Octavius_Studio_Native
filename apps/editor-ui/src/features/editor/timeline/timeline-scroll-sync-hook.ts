@@ -107,6 +107,19 @@ export function useTimelineScrollSync({
     if (!tl || !th) return;
     let rafId: number | null = null;
     const ensureHeights = () => {
+      // The header viewport must match the timeline viewport exactly: same
+      // top and same height. Otherwise it clamps at a smaller max scrollTop
+      // (no horizontal scrollbar) and every header row drifts downward as
+      // the timeline scrolls. Measure instead of assuming scrollbar width.
+      const tlRect = tl.getBoundingClientRect();
+      const thRect = th.getBoundingClientRect();
+      const topDelta = Math.round(tlRect.top - thRect.top);
+      if (Math.abs(topDelta) >= 1) {
+        th.style.marginTop = `${topDelta}px`;
+      }
+      if (Math.abs(th.clientHeight - tl.clientHeight) > 1) {
+        th.style.maxHeight = `${tl.clientHeight}px`;
+      }
       const thInner = th.firstElementChild as HTMLElement | null;
       if (thInner && Math.abs(thInner.scrollHeight - tl.scrollHeight) > 2) {
         thInner.style.minHeight = `${tl.scrollHeight}px`;
