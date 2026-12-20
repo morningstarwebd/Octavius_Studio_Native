@@ -123,6 +123,34 @@ fn quality_profile_produces_fp16_frame_and_explicit_rgba8_preview_boundary() {
     )
     .expect("converted preview texture must be presentable");
 
+    // Streaming export keeps the working frame on the GPU and reads back
+    // only after the explicit RGBA8 delivery conversion.
+    pipeline.set_readback_enabled(false);
+    let gpu_only = pipeline
+        .render_frame(&solid_background_frame([255, 0, 0, 255]), &HashMap::new())
+        .unwrap();
+    assert!(gpu_only.rgba.is_empty());
+    assert_eq!(gpu_only.profile, RenderingProfile::Rgba16FloatQuality);
+    let delivery = pipeline.export_boundary_rgba8(&gpu_only).unwrap();
+    assert_eq!(delivery.profile, RenderingProfile::Rgba8Fast);
+    assert_eq!(delivery.rgba.len(), 4 * 4 * 4);
+    assert_eq!(&delivery.rgba[..4], &[255, 0, 0, 255]);
+    assert!(delivery.texture.is_none());
+    assert!(pipeline.export_boundary_rgba8(&frame).is_err());
+    pipeline.set_readback_enabled(true);
+    let translucent_reference = pipeline
+        .render_frame(&solid_background_frame([255, 0, 0, 128]), &HashMap::new())
+        .unwrap();
+    let expected_alpha = pipeline.preview_boundary_rgba8(&translucent_reference).unwrap();
+    pipeline.set_readback_enabled(false);
+    let translucent = pipeline
+        .render_frame(&solid_background_frame([255, 0, 0, 128]), &HashMap::new())
+        .unwrap();
+    let alpha_delivery = pipeline.export_boundary_rgba8(&translucent).unwrap();
+    assert!(alpha_delivery.rgba.iter().zip(&expected_alpha.rgba).all(|(actual, expected)|
+        (*actual as i16 - *expected as i16).abs() <= 1
+    ));
+
     // An RGBA8 frame passes through the boundary unchanged.
     let mut rgba_pipeline = RenderPipeline::with_backend_blocking(4, 4, None);
     let rgba_frame = rgba_pipeline
