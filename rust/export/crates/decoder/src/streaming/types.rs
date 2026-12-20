@@ -184,9 +184,56 @@ pub struct StreamOpRecord {
 /// Ring capacity for stall records; oldest evicted first.
 pub(crate) const OP_RECORD_CAP: usize = 1024;
 
+/// Pixel format a streaming child delivers on stdout.
+///
+/// The live preview transport is RGBA8; the canonical high-precision path uses
+/// integer 16-bit RGBA (`rgba64le`, straight alpha) so a >8-bit source is never
+/// quantised to 8 bits. Carried on [`Shared`] so a consumer can never
+/// reinterpret bytes from the wrong format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StreamPixelFormat {
+    Rgba8,
+    Rgba16,
+}
+
+impl StreamPixelFormat {
+    pub(crate) const fn bytes_per_pixel(self) -> usize {
+        match self {
+            Self::Rgba8 => 4,
+            Self::Rgba16 => 8,
+        }
+    }
+
+    pub(crate) const fn ffmpeg_pix_fmt(self) -> &'static str {
+        match self {
+            Self::Rgba8 => "rgba",
+            Self::Rgba16 => "rgba64le",
+        }
+    }
+}
+
+/// Byte budget for the dedicated canonical (16-bit) stream buffer. Bounds the
+/// queued raw frames independent of resolution; a frame larger than the whole
+/// budget still gets capacity one (it must never deadlock or silently drop
+/// precision).
+pub(crate) const CANONICAL_STREAM_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+/// Queue depth for the canonical stream at `frame_bytes`, in
+/// `1..=PREFETCH_CAP`. Pure so the byte-bounded policy is pinned without a
+/// live pipeline.
+pub(crate) fn canonical_stream_capacity(frame_bytes: usize) -> usize {
+    if frame_bytes == 0 {
+        return 1;
+    }
+    (CANONICAL_STREAM_MAX_BYTES / frame_bytes).clamp(1, PREFETCH_CAP)
+}
+
 /// Reader/writer state for one live child, shared with its reader thread.
 pub(crate) struct Shared {
     pub(crate) buf: Mutex<VecDeque<VideoFrame>>,
+    /// The pixel format of every buffer this child produces. A consumer must
+    /// match it before interpreting `VideoFrame.data` (RGBA8 vs integer RGBA16).
+    pub(crate) pixel_format: StreamPixelFormat,
     /// Bounded pool of recycled frame byte buffers (capped at `PREFETCH_CAP`)
     /// so discarded stale frames don't churn multi-MB heap allocations.
     pub(crate) free_buffers: Mutex<Vec<Vec<u8>>>,
@@ -314,6 +361,12 @@ pub struct StreamingVideoProvider {
     /// wrapper. `None` = stills use `decode_config`. Never read by the
     /// streaming leg.
     pub(crate) still_decode_config: Mutex<Option<PreviewDecodeConfig>>,
+    /// The dedicated canonical (16-bit RGBA) stream. Separate from the live
+    /// window pool by construction: a canonical request can never reuse,
+    /// reposition or drain an 8-bit live window, and the live path never sees
+    /// this child. Lazily spawned, killed and respawned on reposition, and
+    /// byte-bounded by `canonical_stream_capacity`.
+    pub(crate) canonical_stream: Mutex<Option<Stream>>,
     /// Export sequential-fetch hint. When set, new memo insertions are
     /// suppressed before any frame payload is cloned; existing memo entries
     /// remain readable. Preview providers leave this false.
