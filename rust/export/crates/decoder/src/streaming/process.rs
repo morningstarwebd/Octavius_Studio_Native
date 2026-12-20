@@ -33,6 +33,12 @@ impl StreamingVideoProvider {
     /// â€” without ever parking a lock-holder on thread joins.
     pub(crate) fn park_stream(&self) {
         let _ensure = self.ensure_lock.lock().unwrap_or_else(|p| p.into_inner());
+        // The dedicated canonical child is private to the canonical path and
+        // is not part of `state`: kill it here so it can never outlive the
+        // provider or a fallback transition.
+        if let Some(mut canonical) = self.canonical_stream.lock().unwrap().take() {
+            Self::kill_stream(&mut canonical);
+        }
         let old = {
             let mut state = lock_state(&self.state, "park_stream");
             match std::mem::replace(&mut *state, StreamState::Idle) {
@@ -64,10 +70,51 @@ impl StreamingVideoProvider {
         consumer: &str,
         cause: ner_protocol::perf::RespawnCause,
     ) -> Result<Stream> {
-        let ffmpeg = find_ffmpeg()?;
         let decode_config = *self.decode_config.lock().unwrap();
         let (stream_w, stream_h) =
             crate::preview_stream_dimensions_with(self.width, self.height, decode_config);
+        self.spawn_stream_inner(
+            seek_ms,
+            consumer,
+            cause,
+            StreamPixelFormat::Rgba8,
+            (stream_w, stream_h),
+            PREFETCH_CAP,
+        )
+    }
+
+    /// Spawn the dedicated canonical child at the source geometry, delivering
+    /// integer 16-bit RGBA. Owned exclusively by the canonical path (see
+    /// `streaming/canonical.rs`); never part of the live window pool.
+    pub(crate) fn spawn_canonical_stream(&self, seek_ms: f64) -> Result<Stream> {
+        let (stream_w, stream_h) = (self.width, self.height);
+        let frame_bytes =
+            stream_w as usize * stream_h as usize * StreamPixelFormat::Rgba16.bytes_per_pixel();
+        self.spawn_stream_inner(
+            seek_ms,
+            "",
+            ner_protocol::perf::RespawnCause::RequestedSeek {
+                from: ner_protocol::perf::StillSourceRef::from_source_ms(seek_ms),
+                to: ner_protocol::perf::StillSourceRef::from_source_ms(seek_ms),
+                generation: 0,
+            },
+            StreamPixelFormat::Rgba16,
+            (stream_w, stream_h),
+            canonical_stream_capacity(frame_bytes),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_stream_inner(
+        &self,
+        seek_ms: f64,
+        consumer: &str,
+        cause: ner_protocol::perf::RespawnCause,
+        format: StreamPixelFormat,
+        (stream_w, stream_h): (u32, u32),
+        max_buffered_frames: usize,
+    ) -> Result<Stream> {
+        let ffmpeg = find_ffmpeg()?;
         // v13 Phase 1: the cause is attached at the DECISION point and carried
         // into the spawn. The provider's own counter counts every spawn; the
         // first is an Initial open, later ones are attributed Respawns.
@@ -87,7 +134,7 @@ impl StreamingVideoProvider {
                 source_h: self.height,
                 spawn_w: stream_w,
                 spawn_h: stream_h,
-                max_edge: decode_config.max_edge,
+                max_edge: stream_w.max(stream_h),
                 seek_ms,
                 at_ms: ner_protocol::perf::now_ms(),
                 decoder_open_kind: Some(open_kind),
@@ -152,7 +199,7 @@ impl StreamingVideoProvider {
         cmd.arg("-f")
             .arg("rawvideo")
             .arg("-pix_fmt")
-            .arg("rgba")
+            .arg(format.ffmpeg_pix_fmt())
             .arg("-")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -173,6 +220,7 @@ impl StreamingVideoProvider {
         let shared = Arc::new(Shared {
             buf: Mutex::new(VecDeque::new()),
             free_buffers: Mutex::new(Vec::new()),
+            pixel_format: format,
             cvar: Condvar::new(),
             shutdown: Mutex::new(false),
             dead: Mutex::new(false),
@@ -192,11 +240,11 @@ impl StreamingVideoProvider {
             dropped_stale: std::sync::atomic::AtomicU64::new(0),
             reanchor_target_ms: Mutex::new(None),
         });
-        let frame_bytes = (stream_w * stream_h * 4) as usize;
+        let frame_bytes = stream_w as usize * stream_h as usize * format.bytes_per_pixel();
         let reader_shared = Arc::clone(&shared);
         let reader = std::thread::Builder::new()
             .name("ffmpeg-stream-reader".into())
-            .spawn(move || reader_loop(stdout, reader_shared, frame_bytes));
+            .spawn(move || reader_loop(stdout, reader_shared, frame_bytes, max_buffered_frames));
         let reader = match reader {
             Ok(handle) => handle,
             Err(e) => {
@@ -332,11 +380,16 @@ impl StreamingVideoProvider {
     }
 }
 
-pub(crate) fn reader_loop(mut stdout: ChildStdout, shared: Arc<Shared>, frame_bytes: usize) {
+pub(crate) fn reader_loop(
+    mut stdout: ChildStdout,
+    shared: Arc<Shared>,
+    frame_bytes: usize,
+    max_buffered_frames: usize,
+) {
     loop {
         {
             let mut buf = shared.buf.lock().unwrap();
-            while buf.len() >= PREFETCH_CAP && !*shared.shutdown.lock().unwrap() {
+            while buf.len() >= max_buffered_frames && !*shared.shutdown.lock().unwrap() {
                 buf = shared.cvar.wait(buf).unwrap();
             }
             if *shared.shutdown.lock().unwrap() {
