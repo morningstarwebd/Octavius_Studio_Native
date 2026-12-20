@@ -61,6 +61,7 @@ impl StreamingVideoProvider {
             ),
             decode_config: Mutex::new(crate::preview_decode_config()),
             still_decode_config: Mutex::new(None),
+            canonical_stream: Mutex::new(None),
             sequential_fetch: AtomicBool::new(false),
             decode_policy: crate::ffmpeg::decode_policy_for(&info),
             state: Mutex::new(StreamState::Idle),
@@ -244,15 +245,12 @@ impl FrameProvider for StreamingVideoProvider {
             return crate::frame::video_frame_to_canonical_with_color(&frame, &self.color)
                 .map_err(Into::into);
         }
-        crate::video_provider::decode_high_precision_canonical(
-            &self.path,
-            self.width,
-            self.height,
-            time_ms,
-            self.decode_policy.threads,
-            &self.color,
-            &|| self.cancel_requested(),
-        )
+        // Persistent 16-bit canonical session: process startup once per
+        // provider, not once per frame. The child is private to this path and
+        // never part of the live window pool.
+        let frame = self.canonical_stream_frame(time_ms)?;
+        crate::frame::video_frame_into_canonical_rgba16_with_color(frame, &self.color)
+            .map_err(Into::into)
     }
 
     /// The streaming leg's cumulative stall totals, so a caller holding
