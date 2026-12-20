@@ -772,6 +772,20 @@ impl RenderGraphExecutor {
         Ok(Arc::new(texture))
     }
 
+    /// Read an RGBA8 delivery texture through the bounded readback ring.
+    /// The format check in `readback_texture` rejects working FP16 textures.
+    pub fn readback_rgba8_delivery(
+        &self,
+        texture: &wgpu::Texture,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>> {
+        if texture.size().width != width || texture.size().height != height {
+            bail!("RGBA8 delivery texture dimensions do not match the rendered frame");
+        }
+        self.readback_texture(texture, width, height, 0)
+    }
+
     pub(crate) fn readback_texture(
         &self,
         texture: &wgpu::Texture,
