@@ -1,6 +1,18 @@
 use super::*;
 use super::lag::{REANCHOR_COOLDOWN_MS, REANCHOR_LAG_FRAMES};
 use super::windows::discard_is_lag;
+
+#[test]
+fn canonical_stream_capacity_is_byte_bounded_and_never_zero() {
+    // 1080p 16-bit frame = 16.6 MB: the 64 MiB budget admits four raw frames.
+    assert_eq!(canonical_stream_capacity(1920 * 1080 * 8), 4);
+    // A single frame larger than the whole budget still gets capacity ONE:
+    // it must never deadlock or silently drop precision.
+    assert_eq!(canonical_stream_capacity(7680 * 4320 * 8), 1);
+    // Small frames are capped at the shared prefetch bound.
+    assert_eq!(canonical_stream_capacity(1024), PREFETCH_CAP);
+    assert_eq!(canonical_stream_capacity(0), 1);
+}
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -30,6 +42,7 @@ fn unopened_provider() -> StreamingVideoProvider {
         ),
         decode_config: Mutex::new(crate::PreviewDecodeConfig::default()),
         still_decode_config: Mutex::new(None),
+        canonical_stream: Mutex::new(None),
         sequential_fetch: AtomicBool::new(false),
         decode_policy: crate::SourceDecodePolicy::default(),
         state: Mutex::new(StreamState::Idle),
@@ -61,6 +74,7 @@ fn shared_seeked_to(seek_ms: f64, frame_duration_ms: f64) -> Shared {
     Shared {
         buf: Mutex::new(VecDeque::new()),
         free_buffers: Mutex::new(Vec::new()),
+        pixel_format: StreamPixelFormat::Rgba8,
         cvar: Condvar::new(),
         shutdown: Mutex::new(false),
         dead: Mutex::new(false),
@@ -299,6 +313,7 @@ fn stream_tail_provider() -> StreamingVideoProvider {
         ),
         decode_config: Mutex::new(crate::PreviewDecodeConfig::default()),
         still_decode_config: Mutex::new(None),
+        canonical_stream: Mutex::new(None),
         sequential_fetch: AtomicBool::new(false),
         decode_policy: crate::SourceDecodePolicy::default(),
         state: Mutex::new(StreamState::Idle),
