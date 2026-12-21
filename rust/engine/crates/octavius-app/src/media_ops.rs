@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use octavius_core::commands::add_media_asset;
-use octavius_core::model::{AssetProvenance, MediaAsset, StorageMode};
+use octavius_core::model::{AssetProvenance, MediaAsset, StorageMode, StoredMediaProbeV1};
 
 use crate::dispatch::Store;
 
@@ -200,6 +200,7 @@ pub struct PreparedMediaImport {
     pub fps: Option<f64>,
     pub rotation_deg: Option<f64>,
     pub vfr: bool,
+    pub probe: Option<StoredMediaProbeV1>,
     pub hash: Option<String>,
     pub size_bytes: u64,
     pub path: PathBuf,
@@ -309,7 +310,7 @@ fn prepare_media_import(
     // A still image takes the header-parser path; video/audio shell out to
     // ffprobe with a hard wall-clock budget.
     let probe_t0 = Instant::now();
-    let record = octavius_media::media_probe::probe_to_record_with_cancel(
+    let (record, media) = octavius_media::media_probe::probe_to_record_with_metadata(
         path,
         &id,
         hash.as_deref().unwrap_or_default(),
@@ -332,6 +333,21 @@ fn prepare_media_import(
             fps: record.fps,
             rotation_deg: record.rotation_deg,
             vfr: record.vfr,
+            probe: Some(StoredMediaProbeV1 {
+                schema_version: 1,
+                duration_ms: media.duration_ms,
+                width: media.width,
+                height: media.height,
+                fps: media.fps,
+                sample_rate: media.sample_rate,
+                channels: media.channels,
+                format_name: media.format_name,
+                video_codec: media.video_codec,
+                audio_codec: media.audio_codec,
+                rotation_deg: media.rotation_deg,
+                vfr: media.vfr,
+                extra: Default::default(),
+            }),
             hash,
             size_bytes: file_size_bytes(path),
             path: path.to_path_buf(),
@@ -356,6 +372,7 @@ pub fn commit_import(store: &mut Store, prepared: PreparedMediaImport) -> Result
         fps,
         rotation_deg,
         vfr,
+        probe,
         hash,
         size_bytes,
         path,
@@ -392,7 +409,10 @@ pub fn commit_import(store: &mut Store, prepared: PreparedMediaImport) -> Result
         width,
         height,
         fps,
-        probe: None,
+        probe: probe.map(|metadata| {
+            metadata.validate().map_err(anyhow::Error::msg)?;
+            Ok::<_, anyhow::Error>(serde_json::to_value(metadata)?)
+        }).transpose()?,
         persist_status: None,
         asset_ref: Some(id.clone()),
         decode_strategy: None,
@@ -901,6 +921,7 @@ mod tests {
             fps: Some(30.0),
             rotation_deg: None,
             vfr: false,
+            probe: None,
             hash: None,
             size_bytes: 1024,
             path: std::path::PathBuf::from("/media/clip.mp4"),
@@ -922,6 +943,48 @@ mod tests {
             "1.5s",
             "the native media row must still render the human label"
         );
+    }
+
+    #[test]
+    fn committed_import_persists_versioned_probe_metadata() {
+        let mut store = Store::new("probe-persistence");
+        let prepared = PreparedMediaImport {
+            id: "asset-probe-1".into(),
+            name: "clip.mp4".into(),
+            kind: "video".into(),
+            duration_ms: Some(1500.0),
+            width: Some(640),
+            height: Some(360),
+            fps: Some(30.0),
+            rotation_deg: None,
+            vfr: false,
+            probe: Some(StoredMediaProbeV1 {
+                schema_version: 1,
+                duration_ms: Some(1500.0),
+                width: Some(640),
+                height: Some(360),
+                fps: Some(30.0),
+                sample_rate: Some(48000),
+                channels: Some(2),
+                format_name: Some("mov,mp4".into()),
+                video_codec: Some("h264".into()),
+                audio_codec: Some("aac".into()),
+                rotation_deg: None,
+                vfr: false,
+                extra: Default::default(),
+            }),
+            hash: None,
+            size_bytes: 1024,
+            path: std::path::PathBuf::from("/media/clip.mp4"),
+            provenance: None,
+            storage_mode: StorageMode::Linked,
+        };
+        commit_import(&mut store, prepared).expect("commit");
+        let probe = store.project.media_assets[0].probe.as_ref().expect("probe persisted");
+        assert_eq!(probe["schemaVersion"], 1);
+        assert_eq!(probe["durationMs"], 1500.0);
+        assert_eq!(probe["sampleRate"], 48000);
+        assert_eq!(probe["audioCodec"], "aac");
     }
 
     #[test]
@@ -1005,12 +1068,26 @@ mod tests {
             fps: Some(30.0),
             rotation_deg: None,
             vfr: false,
+            probe: None,
             hash,
             size_bytes: 1024,
             path: std::path::PathBuf::from("/media/clip.mp4"),
             provenance: None,
             storage_mode: mode,
         }
+    }
+
+    #[test]
+    fn invalid_versioned_probe_rejects_commit_without_inserting_asset() {
+        let mut store = Store::new("invalid-probe");
+        let mut prepared = prepared_for_commit("bad-probe", StorageMode::Linked, None);
+        prepared.probe = Some(serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1,
+            "fps": 0.0
+        })).expect("typed malformed probe"));
+        let error = commit_import(&mut store, prepared).expect_err("invalid metadata rejected");
+        assert!(format!("{error:#}").contains("fps must be finite and positive"));
+        assert!(store.project.media_assets.is_empty());
     }
 
     #[test]
