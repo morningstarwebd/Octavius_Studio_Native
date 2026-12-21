@@ -458,6 +458,30 @@ pub fn run() {
     let builder = builder.setup(move |app| {
         probe_setup.stage(Stage::SetupEnter);
 
+        // Dev launcher port override. Tauri embeds `build.devUrl` at compile
+        // time, so when the configured frontend port is occupied the launcher
+        // starts the static server elsewhere and points the main webview here.
+        // Debug builds only; release behaviour is unchanged.
+        #[cfg(debug_assertions)]
+        if let Ok(dev_url) = std::env::var("OCTAVIUS_DEV_URL") {
+            match dev_url.parse::<tauri::Url>() {
+                Ok(url) => {
+                    if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+                        if let Err(error) = window.navigate(url) {
+                            tracing::warn!(
+                                target: "native_preview",
+                                "[NATIVE-PREVIEW][DEV-URL] navigate failed: {error}"
+                            );
+                        }
+                    }
+                }
+                Err(error) => tracing::warn!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][DEV-URL] invalid OCTAVIUS_DEV_URL '{dev_url}': {error}"
+                ),
+            }
+        }
+
         // GStreamer is the ONLY video decoder for the program-monitor path.
         // Discovery, plugin verification and init are fail-closed: no FFmpeg
         // preview fallback exists. On Windows the runtime DLLs must be
