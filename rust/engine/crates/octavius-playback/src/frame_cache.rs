@@ -110,6 +110,48 @@ impl RgbaFrame {
     }
 }
 
+/// The content era a cache entry belongs to: one sequence at one snapshot
+/// revision and one exact timebase (R0-B2 / R0.1 rendered identity).
+///
+/// `FrameKey` names a frame inside an era; this names the era. An entry is
+/// never served outside the era it was inserted in, so a sequence revision,
+/// timebase or (via the profile on `FrameKey`) rendering-profile change is a
+/// guaranteed miss even if the frame index and geometry coincide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CacheIdentity {
+    pub sequence_id: String,
+    pub revision: u64,
+    pub timebase_num: i64,
+    pub timebase_den: i64,
+}
+
+impl CacheIdentity {
+    pub fn new(
+        sequence_id: impl Into<String>,
+        revision: u64,
+        rate: octavius_core::time::FrameRate,
+    ) -> Self {
+        Self {
+            sequence_id: sequence_id.into(),
+            revision,
+            timebase_num: rate.num,
+            timebase_den: rate.den,
+        }
+    }
+
+    /// The empty era used before the shell installs the real one. It is a
+    /// real, comparable identity - not a wildcard - so an uninstalled
+    /// identity can never serve a key from another era.
+    pub fn unset() -> Self {
+        Self {
+            sequence_id: String::new(),
+            revision: 0,
+            timebase_num: 0,
+            timebase_den: 1,
+        }
+    }
+}
+
 /// One cache entry: the rasterized frame plus its **lazily-produced PNG bytes**.
 ///
 /// I.4 sets the removal condition for the per-frame base64 loop: the diagnostic
@@ -122,6 +164,9 @@ struct CacheEntry {
     frame: RgbaFrame,
     /// PNG encoding of `frame.rgba`. `None` until the first consumer asks for it.
     png: Option<Vec<u8>>,
+    /// The identity epoch this entry was inserted under. A lookup in another
+    /// epoch is a miss even before `set_identity` clears (defence in depth).
+    identity_epoch: u64,
 }
 
 /// N4 cache-bar colors.
@@ -255,6 +300,10 @@ pub struct FrameCache {
     /// for working frames; RGBA8 boundary artifacts are not cacheable under
     /// the FP16 profile.
     pixel_format: CachePixelFormat,
+    /// The content era this cache serves (R0-B2). Entries carry the epoch;
+    /// a change clears and increments, so no entry outlives its era.
+    identity: CacheIdentity,
+    identity_epoch: u64,
     accounting: SubsystemAccounting,
 }
 
@@ -282,6 +331,8 @@ impl FrameCache {
             revision: 0,
             profile: RenderingProfile::Rgba8Fast,
             pixel_format: CachePixelFormat::Rgba8SrgbStraight,
+            identity: CacheIdentity::unset(),
+            identity_epoch: 0,
             accounting: SubsystemAccounting::new(SubsystemMemory::FrameCache),
         }
     }
@@ -354,6 +405,22 @@ impl FrameCache {
         key.profile == self.profile && key.pixel_format == self.pixel_format
     }
 
+    /// The content era this cache serves.
+    pub fn identity(&self) -> &CacheIdentity {
+        &self.identity
+    }
+
+    /// Select the content era. A change is a full invalidation: entries from
+    /// another sequence, revision or timebase are never served.
+    pub fn set_identity(&mut self, identity: CacheIdentity) {
+        if self.identity == identity {
+            return;
+        }
+        self.identity = identity;
+        self.identity_epoch = self.identity_epoch.wrapping_add(1);
+        self.clear();
+    }
+
     /// Whether a frame's actual payload matches both its key and this cache.
     pub fn frame_is_compatible(&self, key: FrameKey, frame: &RgbaFrame) -> bool {
         self.key_is_compatible(key) && frame.format == key.pixel_format
@@ -387,11 +454,18 @@ impl FrameCache {
         if !self.key_is_compatible(key) {
             return None;
         }
-        self.frames.get(&key).map(|e| &e.frame)
+        self.frames
+            .get(&key)
+            .filter(|e| e.identity_epoch == self.identity_epoch)
+            .map(|e| &e.frame)
     }
 
     pub fn contains(&self, key: FrameKey) -> bool {
-        self.key_is_compatible(key) && self.frames.contains_key(&key)
+        self.key_is_compatible(key)
+            && self
+                .frames
+                .get(&key)
+                .is_some_and(|e| e.identity_epoch == self.identity_epoch)
     }
 
     /// The PNG bytes for a cached frame, if they have already been produced.
@@ -402,7 +476,10 @@ impl FrameCache {
         if !self.key_is_compatible(key) {
             return None;
         }
-        self.frames.get(&key).and_then(|e| e.png.as_deref())
+        self.frames
+            .get(&key)
+            .filter(|e| e.identity_epoch == self.identity_epoch)
+            .and_then(|e| e.png.as_deref())
     }
 
     /// Encoded PNG **plus** its dimensions, in one lookup.
@@ -414,11 +491,14 @@ impl FrameCache {
         if !self.key_is_compatible(key) {
             return None;
         }
-        self.frames.get(&key).and_then(|e| {
-            e.png
-                .as_deref()
-                .map(|png| (e.frame.width, e.frame.height, png))
-        })
+        self.frames
+            .get(&key)
+            .filter(|e| e.identity_epoch == self.identity_epoch)
+            .and_then(|e| {
+                e.png
+                    .as_deref()
+                    .map(|png| (e.frame.width, e.frame.height, png))
+            })
     }
 
     /// Attach the PNG encoding of an already-cached frame.
@@ -433,7 +513,7 @@ impl FrameCache {
         }
         let png_len = png.len();
         match self.frames.get_mut(&key) {
-            Some(entry) => {
+            Some(entry) if entry.identity_epoch == self.identity_epoch => {
                 // The encoding ADDS to the entry's footprint: the old one
                 // leaves the running total and the new one enters it.
                 let old_png_len = entry.png.as_ref().map_or(0, |p| p.len());
@@ -459,7 +539,7 @@ impl FrameCache {
                 self.evict_if_needed();
                 true
             }
-            None => false,
+            _ => false,
         }
     }
 
@@ -480,7 +560,7 @@ impl FrameCache {
         let start = key.frame_index as f64 / safe_fps * 1000.0;
         let end = (key.frame_index + 1) as f64 / safe_fps * 1000.0;
 
-        let entry = CacheEntry { frame, png: None };
+        let entry = CacheEntry { frame, png: None, identity_epoch: self.identity_epoch };
         let incoming = entry.frame.byte_len();
         let existing_bytes = self
             .frames
@@ -908,6 +988,35 @@ mod tests {
         cache.set_revision(1);
         assert!(cache.is_empty());
         assert_eq!(1, cache.revision());
+    }
+
+    #[test]
+    fn sequence_identity_change_invalidates_and_never_resurrects_entries() {
+        let rate = octavius_core::time::FrameRate::FPS_30;
+        let mut cache = FrameCache::new(8);
+        cache.set_identity(CacheIdentity::new("seq-a", 1, rate));
+        let key = FrameKey::new(0, 8, 8);
+        assert!(cache.insert(key, frame(8, 8, 1), 30.0));
+        assert!(cache.contains(key));
+
+        // Same sequence, new revision: miss.
+        cache.set_identity(CacheIdentity::new("seq-a", 2, rate));
+        assert!(!cache.contains(key));
+        assert!(cache.get(key).is_none());
+
+        // New sequence and timebase: miss.
+        assert!(cache.insert(key, frame(8, 8, 2), 25.0));
+        cache.set_identity(CacheIdentity::new(
+            "seq-b",
+            2,
+            octavius_core::time::FrameRate::FPS_25,
+        ));
+        assert!(!cache.contains(key));
+
+        // Returning to an older era must NOT resurrect its pixels.
+        cache.set_identity(CacheIdentity::new("seq-a", 1, rate));
+        assert!(!cache.contains(key));
+        assert!(cache.is_empty());
     }
 
     #[test]
