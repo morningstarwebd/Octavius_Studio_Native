@@ -143,7 +143,11 @@ pub struct VideoProvider {
     pub(crate) duration_ms: f64,
     pub(crate) fps: f64,
     pub(crate) path: PathBuf,
-    pub(crate) cache: std::sync::Mutex<HashMap<i64, VideoFrame>>,
+    /// Content-derived identity of the source (R0-B2 source scope). Memo
+    /// keys include it, so identical content at different paths agrees and an
+    /// in-place edit anywhere in the file cannot reuse stale frames.
+    pub(crate) source_identity: std::sync::Mutex<crate::media_identity::SourceIdentity>,
+    pub(crate) cache: std::sync::Mutex<HashMap<(crate::media_identity::MediaContentId, i64), VideoFrame>>,
     pub(crate) cache_size: usize,
     /// Immutable decode configuration captured when this provider was opened.
     /// Never re-read from the process environment.
@@ -260,12 +264,14 @@ impl VideoProvider {
         path: PathBuf,
         last_pts_ms: Option<f64>,
     ) -> Self {
+        let source_identity = crate::media_identity::SourceIdentity::open(&path);
         Self {
             width,
             height,
             duration_ms,
             fps,
             path,
+            source_identity: std::sync::Mutex::new(source_identity),
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: Self::DEFAULT_CACHE_SIZE,
             decode_config: std::sync::Mutex::new(preview_decode_config()),
@@ -367,6 +373,19 @@ impl VideoProvider {
     pub fn with_cache_size(mut self, size: usize) -> Self {
         self.cache_size = size;
         self
+    }
+
+    /// Current content identity, refreshing and clearing the memo when the
+    /// file changed since the last observation (R0-B2 source scope).
+    pub(crate) fn current_source_identity(&self) -> crate::media_identity::MediaContentId {
+        let mut identity = self
+            .source_identity
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if identity.refresh(&self.path) {
+            self.cache.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        }
+        identity.id
     }
 
     pub(crate) fn decode_frame_sync(&self, target_ms: f64) -> Result<VideoFrame> {
@@ -1072,7 +1091,9 @@ impl FrameProvider for VideoProvider {
     }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
+        let source_identity = self.current_source_identity();
         let frame_idx = (time_ms * self.fps / 1000.0).round() as i64;
+        let memo_key = (source_identity, frame_idx);
         // Phase 0 frame-identity trace (diagnostic only): requested source
         // time → quantized cache key. No behavior change.
         debug!(
@@ -1084,7 +1105,7 @@ impl FrameProvider for VideoProvider {
         );
         {
             let cache = self.cache.lock().unwrap();
-            if let Some(cached) = cache.get(&frame_idx) {
+            if let Some(cached) = cache.get(&memo_key) {
                 debug!(
                     target: "native_preview",
                     requested_source_ms = time_ms,
@@ -1114,7 +1135,7 @@ impl FrameProvider for VideoProvider {
                     cache.remove(&min_key);
                 }
             }
-            cache.insert(frame_idx, frame.clone());
+            cache.insert(memo_key, frame.clone());
         }
         Ok(frame)
     }
@@ -1140,5 +1161,41 @@ impl FrameProvider for VideoProvider {
             timeline,
             timeout,
         })
+    }
+}
+
+#[cfg(test)]
+mod source_identity_tests {
+    use super::*;
+
+    #[test]
+    fn in_place_change_refreshes_identity_and_clears_the_memo() {
+        let path = std::env::temp_dir().join(format!(
+            "octavius-src-identity-{}.mp4",
+            std::process::id()
+        ));
+        std::fs::write(&path, vec![1u8; 4096]).unwrap();
+        let provider = VideoProvider::from_parts(2, 2, 1000.0, 30.0, path.clone());
+        let first = provider.current_source_identity();
+        assert_ne!(first, crate::media_identity::MediaContentId::UNKNOWN);
+        provider.cache.lock().unwrap().insert(
+            (first, 0),
+            VideoFrame {
+                width: 2,
+                height: 2,
+                data: vec![1u8; 16],
+                pts_ms: 0.0,
+                synthetic: false,
+            },
+        );
+        // A changed size guarantees a stat change (mtime resolution may be coarse).
+        std::fs::write(&path, vec![2u8; 8192]).unwrap();
+        let second = provider.current_source_identity();
+        assert_ne!(first, second, "a changed file must produce a new source identity");
+        assert!(
+            provider.cache.lock().unwrap().is_empty(),
+            "a changed source must never reuse memoized frames"
+        );
+        let _ = std::fs::remove_file(path);
     }
 }
