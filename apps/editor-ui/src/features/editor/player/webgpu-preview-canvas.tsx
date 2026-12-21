@@ -237,6 +237,10 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 	// R12: the context this canvas owns. Detach must target it, not whatever
 	// stream happens to be attached when the component unmounts.
 	const boundContextId = useRef<number | null>(null);
+	// The exact identity of the last frame this canvas uploaded. An ack
+	// verdict is applied only while it still names this frame; a late ack
+	// for a superseded frame must never overwrite the current verdict.
+	const latestPresentedIdentity = useRef<FrameIdentity | null>(null);
 	/** Guards against a stale retry installing a dead context after a newer init. */
 	const initEpoch = useRef(0);
 
@@ -378,6 +382,9 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 							if (sample) sample.enqueue_us = (performance.now() - uploadT0) * 1000;
 							noteUploaded();
 							// Liveness advances only after a successful presentation.
+							// Record the presented identity BEFORE the ack is
+							// issued so its verdict can be fenced against it.
+							latestPresentedIdentity.current = frame.identity;
 							noteFramePresented(frame.identity, bindingKey);
 							notePresentedFrame(frame.identity.timestamp_us);
 							if (isProgramStream) noteFramePresentedToState(frame.identity.frame_index);
@@ -396,6 +403,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 							const ackT0 = sample ? performance.now() : 0;
 							void internals
 								.invoke<{
+									outcome?: string;
 									valid_for_current_asset: boolean;
 									valid_for_current_request: boolean;
 									monitor_presentation:
@@ -410,6 +418,29 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 								})
 								.then((verdict) => {
 									if (sample) sample.ack_rtt_us = (performance.now() - ackT0) * 1000;
+									// Stale-response fence: a late verdict for a
+									// superseded, cancelled or replaced frame must
+									// not overwrite the current monitor state.
+									// The native sidecar resolves the exact wire
+									// pair to its domain-fenced composition; this
+									// check mirrors it against the last frame
+									// actually presented by this canvas.
+									if (cancelled) return;
+									const latest = latestPresentedIdentity.current;
+									if (
+										!latest ||
+										latest.kind !== frame.identity.kind ||
+										latest.context_id !== frame.identity.context_id ||
+										latest.sequence !== frame.identity.sequence ||
+										latest.generation !== frame.identity.generation ||
+										latest.revision !== frame.identity.revision
+									) {
+										return;
+									}
+									// A duplicate ack carries no new native
+									// verdict; applying it would erase the
+									// validity confirmed by the first response.
+									if (verdict.outcome === "duplicate") return;
 									if (isProgramStream) applyNativePresentationVerdict(verdict);
 								})
 								.catch(() => {
@@ -506,6 +537,9 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					}
 					// The attach result is the ONLY active-context authority.
 					setActiveBinding(binding, bindingKey);
+					// A new attachment is a new presentation domain: verdicts
+					// for frames presented under the previous context are stale.
+					latestPresentedIdentity.current = null;
 					boundContextId.current = binding.context_id;
 					// Phase 5: a new composition context changes the expected
 					// structure; previously painted pixels are retained but are
@@ -570,6 +604,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 			// this attachment cannot be admitted by a remounted canvas.
 			detachHandler.current?.();
 			boundContextId.current = null;
+			latestPresentedIdentity.current = null;
 			detachHandler.current = null;
 			noteDetached();
 			clearPreviewAuthority(bindingKey);
