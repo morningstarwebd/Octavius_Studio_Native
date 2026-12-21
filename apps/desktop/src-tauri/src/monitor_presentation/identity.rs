@@ -48,6 +48,25 @@ pub struct CompositionIdentity {
     pub frame_position: EvaluatedFramePosition,
 }
 
+impl CompositionIdentity {
+    /// True when two identities name the same presentation apart from the
+    /// wire `sequence`, which is allocated once at send time.
+    ///
+    /// The delivery path builds its composition BEFORE the send (it cannot
+    /// know the sequence yet); the sidecar is registered during the send with
+    /// the exact wire sequence. This predicate is what lets the monitor state
+    /// be reconciled to the transmitted identity instead of storing a
+    /// sequence-less placeholder that acknowledgement can never confirm.
+    pub fn same_presentation_content(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.context_id == other.context_id
+            && self.generation == other.generation
+            && self.revision == other.revision
+            && self.frame_index == other.frame_index
+            && self.timestamp_us == other.timestamp_us
+    }
+}
+
 /// Expected presentation identity for both Live and PausedStill requests.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompositionRequestIdentity {
