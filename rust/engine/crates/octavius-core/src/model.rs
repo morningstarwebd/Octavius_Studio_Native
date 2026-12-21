@@ -1018,6 +1018,50 @@ pub struct AssetProvenance {
     pub sha256: String,
 }
 
+/// Versioned metadata written by native imports. The `MediaAsset.probe` wire
+/// field remains JSON so existing project files and VCS merges remain valid.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredMediaProbeV1 {
+    pub schema_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub duration_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub fps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub sample_rate: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub channels: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub format_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub video_codec: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub audio_codec: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub rotation_deg: Option<f64>,
+    #[serde(default)] pub vfr: bool,
+    #[serde(flatten)] pub extra: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl StoredMediaProbeV1 {
+    /// Reject malformed versioned metadata before it enters or leaves project
+    /// persistence. Legacy unversioned probe JSON is deliberately unaffected.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.schema_version != 1 { return Err("unsupported schemaVersion"); }
+        if self.duration_ms.is_some_and(|v| !v.is_finite() || v < 0.0) {
+            return Err("durationMs must be finite and nonnegative");
+        }
+        if self.fps.is_some_and(|v| !v.is_finite() || v <= 0.0) {
+            return Err("fps must be finite and positive");
+        }
+        if self.rotation_deg.is_some_and(|v| !v.is_finite()) {
+            return Err("rotationDeg must be finite");
+        }
+        if self.width == Some(0) || self.height == Some(0) {
+            return Err("width and height must be positive when present");
+        }
+        if self.sample_rate == Some(0) || self.channels == Some(0) {
+            return Err("sampleRate and channels must be positive when present");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaAsset {
