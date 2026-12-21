@@ -741,3 +741,127 @@ pub(crate) fn octavius_undo_redo_state(state: State<'_, AppState>) -> UndoRedoSt
     }
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FencedDispatchResponse {
+    pub applied: bool,
+    pub fence: octavius_app::dispatch_fenced::RevisionFence,
+    pub receipt: octavius_app::dispatch_fenced::TransactionReceipt,
+    pub changed: Vec<String>,
+}
+
+/// Authoritative project + revision fence snapshot read under one store lock.
+#[tauri::command]
+pub(crate) fn octavius_project_envelope(
+    state: State<'_, AppState>,
+) -> Result<octavius_app::dispatch_fenced::ProjectEnvelope, crate::error_envelope::CommandErrorEnvelope> {
+    let store = state.store.lock();
+    Ok(store.envelope())
+}
+
+/// Look up a transaction receipt by ID in the current epoch's bounded log.
+#[tauri::command]
+pub(crate) fn octavius_transaction_status(
+    state: State<'_, AppState>,
+    transaction_id: String,
+) -> Result<octavius_app::dispatch_fenced::ReceiptLookup, crate::error_envelope::CommandErrorEnvelope> {
+    let tx_id = uuid::Uuid::parse_str(transaction_id.trim()).map_err(|e| {
+        crate::error_envelope::CommandErrorEnvelope::new(
+            crate::error_envelope::CommandErrorCode::InvalidInput,
+            format!("invalid transactionId: {e}"),
+            false,
+        )
+    })?;
+    let store = state.store.lock();
+    Ok(store.transaction_status(tx_id))
+}
+
+/// Fenced, idempotent command dispatch enforcing `ProjectEpoch`, `RevisionFence`,
+/// `OperationClass`, and `TransactionReceipt` semantics at the authoritative boundary.
+#[tauri::command]
+pub(crate) fn octavius_dispatch_fenced(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    transaction_id: String,
+    expected_fence: octavius_app::dispatch_fenced::RevisionFence,
+    command: serde_json::Value,
+) -> Result<FencedDispatchResponse, crate::error_envelope::CommandErrorEnvelope> {
+    use crate::error_envelope::{CommandErrorCode, CommandErrorEnvelope};
+    use octavius_app::dispatch_fenced::ReceiptOutcome;
+
+    let wire_type = wire_command_type(&command);
+    const PREVIEW_ALLOWED: [&str; 5] = [
+        "SET_SELECTION", "SET_ZOOM", "SET_SCROLL", "SET_PANEL", "SET_MARKERS",
+    ];
+    if state.historical_preview.lock().is_some()
+        && !PREVIEW_ALLOWED.contains(&wire_type.as_str())
+    {
+        return Err(CommandErrorEnvelope::new(
+            CommandErrorCode::InvalidInput,
+            format!("editing is disabled during historical preview: {wire_type}"),
+            false,
+        ));
+    }
+    validate_settings_wire(&command, &wire_type).map_err(|msg| {
+        CommandErrorEnvelope::new(CommandErrorCode::InvalidInput, msg, false)
+    })?;
+    let tx_id = uuid::Uuid::parse_str(transaction_id.trim()).map_err(|e| {
+        CommandErrorEnvelope::new(
+            CommandErrorCode::InvalidInput,
+            format!("invalid transactionId: {e}"),
+            false,
+        )
+    })?;
+    let cmd: EditorCommand = serde_json::from_value(command).map_err(|e| {
+        CommandErrorEnvelope::new(
+            CommandErrorCode::InvalidInput,
+            format!("invalid command: {e:#}"),
+            false,
+        )
+    })?;
+
+    let mirror_transport = matches!(
+        cmd,
+        EditorCommand::SetPlayhead { .. }
+            | EditorCommand::SetPlaying { .. }
+            | EditorCommand::SetPlaybackRate { .. }
+    );
+
+    let (receipt, before, after, fence, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        let receipt = store
+            .dispatch_fenced(tx_id, expected_fence, cmd)
+            .map_err(CommandErrorEnvelope::from)?;
+        let fence = store.fence();
+        let (after, changed) = revision_and_changed(&store);
+        (receipt, before, after, fence, changed)
+    };
+
+    let applied = receipt.outcome == ReceiptOutcome::Committed;
+    if applied && mirror_transport {
+        let (playhead_ms, playing, rate) = {
+            let s = state.store.lock();
+            (
+                s.project.ui.playhead_time,
+                s.project.ui.is_playing,
+                s.project.ui.playback_rate,
+            )
+        };
+        state.transport_mirror_engine(playhead_ms, playing, rate);
+    }
+    if applied && is_render_relevant(&changed) {
+        state.note_preview_content_edit();
+    }
+    log_dispatch_outcome("dispatch_fenced", &wire_type, applied, before, after, &changed);
+    if after != before {
+        emit_project_changed(&app, after, changed.clone());
+    }
+    Ok(FencedDispatchResponse {
+        applied,
+        fence,
+        receipt,
+        changed,
+    })
+}
+
