@@ -3954,16 +3954,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ner-capabilities"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "ner-protocol",
- "tracing",
- "wgpu",
-]
-
-[[package]]
 name = "ner-color"
 version = "0.1.0"
 dependencies = [
@@ -4819,7 +4809,6 @@ dependencies = [
  "hex",
  "keyring",
  "ner-audio",
- "ner-capabilities",
  "ner-decoder",
  "ner-evaluation",
  "ner-gpu",
