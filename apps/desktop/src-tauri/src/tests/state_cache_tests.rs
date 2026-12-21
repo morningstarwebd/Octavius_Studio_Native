@@ -533,6 +533,56 @@ fn live_cache_insert_never_self_deadlocks_on_frame_cache() {
     );
 }
 
+/// R0-B2 integration through the production AppState helpers: an entry
+/// inserted by `live_cache_insert` is served by `cached_frame_rgba` only
+/// inside the content era it was inserted in.
+///
+/// The identity is normally installed from the render snapshot; the snapshot
+/// rebuilder does not run in unit tests, so the test injects the shell's
+/// identity directly into the same cache the production path uses. This is
+/// the cache API boundary, not a full runtime E2E.
+#[test]
+fn cache_identity_change_stops_serving_previous_era_frames() {
+    use octavius_core::time::FrameRate;
+    use octavius_playback::frame_cache::CacheIdentity;
+
+    let app = seeded_app();
+    let generation = app.preview_generation.load(std::sync::atomic::Ordering::Acquire);
+    let revision = app.preview_snapshot.revision();
+    let key = FrameKey::new(1, 64, 64);
+    app.frame_cache
+        .lock()
+        .set_identity(CacheIdentity::new("seq-a", revision, FrameRate::FPS_30));
+
+    let outcome = app.live_cache_insert(
+        key,
+        RgbaFrame::new(64, 64, vec![7u8; 64 * 64 * 4]),
+        30.0,
+        generation,
+        revision,
+    );
+    assert!(matches!(outcome, LiveCacheInsert::Inserted));
+    assert!(
+        cached_frame_rgba(&app.frame_cache, key).is_some(),
+        "a frame in the current era is served"
+    );
+
+    // Same sequence, new revision.
+    app.frame_cache
+        .lock()
+        .set_identity(CacheIdentity::new("seq-a", revision + 1, FrameRate::FPS_30));
+    assert!(
+        cached_frame_rgba(&app.frame_cache, key).is_none(),
+        "a frame from an older revision must not be served"
+    );
+
+    // Different sequence and timebase.
+    app.frame_cache
+        .lock()
+        .set_identity(CacheIdentity::new("seq-b", revision + 1, FrameRate::FPS_25));
+    assert!(cached_frame_rgba(&app.frame_cache, key).is_none());
+}
+
 
 /// The insert and the era check must be ONE atomic step.
 ///
