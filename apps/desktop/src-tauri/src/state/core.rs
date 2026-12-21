@@ -607,6 +607,20 @@ impl AppState {
         Ok(engine)
     }
 
+    /// The frame cache's content era, derived from the current render
+    /// snapshot (sequence, revision, exact timebase). Read WITHOUT holding the
+    /// frame-cache lock so lock order stays snapshot→frame_cache.
+    fn frame_cache_identity(&self) -> octavius_playback::frame_cache::CacheIdentity {
+        match self.preview_snapshot.current() {
+            Some(snapshot) => octavius_playback::frame_cache::CacheIdentity::new(
+                snapshot.project.root_sequence_id.clone(),
+                snapshot.revision,
+                octavius_core::selectors::select_frame_rate(&snapshot.project),
+            ),
+            None => octavius_playback::frame_cache::CacheIdentity::unset(),
+        }
+    }
+
     /// Drop raster coverage and mark the immutable render snapshot stale after
     /// a project mutation. Both caches must move together; otherwise a fresh
     /// frame cache can serve pixels from a project the snapshot no longer
@@ -620,9 +634,15 @@ impl AppState {
         // insert guard (`frame_cache.revision() == tick_revision`) refuse
         // every insert until the first content edit re-aligned them.
         self.preview_snapshot.invalidate();
-        self.frame_cache
-            .lock()
-            .set_revision(self.preview_snapshot.revision());
+        // R0-B2: the era also names the sequence and exact timebase - a
+        // project swap or rate change is a guaranteed miss, not a coincidence
+        // of matching frame indices.
+        let identity = self.frame_cache_identity();
+        {
+            let mut cache = self.frame_cache.lock();
+            cache.set_revision(self.preview_snapshot.revision());
+            cache.set_identity(identity);
+        }
         self.bump_preview_generation_locked();
         // Stage B: hard invalidation edge (import / transport / project swap).
         crate::preview_edit_trace::trace_invalidation(
@@ -678,6 +698,18 @@ impl AppState {
         self.bump_preview_generation_locked();
     }
 
+    /// Caller holds `publish_gate`. The stream context is the existing
+    /// attachment identity; generation and snapshot revision are its epochs.
+    pub(crate) fn fence_presentation_domain_locked(&self) {
+        let domain = crate::monitor_presentation::PresentationDomain {
+            context_id: self.frame_stream.context_id(),
+            generation: self.preview_generation.load(Ordering::Acquire),
+            revision: self.preview_snapshot.revision(),
+        };
+        self.presentation_sidecar.fence(domain);
+        self.monitor_state.on_domain_changed();
+    }
+
     /// Caller holds `publish_gate`. Advance the live generation and cancel
     /// in-flight live work. It deliberately does NOT touch the armed preroll:
     /// each caller decides whether this boundary supersedes the play INTENT
@@ -691,6 +723,7 @@ impl AppState {
         previous.store(true, Ordering::Release);
         let next_gen = self.preview_generation.fetch_add(1, Ordering::Release) + 1;
         let current_rev = self.preview_snapshot.revision();
+        self.fence_presentation_domain_locked();
         self.render_scheduler.cancel_obsolete(
             next_gen,
             current_rev,
@@ -715,7 +748,7 @@ impl AppState {
     /// Superseding the play INTENT itself (pause / stop / seek / step /
     /// store-truth assertions) is now explicit: those callers invoke
     /// [`Self::clear_armed_preroll`] under `transport_gate` before bumping.
-    fn bump_preview_generation_locked(&self) {
+    pub(crate) fn bump_preview_generation_locked(&self) {
         let next_gen = self.advance_preview_generation_locked();
         let current_rev = self.preview_snapshot.revision();
         if let Some(req) = self.playback_preroll.lock().as_mut() {
@@ -881,7 +914,13 @@ impl AppState {
         let cold = self.preview_snapshot.current().is_none();
         self.preview_snapshot.invalidate();
         let revision = self.preview_snapshot.revision();
-        self.frame_cache.lock().set_revision(revision);
+        self.fence_presentation_domain_locked();
+        let identity = self.frame_cache_identity();
+        {
+            let mut cache = self.frame_cache.lock();
+            cache.set_revision(revision);
+            cache.set_identity(identity);
+        }
         self.preview_waker.notify();
         // Stage B: soft invalidation edge (content edit, no generation bump).
         crate::preview_edit_trace::trace_invalidation(
@@ -907,6 +946,9 @@ impl AppState {
     /// Cancel only the still operation's token. Live playback is unaffected.
     pub(crate) fn cancel_still_render(&self) {
         self.preview_cancel.lock().store(true, Ordering::Release);
+        self.presentation_sidecar.invalidate_kind(
+            crate::preview_identity::PreviewContextKind::PausedStill.as_u32(),
+        );
     }
 
     /// Still renders advance the generation without cancelling live work.
@@ -916,6 +958,7 @@ impl AppState {
         let _publish_gate = self.publish_gate.lock();
         let next_gen = self.preview_generation.fetch_add(1, Ordering::Release) + 1;
         let current_rev = self.preview_snapshot.revision();
+        self.fence_presentation_domain_locked();
         self.render_scheduler.cancel_obsolete(
             next_gen,
             current_rev,
@@ -1210,6 +1253,30 @@ impl AppState {
         composition: crate::monitor_presentation::CompositionIdentity,
         matches_expected: bool,
     ) {
+        let _publish_gate = self.publish_gate.lock();
+        // A `Failed` monitor state is NOT terminal: a frame that passes the
+        // domain checks below and uploaded successfully proves the failure was
+        // transient, and `on_frame_accepted` restores `Displaying`. Refusing it
+        // here made one delivery failure poison every later valid frame in the
+        // same generation.
+        if composition.generation != self.preview_generation.load(Ordering::Acquire)
+            || composition.revision != self.preview_snapshot.revision()
+            || (self.frame_stream.is_attached()
+                && composition.context_id != self.frame_stream.context_id())
+        {
+            self.presentation_sidecar.note_frame_rejected();
+            return;
+        }
+        // The delivery path builds this composition BEFORE the send, so its
+        // `sequence` is a placeholder. The sidecar was registered atomically
+        // with the real wire sequence; adopt it so the stored presentation
+        // identity is exactly the transmitted one (and acknowledgement can
+        // confirm it). Native-presented frames never reach the wire and have
+        // no sidecar entry - they keep their placeholder and are never acked.
+        let mut composition = composition;
+        if let Some(sequence) = self.presentation_sidecar.sequence_for(&composition) {
+            composition.sequence = sequence;
+        }
         self.monitor_state.on_frame_accepted(composition, matches_expected);
     }
 
