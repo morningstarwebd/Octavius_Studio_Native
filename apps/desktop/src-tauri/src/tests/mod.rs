@@ -19,6 +19,7 @@ mod recovery_ipc_tests;
 mod preview_correctness_tests;
 mod preview_pipeline_tests;
 mod preview_render_tests;
+mod rendering_identity_integration_tests;
 mod snap_session_tests;
 mod state_cache_tests;
 mod still_acquisition_tests;
