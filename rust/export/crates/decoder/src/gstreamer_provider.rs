@@ -86,7 +86,29 @@ impl GStreamerVideoProvider {
 /// Initialise GStreamer exactly once for the process. Called from the Tauri
 /// shell before any provider can be opened.
 pub fn gstreamer_init() -> Result<()> {
-    let result = GST_INIT.get_or_init(|| gstreamer::init().map(|_| ()).map_err(|e| e.to_string()));
+    let result = GST_INIT.get_or_init(|| {
+        gstreamer::init().map_err(|e| e.to_string())?;
+        // The operator override must be effective in EVERY process that starts
+        // GStreamer, not only in the Tauri app: tests, tools and workers build
+        // the same pipelines and can hit the same driver crash. Marker-based
+        // policy still belongs to the app, which resolves it after init.
+        let env = std::env::var(crate::decoder_policy::HW_DECODE_ENV).ok();
+        if let crate::decoder_policy::HwDecodeDecision::SoftwareFallback { reason } =
+            crate::decoder_policy::resolve(env.as_deref(), false)
+        {
+            tracing::info!(target: "ner_decoder", %reason,
+                "applying software decoder fallback at GStreamer init");
+            if let Err(error) = crate::decoder_policy::apply(
+                &crate::decoder_policy::HwDecodeDecision::SoftwareFallback { reason },
+            ) {
+                // Everything recognisable was already demoted; report the
+                // refusal loudly instead of letting hardware stay selectable.
+                tracing::error!(target: "ner_decoder", %error,
+                    "software decoder fallback could not be fully enforced");
+            }
+        }
+        Ok(())
+    });
     result
         .as_ref()
         .map_err(|e| anyhow!("GStreamer init failed: {e}"))
@@ -959,13 +981,56 @@ struct ReaderCounters {
     observed_interval_ms: Arc<AtomicU64>,
 }
 
+/// Releases a pipeline that is being abandoned by a failed window build.
+///
+/// Dropping a live pipeline leaves the decoder's device resources to unwind
+/// asynchronously; the next build can then race the driver teardown (the
+/// documented hardware-decoder crash family) and memory stays held past the
+/// failure. This guard performs the bounded NULL transition instead. On a
+/// successful build `disarm` releases the guard without touching the
+/// pipeline.
+struct PipelineTeardown {
+    pipeline: Option<Pipeline>,
+}
+
+impl PipelineTeardown {
+    fn new(pipeline: &Pipeline) -> Self {
+        Self { pipeline: Some(pipeline.clone()) }
+    }
+
+    fn disarm(mut self) {
+        self.pipeline.take();
+    }
+}
+
+impl Drop for PipelineTeardown {
+    fn drop(&mut self) {
+        if let Some(pipeline) = self.pipeline.take() {
+            let _ = pipeline.set_state(State::Null);
+            if let Err(error) = wait_for_state(&pipeline, State::Null, Duration::from_secs(3)) {
+                tracing::warn!(
+                    target: "ner_decoder",
+                    "pipeline did not reach NULL after a failed window build: {error}"
+                );
+            }
+        }
+    }
+}
+
 /// Wait, with a bounded deadline, for an asynchronous state change to settle.
 /// `seek_simple` fails on a pipeline that has not prerolled yet.
 fn wait_for_state(pipeline: &Pipeline, target: State, timeout: Duration) -> Result<()> {
     let deadline = Instant::now() + timeout;
     while pipeline.current_state() != target {
         if Instant::now() >= deadline {
-            return Err(anyhow!("timeout waiting for GStreamer {target:?} state"));
+            // Both states, so a failed transition (pipeline stuck in READY
+            // because a decoder could not allocate) is distinguishable from a
+            // slow one instead of surfacing as a bare timeout.
+            return Err(anyhow!(
+                "timeout waiting for GStreamer {target:?} state (current {:?}, pending {:?})",
+                pipeline.current_state(),
+                pipeline.pending_state()
+            ));
         }
         thread::sleep(Duration::from_millis(10));
     }
@@ -1055,6 +1120,9 @@ fn build_window_path(
         .build();
 
     let pipeline = Pipeline::new();
+    // Every `?` below abandons the build; the guard makes that abandonment
+    // release the decoder's device resources with a bounded NULL transition.
+    let teardown = PipelineTeardown::new(&pipeline);
     let source = ElementFactory::make("filesrc")
         .property("location", path.to_string_lossy().as_ref())
         .build()?;
@@ -1238,6 +1306,7 @@ fn build_window_path(
             );
         })?;
 
+    teardown.disarm();
     Ok(GstWindow {
         consumer: consumer_label,
         reader_state,
@@ -1547,6 +1616,10 @@ fn preview_reader_loop(
 /// GStreamer implementation of `FrameProvider`.
 pub struct GStreamerVideoProvider {
     path: PathBuf,
+    /// Content-derived identity (R0-B2 source scope); memo keys include it
+    /// so identical content at different paths agrees and an in-place edit
+    /// anywhere in the file cannot reuse stale frames.
+    source_identity: Mutex<crate::media_identity::SourceIdentity>,
     width: u32,
     height: u32,
     duration_ms: f64,
@@ -1578,7 +1651,7 @@ pub struct GStreamerVideoProvider {
     /// live-peek retention, so stills cannot pollute live playback state and
     /// vice versa. Keyed by frame index; cleared when the still geometry
     /// changes. Byte-bounded by `MEMO_BYTE_BUDGET`.
-    still_memo: Mutex<HashMap<i64, VideoFrame>>,
+    still_memo: Mutex<HashMap<(crate::media_identity::MediaContentId, i64), VideoFrame>>,
     still_memo_bytes: AtomicUsize,
     /// Slots reserved by in-flight two-phase window builds (WP2.3): a build
     /// that released the windows lock still counts against `MAX_WINDOWS`
@@ -1591,7 +1664,7 @@ pub struct GStreamerVideoProvider {
     windows: Mutex<Vec<Arc<GstWindow>>>,
     pending_seek: Mutex<HashMap<String, f64>>,
     cancel_flag: Mutex<Option<Weak<AtomicBool>>>,
-    memo: Mutex<HashMap<i64, VideoFrame>>,
+    memo: Mutex<HashMap<(crate::media_identity::MediaContentId, i64), VideoFrame>>,
     memo_bytes: AtomicUsize,
     memo_accounting: ner_protocol::resource_pressure::SubsystemAccounting,
     next_epoch: AtomicU64,
@@ -1607,8 +1680,7 @@ pub struct GStreamerVideoProvider {
     restarts: AtomicU64,
     /// Last source time this provider was asked for (any consumer): the
     /// baseline for detecting a replay jump (measurement-free heuristic).
-    last_peek_ms: Mutex<f64>,
-    /// Sticky: a replay jump was observed, so served frames are retained in
+    last_peek_ms: Mutex<f64>,    /// Sticky: a replay jump was observed, so served frames are retained in
     /// the bounded memo even without an armed loop range.
     retain_repeats: AtomicBool,
 }
@@ -1618,8 +1690,10 @@ impl GStreamerVideoProvider {
         gstreamer_init()?;
         let info = crate::ffmpeg::probe_video_sync_with_timeout(path, timeout)?;
         let source_bit_depth = info.decode_info().bit_depth;
+        let source_identity = crate::media_identity::SourceIdentity::open(path);
         Ok(Self {
             path: path.to_path_buf(),
+            source_identity: Mutex::new(source_identity),
             width: info.width,
             height: info.height,
             duration_ms: info.duration_ms,
@@ -1693,16 +1767,31 @@ impl GStreamerVideoProvider {
         preview_stream_dimensions_with(self.width, self.height, config)
     }
 
-    fn still_memo_get(&self, time_ms: f64) -> Option<VideoFrame> {
-        self.still_memo
+    /// Current content identity, refreshing and clearing the memos when the
+    /// file changed since the last observation (R0-B2 source scope).
+    fn current_source_identity(&self) -> crate::media_identity::MediaContentId {
+        let mut identity = self
+            .source_identity
             .lock()
-            .unwrap()
-            .get(&self.frame_index_ms(time_ms))
-            .cloned()
+            .unwrap_or_else(|p| p.into_inner());
+        if identity.refresh(&self.path) {
+            self.clear_memo();
+            self.clear_still_memo();
+        }
+        identity.id
+    }
+
+    fn memo_key(&self, time_ms: f64) -> (crate::media_identity::MediaContentId, i64) {
+        (self.current_source_identity(), self.frame_index_ms(time_ms))
+    }
+
+    fn still_memo_get(&self, time_ms: f64) -> Option<VideoFrame> {
+        let key = self.memo_key(time_ms);
+        self.still_memo.lock().unwrap().get(&key).cloned()
     }
 
     fn still_memoize(&self, time_ms: f64, frame: &VideoFrame) {
-        let key = self.frame_index_ms(time_ms);
+        let key = self.memo_key(time_ms);
         let mut map = self.still_memo.lock().unwrap();
         if map.contains_key(&key) {
             return;
@@ -1729,7 +1818,8 @@ impl GStreamerVideoProvider {
     }
 
     fn memo_get(&self, time_ms: f64) -> Option<VideoFrame> {
-        self.memo.lock().unwrap().get(&self.frame_index_ms(time_ms)).cloned()
+        let key = self.memo_key(time_ms);
+        self.memo.lock().unwrap().get(&key).cloned()
     }
 
     /// Drop retained frames. The memo never evicts on its own, so a changed
@@ -1773,7 +1863,7 @@ impl GStreamerVideoProvider {
     /// by-value signature forced every caller to copy the RGBA payload even
     /// when the frame could never be admitted.
     fn memoize(&self, time_ms: f64, frame: &VideoFrame) {
-        let key = self.frame_index_ms(time_ms);
+        let key = self.memo_key(time_ms);
         let bytes = frame.data.len();
         let mut map = self.memo.lock().unwrap();
         if map.contains_key(&key) {
@@ -2128,6 +2218,44 @@ impl GStreamerVideoProvider {
 const STILL_CONSUMER: &str = "__still__";
 
 impl GStreamerVideoProvider {
+    /// Canonical acquisition with an explicit cancellation token.
+    ///
+    /// `<= 8-bit` keeps the existing RGBA8 transport. `> 8-bit` decodes through
+    /// the dedicated still window with the caller's token, so a superseded
+    /// still stops instead of decoding to its timeout.
+    fn canonical_frame_with_cancel(
+        &self,
+        time_ms: f64,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<ner_color::frame::CanonicalFrame> {
+        if self.source_bit_depth <= 8 {
+            let frame = self.get_frame(time_ms)?;
+            if frame.synthetic {
+                anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
+            }
+            return crate::frame::video_frame_to_canonical_with_color(
+                &frame,
+                &self.decoded_color(),
+            )
+            .map_err(Into::into);
+        }
+        // >8-bit: the dedicated still window owns acquisition (never the live
+        // pointer), and the caller is the bounded still executor.
+        const STILL_CANONICAL_TIMEOUT: Duration = Duration::from_secs(5);
+        let frame = self.decode_still_for(
+            STILL_CONSUMER,
+            time_ms,
+            cancel,
+            Arc::new(crate::DecodeTimeline::default()),
+            STILL_CANONICAL_TIMEOUT,
+        )?;
+        crate::frame::video_frame_into_canonical_rgba16_with_color(
+            frame,
+            &self.decoded_color(),
+        )
+        .map_err(Into::into)
+    }
+
     /// Return the dedicated still window positioned to cover `target_ms`,
     /// seeking in place when it merely needs repositioning and (re)building
     /// only when absent, dead, or negotiated below the still geometry.
@@ -2164,9 +2292,38 @@ impl GStreamerVideoProvider {
                 // In-place seek: same pipeline, new epoch. `seek` resets the
                 // queue/held frame and revives an EOS-parked reader.
                 let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
-                window.seek(target_ms, epoch)?;
-                let lease = window.queue.access_lease.load(Ordering::Acquire);
-                return Ok((window, lease));
+                match window.seek(target_ms, epoch) {
+                    Ok(()) => {
+                        let lease = window.queue.access_lease.load(Ordering::Acquire);
+                        return Ok((window, lease));
+                    }
+                    Err(error) => {
+                        // A window whose pipeline can no longer seek (preroll
+                        // timeout, allocation failure, error state) will fail
+                        // every later seek too. Retire it once and rebuild
+                        // below; the rebuild itself is the single bounded
+                        // retry, and its failure is propagated.
+                        let pipeline_error = window.error.lock().unwrap().clone();
+                        tracing::warn!(
+                            target: "ner_decoder",
+                            target_ms = target_ms,
+                            error = %error,
+                            pipeline_error = %pipeline_error,
+                            "still window seek failed; retiring it and rebuilding once",
+                        );
+                        let taken = {
+                            let mut slot = self.still_window.lock().unwrap();
+                            if slot.as_ref().is_some_and(|w| Arc::ptr_eq(w, &window)) {
+                                slot.take()
+                            } else {
+                                None
+                            }
+                        };
+                        if taken.is_some() {
+                            window.close();
+                        }
+                    }
+                }
             }
             // Dead or insufficient geometry: retire it outside the lock.
             let taken = {
@@ -2292,32 +2449,17 @@ impl FrameProvider for GStreamerVideoProvider {
         &self,
         time_ms: f64,
     ) -> Result<ner_color::frame::CanonicalFrame> {
-        if self.source_bit_depth <= 8 {
-            let frame = self.get_frame(time_ms)?;
-            if frame.synthetic {
-                anyhow::bail!("synthetic decoder frame cannot enter precision-aware renderer");
-            }
-            return crate::frame::video_frame_to_canonical_with_color(
-                &frame,
-                &self.decoded_color(),
-            )
-            .map_err(Into::into);
-        }
-        // >8-bit: the dedicated still window owns acquisition (never the live
-        // pointer), and the caller is the bounded still executor.
-        const STILL_CANONICAL_TIMEOUT: Duration = Duration::from_secs(5);
-        let frame = self.decode_still_for(
-            STILL_CONSUMER,
-            time_ms,
-            Arc::new(AtomicBool::new(false)),
-            Arc::new(crate::DecodeTimeline::default()),
-            STILL_CANONICAL_TIMEOUT,
-        )?;
-        crate::frame::video_frame_into_canonical_rgba16_with_color(
-            frame,
-            &self.decoded_color(),
-        )
-        .map_err(Into::into)
+        // Backwards-compatible entry point: no caller token, so the one-shot
+        // still decode is uncancellable exactly as before.
+        self.canonical_frame_with_cancel(time_ms, Arc::new(AtomicBool::new(false)))
+    }
+
+    fn get_canonical_frame_cancellable(
+        &self,
+        time_ms: f64,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<ner_color::frame::CanonicalFrame> {
+        self.canonical_frame_with_cancel(time_ms, cancel)
     }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
@@ -2420,7 +2562,7 @@ impl FrameProvider for GStreamerVideoProvider {
     }
 
     fn prime_for_consumer(&self, consumer: &str, time_ms: f64) {
-        let key = self.frame_index_ms(time_ms);
+        let key = self.memo_key(time_ms);
         if self.memo.lock().unwrap().contains_key(&key) {
             return;
         }
