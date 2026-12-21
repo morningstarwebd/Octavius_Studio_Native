@@ -835,6 +835,7 @@ impl AppState {
             height: h,
             rendering_profile,
         };
+        let _publish_gate = self.publish_gate.lock();
         *self.preview.lock() = cfg;
         // Retire pipelines and payloads that belong to the previous working
         // format. `set_rendering_profile` is a no-op when unchanged, and
@@ -847,7 +848,8 @@ impl AppState {
         // wake it so the transition applies without polling delay. A profile
         // change also retires the live worker's GPU pipelines; its next tick
         // observes the new `PreviewConfig` and rebuilds them.
-        self.bump_preview_generation();
+        self.bump_preview_generation_locked();
+        drop(_publish_gate);
         // Enabling preview is explicit user intent to render: make sure the
         // GPU is warming (no-op when already warm or CPU-forced) so the
         // first Play does not pay cold acquisition on its critical path.
