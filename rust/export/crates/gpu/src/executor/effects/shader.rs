@@ -219,13 +219,19 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     let taps = clamp(ceil(sigma * 3.0 / spacing), 1.0, 15.0);
     let horizontal_only = dims > 0.5 && dims < 1.5;
     let vertical_only = dims > 1.5;
+    // One-axis passes bound the empty axis to zero: the separable split runs
+    // this shader twice, and iterating the 31x31 lattice with `continue` for
+    // every off-axis tap wasted ~30x the loop iterations per fragment.
+    var x_min = -taps;
+    var x_max = taps;
+    var y_min = -taps;
+    var y_max = taps;
+    if (horizontal_only) { y_min = 0.0; y_max = 0.0; }
+    if (vertical_only) { x_min = 0.0; x_max = 0.0; }
     var sum = vec4<f32>(0.0, 0.0, 0.0, 0.0);
     var total = 0.0;
-    for (var y = -15.0; y <= 15.0; y += 1.0) {
-        for (var x = -15.0; x <= 15.0; x += 1.0) {
-            if (x > taps || -x > taps || y > taps || -y > taps) { continue; }
-            if (horizontal_only && y != 0.0) { continue; }
-            if (vertical_only && x != 0.0) { continue; }
+    for (var y = y_min; y <= y_max; y += 1.0) {
+        for (var x = x_min; x <= x_max; x += 1.0) {
             let d2 = (x * x + y * y) * spacing * spacing;
             let w = exp(-d2 / (2.0 * sigma * sigma));
             let sample_uv = input.uv + vec2<f32>(x, y) * texel * spacing;
