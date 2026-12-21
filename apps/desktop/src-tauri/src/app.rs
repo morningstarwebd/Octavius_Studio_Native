@@ -96,9 +96,14 @@ macro_rules! octavius_registered_commands {
         #[cfg(not(test))]
         octavius_ingest_blob_finish,
         #[cfg(not(test))]
-        octavius_extract_thumbnail,
         #[cfg(not(test))]
         octavius_dispatch,
+        #[cfg(not(test))]
+        octavius_dispatch_fenced,
+        #[cfg(not(test))]
+        octavius_project_envelope,
+        #[cfg(not(test))]
+        octavius_transaction_status,
         #[cfg(not(test))]
         octavius_drop_media,
         #[cfg(not(test))]
@@ -488,17 +493,38 @@ pub fn run() {
         // the marker; clean shutdown (RunEvent::Exit) clears it.
         if let Ok(app_data) = app.path().app_data_dir() {
             let (decision, marker) = ner_decoder::resolve_decoder_safety(&app_data);
-            ner_decoder::apply_decoder_safety(&decision);
+            let policy_summary = match ner_decoder::apply_decoder_safety(&decision) {
+                Ok(enforced) => {
+                    tracing::info!(
+                        target: "octavius_shell",
+                        demoted = ?enforced.demoted_factories,
+                        permitted = ?enforced.permitted_software_factories,
+                        "decoder policy enforced"
+                    );
+                    decision.summary()
+                }
+                Err(error) => {
+                    // The fallback could not be enforced (no software decoder).
+                    // Everything recognisable was still demoted; surface the
+                    // refusal instead of pretending hardware is safe.
+                    tracing::error!(
+                        target: "octavius_shell",
+                        %error,
+                        "software-decoder fallback could not be enforced"
+                    );
+                    format!("{}; UNSAFE: {error}", decision.summary())
+                }
+            };
             let armed = ner_decoder::arm_decoder_marker_if_eligible(&decision, &marker);
             tracing::info!(
                 target: "octavius_shell",
-                policy = %decision.summary(),
+                policy = %policy_summary,
                 marker_present = marker.is_file(),
                 armed,
                 "hardware decoder safety resolved"
             );
             let state = app.state::<AppState>();
-            *state.decoder_policy.lock() = decision.summary();
+            *state.decoder_policy.lock() = policy_summary;
             *state.hw_decode_armed.lock() = armed;
             *state.decoder_marker_path.lock() = Some(marker);
         }
