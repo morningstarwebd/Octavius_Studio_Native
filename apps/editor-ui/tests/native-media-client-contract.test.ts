@@ -4,12 +4,11 @@
  * Native media client contract (plan V2 Phase 7: native ingest API surface).
  *
  * THE CONTRACT:
- *   - pickMedia/probeMedia/importMedia/getMedia/extractThumbnail/cancelImport/
- *     extractAudio issue the literals `octavius_pick_media`,
- *     `octavius_probe_media`, `octavius_import_media`, `octavius_get_media`,
- *     `octavius_extract_thumbnail`, `octavius_cancel_import`,
- *     `octavius_extract_audio` with camelCase args
- *     (path/assetId/timeMs/outDir/inMs/outMs);
+ *   - pickMedia/probeMedia/importMedia/getMedia/cancelImport/extractAudio issue
+ *     the literals `octavius_pick_media`, `octavius_probe_media`,
+ *     `octavius_import_media`, `octavius_get_media`,
+ *     `octavius_cancel_import`, `octavius_extract_audio` with camelCase args
+ *     (path/inMs/outMs);
  *   - probe failures arrive as data (ProbeResult.error), not throws — a
  *     corrupt file is a product outcome, not an IPC fault;
  *   - off-shell every leg resolves null and issues nothing.
@@ -81,18 +80,6 @@ test("getMedia issues the literal with no arguments", async () => {
 	assert.deepEqual(calls, [{ command: "octavius_get_media", args: undefined }]);
 });
 
-test("extractThumbnail sends camelCase assetId/timeMs/outDir", async () => {
-	const calls: Call[] = [];
-	const client = createNativeMediaClient(recordingInvoke(calls, "/tmp/a1_1000.png"));
-
-	assert.equal(await client.extractThumbnail("a1", 1000, "/tmp"), "/tmp/a1_1000.png");
-	assert.deepEqual(calls, [
-		{
-			command: "octavius_extract_thumbnail",
-			args: { assetId: "a1", timeMs: 1000, outDir: "/tmp" },
-		},
-	]);
-});
 
 test("cancelImport issues the literal with no arguments and resolves undefined", async () => {
 	const calls: Call[] = [];
@@ -129,7 +116,6 @@ test("off-shell every leg resolves null and issues nothing", async () => {
 	assert.equal(await client.probeMedia("/v/x.mp4"), null);
 	assert.equal(await client.importMedia("/v/x.mp4"), null);
 	assert.equal(await client.getMedia(), null);
-	assert.equal(await client.extractThumbnail("a", 0, "/tmp"), null);
 	assert.equal(await client.cancelImport(), undefined);
 	assert.equal(await client.extractAudio("/v/x.mp4", 0, 100), null);
 	assert.equal(calls.length, 0);
