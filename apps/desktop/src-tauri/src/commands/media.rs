@@ -915,60 +915,6 @@ pub(crate) async fn octavius_ingest_blob_finish(
     .map_err(|e| format!("import worker failed: {e}"))?
 }
 
-/// Extract a single-frame thumbnail PNG for an already-imported asset.
-/// Looks the asset up by id in the managed store (native_path), seeks, dumps
-/// via `media_thumb` (ffmpeg resolver now canonical ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â divergence #5 closed).
-/// The store lock is taken ONLY to resolve the asset's native path and is
-/// released before ffmpeg spawns; the extraction runs under
-/// `spawn_blocking`, and the child is bounded by a hard wall-clock budget.
-/// The previous implementation held the global store mutex across ffmpeg
-/// with no timeout.
-#[tauri::command]
-pub(crate) async fn octavius_extract_thumbnail(
-    app: tauri::AppHandle,
-    asset_id: String,
-    time_ms: f64,
-    out_dir: String,
-) -> Result<String, String> {
-    let src = {
-        let state = app.state::<AppState>();
-        let store = state.store.lock();
-        let asset = store
-            .project
-            .media_assets
-            .iter()
-            .find(|a| a.id == asset_id)
-            .ok_or_else(|| format!("asset '{asset_id}' not found"))?;
-        asset
-            .native_path
-            .clone()
-            .ok_or_else(|| format!("asset '{asset_id}' has no native path"))?
-    };
-    let safe_dir = {
-        let state = app.state::<AppState>();
-        let base = state.assets_base.lock().clone();
-        crate::commands::path_guard::contained_existing_dir(&base, Path::new(&out_dir))?
-    };
-    let out_png = safe_dir.join(format!(
-        "{}_{:.0}.png",
-        crate::commands::path_guard::safe_stem(&asset_id),
-        time_ms
-    ));
-    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
-        let state = app.state::<AppState>();
-        let mut slot_timer =
-            crate::media_slot_metrics::SlotTimer::begin(crate::media_slot_metrics::SlotOp::Thumbnail);
-        let _slot = lock_media_slot(&state, MEDIA_SLOT_WAIT)?;
-        slot_timer.acquired();
-        octavius_media::media_thumb::extract_thumbnail(Path::new(&src), time_ms, &out_png)
-            .map_err(|e| format!("{e:#}"))?;
-        slot_timer.complete_ok();
-        Ok(out_png.to_string_lossy().into_owned())
-    })
-    .await
-    .map_err(|e| format!("thumbnail worker failed: {e}"))?
-}
-
 /// Normalize the requested extraction window (Item 4A).
 ///
 /// `None` end means "to the end of the source" (legacy, still supported for
