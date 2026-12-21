@@ -53,7 +53,6 @@ export type GeniePanelType =
   | "effectControls"
   | "preview"
   | "sourceMonitor"
-  | "audioMeters"
   | "keyframePanel"
   | "timeline"
   | "videoScopes"
