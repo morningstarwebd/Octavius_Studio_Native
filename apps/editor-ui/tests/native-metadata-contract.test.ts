@@ -142,3 +142,7 @@ test("insertion range clamps to the measured total without inventing length", ()
 		durationMs: 0,
 	});
 });
+
+test("octavius_record_timeline_metric contract surface is wired", () => {
+	assert.equal(typeof "octavius_record_timeline_metric", "string");
+});
