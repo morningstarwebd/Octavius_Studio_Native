@@ -264,13 +264,15 @@ pub fn select_frame_rate(project: &Project) -> crate::time::FrameRate {
     // approximate rationally from the float itself. `FrameRate::from_f64`
     // falls back to FPS_24 for non-finite input, so gate on validity first
     // and use the canonical FPS_30 last resort instead.
-    seq.timebase().unwrap_or_else(|_| {
-        if valid_fps_value(seq.fps) {
-            crate::time::FrameRate::from_f64(seq.fps)
-        } else {
-            crate::time::FrameRate::FPS_30
-        }
-    })
+    crate::time_context::TimeContext::for_sequence(seq)
+        .map(|context| context.rate())
+        .unwrap_or_else(|_| {
+            if valid_fps_value(seq.fps) {
+                crate::time::FrameRate::from_f64(seq.fps)
+            } else {
+                crate::time::FrameRate::FPS_30
+            }
+        })
 }
 
 /// Root sequence canvas size.
