@@ -53,6 +53,27 @@ fn test_project() -> Project {
 }
 
 #[test]
+fn minimum_clip_uses_persisted_rational_rate_over_legacy_fps() {
+    let mut project = test_project();
+    let sequence = project.sequences.get_mut(&project.root_sequence_id).unwrap();
+    sequence.fps = 30.0;
+    sequence.timebase = Some(crate::timebase::SequenceTimebase { num: 24_000, den: 1_001 });
+    let duration = sequence_min_clip_ms(&project);
+    assert!((duration - 1000.0 * 1_001.0 / 24_000.0).abs() < 1e-10);
+}
+
+#[test]
+fn minimum_clip_derives_legacy_broadcast_rate_and_preserves_invalid_fallback() {
+    let mut project = test_project();
+    let sequence = project.sequences.get_mut(&project.root_sequence_id).unwrap();
+    sequence.timebase = None;
+    sequence.fps = 23.98;
+    assert!((sequence_min_clip_ms(&project) - 1000.0 * 1_001.0 / 24_000.0).abs() < 1e-10);
+    project.sequences.get_mut(&project.root_sequence_id).unwrap().fps = 0.0;
+    assert_eq!(sequence_min_clip_ms(&project), DEFAULT_FRAME_MS);
+}
+
+#[test]
 fn test_overwrite_head_split_and_roll() {
     let mut p = test_project();
     let base_clip = make_clip("base-1", "track-1", 1000.0, 5000.0);
@@ -77,7 +98,8 @@ fn test_overwrite_head_split_and_roll() {
 fn test_slip_edit() {
     let mut p = test_project();
     let mut clip = make_clip("c1", "track-1", 1000.0, 3000.0);
-    clip.source_duration = Some(10000.0);
+    // source_duration is stored in seconds (10.0 s = 10_000 ms).
+    clip.source_duration = Some(10.0);
     clip.trim = TimeRange { from: 500.0, to: 2500.0 };
     p.clips.insert(clip.id.clone(), clip);
 
@@ -87,6 +109,22 @@ fn test_slip_edit() {
     assert_eq!(updated.trim.from, 700.0);
     assert_eq!(updated.trim.to, 2700.0);
     assert_eq!(updated.display.from, 1000.0);
+}
+
+#[test]
+fn test_slip_edit_clamps_to_source_duration_seconds_converted_to_ms() {
+    let mut p = test_project();
+    let mut clip = make_clip("c1", "track-1", 1000.0, 3000.0);
+    // 5s source, 2s clip starting at 2500ms -> max trim.from is 3000ms (delta +500ms).
+    clip.source_duration = Some(5.0);
+    clip.trim = TimeRange { from: 2500.0, to: 4500.0 };
+    p.clips.insert(clip.id.clone(), clip);
+
+    let delta = slip_edit(&mut p, "c1", 1500.0).unwrap();
+    assert_eq!(delta, 500.0);
+    let updated = p.clips.get("c1").unwrap();
+    assert_eq!(updated.trim.from, 3000.0);
+    assert_eq!(updated.trim.to, 5000.0);
 }
 
 #[test]
