@@ -452,6 +452,20 @@ impl FrameStream {
         self.send_rgba_inner(width, height, pixels, identity, |_, _| {}).0
     }
 
+    /// Variant of `send_rgba` that atomically captures the assigned stream
+    /// sequence when `StreamSend::Sent` succeeds, enabling exact ack correlation.
+    pub fn send_rgba_sequenced(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        identity: &FramePublishIdentity,
+    ) -> (StreamSend, Option<u64>) {
+        let (outcome, seq) = self.send_rgba_inner(width, height, pixels, identity, |_, _| {});
+        let seq = if outcome == StreamSend::Sent { Some(seq) } else { None };
+        (outcome, seq)
+    }
+
     /// Phase 5: atomically assign the ORPV sequence, register the sidecar
     /// composition identity under that SAME sequence, and send. Passing the
     /// sequence into the registration closure removes the read-after-send race
