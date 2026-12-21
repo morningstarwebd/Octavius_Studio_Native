@@ -10,7 +10,6 @@ members = [
     "crates/audio",
     "crates/muxer",
     "crates/snapshot",
-    "crates/capabilities",
     "crates/evaluation",
     "crates/effects",
     "crates/color",
@@ -133,7 +132,6 @@ ner-gpu = { path = "crates/gpu" }
 ner-encoder = { path = "crates/encoder" }
 ner-audio = { path = "crates/audio" }
 ner-muxer = { path = "crates/muxer" }
-ner-capabilities = { path = "crates/capabilities" }
 ner-evaluation = { path = "crates/evaluation" }
 ner-effects = { path = "crates/effects" }
 ner-color = { path = "crates/color" }
