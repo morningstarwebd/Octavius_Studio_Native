@@ -54,7 +54,6 @@ ner-gpu = { path = "../export/crates/gpu" }
 ner-encoder = { path = "../export/crates/encoder" }
 ner-audio = { path = "../export/crates/audio" }
 ner-muxer = { path = "../export/crates/muxer" }
-ner-capabilities = { path = "../export/crates/capabilities" }
 ner-evaluation = { path = "../export/crates/evaluation" }
 ner-effects = { path = "../export/crates/effects" }
 ner-preflight = { path = "../export/crates/preflight" }

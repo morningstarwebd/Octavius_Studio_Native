@@ -863,6 +863,21 @@ pub trait FrameProvider: Send + Sync {
             .map_err(Into::into)
     }
 
+    /// Cancellable form of [`FrameProvider::get_canonical_frame`].
+    ///
+    /// Callers that own a request cancellation token (the still executor)
+    /// pass it here so a superseded high-bit-depth canonical decode can be
+    /// interrupted instead of running to its timeout. Providers that cannot
+    /// observe cancellation keep the default: the token is ignored and the
+    /// ordinary canonical acquisition runs unchanged.
+    fn get_canonical_frame_cancellable(
+        &self,
+        time_ms: f64,
+        _cancel: Arc<AtomicBool>,
+    ) -> Result<ner_color::frame::CanonicalFrame> {
+        self.get_canonical_frame(time_ms)
+    }
+
     /// `None` means the provider's precision behavior has not been qualified.
     /// FP16 execution must reject it before decoding, even if its legacy
     /// `get_frame` method returns valid RGBA8 bytes.

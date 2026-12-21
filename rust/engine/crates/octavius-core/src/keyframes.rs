@@ -32,6 +32,42 @@ pub enum ValueTypeName {
     Enum,
 }
 
+/// Normalize `-0.0` to `+0.0` so equality and `total_cmp` agree (§4.15.5).
+#[inline]
+pub fn normalize_key_time(t: f64) -> f64 {
+    if t == 0.0 { 0.0 } else { t }
+}
+
+#[inline]
+fn ulp_key(x: f64) -> i64 {
+    let b = normalize_key_time(x).to_bits() as i64;
+    if b < 0 { i64::MIN - b } else { b }
+}
+
+/// True 4-ULP keyframe time equality (§4.16.7).
+pub fn same_key_time(a: f64, b: f64) -> bool {
+    a.is_finite() && b.is_finite() && ulp_key(a).abs_diff(ulp_key(b)) <= 4
+}
+
+/// Decode legacy interpolation names into canonical normalized names, returning
+/// an optional repair notice when a legacy alias or unknown fallback was used (§4.15.5).
+pub fn decode_legacy_interpolation(mode: &str) -> (&'static str, Option<&'static str>) {
+    match mode {
+        "linear" => ("linear", None),
+        "bezier" => ("bezier", None),
+        "hold" => ("hold", None),
+        "step" => ("hold", Some("legacy interpolation 'step' mapped to 'hold'")),
+        "ease-in" => ("ease-in", None),
+        "ease-out" => ("ease-out", None),
+        "ease-in-out" => ("ease-in-out", None),
+        "ease" => ("ease-in-out", Some("legacy interpolation 'ease' mapped to 'ease-in-out'")),
+        "preset" => ("preset", None),
+        "auto" | "auto-bezier" => ("auto-bezier", if mode == "auto" { Some("legacy interpolation 'auto' mapped to 'auto-bezier'") } else { None }),
+        "continuous" | "continuous-bezier" => ("continuous-bezier", if mode == "continuous" { Some("legacy interpolation 'continuous' mapped to 'continuous-bezier'") } else { None }),
+        _ => ("linear", Some("unknown interpolation mode fell back to 'linear'")),
+    }
+}
+
 /// Interpolation modes an editor command may author.
 ///
 /// The sampler still accepts unknown strings as a linear fallback so old

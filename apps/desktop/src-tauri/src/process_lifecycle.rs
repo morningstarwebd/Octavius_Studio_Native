@@ -169,3 +169,82 @@ pub(crate) fn assign_kill_on_close(pid: u32) -> bool {
 pub(crate) fn assign_kill_on_close(_pid: u32) -> bool {
     false
 }
+
+/// Cooperative shutdown coordinator and panic-visible worker supervisor (Volume D).
+#[derive(Debug, Default)]
+pub struct ShutdownCoordinator {
+    shutting_down: std::sync::atomic::AtomicBool,
+    active_workers: std::sync::atomic::AtomicUsize,
+}
+
+impl ShutdownCoordinator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn request_shutdown(&self) {
+        self.shutting_down
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn active_workers(&self) -> usize {
+        self.active_workers
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Execute `work` with active-worker accounting and panic capture so worker
+    /// panics are logged and surfaced rather than silently vanishing.
+    pub fn run_supervised<F, T>(&self, label: &'static str, work: F) -> Result<T, String>
+    where
+        F: FnOnce() -> T + std::panic::UnwindSafe,
+    {
+        if self.is_shutting_down() {
+            return Err(format!("{label}: cancelled due to shutdown"));
+        }
+        self.active_workers
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let res = std::panic::catch_unwind(work);
+        self.active_workers
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        match res {
+            Ok(val) => Ok(val),
+            Err(payload) => {
+                let msg = payload
+                    .downcast_ref::<&str>()
+                    .map(|s| (*s).to_string())
+                    .or_else(|| payload.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "unknown panic".to_string());
+                tracing::error!(target: "lifecycle", "[WORKER-PANIC] {label}: {msg}");
+                Err(format!("{label} panicked: {msg}"))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_coordinator_cancels_new_work_and_captures_panics() {
+        let coord = ShutdownCoordinator::new();
+        let ok = coord.run_supervised("ok-task", || 42).unwrap();
+        assert_eq!(ok, 42);
+        assert_eq!(coord.active_workers(), 0);
+
+        let panic_err = coord
+            .run_supervised("panic-task", || -> i32 { panic!("boom") })
+            .unwrap_err();
+        assert!(panic_err.contains("boom"));
+        assert_eq!(coord.active_workers(), 0);
+
+        coord.request_shutdown();
+        let cancelled = coord.run_supervised("after-shutdown", || 1).unwrap_err();
+        assert!(cancelled.contains("shutdown"));
+    }
+}

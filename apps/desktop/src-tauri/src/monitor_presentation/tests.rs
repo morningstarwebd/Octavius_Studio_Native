@@ -150,6 +150,91 @@ fn sidecar_expiry_is_separate_from_ack() {
     assert_eq!(sc.counters().removed_acknowledged, 0);
 }
 
+#[test]
+fn release_0_2_old_generation_ack_diagnostic() {
+    let sc = PresentationSidecar::default();
+    let (s, p) = single();
+    let old = composition(1, s.clone(), p.clone());
+    let mut current = composition(1, s, p);
+    current.generation = 2;
+    sc.register(7, 10, old);
+    sc.register(7, 11, current);
+    // Registering a newer era invalidates an older queued entry even in an
+    // isolated sidecar; production also fences at the lifecycle transition.
+    assert_eq!(sc.depth(), 1);
+    assert_eq!(sc.acknowledge(7, 10), AckOutcome::Stale);
+    assert_eq!(sc.acknowledge(7, 11), AckOutcome::Removed);
+}
+
+#[test]
+fn release_0_3_explicit_fence_rejects_old_queue_before_new_registration() {
+    let sc = PresentationSidecar::default();
+    let (s, p) = single();
+    let old = composition(1, s.clone(), p.clone());
+    assert!(sc.register(7, 10, old.clone()));
+    sc.fence(PresentationDomain { context_id: 7, generation: 2, revision: 1 });
+    assert_eq!(sc.depth(), 0);
+    assert!(sc.lookup(7, 10).is_none());
+    assert_eq!(sc.acknowledge(7, 10), AckOutcome::Stale);
+    assert!(!sc.register(7, 12, old));
+    let mut current = composition(1, s, p);
+    current.generation = 2;
+    assert!(sc.register(7, 11, current));
+    assert_eq!(sc.acknowledge(7, 11), AckOutcome::Removed);
+    assert_eq!(sc.counters().invalidated, 1);
+}
+
+#[test]
+fn release_0_3_backward_sequence_is_legal_in_a_new_domain() {
+    // A seek fences the domain and the wire sequence restarts. A LOWER
+    // sequence than the previous domain's must therefore be accepted: the
+    // ordering rule is domain-scoped, never global (backward seek is legal).
+    let sc = PresentationSidecar::default();
+    let (s, p) = single();
+    assert!(sc.register(7, 100, composition(1, s.clone(), p.clone())));
+    assert_eq!(sc.acknowledge(7, 100), AckOutcome::Removed);
+    sc.fence(PresentationDomain { context_id: 7, generation: 2, revision: 1 });
+    let mut current = composition(1, s, p);
+    current.generation = 2;
+    assert!(sc.register(7, 5, current), "new domain restarts the sequence");
+    assert_eq!(sc.acknowledge(7, 5), AckOutcome::Removed);
+}
+
+#[test]
+fn release_0_3_out_of_order_ack_cannot_rewind_current_domain() {    let sc = PresentationSidecar::default();
+    let (s, p) = single();
+    assert!(sc.register(7, 10, composition(1, s.clone(), p.clone())));
+    assert!(sc.register(7, 11, composition(1, s, p)));
+    assert_eq!(sc.acknowledge(7, 11), AckOutcome::Removed);
+    assert_eq!(sc.acknowledge(7, 10), AckOutcome::Stale);
+    // The retired entry is remembered: a repeat reports Stale, not Unknown.
+    assert_eq!(sc.acknowledge(7, 10), AckOutcome::Stale);
+    assert_eq!(sc.acknowledge(7, 11), AckOutcome::Duplicate);
+    assert_eq!(sc.depth(), 0);
+}
+
+#[test]
+fn release_0_3_sequence_for_resolves_the_transmitted_identity() {
+    // The delivery path builds its composition before the send, so its
+    // sequence is a placeholder. The sidecar holds the real wire sequence and
+    // must be able to name it for that exact presentation content.
+    let sc = PresentationSidecar::default();
+    let (s, p) = single();
+    let mut pre_send = composition(1, s.clone(), p);
+    pre_send.sequence = 0;
+    assert!(sc.register(7, 42, pre_send.clone()));
+    assert_eq!(sc.sequence_for(&pre_send), Some(42));
+
+    // Different presentation content never resolves to that sequence.
+    let mut other = pre_send.clone();
+    other.frame_index += 1;
+    assert_eq!(sc.sequence_for(&other), None);
+
+    // A retired domain resolves nothing.
+    sc.fence(PresentationDomain { context_id: 7, generation: 9, revision: 1 });
+    assert_eq!(sc.sequence_for(&pre_send), None);
+}
+
 // Ã¢â€â‚¬Ã¢â€â‚¬ Monitor state / validity Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 #[test]
 fn asset_replacement_retains_pixels_as_obsolete() {
@@ -200,6 +285,21 @@ fn failure_then_resize_retains_valid_pixels() {
 }
 
 // Ã¢â€â‚¬Ã¢â€â‚¬ Deadline policy + H1 Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+#[test]
+fn failed_state_recovers_on_a_valid_frame_in_the_same_domain() {
+    let st = MonitorState::default();
+    let (structure, positions) = single();
+    let comp = composition(1, structure, positions);
+    st.on_frame_accepted(comp.clone(), true);
+    st.on_failure("transient upload failure".into());
+    assert_eq!(st.presentation_label(), "failed");
+    // The next successfully uploaded frame is proof the failure was not
+    // permanent; it must restore the monitor instead of being refused.
+    st.on_frame_accepted(comp, true);
+    assert_eq!(st.presentation_label(), "displaying");
+    assert!(!st.is_awaiting_pixels());
+}
+
 #[test]
 fn deadline_empty_monitor_late_frame_is_presented() {
     let d = decide(&MonitorPresentation::NeverReceived, None, &composition(1, vec![], vec![]),

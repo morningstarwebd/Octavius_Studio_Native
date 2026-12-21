@@ -658,6 +658,249 @@ async fn test_adjustment_layer_applies_full_frame_over_accumulator() {
     }
 }
 
+fn adjustment_chain_graph(steps: &[f32], format: WorkingFormat) -> RenderGraph {
+    let mut nodes = vec![RenderNode::SolidColor {
+        node_id: "solid".into(), color: [1.0, 0.0, 0.0, 1.0], width: 4.0, height: 4.0,
+    }];
+    let mut layers = vec![CompositeLayer {
+        input: Port::new("solid"), z_index: 0, ..Default::default()
+    }];
+    for (index, brightness) in steps.iter().enumerate() {
+        let id = format!("adjustment_{index}");
+        nodes.push(RenderNode::Adjustment {
+            node_id: id.clone(),
+            input: Port::new("__composite_accumulator"),
+            effects: vec![EffectOp {
+                effect_id: format!("brightness_{index}"),
+                kind: "brightness".into(),
+                params: EffectParams { brightness: *brightness, ..Default::default() },
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+            }],
+            opacity: 1.0,
+        });
+        layers.push(CompositeLayer {
+            input: Port::new(&id), z_index: index as i32 + 1, ..Default::default()
+        });
+    }
+    nodes.push(RenderNode::Composite { node_id: "comp".into(), layers });
+    nodes.push(RenderNode::Output { node_id: "output".into(), input: Port::new("comp") });
+    let quality = format == WorkingFormat::Rgba16FloatLinear;
+    RenderGraph {
+        nodes,
+        output_node: "output".into(),
+        frame_width: 4, frame_height: 4,
+        background_color: [0.0, 0.0, 0.0, 1.0],
+        working_format: format,
+        alpha_mode: if quality { AlphaMode::Premultiplied } else { AlphaMode::Straight },
+        color_space: if quality { ColorSpace::Linear } else { ColorSpace::Srgb },
+    }
+}
+
+#[tokio::test]
+async fn release_0_2_two_adjustments_compose_sequentially() {
+    let Some(device) = init_gpu().await else { return };
+    let mut executor = RenderGraphExecutor::new(device);
+    let graph = adjustment_chain_graph(&[0.5, 0.5], WorkingFormat::Rgba8Srgb);
+    let pixels = executor.execute(&graph, &HashMap::new(), 0, 0).unwrap();
+    // Two half-brightness operations over opaque red should produce 1/4 red
+    // (about 64 in RGBA8), independent of the current executor implementation.
+    for pixel in pixels.chunks_exact(4) {
+        assert!((pixel[0] as i32 - 64).abs() <= 4, "second adjustment must see first: {pixel:?}");
+        assert_eq!(pixel[3], 255);
+    }
+}
+
+#[tokio::test]
+async fn release_0_3_adjustment_chain_lengths_and_frame_isolation_rgba8() {
+    let Some(device) = init_gpu().await else { return };
+    let mut executor = RenderGraphExecutor::new(device);
+    for (frame, (steps, expected)) in [
+        (vec![0.5], 128),
+        (vec![0.5, 0.5, 0.5], 32),
+        (vec![0.5, 0.25], 32),
+        (vec![0.25], 64),
+    ].into_iter().enumerate() {
+        let graph = adjustment_chain_graph(&steps, WorkingFormat::Rgba8Srgb);
+        let pixels = executor.execute(&graph, &HashMap::new(), frame as u64, frame).unwrap();
+        for pixel in pixels.chunks_exact(4) {
+            assert!((pixel[0] as i32 - expected).abs() <= 4, "frame={frame} steps={steps:?} pixel={pixel:?}");
+            assert_eq!(pixel[3], 255);
+        }
+    }
+}
+
+#[tokio::test]
+async fn release_0_3_adjustment_chain_fp16_preserves_sequential_input() {
+    let Some(device) = init_gpu().await else { return };
+    let mut executor = RenderGraphExecutor::new(device);
+    for (steps, expected) in [
+        (vec![0.5], 128),
+        (vec![0.5, 0.5], 64),
+        (vec![0.5, 0.5, 0.5], 32),
+        (vec![0.5, 0.25], 32),
+    ] {
+        let graph = adjustment_chain_graph(&steps, WorkingFormat::Rgba16FloatLinear);
+        let (texture, _) = executor.execute_to_textures(&graph, &HashMap::new(), 0, 0).unwrap();
+        let working = ner_gpu::readback_canonical(&executor.device, &texture).unwrap();
+        assert!(working.descriptor.is_canonical_working());
+        let delivered = working.to_rgba8_srgb_straight().unwrap();
+        for pixel in delivered.data.chunks_exact(4) {
+            assert!((pixel[0] as i32 - expected).abs() <= 4, "steps={steps:?} pixel={pixel:?}");
+            assert_eq!(pixel[3], 255);
+        }
+    }
+}
+
+#[tokio::test]
+async fn release_0_3_adjustment_layer_order_changes_noncommuting_output() {
+    let Some(device) = init_gpu().await else { return };
+    let mut executor = RenderGraphExecutor::new(device);
+    for format in [WorkingFormat::Rgba8Srgb, WorkingFormat::Rgba16FloatLinear] {
+        for reversed in [false, true] {
+            let mut graph = adjustment_chain_graph(&[0.5, 1.0], format);
+            if let RenderNode::Adjustment { effects, .. } = &mut graph.nodes[2] {
+                effects[0].kind = "invert".into();
+                effects[0].params.invert = 1.0;
+            }
+            if reversed {
+                if let RenderNode::Composite { layers, .. } = &mut graph.nodes[3] {
+                    layers.swap(1, 2);
+                }
+            }
+            let bytes = if format == WorkingFormat::Rgba8Srgb {
+                executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
+            } else {
+                let (texture, _) = executor.execute_to_textures(&graph, &HashMap::new(), 0, 0).unwrap();
+                ner_gpu::readback_canonical(&executor.device, &texture).unwrap()
+                    .to_rgba8_srgb_straight().unwrap().data
+            };
+            let pixel = &bytes[..4];
+            let expected = if reversed { [0, 128, 128] } else { [128, 255, 255] };
+            for channel in 0..3 {
+                assert!((pixel[channel] as i32 - expected[channel]).abs() <= 4,
+                    "format={format:?} reversed={reversed} pixel={pixel:?} expected={expected:?}");
+            }
+            assert_eq!(pixel[3], 255);
+        }
+    }
+}
+
+#[tokio::test]
+async fn release_0_3_blur_transform_order_produces_distinct_pixels() {
+    let Some(device) = init_gpu().await else { return };
+    let mut executor = RenderGraphExecutor::new(device);
+    for format in [WorkingFormat::Rgba8Srgb, WorkingFormat::Rgba16FloatLinear] {
+        let mut outputs = Vec::new();
+        for effect_before_transform in [true, false] {
+            let blur = RenderNode::EffectStack {
+                node_id: "blur".into(),
+                input: Port::new(if effect_before_transform { "shape" } else { "transform" }),
+                effects: vec![EffectOp {
+                    effect_id: "blur_fx".into(), kind: "blur".into(),
+                    params: EffectParams { blur_radius: 2.0, ..Default::default() },
+                    pipeline_stage: PipelineStage::PreCrop, masks: Vec::new(),
+                }],
+            };
+            let transform = RenderNode::Transform {
+                node_id: "transform".into(),
+                input: Port::new(if effect_before_transform { "blur" } else { "shape" }),
+                x: 8.0, y: 8.0, scale_x: 2.0, scale_y: 2.0, rotate: 0.0,
+                anchor_x: 0.5, anchor_y: 0.5, flip_x: false, flip_y: false,
+                source_width: 8.0, source_height: 8.0,
+            };
+            let quality = format == WorkingFormat::Rgba16FloatLinear;
+            let graph = RenderGraph {
+                nodes: vec![
+                    RenderNode::Shape { node_id: "shape".into(), color: [1.0, 0.0, 0.0, 1.0], border_radius_norm: 1.0, width: 8.0, height: 8.0 },
+                    blur, transform,
+                    RenderNode::Output { node_id: "output".into(), input: Port::new(if effect_before_transform { "transform" } else { "blur" }) },
+                ],
+                output_node: "output".into(), frame_width: 16, frame_height: 16,
+                background_color: [0.0, 0.0, 0.0, 0.0], working_format: format,
+                alpha_mode: if quality { AlphaMode::Premultiplied } else { AlphaMode::Straight },
+                color_space: if quality { ColorSpace::Linear } else { ColorSpace::Srgb },
+            };
+            let bytes = if quality {
+                let (texture, _) = executor.execute_to_textures(&graph, &HashMap::new(), 0, 0).unwrap();
+                ner_gpu::readback_canonical(&executor.device, &texture).unwrap()
+                    .to_rgba8_srgb_straight().unwrap().data
+            } else {
+                executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
+            };
+            outputs.push(bytes);
+        }
+        let max_delta = outputs[0].iter().zip(&outputs[1])
+            .map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        eprintln!("effect-order fixture format={format:?} max_rgba8_delta={max_delta}");
+        assert!(max_delta >= 5, "format={format:?} failed to distinguish effect order: max_delta={max_delta}");
+        // Semantic expectation (independent of either legacy backend): a blur
+        // authored in SOURCE space (radius 2 source px) and then scaled 2x
+        // spreads the shape's alpha edge over roughly twice the output width
+        // of the same blur applied after the transform. Count intermediate-
+        // alpha pixels over the whole frame: effect-before must be wider.
+        // (The center row lies entirely inside the shape, so it cannot see
+        // the edge; the full-frame alpha band can.)
+        let band = |bytes: &[u8]| -> usize {
+            bytes
+                .chunks_exact(4)
+                .filter(|p| (20..235).contains(&p[3]))
+                .count()
+        };
+        let (before_band, after_band) = (band(&outputs[0]), band(&outputs[1]));
+        eprintln!("effect-order fixture format={format:?} alphaband_before={before_band} alphaband_after={after_band}");
+        assert!(
+            before_band > after_band,
+            "format={format:?} source-space blur must be wider after 2x scale: before={before_band} after={after_band}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn release_0_3_adjustment_effect_mask_is_honored_both_profiles() {
+    // R0-B1: a per-effect mask inside an Adjustment gates that effect, exactly
+    // like EffectStack. Expected (independent): invert applies only on the
+    // masked right half; the left half stays red.
+    let Some(device) = init_gpu().await else { return };
+    let mut executor = RenderGraphExecutor::new(device);
+    for format in [WorkingFormat::Rgba8Srgb, WorkingFormat::Rgba16FloatLinear] {
+        let mut graph = adjustment_chain_graph(&[0.5], format);
+        if let RenderNode::Adjustment { effects, .. } = &mut graph.nodes[1] {
+            effects[0].kind = "invert".into();
+            effects[0].params.invert = 1.0;
+            effects[0].masks = vec![MaskParams {
+                shape: MaskShape::Rectangle,
+                x: 0.75,
+                y: 0.5,
+                width: 0.5,
+                height: 1.0,
+                ..Default::default()
+            }];
+        } else {
+            panic!("adjustment node expected at index 1");
+        }
+        let bytes = if format == WorkingFormat::Rgba8Srgb {
+            executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
+        } else {
+            let (texture, _) = executor.execute_to_textures(&graph, &HashMap::new(), 0, 0).unwrap();
+            ner_gpu::readback_canonical(&executor.device, &texture).unwrap()
+                .to_rgba8_srgb_straight().unwrap().data
+        };
+        let px = |x: usize| -> [u8; 4] {
+            let i = x * 4;
+            [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]
+        };
+        for x in 0..2 {
+            let p = px(x);
+            assert!(p[0] > 200 && p[1] < 60 && p[2] < 60, "format={format:?} left half must stay red: px({x})={p:?}");
+        }
+        for x in 2..4 {
+            let p = px(x);
+            assert!(p[0] < 60 && p[1] > 200 && p[2] > 200, "format={format:?} right half must be inverted: px({x})={p:?}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn test_tint_effect_duotone() {
     // Duotone mapping (preview parity): gray maps to mix(tintBlack, tintWhite, L).
@@ -850,6 +1093,135 @@ async fn test_blur_and_sharpen_flat_input_identity() {
                 chunk[0]
             );
             assert_eq!(chunk[0], chunk[2], "{} keeps gray neutral", kind);
+        }
+    }
+}
+
+/// A non-flat source (a circle with an alpha edge) so blur has something to do.
+fn blur_fixture_graph(
+    effects: Vec<EffectOp>,
+    format: WorkingFormat,
+    width: u32,
+    height: u32,
+) -> RenderGraph {
+    let quality = format == WorkingFormat::Rgba16FloatLinear;
+    RenderGraph {
+        nodes: vec![
+            RenderNode::Shape {
+                node_id: "shape".into(),
+                color: [1.0, 0.25, 0.0, 1.0],
+                border_radius_norm: 1.0,
+                width: width as f32 * 0.6,
+                height: height as f32 * 0.6,
+            },
+            RenderNode::EffectStack {
+                node_id: "effects".into(),
+                input: Port::new("shape"),
+                effects,
+            },
+            RenderNode::Output {
+                node_id: "output".into(),
+                input: Port::new("effects"),
+            },
+        ],
+        output_node: "output".into(),
+        frame_width: width,
+        frame_height: height,
+        background_color: [0.0, 0.0, 0.0, 1.0],
+        working_format: format,
+        alpha_mode: if quality { AlphaMode::Premultiplied } else { AlphaMode::Straight },
+        color_space: if quality { ColorSpace::Linear } else { ColorSpace::Srgb },
+    }
+}
+
+#[tokio::test]
+async fn separable_blur_matches_explicit_two_axis_passes() {
+    // The 2D Gaussian is separable: one both-axes blur must produce the same
+    // convolution as a horizontal pass followed by a vertical pass. This is
+    // the invariant the two-pass implementation relies on, checked through
+    // the real executor in both working formats (including edge clamping).
+    let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
+        return;
+    };
+    let op = |dims: f32| EffectOp {
+        effect_id: format!("blur_{dims}"),
+        kind: "blur".into(),
+        params: EffectParams {
+            blur_radius: 4.0,
+            gaussian_dimensions: dims,
+            gaussian_repeat_edge: true,
+            ..Default::default()
+        },
+        pipeline_stage: PipelineStage::PreCrop,
+        masks: Vec::new(),
+    };
+    for format in [WorkingFormat::Rgba8Srgb, WorkingFormat::Rgba16FloatLinear] {
+        let render = |executor: &mut RenderGraphExecutor, effects: Vec<EffectOp>| -> Vec<u8> {
+            let graph = blur_fixture_graph(effects, format, 24, 24);
+            if format == WorkingFormat::Rgba8Srgb {
+                executor.execute(&graph, &HashMap::new(), 0, 0).unwrap()
+            } else {
+                let (texture, _) = executor
+                    .execute_to_textures(&graph, &HashMap::new(), 0, 0)
+                    .unwrap();
+                ner_gpu::readback_canonical(&executor.device, &texture)
+                    .unwrap()
+                    .to_rgba8_srgb_straight()
+                    .unwrap()
+                    .data
+            }
+        };
+        let both = render(&mut executor, vec![op(0.0)]);
+        let split = render(&mut executor, vec![op(1.0), op(2.0)]);
+        assert_eq!(both.len(), split.len());
+        let max_delta = both
+            .iter()
+            .zip(&split)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(
+            max_delta <= 2,
+            "format={format:?}: separable path differs from explicit axis passes by {max_delta}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "timing benchmark; run explicitly on a GPU host"]
+async fn benchmark_gaussian_blur_radius_and_resolution() {
+    let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
+        return;
+    };
+    let op = |radius: f32| EffectOp {
+        effect_id: format!("blur_{radius}"),
+        kind: "blur".into(),
+        params: EffectParams {
+            blur_radius: radius,
+            gaussian_dimensions: 0.0,
+            gaussian_repeat_edge: true,
+            ..Default::default()
+        },
+        pipeline_stage: PipelineStage::PreCrop,
+        masks: Vec::new(),
+    };
+    for (width, height) in [(640u32, 360u32), (1280, 720), (1920, 1080)] {
+        for radius in [2.0f32, 8.0, 24.0] {
+            let graph =
+                blur_fixture_graph(vec![op(radius)], WorkingFormat::Rgba8Srgb, width, height);
+            // Warm the pipeline cache before timing.
+            let _ = executor.execute(&graph, &HashMap::new(), 0, 0).unwrap();
+            let mut samples = Vec::new();
+            for _ in 0..5 {
+                let started = std::time::Instant::now();
+                let _ = executor.execute(&graph, &HashMap::new(), 0, 0).unwrap();
+                samples.push(started.elapsed().as_secs_f64() * 1000.0);
+            }
+            samples.sort_by(f64::total_cmp);
+            eprintln!(
+                "blur radius={radius} {width}x{height} median={:.2} ms",
+                samples[samples.len() / 2]
+            );
         }
     }
 }

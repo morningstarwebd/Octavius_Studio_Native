@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use ner_protocol::rendering_profile::RenderingProfile;
+
 use crate::canonical::{sha256_hex, CanonicalWriter};
 use crate::codec::PreviewCodecPolicy;
 use crate::error::PreviewError;
@@ -85,6 +87,14 @@ pub struct PreviewRenderProfile {
     /// A bake ALWAYS renders at 1.0 — a baked segment is the true profile
     /// resolution, not a governor-degraded approximation of it.
     pub bake_raster_scale_milli: u32,
+    /// The authoritative rendering profile the bake runs under (R0-B2,
+    /// audit E-01). The bake applies the app profile and only then converts
+    /// to RGBA8 for the encoder, so FP16- and RGBA8-baked pixels differ;
+    /// without this field both profiles shared one artifact identity.
+    /// `#[serde(default)]` keeps pre-field manifests readable (they were
+    /// baked under the fast profile).
+    #[serde(default)]
+    pub rendering_profile: RenderingProfile,
 }
 
 impl PreviewRenderProfile {
@@ -122,7 +132,20 @@ impl PreviewRenderProfile {
         w.str(&self.encoder_args_hash);
         w.str(&self.renderer_build_id);
         w.u64(self.bake_raster_scale_milli as u64);
+        // R0-B2/E-01: the working precision the bake ran under. An artifact
+        // baked in FP16 quality must never satisfy an RGBA8-fast lookup (or
+        // the reverse), even though both encode to the same RGBA8 codec.
+        w.str(self.rendering_profile.as_str());
         sha256_hex(w.as_slice())
+    }
+
+    /// Set the authoritative rendering profile this profile bakes under.
+    /// Production construction goes through `build_profile` (fast default)
+    /// followed by this setter at the single shell construction site, so
+    /// the hash below always reflects the profile the bake will use.
+    pub fn with_rendering_profile(mut self, profile: RenderingProfile) -> Self {
+        self.rendering_profile = profile;
+        self
     }
 
     fn tier_code(&self) -> u8 {
@@ -192,6 +215,7 @@ pub fn build_profile(
         encoder_args_hash,
         renderer_build_id: renderer_build_id.into(),
         bake_raster_scale_milli: 1000,
+        rendering_profile: RenderingProfile::Rgba8Fast,
     })
 }
 
@@ -372,5 +396,20 @@ mod tests {
         let codec = PreviewCodecPolicy::ProxyH264 { crf: 18 };
         let p = profile(PreviewQualityTier::Full, &codec);
         assert_eq!(p.frame_bytes(), 1280 * 720 * 4);
+    }
+
+    #[test]
+    fn a_rendering_profile_change_changes_the_profile_hash() {
+        // R0-B2 / audit E-01: the bake runs under the app rendering profile
+        // and converts to RGBA8 only at the encoder, so FP16-baked and
+        // RGBA8-baked artifacts are different pixels and must never share
+        // an identity.
+        let codec = PreviewCodecPolicy::ProxyH264 { crf: 18 };
+        let fast = profile(PreviewQualityTier::Full, &codec);
+        assert_eq!(fast.rendering_profile, RenderingProfile::Rgba8Fast);
+        let quality = fast.clone().with_rendering_profile(RenderingProfile::Rgba16FloatQuality);
+        assert_ne!(quality.profile_hash(), fast.profile_hash());
+        // And the fast profile is stable: rebuilding it hashes identically.
+        assert_eq!(profile(PreviewQualityTier::Full, &codec).profile_hash(), fast.profile_hash());
     }
 }

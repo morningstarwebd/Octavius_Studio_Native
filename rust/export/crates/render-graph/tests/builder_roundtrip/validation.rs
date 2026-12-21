@@ -1,6 +1,68 @@
 use ner_render_graph::*;
 
 #[test]
+fn release_0_3_media_effect_order_conformance() {
+    let frame = super::helpers::simple_video_frame();
+    let graph = RenderGraphBuilder::build(&frame, 64, 64, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb).unwrap();
+    let transform = graph.nodes.iter().find_map(|node| match node {
+        RenderNode::Transform { node_id, input, .. } => Some((node_id, &input.node_id)),
+        _ => None,
+    }).expect("fixture has a transform");
+    let effect = graph.nodes.iter().find_map(|node| match node {
+        RenderNode::EffectStack { node_id, input, .. } => Some((node_id, &input.node_id)),
+        _ => None,
+    }).expect("fixture has a clip effect");
+    // Approved R0-B1 semantics (independent of both legacy backends): clip
+    // effects run in SOURCE space on the decoded frame, then the geometric
+    // transform. The CPU media path has always done this; the GPU builder
+    // previously emitted Media -> Transform -> EffectStack (proven by the
+    // released diagnostic), which the blur fixture shows is observably
+    // different. The conformance contract is Media -> EffectStack ->
+    // Transform, so the effect consumes the media node directly and the
+    // transform consumes the effect stack.
+    assert_eq!(effect.1.as_str(), graph.nodes[0].node_id());
+    assert_eq!(transform.1.as_str(), effect.0);
+    assert_ne!(transform.1.as_str(), graph.nodes[0].node_id());
+}
+
+#[test]
+fn release_0_3_colormatte_effect_order_conformance() {
+    // A color matte is a solid source box: effects run on the solid in
+    // source space before its transform (mirrors the CPU colormatte scratch
+    // path), not after.
+    let mut frame = super::helpers::simple_video_frame();
+    let clip = &mut frame.clips[0];
+    clip.clip_type = ner_evaluation::types::ClipType::ColorMatte;
+    clip.is_colormatte = true;
+    clip.colormatte_color = Some([255, 0, 0, 255]);
+    clip.transform.scale_x = 2.0;
+    clip.transform.scale_y = 2.0;
+    let graph = RenderGraphBuilder::build(&frame, 64, 64, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb).unwrap();
+    let effect = graph.nodes.iter().find_map(|node| match node {
+        RenderNode::EffectStack { node_id, input, .. } => Some((node_id, &input.node_id)),
+        _ => None,
+    }).expect("fixture has a clip effect");
+    let transform = graph.nodes.iter().find_map(|node| match node {
+        RenderNode::Transform { node_id, input, .. } => Some((node_id, &input.node_id)),
+        _ => None,
+    }).expect("fixture has a transform");
+    assert_eq!(effect.1.as_str(), graph.nodes[0].node_id(), "effect must consume the solid source directly");
+    assert_eq!(transform.1.as_str(), effect.0, "transform must consume the effect stack");
+}
+
+#[test]
+fn release_0_3_global_grading_runs_after_composite() {
+    let mut frame = super::helpers::simple_video_frame();
+    frame.global_grading.enabled = true;
+    let graph = RenderGraphBuilder::build(&frame, 64, 64, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb).unwrap();
+    let composite = graph.nodes.iter().position(|n| matches!(n, RenderNode::Composite { .. })).expect("composite node");
+    let grading = graph.nodes.iter().position(|n| matches!(n, RenderNode::GlobalGrading { .. })).expect("global grading node");
+    let output = graph.nodes.iter().position(|n| matches!(n, RenderNode::Output { .. })).expect("output node");
+    assert!(composite < grading && grading < output,
+        "global grading must run after compositing and before output: composite={composite} grading={grading} output={output}");
+}
+
+#[test]
 fn builder_preserves_explicit_working_format_without_changing_default() {
     let frame = super::helpers::simple_video_frame();
     let fast = RenderGraphBuilder::build(&frame, 64, 64, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb).unwrap();

@@ -12,12 +12,25 @@ use octavius_core::time::FrameRate;
 /// cache/IPC path is converted here; the texture stays FP16 for the native
 /// presenter, which converts explicitly at the swapchain boundary.
 pub(crate) fn shell_rgba8_bytes(
-    rendered: &ner_renderer::RenderedFrame,
+    rendered: &mut ner_renderer::RenderedFrame,
 ) -> anyhow::Result<Vec<u8>> {
     if rendered.rgba.is_empty() || !rendered.profile.is_quality() {
-        return Ok(rendered.rgba.clone());
+        // Move the payload: the caller is the last owner of the CPU bytes.
+        return Ok(std::mem::take(&mut rendered.rgba));
     }
-    let canonical = ner_renderer::rendered_frame_to_canonical(rendered)?;
+    // `rendered_frame_to_canonical(&frame)` clones the whole payload before
+    // describing it. Build the descriptor from the MOVED payload instead:
+    // the texture fields stay with `rendered` for the native presenter.
+    let payload = std::mem::take(&mut rendered.rgba);
+    let canonical = ner_renderer::rendered_frame_into_canonical(ner_renderer::RenderedFrame {
+        width: rendered.width,
+        height: rendered.height,
+        rgba: payload,
+        profile: rendered.profile,
+        texture: None,
+        before_texture: None,
+        device_generation: None,
+    })?;
     Ok(canonical.to_rgba8_srgb_straight()?.data)
 }
 
@@ -146,7 +159,7 @@ pub fn render_frame_cancellable(
     // sampling. Reading the scene fps from the snapshot keeps the hoist honest:
     // the pixels are identical to the pre-hoist path by construction.
     let scene_fps = scene_fps_for(snapshot);
-    let Some((rendered, stages)) = render_ctx.render_preview_cancellable_with_state(
+    let Some((mut rendered, stages)) = render_ctx.render_preview_cancellable_with_state(
         &snapshot.state,
         scene_fps,
         time_ms,
@@ -220,13 +233,14 @@ pub fn render_frame_cancellable(
     let timing = PreviewTiming::for_render(key.frame_index, 0, stages, false)
         .with_frame_total_us(render_t0.elapsed().as_micros() as u64)
         .with_output_size(rendered.width, rendered.height);
+    let delivery_rgba = shell_rgba8_bytes(&mut rendered)?;
     Ok(Some((
         RenderedFrame {
             key,
             time_ms,
             width: rendered.width,
             height: rendered.height,
-            rgba: shell_rgba8_bytes(&rendered)?,
+            rgba: delivery_rgba,
             texture: rendered.texture,
             before_texture: rendered.before_texture,
             device_generation: rendered.device_generation,
@@ -551,7 +565,84 @@ fn unrenderable_clip_type(clip_type: &ClipType) -> Option<&'static str> {
 }
 
 // ---------------------------------------------------------------------------
-// Tests — the rendering pipeline is the only safe place to unit-test the
+// Tests - the rendering pipeline is the only safe place to unit-test the
 // scheduler + preview ring without spinning up Tauri.
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod delivery_conversion_tests {
+    use super::*;
+
+    /// Exact FP16 values (0.0, 0.25, 0.5, 1.0) so both conversions see the
+    /// same bits without needing a float-to-half encoder here.
+    fn fp16_fixture(width: u32, height: u32) -> ner_renderer::RenderedFrame {
+        const HALVES: [u16; 4] = [0x0000, 0x3400, 0x3800, 0x3C00];
+        let mut rgba = Vec::with_capacity((width * height * 8) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let v = HALVES[((x + y) % 4) as usize];
+                for _ in 0..3 {
+                    rgba.extend_from_slice(&v.to_le_bytes());
+                }
+                rgba.extend_from_slice(&0x3C00u16.to_le_bytes()); // alpha 1.0
+            }
+        }
+        ner_renderer::RenderedFrame {
+            width,
+            height,
+            rgba,
+            profile: ner_protocol::rendering_profile::RenderingProfile::Rgba16FloatQuality,
+            texture: None,
+            before_texture: None,
+            device_generation: None,
+        }
+    }
+
+    #[test]
+    fn fused_delivery_conversion_matches_the_established_reference() {
+        // Even, odd and non-square sizes exercise row stride and the tail row.
+        for (w, h) in [(1, 1), (7, 5), (64, 36), (130, 71)] {
+            let reference = {
+                let frame = fp16_fixture(w, h);
+                let canonical = ner_renderer::rendered_frame_to_canonical(&frame).unwrap();
+                canonical.to_rgba8_srgb_straight().unwrap().data
+            };
+            let mut frame = fp16_fixture(w, h);
+            let fused = shell_rgba8_bytes(&mut frame).unwrap();
+            assert_eq!(fused, reference, "conversion differs at {w}x{h}");
+            assert!(frame.rgba.is_empty(), "payload must be moved, not copied");
+        }
+    }
+
+    #[test]
+    #[ignore = "timing measurement; run explicitly"]
+    fn measure_fused_delivery_conversion() {
+        for (w, h) in [(640u32, 360u32), (1280, 720), (1920, 1080)] {
+            let mut old = Vec::new();
+            let mut new = Vec::new();
+            for _ in 0..5 {
+                let frame = fp16_fixture(w, h);
+                let t = std::time::Instant::now();
+                let canonical = ner_renderer::rendered_frame_to_canonical(&frame).unwrap();
+                let out = canonical.to_rgba8_srgb_straight().unwrap().data;
+                old.push(t.elapsed().as_secs_f64() * 1000.0);
+                std::hint::black_box(out);
+
+                let mut frame = fp16_fixture(w, h);
+                let t = std::time::Instant::now();
+                let out = shell_rgba8_bytes(&mut frame).unwrap();
+                new.push(t.elapsed().as_secs_f64() * 1000.0);
+                std::hint::black_box(out);
+            }
+            old.sort_by(f64::total_cmp);
+            new.sort_by(f64::total_cmp);
+            eprintln!(
+                "fp16 delivery {w}x{h}: before p50={:.2} ms  after p50={:.2} ms  saved={:.2} ms",
+                old[old.len() / 2],
+                new[new.len() / 2],
+                old[old.len() / 2] - new[new.len() / 2]
+            );
+        }
+    }
+}
 

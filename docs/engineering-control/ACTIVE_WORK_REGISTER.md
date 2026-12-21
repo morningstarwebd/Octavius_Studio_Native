@@ -130,18 +130,47 @@ and missing `pixel_aspect` fixture are unresolved.
 | Agent / provider | Work Buddy (human-directed rendering workstream) |
 | Phase | Rendering Wave 2C (outside EO numbering) |
 | Role | Implementer |
-| Scope | `rust/export/crates/{protocol,render-graph,gpu,renderer,decoder,runtime}`, `rust/export/tests`, `rust/engine/crates/octavius-playback`, `apps/desktop/src-tauri`, `apps/editor-ui` as needed |
-| Write scope | Assigned per increment; no commits, staging, resets or cleans; preserve the exact existing working tree |
+| Scope | Historical Wave 2C-1..4 implementation in `rust/export/crates/{protocol,render-graph,gpu,renderer,decoder,runtime}`, `rust/export/tests`, `rust/engine/crates/octavius-playback`, `apps/desktop/src-tauri`, and `apps/editor-ui`; KI-28 and GTX 1650 end-to-end qualification remain open programme work |
+| Write scope | **Reassigned for future work:** no further write claim under AW-20261219-03. In particular, the six `apps/desktop/src-tauri/src/monitor_presentation/` files are assigned exclusively to AW-20261220-01. Preserve all existing work; no commits, staging, resets or cleans. Any new KI-28/E2E implementation needs a new disjoint assignment before editing. |
 | Permissions | Code-write approved by human directive 2026-12-19; RGBA8 stays the default fast profile; unsupported operations must fail explicitly in quality mode, never silently downgrade; do not reopen Wave 2A/2B for broad investigation |
 | Dependencies | Wave 2B implementation complete with substantial completion accepted 2026-12-19; carry unresolved items forward |
 | Acceptance | (1) FP16 frames through real playback/presentation with explicit RGBA8 conversion only at boundaries; (2) precision-aware preview cache formats/metadata/compatibility/invalidation, never serving RGBA8 artifacts as FP16; (3) FP16 through production export with documented preservation/conversion points; (4) application-visible rendering profile propagated through export and preview config; (5) KI-28 high-bit-depth streaming one-shot decode replaced or qualified; (6) end-to-end qualification of playback, seeking, cache reuse, export, colour/alpha, memory/performance on GTX 1650 |
 | Reporting | Wave 2C implementation/qualification report ending `WAVE 2C COMPLETE` or `WAVE 2C INCOMPLETE`; evidence in `CURRENT_PROJECT_STATE.md` §4 |
-| Status | **ACTIVE (started 2026-12-19); 2C-1, 2C-2, 2C-3 and 2C-4 implemented; KI-28/E2E qualification pending** |
+| Status | **SUPERSEDED FOR FUTURE WRITES (2026-12-20, human-directed ownership decision)**; 2C-1, 2C-2, 2C-3 and 2C-4 remain implemented; KI-28/E2E qualification pending and unassigned |
 | Evidence | 2C-1: `GpuCanonicalFrame::for_working`, native FP16→display blit, shell RGBA8 boundary conversion, `cargo check -p ner-gpu -p ner-renderer --all-targets` clean, `ner-gpu --lib` 36/36, `ner-renderer --lib` 467/467, `octavius-playback` targeted checks pass (full `--lib` still aborts under host memory pressure). 2C-2: precision-aware `FrameCache` key/entry metadata (`RenderingProfile` + `CachePixelFormat`), profile-change invalidation, incompatible-insert refusal, shell profile-keyed cache probes; `octavius-playback --lib frame_cache` 23/23 pass. 2C-3: `ExportConfiguration`/`BakeSettings` carry the rendering profile, shell export queue propagates it, bake path uses `with_backend_profile`, encoder conversion boundary asserted; `ner-protocol --lib export_config` 9/9, `ner-encoder --lib canonical_frame_tests` 4/4, `ner-runtime --all-targets` check clean. 2C-4: typed profile in shell `PreviewConfig` and `octavius_preview_config` (invalid spellings rejected), persisted in app preferences and selectable in Playback preferences plus the export workspace; applied to live/paused/historical/baked contexts and the precision-aware cache; canonical export config TS mirror updated; targeted editor tests 25/25 + 21/21 + 30/30 pass and the broader related UI suite 133/133 pass, `git diff --check` clean; shell crate check still blocked by `whisper-rs-sys` missing `libclang`, and `npm run typecheck` has one pre-existing unrelated `agent-harness.test.ts` cast error. |
 
 The human explicitly distinguished FP16 working precision from high-bit-depth
 source preservation: 8-bit GStreamer streams and stills participating in FP16
 rendering does not recover original source precision.
+
+### AW-20261220-01 · Release 0.3 O3 presentation correction
+
+| Field | Value |
+|---|---|
+| Agent / provider | O3, assigned by the human-directed Release 0.3 integration coordinator |
+| Phase | Release 0.3 contract-defect remediation; **not** Release 1 runtime migration |
+| Role | Implementer, pending gate |
+| Scope | `apps/desktop/src-tauri/src/monitor_presentation/{deadline,identity,mod,sidecar,state,tests}.rs` (O3 domain and state); `apps/desktop/src-tauri/src/commands/preview_stream.rs` (attach/detach and acknowledgement boundary); `apps/desktop/src-tauri/src/state/core.rs` (generation, revision, cancellation and accepted-state fences); `apps/desktop/src-tauri/src/state/transport.rs` (atomic profile-change fence); `apps/desktop/src-tauri/src/tests/monitor_presentation_integration_tests.rs` (wired AppState regressions); `apps/editor-ui/src/features/editor/player/webgpu-preview-canvas.tsx` (reject stale asynchronous ack verdicts); `apps/editor-ui/tests/webgpu-preview-contract.test.ts` (canvas ack contract regression) |
+| Write scope | These twelve files only. AW-20261219-03 has no future write claim on any of them. `frame_stream.rs` and the ORPV wire remain read-only dependencies; cross-directory changes beyond the listed files require a separate assignment. No commits, staging, resets or cleans; preserve the working tree. |
+| Dependencies | R0.1 frozen contract at SHA-256 `3FDD171C509830F6F42A76783C39FB2710525BC10C58B6D720128C3F6E5BCFD5`; O1 frame identity and O2 `RenderedFrame` boundaries; Release 0.3 gate conditions and disjoint ownership record |
+| Acceptance | Old-generation acknowledgements rejected after reset, seek, reattach and profile change; current-generation acknowledgements remain valid; focused lifecycle and cross-contract checks pass |
+| Reporting | O3 evidence and blocker state in `RENDERING_PROGRAMME_STATUS.md` |
+| Status | **ACTIVE, Release 0.3 remediation only** (human-directed shared-interface expansion 2026-12-20); Release 1 remains blocked. O3 domain fence implemented and focused-test verified 2026-12-20 (see `RENDERING_PROGRAMME_STATUS.md` resumed-session section); live-editor end-to-end verification remains outstanding |
+| Evidence | Human-directed ownership decision and shared-interface expansion 2026-12-20; production call-site trace recorded in `RENDERING_PROGRAMME_STATUS.md` |
+
+### AW-20261220-02 · Release 0.3 integration coordination
+
+| Field | Value |
+|---|---|
+| Agent / provider | Current Codex session, human-directed integration coordinator (IC) |
+| Phase | Release 0.3 only |
+| Role | Coordinator and contract verifier; no O1/O2/O3 contract ownership |
+| Scope | Arbitrate disjoint Release 0.3 assignments, record the R0.1 hash and blocker evidence, run the cross-contract gate; no Release 1 launch |
+| Write scope | `docs/engineering-control/ACTIVE_WORK_REGISTER.md` and `docs/engineering-control/RENDERING_PROGRAMME_STATUS.md` for Release 0.3 coordination only; no source changes under this assignment |
+| Dependencies | Frozen R0.1 contract; O1/O2/O3 producer and consumer evidence |
+| Acceptance | Ownership records agree, blockers have exact evidence, Release 1 remains blocked until Release 0.3 exit criteria pass |
+| Status | **ACTIVE (2026-12-20, human-directed)** |
+| Evidence | Human ownership instruction and the paired register/status handoff entries |
 
 ### AW-20261217-03 · Engineering Productivity / Build Performance
 
@@ -166,8 +195,8 @@ rendering does not recover original source precision.
 | Agent / provider | Work Buddy (per user brief) |
 | Phase | Programme-wide |
 | Role | Coordinator |
-| Scope | Roadmap, dependency map, decision register, active work, state |
-| Write scope | `docs/engineering-control/` |
+| Scope | Roadmap, dependency map, decision register, active work, state, except Release 0.3 coordination reassigned to AW-20261220-02 |
+| Write scope | `docs/engineering-control/` except Release 0.3 updates to `ACTIVE_WORK_REGISTER.md` and `RENDERING_PROGRAMME_STATUS.md`, which belong to AW-20261220-02 |
 | Permissions | Documentation only; no source, no commits |
 | Dependencies | Human review of the proposed control system |
 | Acceptance | Control package approved and kept current |

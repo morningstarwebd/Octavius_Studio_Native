@@ -240,6 +240,10 @@ pub struct TrackProjection {
 #[derive(Debug, Clone)]
 pub struct ClipProjection {
     pub id: String,
+    /// Display name. It drives burned-in name rendering in evaluation, so it
+    /// is part of the pixel identity (R0-B2; previously omitted, so a rename
+    /// served the old burn-in from cache).
+    pub name: String,
     pub clip_type: ner_snapshot::ClipType,
     pub track_id: String,
     pub display_from: f64,
@@ -254,10 +258,28 @@ pub struct ClipProjection {
     pub source_duration: Option<f64>,
     pub is_merged: bool,
     pub merged_clip_ids: Vec<String>,
+    /// Full merged-entry projections (R0-B2): entry interiors affect pixels
+    /// (details/effects/transform/trim), so ids alone are not an identity.
+    pub merged_entries: Vec<MergedEntryProjection>,
     pub colormatte_color: Option<[u8; 4]>,
     /// The source path (`details["src"]`), used to look up the asset
     /// fingerprint.
     pub source_path: Option<String>,
+}
+
+/// A merged (compound) clip entry, projected in full (R0-B2).
+#[derive(Debug, Clone)]
+pub struct MergedEntryProjection {
+    pub id: String,
+    pub clip_type: ner_snapshot::ClipType,
+    pub display_from: f64,
+    pub display_to: f64,
+    pub trim_from: f64,
+    pub trim_to: f64,
+    pub transform: ner_protocol::snapshot::Transform,
+    pub details: HashMap<String, serde_json::Value>,
+    pub effects: Vec<ner_protocol::snapshot::Effect>,
+    pub keyframe_ids: Vec<String>,
 }
 
 /// A transition, projected.
@@ -265,6 +287,9 @@ pub struct ClipProjection {
 pub struct TransitionProjection {
     pub id: String,
     pub kind: String,
+    /// Direction reversal (R0-B2): inverts spatial wipes/motion, so it is
+    /// part of the pixel identity. Previously omitted.
+    pub reverse: bool,
     pub outgoing_clip_id: String,
     pub incoming_clip_id: Option<String>,
     pub duration_ms: f64,
@@ -354,6 +379,7 @@ pub fn project_chunk(
         transitions.push(TransitionProjection {
             id: t.id.clone(),
             kind: t.kind.clone(),
+            reverse: t.reverse,
             outgoing_clip_id: t.outgoing_clip_id.clone(),
             incoming_clip_id: t.incoming_clip_id.clone(),
             duration_ms: t.duration_ms,
@@ -383,11 +409,19 @@ pub fn project_chunk(
     transitions.sort_by(|a, b| a.id.cmp(&b.id));
     clips.sort_by(|a, b| a.id.cmp(&b.id));
 
-    // 4. Keyframe tracks for the in-scope clips only.
+    // 4. Keyframe tracks for the in-scope clips only, including merged
+    // entries (R0-B2: their tracks drive their pixels too).
     let mut keyframe_tracks: BTreeMap<String, BTreeMap<String, KeyframeProjection>> =
         BTreeMap::new();
-    for clip in &clips {
-        let Some(properties) = state.keyframe_tracks.get(&clip.id) else {
+    let mut track_owner_ids: Vec<String> = clips.iter().map(|c| c.id.clone()).collect();
+    for c in &clips {
+        for entry in &c.merged_entries {
+            track_owner_ids.push(entry.id.clone());
+        }
+    }
+    for clip_id in &track_owner_ids {
+        let clip_id = clip_id.as_str();
+        let Some(properties) = state.keyframe_tracks.get(clip_id) else {
             continue;
         };
         let mut by_property: BTreeMap<String, KeyframeProjection> = BTreeMap::new();
@@ -418,7 +452,7 @@ pub fn project_chunk(
                 },
             );
         }
-        keyframe_tracks.insert(clip.id.clone(), by_property);
+        keyframe_tracks.insert(clip_id.to_string(), by_property);
     }
 
     Ok(ChunkProjection {
@@ -454,6 +488,7 @@ fn project_clip(clip: &ner_snapshot::Clip) -> ClipProjection {
         .map(|s| s.to_string());
     ClipProjection {
         id: clip.id.clone(),
+        name: clip.name.clone(),
         clip_type: clip.clip_type.clone(),
         track_id: clip.track_id.clone(),
         display_from: clip.display.from,
@@ -468,6 +503,22 @@ fn project_clip(clip: &ner_snapshot::Clip) -> ClipProjection {
         source_duration: clip.source_duration,
         is_merged: clip.is_merged,
         merged_clip_ids: clip.merged_clip_data.iter().map(|m| m.id.clone()).collect(),
+        merged_entries: clip
+            .merged_clip_data
+            .iter()
+            .map(|m| MergedEntryProjection {
+                id: m.id.clone(),
+                clip_type: m.clip_type.clone(),
+                display_from: m.display.from,
+                display_to: m.display.to,
+                trim_from: m.trim.from,
+                trim_to: m.trim.to,
+                transform: m.transform.clone(),
+                details: m.details.clone(),
+                effects: m.effects.clone(),
+                keyframe_ids: m.keyframe_ids.clone(),
+            })
+            .collect(),
         colormatte_color: clip.colormatte_color,
         source_path,
     }
@@ -549,28 +600,41 @@ impl ChunkProjection {
         for c in &self.clips {
             w.tag(0x43);
             w.str(&c.id);
+            // R0-B2: the display name drives burn-ins; it is pixel identity.
+            w.str(&c.name);
             w.tag(clip_type_code(&c.clip_type));
             w.str(&c.track_id);
             w.f64(c.display_from)?;
             w.f64(c.display_to)?;
             w.f64(c.trim_from)?;
             w.f64(c.trim_to)?;
-            w.f64(c.transform.x)?;
-            w.f64(c.transform.y)?;
-            w.f64(c.transform.scale_x)?;
-            w.f64(c.transform.scale_y)?;
-            w.f64(c.transform.rotate)?;
-            w.f64(c.transform.opacity)?;
-            w.bool(c.transform.flip_x);
-            w.bool(c.transform.flip_y);
-            w.f64(c.transform.anchor_x)?;
-            w.f64(c.transform.anchor_y)?;
+            write_transform_canonical(w, &c.transform)?;
             w.f64(c.source_fps.unwrap_or(0.0))?;
             w.f64(c.source_duration.unwrap_or(0.0))?;
             w.bool(c.is_merged);
             w.u64(c.merged_clip_ids.len() as u64);
             for id in &c.merged_clip_ids {
                 w.str(id);
+            }
+            // R0-B2: merged interiors in full. Ids alone let an entry edit
+            // (details/effects/transform/trim) serve stale pixels.
+            w.u64(c.merged_entries.len() as u64);
+            for m in &c.merged_entries {
+                w.tag(0x49);
+                w.str(&m.id);
+                w.tag(clip_type_code(&m.clip_type));
+                w.f64(m.display_from)?;
+                w.f64(m.display_to)?;
+                w.f64(m.trim_from)?;
+                w.f64(m.trim_to)?;
+                write_transform_canonical(w, &m.transform)?;
+                w.json_map(&m.details)?;
+                write_effects_canonical(w, &m.effects)?;
+                w.tag(0x34);
+                w.u64(m.keyframe_ids.len() as u64);
+                for id in &m.keyframe_ids {
+                    w.str(id);
+                }
             }
             match c.colormatte_color {
                 Some(rgba) => {
@@ -590,17 +654,14 @@ impl ChunkProjection {
                 .unwrap_or_default();
             w.opt_str(c.source_path.as_deref());
             fingerprint.write(w);
-            // The clip's own details (canonical JSON, sorted keys).
+            // The clip's own details (canonical JSON, sorted keys). Clip
+            // masks live inside details (canonicalized by the projection),
+            // so mask edits are covered here.
             w.json_map(&c.details)?;
             // Effects — the ORDER is the stack order, so it is preserved.
-            w.tag(0x32);
-            w.u64(c.effects.len() as u64);
-            for e in &c.effects {
-                w.str(&e.id);
-                w.str(&e.kind);
-                w.bool(e.enabled);
-                w.json_map(&e.params)?;
-            }
+            // Effect masks live inside effect params (effectMasks), covered
+            // by the same canonical params write.
+            write_effects_canonical(w, &c.effects)?;
             // Keyframe track ids.
             w.tag(0x34);
             w.u64(c.keyframe_ids.len() as u64);
@@ -616,6 +677,8 @@ impl ChunkProjection {
             w.tag(0x45);
             w.str(&t.id);
             w.str(&t.kind);
+            // R0-B2: direction reversal inverts spatial wipes/motion.
+            w.bool(t.reverse);
             w.str(&t.outgoing_clip_id);
             w.opt_str(t.incoming_clip_id.as_deref());
             w.f64(t.duration_ms)?;
@@ -683,6 +746,41 @@ fn write_handle(w: &mut CanonicalWriter, handle: Option<[f64; 2]>) {
             w.tag(0x00);
         }
     }
+}
+
+/// Canonical write of one clip transform, in the historical field order so
+/// existing dependency hashes are unchanged by the extraction.
+fn write_transform_canonical(
+    w: &mut CanonicalWriter,
+    t: &ner_protocol::snapshot::Transform,
+) -> Result<(), PreviewError> {
+    w.f64(t.x)?;
+    w.f64(t.y)?;
+    w.f64(t.scale_x)?;
+    w.f64(t.scale_y)?;
+    w.f64(t.rotate)?;
+    w.f64(t.opacity)?;
+    w.bool(t.flip_x);
+    w.bool(t.flip_y);
+    w.f64(t.anchor_x)?;
+    w.f64(t.anchor_y)?;
+    Ok(())
+}
+
+/// Canonical write of an effect stack (order preserved; masks live in params).
+fn write_effects_canonical(
+    w: &mut CanonicalWriter,
+    effects: &[ner_protocol::snapshot::Effect],
+) -> Result<(), PreviewError> {
+    w.tag(0x32);
+    w.u64(effects.len() as u64);
+    for e in effects {
+        w.str(&e.id);
+        w.str(&e.kind);
+        w.bool(e.enabled);
+        w.json_map(&e.params)?;
+    }
+    Ok(())
 }
 
 /// An explicit, stable code per clip type.
@@ -861,5 +959,128 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), 3);
+    }
+
+    // ── R0-B2: every pixel-affecting projection field is keyed ────────────
+
+    fn base_state() -> ner_snapshot::ProjectState {
+        ner_snapshot::ProjectState {
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            total_frames: 300,
+            duration_ms: 10000.0,
+            background: ner_protocol::snapshot::Background::default(),
+            global_grading: ner_protocol::snapshot::GlobalGrading::default(),
+            tracks: vec![ner_snapshot::Track {
+                id: "track-1".into(),
+                track_type: "video".into(),
+                order: 0,
+                muted: false,
+                hidden: false,
+                clip_ids: vec!["clip-1".into()],
+                solo: false,
+                effects: vec![],
+            }],
+            clips: vec![ner_snapshot::Clip {
+                id: "clip-1".into(),
+                name: "Clip 1".into(),
+                clip_type: ner_snapshot::ClipType::Video,
+                track_id: "track-1".into(),
+                display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
+                trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
+                transform: ner_protocol::snapshot::Transform::default(),
+                details: HashMap::new(),
+                effects: Vec::new(),
+                keyframe_ids: Vec::new(),
+                source_fps: Some(30.0),
+                source_duration: Some(1000.0),
+                is_merged: false,
+                merged_clip_data: Vec::new(),
+                colormatte_color: None,
+            }],
+            transitions: Vec::new(),
+            keyframe_tracks: HashMap::new(),
+            fonts: Vec::new(),
+        }
+    }
+
+    fn projection_hash(state: &ner_snapshot::ProjectState) -> String {
+        let projection = project_chunk(
+            state,
+            FrameRange::new(0, 60),
+            30.0,
+            AssetIdentityIndex::empty(),
+            TemporalFootprint::frame_local(),
+        )
+        .unwrap();
+        let mut w = CanonicalWriter::new();
+        projection.write_canonical(&mut w).unwrap();
+        crate::canonical::sha256_hex(w.as_slice())
+    }
+
+    #[test]
+    fn clip_name_changes_the_dependency_hash() {
+        // The name drives burned-in name rendering, so a rename must not
+        // reuse the old burn-in artifact.
+        let mut state = base_state();
+        let before = projection_hash(&state);
+        state.clips[0].name = "Renamed clip".into();
+        assert_ne!(before, projection_hash(&state));
+    }
+
+    #[test]
+    fn merged_entry_interiors_change_the_dependency_hash() {
+        let mut state = base_state();
+        state.clips[0].is_merged = true;
+        state.clips[0].merged_clip_data = vec![ner_snapshot::MergedClipEntry {
+            id: "merged-1".into(),
+            clip_type: ner_snapshot::ClipType::Video,
+            display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
+            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
+            transform: ner_protocol::snapshot::Transform::default(),
+            details: HashMap::new(),
+            effects: Vec::new(),
+            keyframe_ids: Vec::new(),
+        }];
+        let before = projection_hash(&state);
+        state.clips[0].merged_clip_data[0]
+            .details
+            .insert("src".into(), serde_json::json!("other.mp4"));
+        assert_ne!(before, projection_hash(&state));
+    }
+
+    #[test]
+    fn transition_reverse_changes_the_dependency_hash() {
+        let state = base_state();
+        let mut projection = project_chunk(
+            &state,
+            FrameRange::new(0, 60),
+            30.0,
+            AssetIdentityIndex::empty(),
+            TemporalFootprint::frame_local(),
+        )
+        .unwrap();
+        projection.transitions.push(TransitionProjection {
+            id: "t-1".into(),
+            kind: "wipe".into(),
+            reverse: false,
+            outgoing_clip_id: "clip-1".into(),
+            incoming_clip_id: None,
+            duration_ms: 500.0,
+            easing: "linear".into(),
+            params: HashMap::new(),
+            resolved_controls: HashMap::new(),
+            alignment: "center".into(),
+            placement: ner_snapshot::TransitionPlacement::Out,
+        });
+        let hash = |p: &ChunkProjection| {
+            let mut w = CanonicalWriter::new();
+            p.write_canonical(&mut w).unwrap();
+            crate::canonical::sha256_hex(w.as_slice())
+        };
+        let before = hash(&projection);
+        projection.transitions[0].reverse = true;
+        assert_ne!(before, hash(&projection));
     }
 }

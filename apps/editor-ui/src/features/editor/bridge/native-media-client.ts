@@ -6,11 +6,10 @@
  * WHAT THIS IS
  * ------------
  * Injectable client over the EXISTING media endpoints (`octavius_pick_media`,
- * `octavius_probe_media`, `octavius_import_media`, `octavius_get_media`,
- * `octavius_extract_thumbnail` in apps/desktop/src-tauri/src/lib.rs):
- * ffprobe probing, SHA-256 hashing, transactional ADD_MEDIA_ASSET, and
- * ffmpeg thumbnails — all stateless except import (which owns one undo entry
- * natively).
+ * `octavius_probe_media`, `octavius_import_media`, `octavius_get_media` in
+ * apps/desktop/src-tauri/src/lib.rs): ffprobe probing, SHA-256 hashing and
+ * transactional ADD_MEDIA_ASSET — all stateless except import (which owns one
+ * undo entry natively).
  *
  * PHASE 0 (native ingest): the blob→native cutover has landed. `assetsInit`
  * points the shell at project-owned storage once per boot, and the
@@ -122,12 +121,6 @@ export interface NativeMediaClient {
 	cancelImport(): Promise<void>;
 	/** List native library rows. */
 	getMedia(): Promise<NativeMediaRow[] | null>;
-	/** Thumbnail PNG path for an imported asset. */
-	extractThumbnail(
-		assetId: string,
-		timeMs: number,
-		outDir: string,
-	): Promise<string | null>;
 	/** Extract audio natively from video via ffmpeg into project storage. */
 	extractAudio(
 		path: string,
@@ -181,15 +174,6 @@ export function createNativeMediaClient(
 
 		getMedia: () => settle(invoke<NativeMediaRow[]>("octavius_get_media")),
 
-		// `asset_id`/`time_ms`/`out_dir` on Rust; camelCase from JS.
-		extractThumbnail: (assetId: string, timeMs: number, outDir: string) =>
-			settle(
-				invoke<string>("octavius_extract_thumbnail", {
-					assetId,
-					timeMs,
-					outDir,
-				}),
-			),
 
 		extractAudio: (path: string, inMs?: number, outMs?: number) =>
 			settle(

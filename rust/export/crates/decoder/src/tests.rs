@@ -320,9 +320,10 @@ fn hold_ladder_reuses_the_earlier_cache_entry() {
         synthetic: false,
     };
     {
+        let identity = provider.current_source_identity();
         let mut cache = provider.cache.lock().unwrap();
-        cache.insert(270, earlier);
-        cache.insert(271, rescue);
+        cache.insert((identity, 270), earlier);
+        cache.insert((identity, 271), rescue);
     }
     let hit = provider
         .cache_probe_at_or_before(9076.63)

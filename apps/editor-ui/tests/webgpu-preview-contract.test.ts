@@ -315,3 +315,71 @@ test("the canvas wires all three preview-stream bridge commands with their argum
 		"source detach must scope teardown to its own context identically",
 	);
 });
+
+test("a late ack verdict cannot overwrite the current presentation", () => {
+	const src = code(CANVAS_SRC);
+
+	// The canvas records the exact identity it last presented, after the
+	// upload and before the ack is issued.
+	assert.match(
+		src,
+		/latestPresentedIdentity\s*=\s*useRef<FrameIdentity \| null>\(null\)/,
+		"the canvas must track the last presented frame identity",
+	);
+	assert.ok(
+		src.indexOf("r.upload(") < src.indexOf("latestPresentedIdentity.current = frame.identity"),
+		"the presented identity must be recorded after a successful upload",
+	);
+	assert.ok(
+		src.indexOf("latestPresentedIdentity.current = frame.identity") <
+			src.indexOf('"octavius_preview_ack"'),
+		"the presented identity must be recorded before the ack is issued",
+	);
+
+	// The ack response is fenced: cancelled mounts and verdicts naming any
+	// frame other than the last presented one are dropped before they can
+	// mutate monitor validity state.
+	assert.match(
+		src,
+		/\.then\(\(verdict\) => \{[\s\S]*?if \(cancelled\) return;/,
+		"a verdict arriving after unmount must be ignored",
+	);
+	assert.match(
+		src,
+		/latest\.context_id !== frame\.identity\.context_id/,
+		"a verdict for a different attachment must be ignored",
+	);
+	assert.match(
+		src,
+		/latest\.sequence !== frame\.identity\.sequence/,
+		"a verdict for a superseded sequence must be ignored",
+	);
+	assert.match(
+		src,
+		/latest\.generation !== frame\.identity\.generation/,
+		"a verdict from an older generation must be ignored",
+	);
+	assert.match(
+		src,
+		/latest\.revision !== frame\.identity\.revision/,
+		"a verdict from an older revision must be ignored",
+	);
+	assert.match(
+		src,
+		/verdict\.outcome === "duplicate"/,
+		"a duplicate ack carries no new verdict and must not erase confirmed validity",
+	);
+	assert.ok(
+		src.indexOf("latest.revision !== frame.identity.revision") <
+			src.indexOf("applyNativePresentationVerdict(verdict)"),
+		"the stale-response fence must run before the verdict is applied",
+	);
+
+	// A re-attach is a new presentation domain: the recorded identity is
+	// cleared so verdicts from the previous attachment cannot apply.
+	assert.match(
+		src,
+		/setActiveBinding\(binding,\s*bindingKey\);[\s\S]*?latestPresentedIdentity\.current = null;/,
+		"attach must clear the presented identity for the new domain",
+	);
+});

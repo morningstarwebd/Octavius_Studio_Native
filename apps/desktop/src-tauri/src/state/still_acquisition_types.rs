@@ -266,8 +266,12 @@ impl StillDecode for ProviderStillDecode {
         };
         if bits > 8 {
             // Genuine high-bit-depth delivery: the provider's own canonical
-            // decode (16-bit samples), never the RGBA8 still transport.
-            let canonical = req.provider.get_canonical_frame(req.source_ms)?;
+            // decode (16-bit samples), never the RGBA8 still transport. The
+            // request's cancellation token must travel with it: a superseded
+            // still has to stop, not decode to its timeout.
+            let canonical = req
+                .provider
+                .get_canonical_frame_cancellable(req.source_ms, Arc::clone(&req.cancel))?;
             validate_canonical_precision(&canonical, declared).map_err(|e| {
                 anyhow::anyhow!(
                     "{e:?}: delivered format {:?} cannot carry declared {}-bit source",

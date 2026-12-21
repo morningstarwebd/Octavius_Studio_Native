@@ -337,14 +337,6 @@ impl PreviewRenderQueue {
             .collect()
     }
 
-    /// Drop finished jobs.
-    pub fn reap(&self) -> usize {
-        let mut inner = self.inner.lock();
-        let before = inner.jobs.len();
-        inner.jobs.retain(|job| !job.state.is_terminal());
-        before - inner.jobs.len()
-    }
-
     /// The number of queued chunks.
     pub fn pending_chunks(&self) -> usize {
         self.inner.lock().queued_chunks.len()

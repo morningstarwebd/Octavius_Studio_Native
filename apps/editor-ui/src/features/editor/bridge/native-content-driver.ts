@@ -64,6 +64,50 @@ export type NativeInvoke = <T>(
 	args?: Record<string, unknown>,
 ) => Promise<T> | null;
 
+export interface RevisionFence {
+	epoch: string;
+	revision: number;
+}
+
+export interface ProjectEnvelope {
+	fence: RevisionFence;
+	project: Record<string, unknown>;
+}
+
+export type ReceiptOutcome =
+	| "committed"
+	| "noOp"
+	| { rejected: { reason: string } }
+	| "expired";
+
+export interface TransactionReceipt {
+	transaction: string;
+	commandTag: string;
+	payloadDigest: number;
+	base: RevisionFence;
+	result: RevisionFence | null;
+	outcome: ReceiptOutcome;
+}
+
+export interface FencedDispatchResponse {
+	applied: boolean;
+	fence: RevisionFence;
+	receipt: TransactionReceipt;
+	changed: string[];
+}
+
+export type ReceiptLookup =
+	| { found: TransactionReceipt }
+	| "unknown"
+	| { idReused: { existingDigest: number } };
+
+export type FencedDispatchOutcome =
+	| { status: "applied"; fence: RevisionFence; receipt: TransactionReceipt }
+	| { status: "noop"; fence: RevisionFence; receipt: TransactionReceipt }
+	| { status: "rejected"; reason: string; resynced: boolean }
+	| { status: "unknown"; resynced: boolean }
+	| { status: "offShell" };
+
 /**
  * Routes content mutations to the native store.
  *
@@ -79,6 +123,19 @@ export interface NativeContentRouter {
 	 * exist), and `null` when there is no native shell.
 	 */
 	dispatch(command: EditorCommand): Promise<boolean | null>;
+	/**
+	 * Fenced, idempotent command dispatch enforcing `RevisionFence` and
+	 * `TransactionReceipt` semantics at the authoritative Rust boundary.
+	 */
+	dispatchFenced?(
+		command: EditorCommand,
+		opts?: {
+			transactionId?: string;
+			onResync?: (envelope: ProjectEnvelope) => void;
+		},
+	): Promise<FencedDispatchOutcome>;
+	getProjectEnvelope?(): Promise<ProjectEnvelope | null>;
+	transactionStatus?(transactionId: string): Promise<ReceiptLookup | null>;
 	/**
 	 * Open a native undo batch: dispatches until `batchEnd` collapse into ONE
 	 * history entry (mirrors TS beginBatch). Resolves `null` off-shell.
@@ -260,8 +317,9 @@ function snapshotCommand(command: EditorCommand): EditorCommand {
 	}
 }
 
-export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeContentRouter {
+export function createNativeContentRouter(invokeNative: NativeInvoke): NativeContentRouter {
 	const mailbox = new CommandMailbox();
+	let confirmedFence: RevisionFence | null = null;
 	const invoke = <T>(
 		command: string,
 		args?: Record<string, unknown>,
@@ -288,7 +346,7 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 		};
 		return mailbox.enqueue<T>(() => {
 			startedAt = performance.now();
-			const pending = nativeInvoke<T>(command, args) ?? null;
+			const pending = invokeNative<T>(command, args) ?? null;
 			if (pending && typeof pending.then === "function") {
 				return pending.then(
 					(value) => {
@@ -326,6 +384,115 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 			);
 			return pending ?? Promise.resolve(null);
 		},
+		getProjectEnvelope: () => {
+			const pending = invokeNative<ProjectEnvelope>("octavius_project_envelope");
+			return pending ?? Promise.resolve(null);
+		},
+		transactionStatus: (transactionId) => {
+			const pending = invokeNative<ReceiptLookup>("octavius_transaction_status", {
+				transactionId,
+			});
+			return pending ?? Promise.resolve(null);
+		},
+		dispatchFenced: (command, opts) => {
+			if (isNativeUiOnly(command)) return Promise.resolve({ status: "offShell" });
+			if (isBlockedDuringPreview(command.type)) {
+				return Promise.resolve({
+					status: "rejected",
+					reason: `editing is disabled during historical preview: ${command.type}`,
+					resynced: false,
+				});
+			}
+			if (isProjectSwitchInProgress()) {
+				return Promise.resolve({
+					status: "rejected",
+					reason: "project switch in progress",
+					resynced: false,
+				});
+			}
+			const transactionId = opts?.transactionId ?? crypto.randomUUID();
+			const classification = classifyEditorCommand(command);
+			const resyncEnvelope = async (): Promise<ProjectEnvelope | null> => {
+				confirmedFence = null;
+				const envPending = invokeNative<ProjectEnvelope>("octavius_project_envelope");
+				if (!envPending) return null;
+				const env = await envPending;
+				confirmedFence = env.fence;
+				opts?.onResync?.(env);
+				return env;
+			};
+			return (mailbox.enqueue<FencedDispatchOutcome>(async () => {
+				if (!confirmedFence) {
+					const envPending = invokeNative<ProjectEnvelope>("octavius_project_envelope");
+					if (!envPending) return { status: "offShell" };
+					const env = await envPending;
+					confirmedFence = env.fence;
+				}
+				const payload = snapshotArgs({
+					transactionId,
+					expectedFence: confirmedFence as unknown as Record<string, unknown>,
+					command: command as unknown as Record<string, unknown>,
+				});
+				try {
+					const pending = invokeNative<FencedDispatchResponse>(
+						"octavius_dispatch_fenced",
+						payload,
+					);
+					if (!pending) return { status: "offShell" };
+					const res = await pending;
+					confirmedFence = res.fence;
+					return {
+						status: res.applied ? "applied" : "noop",
+						fence: res.fence,
+						receipt: res.receipt,
+					};
+				} catch (err: unknown) {
+					const code =
+						typeof err === "object" && err !== null && "code" in err
+							? String((err as { code: unknown }).code)
+							: "";
+					if (code === "stateDiverged" || code === "idReused" || code === "batchPoisoned") {
+						await resyncEnvelope();
+						return {
+							status: "rejected",
+							reason: code,
+							resynced: true,
+						};
+					}
+					if (code === "invalidInput" || code === "approvalError" || code === "batchInProgress") {
+						return {
+							status: "rejected",
+							reason: code,
+							resynced: false,
+						};
+					}
+					// Timeout or uncertain transport outcome: query receipt status
+					// before deciding; on Unknown, resynchronize from canonical envelope.
+					try {
+						const statusPending = invokeNative<ReceiptLookup>("octavius_transaction_status", {
+							transactionId,
+						});
+						if (statusPending) {
+							const lookup = await statusPending;
+							if (typeof lookup === "object" && lookup !== null && "found" in lookup) {
+								const receipt = lookup.found;
+								if (receipt.result) confirmedFence = receipt.result;
+								if (receipt.outcome === "committed") {
+									return { status: "applied", fence: confirmedFence, receipt };
+								}
+								if (receipt.outcome === "noOp") {
+									return { status: "noop", fence: confirmedFence, receipt };
+								}
+							}
+						}
+					} catch {
+						// Fall through to canonical resynchronization.
+					}
+					await resyncEnvelope();
+					return { status: "unknown", resynced: true };
+				}
+			}, classification) ?? Promise.resolve(null)).then((v) => v ?? { status: "offShell" });
+		},
 		// Each command string below is a literal directly inside its invoke
 		// call on purpose: verify/bridge-wiring-gate.mjs scans source text for
 		// invoke("<command>"), and routing through a helper would blind it.
@@ -336,26 +503,45 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 			if (routable.length === 0) return Promise.resolve(null);
 			return mailbox.enqueue(
 				async () => {
-					const begin = nativeInvoke<null>("octavius_batch_begin");
+					if (!confirmedFence) {
+						const envPending = invokeNative<ProjectEnvelope>("octavius_project_envelope");
+						if (!envPending) return null;
+						const env = await envPending;
+						confirmedFence = env.fence;
+					}
+					const begin = invokeNative<null>("octavius_batch_begin");
 					if (begin === null) return null;
 					await begin;
 					let last: boolean | null = null;
 					try {
 						for (const command of routable) {
-							const pending = nativeInvoke<boolean>("octavius_dispatch", {
-								command: command as unknown as Record<string, unknown>,
-							});
+							const pending = invokeNative<FencedDispatchResponse>(
+								"octavius_dispatch_fenced",
+								snapshotArgs({
+									transactionId: crypto.randomUUID(),
+									expectedFence: confirmedFence as unknown as Record<string, unknown>,
+									command: command as unknown as Record<string, unknown>,
+								}),
+							);
 							if (pending === null) return null;
-							last = await pending;
-							if (last === false) {
-								throw new Error(`native declined ${(command as { type?: unknown }).type ?? "command"} (reducer returned false)`);
+							const res = await pending;
+							last = res.applied;
+							if (!res.applied) {
+								throw new Error(`native declined ${(command as { type?: unknown }).type ?? "command"} (reducer returned noOp)`);
 							}
 						}
-						const end = nativeInvoke<null>("octavius_batch_end");
+						const end = invokeNative<null>("octavius_batch_end");
 						if (end !== null) await end;
+						// Refresh confirmedFence after batchEnd bumps revision.
+						confirmedFence = null;
+						const envAfter = invokeNative<ProjectEnvelope>("octavius_project_envelope");
+						if (envAfter !== null) {
+							confirmedFence = (await envAfter).fence;
+						}
 						return last;
 					} catch (error) {
-						const cancel = nativeInvoke<null>("octavius_batch_cancel", { restore: true });
+						confirmedFence = null;
+						const cancel = invokeNative<null>("octavius_batch_cancel", { restore: true });
 						if (cancel !== null) await cancel;
 						throw error;
 					}
@@ -370,6 +556,7 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 			return pending ?? Promise.resolve(null);
 		},
 		batchEnd: () => {
+			confirmedFence = null;
 			const pending = invoke<null>("octavius_batch_end", undefined, {
 				priority: "critical",
 				allowReservedCriticalSlot: true,
@@ -377,6 +564,7 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 			return pending ?? Promise.resolve(null);
 		},
 		batchCancel: (restore) => {
+			confirmedFence = null;
 			const pending = invoke<null>(
 				"octavius_batch_cancel",
 				{ restore },
@@ -472,7 +660,10 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 			return pending ?? Promise.resolve(null);
 		},
 		getMailboxStats: () => mailbox.getStats(),
-		resetForProjectSwitch: () => mailbox.advanceContextEpoch(),
+		resetForProjectSwitch: () => {
+			confirmedFence = null;
+			return mailbox.advanceContextEpoch();
+		},
 		enqueuePersistence: (operation) =>
 			mailbox.enqueue(operation, { priority: "critical" }),
 	};

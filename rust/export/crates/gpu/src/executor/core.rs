@@ -288,9 +288,7 @@ impl RenderGraphExecutor {
             // execution ("input not found") and preview fell back to a CPU
             // frame presented shrunk in the monitor. Materialize it here.
             if let RenderNode::Adjustment { input, .. } = node {
-                if input.node_id == "__composite_accumulator"
-                    && !outputs.contains_key("__composite_accumulator")
-                {
+                if input.node_id == "__composite_accumulator" {
                     self.inject_adjustment_accumulator(
                         node_id,
                         graph,
@@ -305,6 +303,9 @@ impl RenderGraphExecutor {
             let texture =
                 self.execute_node(node, &outputs, graph, frame_providers, frame_idx, exec_idx)?;
             outputs.insert(node_id.to_string(), texture);
+            if matches!(node, RenderNode::Adjustment { .. }) {
+                outputs.remove("__composite_accumulator");
+            }
         }
 
         let output_texture = outputs
@@ -503,18 +504,7 @@ impl RenderGraphExecutor {
         frame_idx: u64,
         exec_idx: usize,
     ) -> Result<()> {
-        let mut below_layers: Option<&[CompositeLayer]> = None;
-        for node in &graph.nodes {
-            if let RenderNode::Composite { layers, .. } = node {
-                if let Some(idx) = layers.iter().position(|l| l.input.node_id == adj_node_id) {
-                    below_layers = Some(&layers[..idx]);
-                    break;
-                }
-            }
-        }
-        let below_layers = below_layers.with_context(|| {
-            format!("Adjustment '{}' has no composite layer", adj_node_id)
-        })?;
+        let below_layers = adjustment_below_layers(graph, adj_node_id)?;
         for layer in below_layers {
             let input_id = layer.input.node_id.clone();
             self.ensure_node_executed(
@@ -573,9 +563,7 @@ impl RenderGraphExecutor {
             .get(node_id)
             .with_context(|| format!("node '{}' not found", node_id))?;
         if let RenderNode::Adjustment { input, .. } = node {
-            if input.node_id == "__composite_accumulator"
-                && !outputs.contains_key("__composite_accumulator")
-            {
+            if input.node_id == "__composite_accumulator" {
                 self.inject_adjustment_accumulator(
                     node_id,
                     graph,
@@ -621,6 +609,9 @@ impl RenderGraphExecutor {
         }
         let tex = self.execute_node(node, outputs, graph, frame_providers, frame_idx, exec_idx)?;
         outputs.insert(node_id.to_string(), tex);
+        if matches!(node, RenderNode::Adjustment { .. }) {
+            outputs.remove("__composite_accumulator");
+        }
         Ok(())
     }
 

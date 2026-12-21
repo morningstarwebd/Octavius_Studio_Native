@@ -624,8 +624,10 @@ impl RenderGraphExecutor {
         let src_w = frame_width;
         let src_h = frame_height;
 
-        let (mut current_tex, mut current_view) =
+        let (initial_tex, initial_view) =
             self.create_render_target(src_w, src_h, &format!("adj_input_{}", node_id));
+        let mut current_tex: Arc<wgpu::Texture> = Arc::new(initial_tex);
+        let mut current_view = initial_view;
         {
             let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
             let pair = self.copy_pipeline()?;
@@ -653,48 +655,63 @@ impl RenderGraphExecutor {
             let pair = self.effect_pipeline(effect)?;
             let (ref pipeline, ref layout) = *pair;
 
-            let (next_tex, next_view) =
-                self.create_render_target(src_w, src_h, &format!("adj_effect_{}_{}", node_id, i));
+            let next_tex = self.run_effect_passes(
+                effect,
+                pipeline,
+                layout,
+                Arc::clone(&current_tex),
+                src_w,
+                src_h,
+                &format!("adj_effect_{}_{}", node_id, i),
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+            )?;
+            let next_view = next_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-            let params_vec = self.build_effect_params(effect);
-            let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("adj_effect_ubo_{}_{}", node_id, i)),
-                size: params_vec.len() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.device.queue.write_buffer(&uniform_buf, 0, &params_vec);
+            // Per-effect masks (R0-B1): an effect inside an Adjustment honors
+            // its masks exactly like EffectStack does — composite the masked
+            // contribution over the un-masked input. (Previously ignored here
+            // while CPU `apply_effects` honored them.)
+            let masked_composite = if !effect.masks.is_empty() {
+                let mut prev = HashMap::new();
+                prev.insert(
+                    "__fx_masked_input".to_string(),
+                    Arc::clone(&next_tex),
+                );
+                let effected_masked = self.render_mask(
+                    &format!("{}_{}", node_id, i),
+                    &Port::new("__fx_masked_input"),
+                    &effect.masks,
+                    true,
+                    &prev,
+                    src_w,
+                    src_h,
+                )?;
+                Some(self.over_blend_composite(
+                    node_id,
+                    i,
+                    &current_tex,
+                    &effected_masked,
+                    src_w,
+                    src_h,
+                )?)
+            } else {
+                None
+            };
 
-            let input_view = current_tex.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = self
-                .device
-                .device
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("adj_effect_bg_{}_{}", node_id, i)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&input_view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: uniform_buf.as_entire_binding(),
-                        },
-                    ],
-                });
-
-            self.run_fullscreen_pass(pipeline, &next_view, &bind_group, src_w, src_h);
             drop(current_view);
-            current_tex = next_tex;
-            current_view = next_view;
+            match masked_composite {
+                Some(composited) => {
+                    current_view = composited.create_view(&wgpu::TextureViewDescriptor::default());
+                    current_tex = Arc::new(composited);
+                }
+                None => {
+                    current_tex = next_tex;
+                    current_view = next_view;
+                }
+            }
         }
 
-        Ok(Arc::new(current_tex))
+        Ok(current_tex)
     }
 
     // â”€â”€ Global grading pass â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

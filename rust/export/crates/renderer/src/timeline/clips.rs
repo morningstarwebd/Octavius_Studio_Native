@@ -417,17 +417,100 @@ impl TimelineRenderer {
             || t.flip_y;
 
         if !needs_block_transform {
-            ner_evaluation::text_renderer::render_text(
-                canvas,
-                self.width,
-                self.height,
-                typography,
-                clip.compositing.opacity,
-                &self.font_store,
-                frame_idx,
-                is_representative,
-                &clip.clip_id,
-            );
+            if clip.effects.is_empty() && clip.masks.is_empty() {
+                ner_evaluation::text_renderer::render_text(
+                    canvas,
+                    self.width,
+                    self.height,
+                    typography,
+                    clip.compositing.opacity,
+                    &self.font_store,
+                    frame_idx,
+                    is_representative,
+                    &clip.clip_id,
+                );
+            } else {
+                // Approved semantics (R0-B1): rasterize in source space, run
+                // clip effects on the raster, then composite in layer space
+                // with clip opacity and mask coverage. (Previously the CPU
+                // identity path ignored clip effects and masks entirely,
+                // while the GPU graph applied them.)
+                let Ok(len) = rgba8_len(self.width, self.height) else {
+                    return;
+                };
+                let Ok(mut temp) = try_zeroed_rgba("cpu_text_effects_temp", len) else {
+                    return;
+                };
+                ner_evaluation::text_renderer::render_text(
+                    &mut temp,
+                    self.width,
+                    self.height,
+                    typography,
+                    1.0,
+                    &self.font_store,
+                    frame_idx,
+                    is_representative,
+                    &clip.clip_id,
+                );
+                if !clip.effects.is_empty()
+                    && self
+                        .apply_effects(
+                            &mut temp,
+                            self.width,
+                            self.height,
+                            &clip.effects,
+                            frame_idx,
+                            &clip.clip_id,
+                            is_representative,
+                        )
+                        .is_err()
+                {
+                    return;
+                }
+                let mask_stack = match self.resolve_mask_stack(&clip.masks) {
+                    Ok(s) => s,
+                    Err(_) => return,
+                };
+                let opacity = clip.compositing.opacity;
+                let w = self.width as usize;
+                for y in 0..self.height as usize {
+                    for x in 0..w {
+                        let i = (y * w + x) * 4;
+                        let mut src_a = (temp[i + 3] as f64 / 255.0) * opacity;
+                        if src_a <= 0.0 {
+                            continue;
+                        }
+                        if !mask_stack.is_empty() {
+                            let coverage = mask_stack.coverage(
+                                (x as f64 + 0.5) / self.width as f64,
+                                (y as f64 + 0.5) / self.height as f64,
+                                self.width as f64,
+                                self.height as f64,
+                            );
+                            if coverage <= 0.0 {
+                                continue;
+                            }
+                            src_a *= coverage;
+                        }
+                        let (out_r, out_g, out_b, out_a) = composite_blend(
+                            canvas[i] as f64 / 255.0,
+                            canvas[i + 1] as f64 / 255.0,
+                            canvas[i + 2] as f64 / 255.0,
+                            canvas[i + 3] as f64 / 255.0,
+                            temp[i] as f64 / 255.0,
+                            temp[i + 1] as f64 / 255.0,
+                            temp[i + 2] as f64 / 255.0,
+                            src_a,
+                            BlendMode::Normal,
+                            0.0,
+                        );
+                        canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                        canvas[i + 3] = (out_a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    }
+                }
+            }
         } else {
             self.render_text_clip_transformed(
                 canvas,
@@ -523,11 +606,38 @@ impl TimelineRenderer {
             &clip.clip_id,
         );
 
+        // Approved semantics (R0-B1): clip effects run in source space on the
+        // rasterized block, then the block transform composites it. Clip
+        // masks apply afterwards in layer (canvas) space.
+        if !clip.effects.is_empty()
+            && self
+                .apply_effects(
+                    &mut buf,
+                    buf_w,
+                    buf_h,
+                    &clip.effects,
+                    frame_idx,
+                    &clip.clip_id,
+                    is_representative,
+                )
+                .is_err()
+        {
+            return;
+        }
+        let mask_stack = if clip.masks.is_empty() {
+            None
+        } else {
+            match self.resolve_mask_stack(&clip.masks) {
+                Ok(s) => Some(s),
+                Err(_) => return,
+            }
+        };
+
         // Placement: the buffer's top-left is the TRUE content-box top-left
         // (bx0f, by0f) — possibly negative — and the pivot math keys off the
         // content box, so the transform is the same similarity transform the
         // DOM applies to the full (unclipped) text div.
-        composite_block_transform(
+        composite_block_transform_masked(
             canvas,
             self.width,
             self.height,
@@ -545,6 +655,7 @@ impl TimelineRenderer {
             clip.transform.flip_y,
             buf_w as f64,
             buf_h as f64,
+            mask_stack.as_ref(),
         );
     }
 
@@ -1054,6 +1165,12 @@ impl TimelineRenderer {
             is_representative,
         )?;
 
+        // Approved semantics (R0-B1): the adjustment clip's own masks gate
+        // its contribution after its effects, in layer (canvas) space —
+        // matching the GPU builder's MaskNode over the adjustment output.
+        // (Previously ignored on CPU while GPU honored it.)
+        let mask_stack = self.resolve_mask_stack(&clip.masks)?;
+
         let blend_mode = clip.compositing.blend_mode;
         let blend_param = match blend_mode {
             BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => {
@@ -1073,7 +1190,19 @@ impl TimelineRenderer {
                 let dst_g = canvas[i + 1] as f64 / 255.0;
                 let dst_b = canvas[i + 2] as f64 / 255.0;
                 let dst_a = canvas[i + 3] as f64 / 255.0;
-                let src_a = opacity;
+                let mut src_a = opacity;
+                if !mask_stack.is_empty() {
+                    let coverage = mask_stack.coverage(
+                        (x as f64 + 0.5) / self.width as f64,
+                        (y as f64 + 0.5) / self.height as f64,
+                        self.width as f64,
+                        self.height as f64,
+                    );
+                    if coverage <= 0.0 {
+                        continue;
+                    }
+                    src_a *= coverage;
+                }
                 if blend_mode == BlendMode::Dissolve {
                     let h = dissolve_hash(x as i64, y as i64, blend_param);
                     if h >= src_a {

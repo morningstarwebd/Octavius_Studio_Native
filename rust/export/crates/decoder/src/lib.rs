@@ -26,6 +26,7 @@ pub mod audio_provider;
 pub mod ffmpeg;
 pub mod frame;
 pub mod image_provider;
+pub mod media_identity;
 pub mod still_decode;
 pub mod still_timeline;
 pub mod types;

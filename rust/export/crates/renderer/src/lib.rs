@@ -5,7 +5,6 @@ pub(crate) use std::collections::HashMap;
 pub mod fonts;
 pub mod grading;
 pub mod lumetri;
-pub mod parallel;
 pub mod pipeline;
 pub mod vendor;
 
@@ -23,7 +22,6 @@ mod tests;
 pub use fonts::*;
 pub use grading::*;
 pub use lumetri::*;
-pub use parallel::*;
 pub use pipeline::{Backend, RenderPipeline, SharedGpuDevice};
 pub use ner_protocol::rendering_profile::RenderingProfile;
 pub use vendor::*;

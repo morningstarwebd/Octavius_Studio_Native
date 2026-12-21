@@ -98,13 +98,23 @@ export interface FacadeDeps {
 	/** Lock 2: true when Rust is the sole writer (local leg becomes preview-only). */
 	isAuthority: () => boolean;
 	router: Pick<NativeContentRouter, "dispatch"> &
-		Partial<Pick<NativeContentRouter, "batchCommands" | "batchBegin" | "batchEnd" | "batchCancel">>;
+		Partial<
+			Pick<
+				NativeContentRouter,
+				"dispatchFenced" | "batchCommands" | "batchBegin" | "batchEnd" | "batchCancel"
+			>
+		>;
 	reportError: (error: unknown) => void;
 	/**
 	 * Reconcile a declined render-affecting command (re-hydrate + refresh).
 	 * Default re-reads authoritative Rust truth; tests inject a spy.
 	 */
 	reconcileDecline?: (commandType: string) => void;
+	/**
+	 * Hydrate directly from a canonical `ProjectEnvelope` after a fenced
+	 * divergence or uncertain-outcome resync.
+	 */
+	hydrateEnvelope?: (project: Record<string, unknown>) => void;
 }
 
 const defaultDeps: FacadeDeps = {
@@ -270,6 +280,65 @@ export function createEditorDispatcher(
 		if (!isNativelyRoutable(frozenCommand)) return Promise.resolve(null);
 
 		if (!deps.isShell()) return Promise.resolve(null);
+
+		if (deps.router.dispatchFenced) {
+			return trackNativeDispatch(
+				deps.router
+					.dispatchFenced(frozenCommand, {
+						onResync: (envelope) => {
+							if (deps.hydrateEnvelope) {
+								deps.hydrateEnvelope(envelope.project);
+							} else {
+								void import("./native-authority-hydrate").then(
+									(hydrate) =>
+										hydrate.hydrateFromNativeProject(envelope.project).catch(() => {}),
+									() => {},
+								);
+							}
+						},
+					})
+					.then((outcome): boolean | null => {
+						if (outcome.status === "offShell") return null;
+						if (outcome.status === "applied") {
+							if (isNativeShell()) {
+								pvLog(`dispatch ${command.type} native=applied rev=${outcome.fence.revision}`);
+							}
+							return true;
+						}
+						if (outcome.status === "noop") {
+							if (isRenderAffectingCommand(frozenCommand)) {
+								const decline = new Error(
+									`native declined ${command.type} (reducer returned noOp)`,
+								);
+								if (opts?.onNativeError) opts.onNativeError(decline);
+								else deps.reportError(decline);
+								deps.reconcileDecline?.(command.type);
+							}
+							return false;
+						}
+						// Rejected or unknown: report error and ensure mirror is resynced.
+						const reason =
+							outcome.status === "rejected"
+								? outcome.reason
+								: "uncertain dispatch outcome; resynchronized";
+						const err = new Error(`native ${outcome.status} ${command.type}: ${reason}`);
+						if (opts?.onNativeError) opts.onNativeError(err);
+						else deps.reportError(err);
+						if (!outcome.resynced && isRenderAffectingCommand(frozenCommand)) {
+							deps.reconcileDecline?.(frozenCommand.type);
+						}
+						return outcome.status === "rejected" ? false : null;
+					})
+					.catch((error: unknown) => {
+						if (opts?.onNativeError) opts.onNativeError(error);
+						else deps.reportError(error);
+						if (isRenderAffectingCommand(frozenCommand)) {
+							deps.reconcileDecline?.(frozenCommand.type);
+						}
+						return null;
+					}),
+			);
+		}
 
 		return trackNativeDispatch(deps.router.dispatch(frozenCommand).then((result) => {
 			// PREVIEW_FIX 3.1: a `false` is the reducer declining the command.

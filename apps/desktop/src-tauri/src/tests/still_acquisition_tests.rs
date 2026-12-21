@@ -645,6 +645,67 @@ fn wrapper_rejects_silent_precision_downgrade_and_delivers_real_16bit() {
     assert_eq!(canonical.format(), ner_decoder::PixelFormat::Rgba16);
 }
 
+/// 10-bit provider that records WHICH cancellation token reaches canonical
+/// acquisition. The token's identity is the contract: a fresh unset flag
+/// would look identical to a healthy request but could never be cancelled.
+struct TokenRecordingProvider {
+    seen: Arc<Mutex<Option<usize>>>,
+}
+
+impl FrameProvider for TokenRecordingProvider {
+    fn dimensions(&self) -> (u32, u32) { (1, 1) }
+    fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> { Ok(frame(time_ms)) }
+    fn canonical_source_bits(&self) -> Option<u8> { Some(10) }
+    fn get_canonical_frame_cancellable(
+        &self,
+        _time_ms: f64,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<ner_decoder::CanonicalFrame> {
+        *self.seen.lock() = Some(Arc::as_ptr(&cancel) as usize);
+        let descriptor = ner_decoder::FrameDescriptor::tight(
+            1,
+            1,
+            ner_decoder::PixelFormat::Rgba16,
+            ner_decoder::AlphaMode::Straight,
+            ner_decoder::ColorInfo::SRGB_FULL,
+        )?;
+        let mut data = Vec::new();
+        for v in [40000u16, 0, 0, 65535] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        Ok(ner_decoder::CanonicalFrame::new(descriptor, data)?)
+    }
+}
+
+#[test]
+fn high_bit_depth_canonical_acquisition_receives_the_request_token() {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let seen = Arc::new(Mutex::new(None));
+    let wrapper = crate::state::still_acquisition_provider::StillAcquiringProvider::new(
+        Arc::new(TokenRecordingProvider { seen: Arc::clone(&seen) }),
+        Arc::new(StillExecutor::with_cancel_bound(
+            Box::new(crate::state::still_acquisition_types::ProviderStillDecode),
+            Duration::from_millis(50),
+        )),
+        "clip".to_string(),
+        1,
+        0,
+        7,
+        StillQuality::Delivered,
+        Arc::clone(&cancel),
+        ner_decoder::PreviewDecodeConfig::default(),
+        None,
+        None,
+    );
+    let canonical = wrapper.get_canonical_frame(1_000.0).unwrap();
+    assert_eq!(canonical.format(), ner_decoder::PixelFormat::Rgba16);
+    assert_eq!(
+        *seen.lock(),
+        Some(Arc::as_ptr(&cancel) as usize),
+        "canonical acquisition must receive the request's own cancellation token"
+    );
+}
+
 struct BlockUntilCancelled;
 impl StillDecode for BlockUntilCancelled {
     fn decode(&self, req: &StillRequest, _t: Arc<DecodeTimeline>) -> Result<VideoFrame> {

@@ -509,41 +509,44 @@ fn build_clip_source(
     match clip.clip_type {
         ClipType::Video | ClipType::Image => {
             if let Some(ref media) = clip.media {
-                let (media_or_crop_id, _): (String, Option<LayerRect>) =
-                    if let Some(ref crop_val) = clip.crop {
-                        let media_id = next_id();
-                        nodes.push(RenderNode::Media {
-                            node_id: media_id.clone(),
-                            src: media.src.clone(),
-                            provider_key: media.provider_key.clone(),
-                            local_time_ms: media.local_time_ms,
-                            width: media.width as f32,
-                            height: media.height as f32,
-                            temporal_blend: None,
-                        });
-                        let crop_id = next_id();
-                        nodes.push(RenderNode::Crop {
-                            node_id: crop_id.clone(),
-                            input: Port::new(&media_id),
-                            top: crop_val.top,
-                            right: crop_val.right,
-                            bottom: crop_val.bottom,
-                            left: crop_val.left,
-                        });
-                        (crop_id, None)
-                    } else {
-                        let media_id = next_id();
-                        nodes.push(RenderNode::Media {
-                            node_id: media_id.clone(),
-                            src: media.src.clone(),
-                            provider_key: media.provider_key.clone(),
-                            local_time_ms: media.local_time_ms,
-                            width: media.width as f32,
-                            height: media.height as f32,
-                            temporal_blend: None,
-                        });
-                        (media_id, None)
-                    };
+                // Approved semantics (R0-B1): effects run in SOURCE space on
+                // the decoded frame, then crop, then the geometric transform.
+                // This mirrors the CPU renderer (`render_media_clip` applies
+                // effects to the decoded frame before `composite_clip` samples
+                // crop+transform), so CPU and GPU execute one ordering contract.
+                let media_id = next_id();
+                nodes.push(RenderNode::Media {
+                    node_id: media_id.clone(),
+                    src: media.src.clone(),
+                    provider_key: media.provider_key.clone(),
+                    local_time_ms: media.local_time_ms,
+                    width: media.width as f32,
+                    height: media.height as f32,
+                    temporal_blend: None,
+                });
+                let mut chain_id = media_id;
+                if !clip.effects.is_empty() {
+                    let effects_id = next_id();
+                    nodes.push(RenderNode::EffectStack {
+                        node_id: effects_id.clone(),
+                        input: Port::new(&chain_id),
+                        effects: clip.effects.iter().map(map_effect).collect(),
+                    });
+                    chain_id = effects_id;
+                }
+                if let Some(ref crop_val) = clip.crop {
+                    let crop_id = next_id();
+                    nodes.push(RenderNode::Crop {
+                        node_id: crop_id.clone(),
+                        input: Port::new(&chain_id),
+                        top: crop_val.top,
+                        right: crop_val.right,
+                        bottom: crop_val.bottom,
+                        left: crop_val.left,
+                    });
+                    chain_id = crop_id;
+                }
+                let media_or_crop_id = chain_id;
 
                 // v4 media transform resolution (TRANSFORM_CONTRACT.md §2.1):
                 // the media layout box is `source × scale`; its top-left is the
@@ -673,17 +676,9 @@ fn build_clip_source(
                     )
                 };
 
-                if !clip.effects.is_empty() {
-                    let effects_id = next_id();
-                    nodes.push(RenderNode::EffectStack {
-                        node_id: effects_id.clone(),
-                        input: Port::new(&transform_id),
-                        effects: clip.effects.iter().map(map_effect).collect(),
-                    });
-                    (effects_id, media_rect)
-                } else {
-                    (transform_id, media_rect)
-                }
+                // Effects already ran in source space above; the transform is
+                // the tail of the media chain.
+                (transform_id, media_rect)
             } else {
                 let blank_id = next_id();
                 nodes.push(RenderNode::SolidColor {
@@ -855,10 +850,23 @@ fn build_clip_source(
                     let pivot_x = -min_x;
                     let pivot_y = -min_y;
 
+                    // Approved semantics (R0-B1): clip effects run in SOURCE
+                    // space on the rasterized text, then the block transform
+                    // (mirrors the media arm and the CPU transformed-text path).
+                    let mut chain_id = text_id.clone();
+                    if !clip.effects.is_empty() {
+                        let effects_id = next_id();
+                        nodes.push(RenderNode::EffectStack {
+                            node_id: effects_id.clone(),
+                            input: Port::new(&chain_id),
+                            effects: clip.effects.iter().map(map_effect).collect(),
+                        });
+                        chain_id = effects_id;
+                    }
                     let transform_id = next_id();
                     nodes.push(RenderNode::Transform {
                         node_id: transform_id.clone(),
-                        input: Port::new(&text_id),
+                        input: Port::new(&chain_id),
                         x: pivot_x,
                         y: pivot_y,
                         scale_x: clip.transform.scale_x,
@@ -886,17 +894,6 @@ fn build_clip_source(
                             height: out_h,
                         }
                     };
-                    // Clip effects apply AFTER the block transform (same order
-                    // as the media arm).
-                    if !clip.effects.is_empty() {
-                        let effects_id = next_id();
-                        nodes.push(RenderNode::EffectStack {
-                            node_id: effects_id.clone(),
-                            input: Port::new(&transform_id),
-                            effects: clip.effects.iter().map(map_effect).collect(),
-                        });
-                        return (effects_id, Some(transform_rect));
-                    }
                     (transform_id, Some(transform_rect))
                 } else {
                     // Clip effects on an identity-transform text clip.
@@ -974,10 +971,21 @@ fn build_clip_source(
             let src_w = width as f64;
             let src_h = height as f64;
 
-            // Effects and transforms compose orthogonally:
-            //   SolidColor → [Transform when non-identity] → [EffectStack] → rect
-            // mirroring the media arm's ordering (transform before effects).
+            // Effects and transforms compose in the approved order (R0-B1):
+            //   SolidColor → [EffectStack] → [Transform when non-identity] → rect
+            // mirroring the media arm (effects in source space first, as the
+            // CPU colormatte path does on its full-canvas scratch).
             let mut tail = matte_id.clone();
+
+            if !clip.effects.is_empty() {
+                let effects_id = next_id();
+                nodes.push(RenderNode::EffectStack {
+                    node_id: effects_id.clone(),
+                    input: Port::new(&tail),
+                    effects: clip.effects.iter().map(map_effect).collect(),
+                });
+                tail = effects_id;
+            }
 
             if !scale_rot_identity {
                 let pivot_x = clip.transform.anchor_x * src_w;
@@ -999,16 +1007,6 @@ fn build_clip_source(
                     source_height: src_h as f32,
                 });
                 tail = transform_id;
-            }
-
-            if !clip.effects.is_empty() {
-                let effects_id = next_id();
-                nodes.push(RenderNode::EffectStack {
-                    node_id: effects_id.clone(),
-                    input: Port::new(&tail),
-                    effects: clip.effects.iter().map(map_effect).collect(),
-                });
-                tail = effects_id;
             }
 
             // Placement rect: the exact rendered texture size so the composite
@@ -1075,7 +1073,62 @@ fn build_clip_source(
                 width: width as f32,
                 height: height as f32,
             });
-            (shape_id, None)
+            // Approved order (R0-B1): effects in source space, then transform,
+            // mirroring the CPU shape path (full-canvas scratch → effects →
+            // transformed rect). The historical bare-Shape fast path is kept
+            // only for an identity transform at the origin with no effects.
+            let t = &clip.transform;
+            let scale_rot_identity = (t.scale_x - 1.0).abs() < 1e-6
+                && (t.scale_y - 1.0).abs() < 1e-6
+                && t.rotate.abs() < 1e-6
+                && !t.flip_x
+                && !t.flip_y;
+            if scale_rot_identity && t.x == 0.0 && t.y == 0.0 && clip.effects.is_empty() {
+                return (shape_id, None);
+            }
+            let src_w = width as f64;
+            let src_h = height as f64;
+            let mut tail = shape_id;
+            if !clip.effects.is_empty() {
+                let effects_id = next_id();
+                nodes.push(RenderNode::EffectStack {
+                    node_id: effects_id.clone(),
+                    input: Port::new(&tail),
+                    effects: clip.effects.iter().map(map_effect).collect(),
+                });
+                tail = effects_id;
+            }
+            if !scale_rot_identity {
+                let pivot_x = t.anchor_x * src_w;
+                let pivot_y = t.anchor_y * src_h;
+                let transform_id = next_id();
+                nodes.push(RenderNode::Transform {
+                    node_id: transform_id.clone(),
+                    input: Port::new(&tail),
+                    x: pivot_x,
+                    y: pivot_y,
+                    scale_x: t.scale_x,
+                    scale_y: t.scale_y,
+                    rotate: t.rotate,
+                    anchor_x: t.anchor_x,
+                    anchor_y: t.anchor_y,
+                    flip_x: t.flip_x,
+                    flip_y: t.flip_y,
+                    source_width: src_w as f32,
+                    source_height: src_h as f32,
+                });
+                tail = transform_id;
+            }
+            let needs_transform = !scale_rot_identity;
+            let box_w = if needs_transform { src_w * t.scale_x.abs() } else { src_w };
+            let box_h = if needs_transform { src_h * t.scale_y.abs() } else { src_h };
+            let rect = Some(LayerRect {
+                x: t.x,
+                y: t.y,
+                width: (box_w.max(1.0).floor()).max(1.0),
+                height: (box_h.max(1.0).floor()).max(1.0),
+            });
+            (tail, rect)
         }
 
         ClipType::Merged

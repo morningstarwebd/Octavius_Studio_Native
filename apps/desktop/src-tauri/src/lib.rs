@@ -36,6 +36,7 @@ use ai::streaming::GatewayEvent;
 
 pub mod ai;
 pub mod browser;
+pub mod error_envelope;
 pub mod html_dom;
 pub mod mask_tracking;
 pub mod media_fetch;

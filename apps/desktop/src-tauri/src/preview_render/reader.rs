@@ -90,7 +90,9 @@ struct QueuedFrame {
     revision: u64,
     chunk_start: i64,
     ordinal: u64,
-    dep_hash: String,
+    /// Exact artifact this frame was decoded from. Content provenance, NOT a
+    /// playback stamp: it is compared against the current expected chunk key.
+    key: PreviewSegmentKey,
     artifact_rel: String,
     decode_us: u64,
     width: u32,
@@ -238,45 +240,61 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
                 if head_frame > desired {
                     break; // future frame: wait for the playhead
                 }
-                let gen_now = app_state.preview_generation.load(Ordering::Acquire);
+                // The plan must be current before its expected key can be
+                // trusted. A lagging table is a WAIT, never a flush: the
+                // decoded frames stay queued and maintenance rebuilds the
+                // table shortly.
+                let table = shared.table.load();
                 let rev_now = app_state.preview_snapshot.revision();
-                if front.generation != gen_now || front.revision != rev_now {
-                    tracing::debug!(
-                        target: "preview_render",
-                        frame = head_frame,
-                        frame_gen = front.generation,
-                        frame_rev = front.revision,
-                        gen_now = gen_now,
-                        rev_now = rev_now,
-                        "reader: ahead queue flushed (stamp mismatch at publish)",
-                    );
-                    close_slot(&mut current);
-                    close_slot(&mut preopen);
-                    queue.clear();
-                    queue_bytes = 0;
+                if table.snapshot_revision != rev_now {
+                    retry_after = Instant::now() + Duration::from_millis(200);
                     break;
                 }
+                let expected = table.chunk_for(head_frame as i64).map(|s| s.key.clone());
                 let (config_w, config_h) = {
                     let preview = app_state.preview.lock();
                     (preview.width, preview.height)
                 };
-                if front.width != config_w || front.height != config_h {
-                    tracing::debug!(
-                        target: "preview_render",
-                        frame = head_frame,
-                        decoded_w = front.width,
-                        decoded_h = front.height,
-                        config_w = config_w,
-                        config_h = config_h,
-                        "reader refused: dimension mismatch",
-                    );
-                    close_slot(&mut current);
-                    close_slot(&mut preopen);
-                    queue.clear();
-                    queue_bytes = 0;
-                    break;
-                }
+                // Re-read the request and generation immediately before
+                // admission: a seek may have landed since the loop read them,
+                // and publishing an old frame under the new identity would be
+                // exactly the stale-frame success the ring forbids.
+                let desired_now = app_state.preview_scheduler.desired_index().unwrap_or(desired);
+                let gen_now = app_state.preview_generation.load(Ordering::Acquire);
+                let (generation, revision) = match decide_queue_admission(
+                    head_frame,
+                    desired_now,
+                    &front.key,
+                    expected.as_ref(),
+                    (front.width, front.height),
+                    (config_w, config_h),
+                    gen_now,
+                    rev_now,
+                ) {
+                    QueueAdmission::Publish { generation, revision } => (generation, revision),
+                    QueueAdmission::Wait => {
+                        retry_after = Instant::now() + Duration::from_millis(100);
+                        break;
+                    }
+                    QueueAdmission::Flush { reason } => {
+                        tracing::debug!(
+                            target: "preview_render",
+                            frame = head_frame,
+                            reason,
+                            "reader: ahead queue flushed (artifact provenance mismatch)",
+                        );
+                        close_slot(&mut current);
+                        close_slot(&mut preopen);
+                        queue.clear();
+                        queue_bytes = 0;
+                        break;
+                    }
+                };
                 let mut item = queue.pop_front().expect("front checked");
+                // Provenance verified above: attach the CURRENT presentation
+                // identity at the delivery boundary.
+                item.generation = generation;
+                item.revision = revision;
                 queue_bytes -= item.rgba.len();
                 let fps = shared
                     .render_context()
@@ -312,7 +330,7 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
                             frame = head_frame,
                             chunk_start = item.chunk_start,
                             ordinal = item.ordinal,
-                            dep = %item.dep_hash.get(..12).unwrap_or(&item.dep_hash),
+                            dep = %item.key.dependency_hash.get(..12).unwrap_or(&item.key.dependency_hash),
                             artifact = %item.artifact_rel,
                             rev = item.revision,
                             gen = item.generation,
@@ -464,7 +482,7 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
                                         revision,
                                         chunk_start: slot.chunk_start,
                                         ordinal,
-                                        dep_hash: slot.key.dependency_hash.clone(),
+                                        key: slot.key.clone(),
                                         artifact_rel: slot.artifact_rel.clone(),
                                         decode_us,
                                         width: decoded.width,
@@ -509,4 +527,121 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
 
     close_slot(&mut current);
     close_slot(&mut preopen);
+}
+
+/// What the publisher should do with the head of the ahead queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QueueAdmission {
+    /// Content provenance is verified: publish with the CURRENT presentation
+    /// identity (re-stamped, never the decode-time one).
+    Publish { generation: u64, revision: u64 },
+    /// The request or plan is not settled yet; keep the frame queued.
+    Wait,
+    /// The queued pixels no longer match the current artifact plan.
+    Flush { reason: &'static str },
+}
+
+/// Decide whether a decoded frame may be published.
+///
+/// The decode-time `(generation, revision)` stamp is deliberately NOT an
+/// input: a transport transition changes presentation identity but not the
+/// pixels. Content validity is proven by the artifact key; presentation
+/// identity is attached only after that proof.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn decide_queue_admission(
+    frame_index: u64,
+    desired: u64,
+    queued_key: &PreviewSegmentKey,
+    expected_key: Option<&PreviewSegmentKey>,
+    queued_dims: (u32, u32),
+    config_dims: (u32, u32),
+    current_generation: u64,
+    current_revision: u64,
+) -> QueueAdmission {
+    if frame_index != desired {
+        return QueueAdmission::Wait;
+    }
+    let Some(expected) = expected_key else {
+        return QueueAdmission::Flush { reason: "no expected artifact key for frame" };
+    };
+    if queued_key != expected {
+        return QueueAdmission::Flush { reason: "artifact key is no longer current" };
+    }
+    if queued_dims != config_dims {
+        return QueueAdmission::Flush { reason: "artifact dimensions do not match preview geometry" };
+    }
+    QueueAdmission::Publish { generation: current_generation, revision: current_revision }
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+    use octavius_preview_cache::time::FrameRange;
+
+    fn key(dependency: &str, profile: &str) -> PreviewSegmentKey {
+        PreviewSegmentKey {
+            schema_version: 3,
+            sequence_id: "seq".into(),
+            frames: FrameRange::new(0, 60),
+            dependency_hash: dependency.to_string(),
+            profile_hash: profile.to_string(),
+        }
+    }
+
+    #[test]
+    fn generation_change_alone_reuses_the_frame_with_current_identity() {
+        // Pause/resume moved the playback generation; the artifact is the same.
+        let k = key("dep-a", "prof-a");
+        assert_eq!(
+            decide_queue_admission(10, 10, &k, Some(&k), (640, 360), (640, 360), 8, 5),
+            QueueAdmission::Publish { generation: 8, revision: 5 }
+        );
+    }
+
+    #[test]
+    fn changed_dependency_is_flushed() {
+        let queued = key("dep-a", "prof-a");
+        let expected = key("dep-b", "prof-a");
+        assert!(matches!(
+            decide_queue_admission(10, 10, &queued, Some(&expected), (640, 360), (640, 360), 8, 5),
+            QueueAdmission::Flush { .. }
+        ));
+    }
+
+    #[test]
+    fn changed_profile_is_flushed() {
+        let queued = key("dep-a", "prof-a");
+        let expected = key("dep-a", "prof-b");
+        assert!(matches!(
+            decide_queue_admission(10, 10, &queued, Some(&expected), (640, 360), (640, 360), 8, 5),
+            QueueAdmission::Flush { .. }
+        ));
+    }
+
+    #[test]
+    fn missing_expected_key_is_flushed_never_reused() {
+        let queued = key("dep-a", "prof-a");
+        assert!(matches!(
+            decide_queue_admission(10, 10, &queued, None, (640, 360), (640, 360), 8, 5),
+            QueueAdmission::Flush { .. }
+        ));
+    }
+
+    #[test]
+    fn dimension_mismatch_is_flushed() {
+        let k = key("dep-a", "prof-a");
+        assert!(matches!(
+            decide_queue_admission(10, 10, &k, Some(&k), (1280, 720), (640, 360), 8, 5),
+            QueueAdmission::Flush { .. }
+        ));
+    }
+
+    #[test]
+    fn another_frame_index_waits() {
+        let k = key("dep-a", "prof-a");
+        assert_eq!(
+            decide_queue_admission(10, 15, &k, Some(&k), (640, 360), (640, 360), 8, 5),
+            QueueAdmission::Wait
+        );
+    }
 }

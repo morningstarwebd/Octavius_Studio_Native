@@ -1,0 +1,516 @@
+//! Revision fencing, ProjectEpoch, TransactionReceipt idempotency,
+//! server-issued transition approvals, and RAII batch-poisoning (Volume A §4.15–§4.18).
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use octavius_core::command_registry::{command_capability, OperationClass};
+use octavius_core::commands::EditorCommand;
+use octavius_core::history::capture_clip_edit;
+use octavius_core::history::finish_clip_edit;
+use octavius_core::model::Project;
+use octavius_core::reducer::reduce;
+
+use crate::changed_slices::{changed_slices, SLICE_PROJECT};
+use crate::dispatch::Store;
+
+pub const MAX_RECEIPTS: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionFence {
+    pub epoch: Uuid,
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectEnvelope {
+    pub fence: RevisionFence,
+    pub project: Project,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReceiptOutcome {
+    Committed,
+    NoOp,
+    Rejected { reason: String },
+    Expired,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionReceipt {
+    pub transaction: Uuid,
+    pub command_tag: String,
+    pub payload_digest: u64,
+    pub base: RevisionFence,
+    pub result: Option<RevisionFence>,
+    pub outcome: ReceiptOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReceiptLookup {
+    Found(TransactionReceipt),
+    Unknown,
+    IdReused { existing_digest: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingTransitionApproval {
+    pub id: Uuid,
+    pub base: RevisionFence,
+    pub operation: String,
+    pub transition_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StoreError {
+    #[error("state diverged: expected {expected:?}, actual {actual:?}")]
+    StateDiverged {
+        expected: RevisionFence,
+        actual: RevisionFence,
+    },
+    #[error("batch already in progress")]
+    BatchInProgress,
+    #[error("batch is poisoned and cannot publish")]
+    BatchPoisoned,
+    #[error("transition approval {0} not found")]
+    ApprovalNotFound(Uuid),
+    #[error("transition approval mismatch")]
+    ApprovalMismatch,
+    #[error("transaction id reused with different payload")]
+    IdReused,
+}
+
+fn canonical_payload_digest(cmd: &EditorCommand) -> u64 {
+    let value = serde_json::to_value(cmd).unwrap_or(serde_json::Value::Null);
+    let mut hasher = DefaultHasher::new();
+    hash_json_canonical(&value, &mut hasher);
+    hasher.finish()
+}
+
+fn hash_json_canonical(value: &serde_json::Value, hasher: &mut DefaultHasher) {
+    match value {
+        serde_json::Value::Null => 0u8.hash(hasher),
+        serde_json::Value::Bool(b) => {
+            1u8.hash(hasher);
+            b.hash(hasher);
+        }
+        serde_json::Value::Number(n) => {
+            2u8.hash(hasher);
+            n.to_string().hash(hasher);
+        }
+        serde_json::Value::String(s) => {
+            3u8.hash(hasher);
+            s.hash(hasher);
+        }
+        serde_json::Value::Array(arr) => {
+            4u8.hash(hasher);
+            arr.len().hash(hasher);
+            for item in arr {
+                hash_json_canonical(item, hasher);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            5u8.hash(hasher);
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            keys.len().hash(hasher);
+            for k in keys {
+                k.hash(hasher);
+                if let Some(v) = map.get(k) {
+                    hash_json_canonical(v, hasher);
+                }
+            }
+        }
+    }
+}
+
+impl Store {
+    pub fn epoch(&self) -> Uuid {
+        self.epoch
+    }
+
+    pub fn fence(&self) -> RevisionFence {
+        RevisionFence {
+            epoch: self.epoch,
+            revision: self.revision,
+        }
+    }
+
+    pub fn envelope(&self) -> ProjectEnvelope {
+        ProjectEnvelope {
+            fence: self.fence(),
+            project: self.project.clone(),
+        }
+    }
+
+    pub fn is_batch_poisoned(&self) -> bool {
+        self.batch_poisoned
+    }
+
+    pub fn poison_batch(&mut self) {
+        if self.batch_depth > 0 {
+            self.batch_poisoned = true;
+        }
+    }
+
+    pub fn transaction_status(&self, tx_id: Uuid) -> ReceiptLookup {
+        match self.receipts.iter().find(|r| r.transaction == tx_id) {
+            Some(r) => ReceiptLookup::Found(r.clone()),
+            None => ReceiptLookup::Unknown,
+        }
+    }
+
+    fn record_receipt(&mut self, receipt: TransactionReceipt) {
+        if self.receipts.len() >= MAX_RECEIPTS {
+            self.receipts.pop_front();
+        }
+        self.receipts.push_back(receipt);
+    }
+
+    fn assert_lineage_valid(&self) -> Result<(), StoreError> {
+        if self.revision != self.lineage_revision {
+            return Err(StoreError::StateDiverged {
+                expected: RevisionFence {
+                    epoch: self.epoch,
+                    revision: self.lineage_revision,
+                },
+                actual: self.fence(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Fenced, idempotent command dispatch enforcing `OperationClass` and `RevisionFence`.
+    pub fn dispatch_fenced(
+        &mut self,
+        tx_id: Uuid,
+        expected: RevisionFence,
+        cmd: EditorCommand,
+    ) -> Result<TransactionReceipt, StoreError> {
+        let cap = command_capability(&cmd);
+        let digest = canonical_payload_digest(&cmd);
+
+        if let Some(existing) = self.receipts.iter().find(|r| r.transaction == tx_id) {
+            if existing.command_tag == cap.wire
+                && existing.payload_digest == digest
+                && existing.base == expected
+            {
+                return Ok(existing.clone());
+            }
+            return Err(StoreError::IdReused);
+        }
+
+        let actual = self.fence();
+        if expected != actual {
+            return Err(StoreError::StateDiverged { expected, actual });
+        }
+        self.assert_lineage_valid()?;
+
+        if self.batch_depth > 0 && self.batch_poisoned {
+            return Err(StoreError::BatchPoisoned);
+        }
+
+        let applied = match cap.operation_class {
+            OperationClass::TransportMirror | OperationClass::PersistentUi => {
+                // Never push history and never bump content revision.
+                reduce(&mut self.project, cmd)
+            }
+            OperationClass::NonUndoableContent => {
+                let slices = changed_slices(&cmd);
+                let ok = reduce(&mut self.project, cmd);
+                if ok && self.batch_depth == 0 {
+                    self.revision += 1;
+                    self.lineage_revision = self.revision;
+                    if !slices.is_empty() {
+                        self.last_changed = slices;
+                    }
+                }
+                ok
+            }
+            OperationClass::ProjectLifecycle => {
+                let ok = reduce(&mut self.project, cmd);
+                if ok {
+                    self.epoch = Uuid::new_v4();
+                    self.history = octavius_core::history::History::new();
+                    self.clipboard.clear();
+                    self.effect_clipboard.clear();
+                    self.batch_depth = 0;
+                    self.batch_before = None;
+                    self.batch_edits = None;
+                    self.batch_poisoned = false;
+                    self.receipts.clear();
+                    self.pending_approvals.clear();
+                    self.revision += 1;
+                    self.lineage_revision = self.revision;
+                    self.last_changed = vec![SLICE_PROJECT.to_string()];
+                }
+                ok
+            }
+            OperationClass::Content => {
+                let slices = changed_slices(&cmd);
+                if self.batch_depth == 0 {
+                    if let Some(capture) = capture_clip_edit(&self.project, &cmd) {
+                        let ok = reduce(&mut self.project, cmd);
+                        if ok {
+                            if let Some(edit) = finish_clip_edit(&self.project, capture) {
+                                self.history.push_clip_edit(edit);
+                                self.revision += 1;
+                                self.lineage_revision = self.revision;
+                                if !slices.is_empty() {
+                                    self.last_changed = slices;
+                                }
+                            }
+                        }
+                        ok
+                    } else {
+                        let before = self.project.clone();
+                        let ok = reduce(&mut self.project, cmd);
+                        if ok {
+                            self.history.push(&before);
+                            self.revision += 1;
+                            self.lineage_revision = self.revision;
+                            if !slices.is_empty() {
+                                self.last_changed = slices;
+                            }
+                        }
+                        ok
+                    }
+                } else {
+                    self.dispatch(cmd)
+                }
+            }
+        };
+
+        let receipt = TransactionReceipt {
+            transaction: tx_id,
+            command_tag: cap.wire.to_string(),
+            payload_digest: digest,
+            base: expected,
+            result: Some(self.fence()),
+            outcome: if applied {
+                ReceiptOutcome::Committed
+            } else {
+                ReceiptOutcome::NoOp
+            },
+        };
+        self.record_receipt(receipt.clone());
+        Ok(receipt)
+    }
+
+    pub fn undo_fenced(&mut self, expected: RevisionFence) -> Result<RevisionFence, StoreError> {
+        let actual = self.fence();
+        if expected != actual {
+            return Err(StoreError::StateDiverged { expected, actual });
+        }
+        self.assert_lineage_valid()?;
+        if self.undo() {
+            self.lineage_revision = self.revision;
+        }
+        Ok(self.fence())
+    }
+
+    pub fn redo_fenced(&mut self, expected: RevisionFence) -> Result<RevisionFence, StoreError> {
+        let actual = self.fence();
+        if expected != actual {
+            return Err(StoreError::StateDiverged { expected, actual });
+        }
+        self.assert_lineage_valid()?;
+        if self.redo() {
+            self.lineage_revision = self.revision;
+        }
+        Ok(self.fence())
+    }
+
+    /// Roll back an active batch, restoring working state from committed state
+    /// while **preserving** epoch, content revision, history, and valid approvals
+    /// (Volume A Rev 3.7 §4.18.4).
+    pub fn rollback_batch(&mut self) -> RevisionFence {
+        if self.batch_depth > 0 {
+            self.batch_depth = 0;
+            self.batch_edits = None;
+            self.batch_poisoned = false;
+            if let Some(before) = self.batch_before.take() {
+                self.project = before;
+            }
+        }
+        self.fence()
+    }
+
+    /// Replace the project at a lifecycle boundary (File Open / New / VCS restore).
+    /// Rejects while a batch is open (`BatchInProgress`); otherwise advances the
+    /// `ProjectEpoch`, clears history/approvals/receipts, and bumps revision.
+    pub fn replace_project_lifecycle(&mut self, project: Project) -> Result<RevisionFence, StoreError> {
+        if self.batch_depth > 0 {
+            return Err(StoreError::BatchInProgress);
+        }
+        self.replace_project(project);
+        Ok(self.fence())
+    }
+
+    /// Register a server-issued transition-removal approval bound to the current fence.
+    pub fn issue_transition_approval(
+        &mut self,
+        operation: impl Into<String>,
+        transition_ids: Vec<String>,
+    ) -> Result<PendingTransitionApproval, StoreError> {
+        let approval = PendingTransitionApproval {
+            id: Uuid::new_v4(),
+            base: self.fence(),
+            operation: operation.into(),
+            transition_ids,
+        };
+        self.pending_approvals.insert(approval.id, approval.clone());
+        Ok(approval)
+    }
+
+    /// Validate and atomically consume a single-use transition-removal approval.
+    pub fn consume_transition_approval(
+        &mut self,
+        approval_id: Uuid,
+        expected: RevisionFence,
+        operation: &str,
+        transition_ids: &[String],
+    ) -> Result<PendingTransitionApproval, StoreError> {
+        let actual = self.fence();
+        if expected != actual {
+            return Err(StoreError::StateDiverged { expected, actual });
+        }
+        let Some(approval) = self.pending_approvals.get(&approval_id) else {
+            return Err(StoreError::ApprovalNotFound(approval_id));
+        };
+        if approval.base != expected
+            || approval.operation != operation
+            || approval.transition_ids != transition_ids
+        {
+            return Err(StoreError::ApprovalMismatch);
+        }
+        Ok(self
+            .pending_approvals
+            .remove(&approval_id)
+            .expect("verified approval present"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use octavius_core::commands::{set_playhead, set_project_name};
+
+    #[test]
+    fn fenced_dispatch_enforces_operation_class_and_lineage() {
+        let mut s = Store::new("alpha");
+        let f0 = s.fence();
+
+        // TransportMirror / PersistentUi do not bump revision or push history.
+        let r_play = s
+            .dispatch_fenced(Uuid::new_v4(), f0, set_playhead(250.0))
+            .expect("playhead");
+        assert_eq!(r_play.result, Some(f0));
+        assert!(!s.can_undo());
+
+        let r_zoom = s
+            .dispatch_fenced(Uuid::new_v4(), f0, EditorCommand::SetZoom { zoom: 2.0 })
+            .expect("zoom");
+        assert_eq!(r_zoom.result, Some(f0));
+        assert!(!s.can_undo());
+
+        // Content bumps revision and pushes history.
+        let r_a = s
+            .dispatch_fenced(Uuid::new_v4(), f0, set_project_name("A"))
+            .expect("A");
+        let f1 = r_a.result.unwrap();
+        assert_eq!(f1.revision, f0.revision + 1);
+        assert!(s.can_undo());
+
+        let f2 = s
+            .dispatch_fenced(Uuid::new_v4(), f1, set_project_name("B"))
+            .expect("B")
+            .result
+            .unwrap();
+        let f3 = s
+            .dispatch_fenced(Uuid::new_v4(), f2, set_project_name("C"))
+            .expect("C")
+            .result
+            .unwrap();
+
+        // Multi-undo / redo lineage test (Rev 3.1 §4.15.2).
+        let f4 = s.undo_fenced(f3).expect("undo C");
+        assert_eq!(s.project.name, "B");
+        let f5 = s.undo_fenced(f4).expect("undo B");
+        assert_eq!(s.project.name, "A");
+        let f6 = s.redo_fenced(f5).expect("redo B");
+        assert_eq!(s.project.name, "B");
+        let f7 = s.redo_fenced(f6).expect("redo C");
+        assert_eq!(s.project.name, "C");
+        let _f8 = s
+            .dispatch_fenced(Uuid::new_v4(), f7, set_project_name("D"))
+            .expect("D");
+        assert!(!s.can_redo());
+    }
+
+    #[test]
+    fn receipts_are_idempotent_and_reject_id_reuse() {
+        let mut s = Store::new("receipts");
+        let f0 = s.fence();
+        let tx = Uuid::new_v4();
+        let first = s
+            .dispatch_fenced(tx, f0, set_project_name("One"))
+            .expect("first");
+        let second = s
+            .dispatch_fenced(tx, f0, set_project_name("One"))
+            .expect("idempotent replay");
+        assert_eq!(first, second);
+        assert_eq!(s.fence().revision, f0.revision + 1);
+
+        let err = s
+            .dispatch_fenced(tx, f0, set_project_name("Different"))
+            .unwrap_err();
+        assert_eq!(err, StoreError::IdReused);
+    }
+
+    #[test]
+    fn rollback_batch_preserves_epoch_while_lifecycle_replace_advances_it() {
+        let mut s = Store::new("batch");
+        let f0 = s.fence();
+        let approval = s
+            .issue_transition_approval("slip", vec!["t1".into()])
+            .expect("approval");
+
+        s.begin_batch();
+        s.dispatch(set_project_name("Temp"));
+        assert_eq!(
+            s.replace_project_lifecycle(octavius_core::model::create_empty_project("New")),
+            Err(StoreError::BatchInProgress)
+        );
+
+        let after_rb = s.rollback_batch();
+        assert_eq!(after_rb, f0);
+        assert_eq!(s.project.name, "batch");
+
+        // Approval survived rollback and can be consumed once.
+        let consumed = s
+            .consume_transition_approval(approval.id, f0, "slip", &["t1".into()])
+            .expect("consume");
+        assert_eq!(consumed.id, approval.id);
+        assert_eq!(
+            s.consume_transition_approval(approval.id, f0, "slip", &["t1".into()]),
+            Err(StoreError::ApprovalNotFound(approval.id))
+        );
+
+        // Lifecycle replacement advances epoch and clears approvals.
+        let f_new = s
+            .replace_project_lifecycle(octavius_core::model::create_empty_project("New"))
+            .expect("replace");
+        assert_ne!(f_new.epoch, f0.epoch);
+    }
+
+}

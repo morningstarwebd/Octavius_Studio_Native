@@ -334,11 +334,12 @@ fn video_only_graph_shape_is_unchanged() {
         node_kinds(&graph),
         vec![
             "Media",
-            "Transform",
             "EffectStack",
+            "Transform",
             "Composite",
             "Output"
-        ]
+        ],
+        "R0-B1 approved semantics: clip effects run in source space before the geometric transform"
     );
     assert_eq!(
         graph

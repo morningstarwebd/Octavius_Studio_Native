@@ -10,7 +10,6 @@ export interface PanelVisibility {
   effectControls: boolean;
   preview: boolean;
   sourceMonitor: boolean;
-  audioMeters: boolean;
   keyframePanel: boolean;
   timeline: boolean;
   videoScopes: boolean;
@@ -24,7 +23,6 @@ const defaultPanelVisibility: PanelVisibility = {
   effectControls: true,
   preview: true,
   sourceMonitor: true,
-  audioMeters: false,
   keyframePanel: true,
   timeline: true,
   videoScopes: false,
@@ -39,7 +37,6 @@ const ANIMATED: ReadonlySet<string> = new Set<string>([
   "effectControls",
   "preview",
   "sourceMonitor",
-  "audioMeters",
   "keyframePanel",
   "timeline",
   "videoScopes",

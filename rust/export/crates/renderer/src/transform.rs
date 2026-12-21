@@ -35,6 +35,36 @@ pub(crate) fn composite_block_transform(
     src_box_w: f64,
     src_box_h: f64,
 ) {
+    composite_block_transform_masked(
+        canvas, canvas_w, canvas_h, src, src_w, src_h, dst_x, dst_y, scale_x, scale_y,
+        rotate_deg, anchor_x, anchor_y, flip_x, flip_y, src_box_w, src_box_h, None,
+    );
+}
+
+/// [`composite_block_transform`] with an optional layer-space clip mask
+/// (R0-B1 approved semantics: clip masks apply AFTER effects and transform,
+/// in canvas/layer coordinates, matching `composite_clip`'s mask test).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn composite_block_transform_masked(
+    canvas: &mut [u8],
+    canvas_w: u32,
+    canvas_h: u32,
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_x: f64,
+    dst_y: f64,
+    scale_x: f64,
+    scale_y: f64,
+    rotate_deg: f64,
+    anchor_x: f64,
+    anchor_y: f64,
+    flip_x: bool,
+    flip_y: bool,
+    src_box_w: f64,
+    src_box_h: f64,
+    mask_stack: Option<&ResolvedMaskStack<'_>>,
+) {
     // Rotation over-extent: the output box must be the rotated AABB of the
     // scaled source, not merely `source Ã— |scale|` â€” otherwise rotated text
     // (box + border + shadow) is clipped at the corners. Mirrors the GPU
@@ -133,7 +163,21 @@ pub(crate) fn composite_block_transform(
                 continue;
             }
             let idx = ((cy as u32 * canvas_w + cx as u32) * 4) as usize;
-            let src_a = a as f64 / 255.0;
+            // Layer-space clip mask (R0-B1): coverage is evaluated at the
+            // destination canvas pixel, after the transform sampling.
+            let mut mask_coverage = 1.0;
+            if let Some(stack) = mask_stack {
+                mask_coverage = stack.coverage(
+                    (cx as f64 + 0.5) / canvas_w as f64,
+                    (cy as f64 + 0.5) / canvas_h as f64,
+                    canvas_w as f64,
+                    canvas_h as f64,
+                );
+                if mask_coverage <= 0.0 {
+                    continue;
+                }
+            }
+            let src_a = a as f64 / 255.0 * mask_coverage;
             let dst_a = canvas[idx + 3] as f64 / 255.0;
             let out_a = src_a + dst_a * (1.0 - src_a);
             if out_a > 0.0 {

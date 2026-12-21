@@ -10,7 +10,8 @@
 //! Program frames can never share a context.
 //!
 //! The pump thread advances the clock and publishes frames while playing;
-//! seek/step/still publishes happen synchronously on the command path.
+//! seek/step accept the clock position on the command path and publish
+//! asynchronously; decode and stream delivery have separate status.
 //! A monotonically bumped generation (per open) scopes every frame this
 //! session emits, so a rapid source switch can never paint the previous
 //! asset: stale frames fail the canvas admission gate generation check.
@@ -20,7 +21,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::frame_stream::FrameStream;
+use serde::Serialize;
+
+use crate::frame_stream::{FrameStream, StreamSend};
 use crate::media_providers::Provider;
 use crate::preview_identity::{FramePublishIdentity, PreviewContextKind};
 
@@ -73,6 +76,40 @@ pub struct SourceCore {
     pub generation: u64,
     pub duration_ms: f64,
     pub fps: f64,
+    pub request: Mutex<Option<SourceFrameRequest>>,
+    pub next_request: AtomicU64,
+}
+
+/// Status of the latest explicit seek/step frame request. `presented` stays
+/// unknown: stream delivery alone does not prove that the canvas displayed it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceFrameRequest {
+    pub request_id: u64,
+    pub position_ms: f64,
+    pub decode: &'static str,
+    pub delivery: Option<&'static str>,
+    pub presented: Option<bool>,
+    pub error: Option<String>,
+    #[serde(skip)]
+    pub stream_context_id: Option<u64>,
+    #[serde(skip)]
+    pub stream_sequence: Option<u64>,
+}
+
+impl SourceFrameRequest {
+    fn accepted(request_id: u64, position_ms: f64) -> Self {
+        Self {
+            request_id,
+            position_ms,
+            decode: "pending",
+            delivery: None,
+            presented: None,
+            error: None,
+            stream_context_id: None,
+            stream_sequence: None,
+        }
+    }
 }
 
 impl SourceCore {
@@ -85,7 +122,7 @@ impl SourceCore {
     }
 
     /// Decode the frame at `position_ms` and publish it on `stream`.
-    pub fn send_at(&self, stream: &FrameStream, position_ms: f64) -> Result<(), String> {
+    pub fn send_at(&self, stream: &FrameStream, position_ms: f64) -> Result<StreamSend, String> {
         let frame =
             self.provider.get_frame(position_ms).map_err(|e| format!("{e:#}"))?;
         let identity = FramePublishIdentity {
@@ -96,8 +133,89 @@ impl SourceCore {
             frame_index: self.frame_index(frame.pts_ms),
             timestamp_us: (frame.pts_ms * 1000.0).round() as i64,
         };
-        stream.send_rgba(frame.width, frame.height, &frame.data, &identity);
-        Ok(())
+        Ok(stream.send_rgba(frame.width, frame.height, &frame.data, &identity))
+    }
+
+    pub fn accept_request(&self, position_ms: f64) -> u64 {
+        let mut guard = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
+        *guard = Some(SourceFrameRequest::accepted(id, position_ms));
+        id
+    }
+
+    pub fn request_status(&self) -> Option<SourceFrameRequest> {
+        self.request.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn cancel_requests(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let mut request = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(r) = request.as_mut() {
+            if r.decode == "pending" { r.decode = "cancelled"; }
+            if r.delivery.is_none() { r.delivery = Some("cancelled"); }
+        }
+    }
+
+    fn update_request(&self, id: u64, update: impl FnOnce(&mut SourceFrameRequest)) -> bool {
+        let mut guard = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        if self.stop.load(Ordering::Relaxed) || guard.as_ref().map(|r| r.request_id) != Some(id) {
+            return false;
+        }
+        update(guard.as_mut().expect("matching request exists"));
+        true
+    }
+
+    /// Decode and publish after the clock command has already been accepted.
+    /// Superseded or stopped requests cannot overwrite the current status.
+    pub fn send_requested_at(&self, stream: &FrameStream, id: u64, position_ms: f64) {
+        if !self.update_request(id, |_| {}) { return; }
+        let frame = match self.provider.get_frame(position_ms) {
+            Ok(frame) => frame,
+            Err(error) => {
+                self.update_request(id, |r| { r.decode = "failed"; r.error = Some(format!("{error:#}")); });
+                return;
+            }
+        };
+        let mut request = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        if self.stop.load(Ordering::Relaxed)
+            || request.as_ref().map(|r| r.request_id) != Some(id)
+        { return; }
+        request.as_mut().expect("matching request exists").decode = "decoded";
+        let identity = FramePublishIdentity {
+            kind: PreviewContextKind::SourceLive,
+            context_id: stream.context_id(),
+            generation: self.generation,
+            revision: 0,
+            frame_index: self.frame_index(frame.pts_ms),
+            timestamp_us: (frame.pts_ms * 1000.0).round() as i64,
+        };
+        let (outcome, seq) =
+            stream.send_rgba_sequenced(frame.width, frame.height, &frame.data, &identity);
+        if let Some(r) = request.as_mut() {
+            r.delivery = Some(match outcome {
+                StreamSend::Sent => {
+                    r.stream_context_id = Some(identity.context_id);
+                    r.stream_sequence = seq;
+                    "sent"
+                }
+                StreamSend::NotAttached => "notAttached",
+                StreamSend::Backpressured => "backpressured",
+                StreamSend::Dead => "dead",
+            });
+        }
+    }
+
+    /// Correlate a canvas presentation acknowledgement `(context_id, sequence)`
+    /// back to the active explicit seek/step request using exact sequence equality.
+    /// Stale, newer-unrelated, or mismatched-context acknowledgements are ignored.
+    pub fn note_presentation_ack(&self, context_id: u64, sequence: u64) {
+        let mut request = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(r) = request.as_mut() else { return };
+        if r.stream_context_id == Some(context_id)
+            && r.stream_sequence == Some(sequence)
+        {
+            r.presented = Some(true);
+        }
     }
 }
 
@@ -144,7 +262,7 @@ pub struct SourceSessionHandle {
 
 impl SourceSessionHandle {
     pub fn request_stop(&self) {
-        self.core.stop.store(true, Ordering::Relaxed);
+        self.core.cancel_requests();
     }
 }
 
@@ -208,6 +326,76 @@ impl SourceMonitorState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::{anyhow, Result};
+    use ner_decoder::{FrameProvider, VideoFrame};
+
+    struct TestProvider { fail: bool }
+    impl FrameProvider for TestProvider {
+        fn dimensions(&self) -> (u32, u32) { (2, 2) }
+        fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
+            if self.fail { return Err(anyhow!("decode failed")); }
+            Ok(VideoFrame { width: 2, height: 2, data: vec![0; 16], pts_ms: time_ms, synthetic: false })
+        }
+    }
+
+    fn core(fail: bool) -> SourceCore {
+        SourceCore {
+            provider: Arc::new(TestProvider { fail }),
+            clock: Mutex::new(SourceClock::new(0.0)),
+            stop: AtomicBool::new(false),
+            generation: 1,
+            duration_ms: 1000.0,
+            fps: 25.0,
+            request: Mutex::new(None),
+            next_request: AtomicU64::new(0),
+        }
+    }
+
+    #[test]
+    fn accepted_request_reports_decode_and_detached_delivery_separately() {
+        let core = core(false);
+        let stream = FrameStream::new();
+        let id = core.accept_request(40.0);
+        assert_eq!(core.request_status().unwrap().decode, "pending");
+        core.send_requested_at(&stream, id, 40.0);
+        let status = core.request_status().unwrap();
+        assert_eq!(status.decode, "decoded");
+        assert_eq!(status.delivery, Some("notAttached"));
+        assert_eq!(status.presented, None);
+        let json = serde_json::to_value(&status).unwrap();
+        assert_eq!(json["decode"], "decoded");
+        assert_eq!(json["delivery"], "notAttached");
+        assert!(json["presented"].is_null());
+        assert_eq!(core.clock.lock().unwrap().position_ms, 0.0);
+    }
+
+    #[test]
+    fn failed_decode_and_superseded_request_do_not_retroactively_fail_acceptance() {
+        let core = core(true);
+        let stream = FrameStream::new();
+        let old = core.accept_request(40.0);
+        let new = core.accept_request(80.0);
+        core.send_requested_at(&stream, old, 40.0);
+        assert_eq!(core.request_status().unwrap().decode, "pending");
+        core.send_requested_at(&stream, new, 80.0);
+        let status = core.request_status().unwrap();
+        assert_eq!(status.request_id, new);
+        assert_eq!(status.decode, "failed");
+        assert!(status.error.unwrap().contains("decode failed"));
+        assert_eq!(status.delivery, None);
+    }
+
+    #[test]
+    fn cancelled_request_cannot_publish_or_overwrite_status() {
+        let core = core(false);
+        let stream = FrameStream::new();
+        let id = core.accept_request(40.0);
+        core.cancel_requests();
+        core.send_requested_at(&stream, id, 40.0);
+        let status = core.request_status().unwrap();
+        assert_eq!(status.decode, "cancelled");
+        assert_eq!(status.delivery, Some("cancelled"));
+    }
 
     #[test]
     fn clock_advances_and_stops_at_end() {
@@ -246,5 +434,101 @@ mod tests {
         assert_eq!(clock.position_ms, 800.0);
         clock.step_frames(-100, 25.0, 1000.0);
         assert_eq!(clock.position_ms, 0.0);
+    }
+
+    #[test]
+    fn rapid_consecutive_seeks_drop_stale_decode_without_publishing() {
+        struct DelayedFirstProvider {
+            on_first: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+        }
+        impl FrameProvider for DelayedFirstProvider {
+            fn dimensions(&self) -> (u32, u32) { (2, 2) }
+            fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
+                if (time_ms - 40.0).abs() < 0.01 {
+                    if let Some(cb) = self.on_first.lock().unwrap().take() {
+                        cb();
+                    }
+                }
+                Ok(VideoFrame { width: 2, height: 2, data: vec![0; 16], pts_ms: time_ms, synthetic: false })
+            }
+        }
+
+        let stream = FrameStream::new();
+        let (tx, _rx) = std::sync::mpsc::channel::<()>();
+        let channel = tauri::ipc::Channel::new(move |_| {
+            let _ = tx.send(());
+            Ok(())
+        });
+        let _ctx = stream.attach_channel(channel);
+
+        let core_arc = Arc::new(SourceCore {
+            provider: Arc::new(DelayedFirstProvider {
+                on_first: Mutex::new(None),
+            }),
+            clock: Mutex::new(SourceClock::new(0.0)),
+            stop: AtomicBool::new(false),
+            generation: 1,
+            duration_ms: 1000.0,
+            fps: 25.0,
+            request: Mutex::new(None),
+            next_request: AtomicU64::new(0),
+        });
+        // Simulate a stale request whose decode finishes after a newer seek was accepted.
+        let stale = core_arc.accept_request(40.0);
+        let latest = core_arc.accept_request(120.0);
+        core_arc.send_requested_at(&stream, stale, 40.0);
+        assert_eq!(stream.sent(), 0, "stale frame must not publish to stream");
+        let st = core_arc.request_status().unwrap();
+        assert_eq!(st.request_id, latest);
+        assert_eq!(st.decode, "pending");
+    }
+
+    #[test]
+    fn detached_canvas_and_reattach_keep_clock_valid_and_presented_unknown() {
+        let core = core(false);
+        let stream = FrameStream::new();
+        assert!(!stream.is_attached());
+
+        // Step while detached: clock moves, decode succeeds, delivery reports notAttached.
+        {
+            let mut clock = core.clock.lock().unwrap();
+            clock.seek(100.0, core.duration_ms);
+            clock.step_frames(1, core.fps, core.duration_ms);
+        }
+        let pos = core.clock.lock().unwrap().position_ms;
+        assert_eq!(pos, 140.0);
+        let req1 = core.accept_request(pos);
+        core.send_requested_at(&stream, req1, pos);
+        let st1 = core.request_status().unwrap();
+        assert_eq!(st1.decode, "decoded");
+        assert_eq!(st1.delivery, Some("notAttached"));
+        assert_eq!(st1.presented, None);
+
+        // Reattach channel and seek again: delivery is sent, presented starts None
+        // until a matching (context_id, sequence) presentation ack arrives.
+        let channel = tauri::ipc::Channel::new(|_| Ok(()));
+        let ctx2 = stream.attach_channel(channel);
+        assert!(stream.is_attached());
+        let req2 = core.accept_request(200.0);
+        core.send_requested_at(&stream, req2, 200.0);
+        let st2 = core.request_status().unwrap();
+        assert_eq!(st2.decode, "decoded");
+        assert_eq!(st2.delivery, Some("sent"));
+        assert_eq!(st2.presented, None);
+        let seq = st2.stream_sequence.expect("sent frame has stream sequence");
+
+        // Stale context, earlier sequence, or newer unrelated sequence must NOT mark presented.
+        core.note_presentation_ack(ctx2 + 1, seq);
+        assert_eq!(core.request_status().unwrap().presented, None);
+        if seq > 0 {
+            core.note_presentation_ack(ctx2, seq - 1);
+            assert_eq!(core.request_status().unwrap().presented, None);
+        }
+        core.note_presentation_ack(ctx2, seq + 1);
+        assert_eq!(core.request_status().unwrap().presented, None);
+
+        // Exact correlated ack marks presented = Some(true).
+        core.note_presentation_ack(ctx2, seq);
+        assert_eq!(core.request_status().unwrap().presented, Some(true));
     }
 }

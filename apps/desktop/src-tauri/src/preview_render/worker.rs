@@ -591,7 +591,14 @@ fn render_and_encode(
                 &isolated.cancel,
                 1.0,
             ) {
-                Ok(Some((rendered, _timings))) => (rendered.rgba, rendered.width, rendered.height),
+                Ok(Some((rendered, _timings))) => {
+                    let delivered = ner_renderer::frame::rendered_frame_to_preview_rgba8(rendered)
+                        .map_err(|error| LoopBreak::Failed {
+                            code: "delivery_conversion_failed".into(),
+                            message: format!("frame {frame_index}: {error}"),
+                        })?;
+                    (delivered.rgba, delivered.width, delivered.height)
+                }
                 Ok(None) => return Err(LoopBreak::Cancelled),
                 Err(error) => {
                     return Err(LoopBreak::Failed {

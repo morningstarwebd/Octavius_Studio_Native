@@ -6,6 +6,16 @@ GSTREAMER_ROOT_X86_64 = 'C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msv
 PKG_CONFIG_PATH = 'C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64\lib\pkgconfig'
 PKG_CONFIG = 'C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64\bin\pkg-config.exe'
 
+[target.x86_64-pc-windows-msvc]
+# Run test/dev executables through a wrapper that puts the GStreamer runtime on
+# PATH first. The Windows loader resolves static DLL imports before `main`, so
+# an in-process PATH change is too late; without this, test binaries in
+# target\debug\deps fail with STATUS_DLL_NOT_FOUND (0xc0000135). The script
+# resolves the runtime from the executable location, the SDK root above, or
+# OCTAVIUS_GSTREAMER_RUNTIME. The absolute path is machine-specific, like the
+# SDK paths in [env].
+runner = 'powershell -NoProfile -ExecutionPolicy Bypass -File D:\Octavius_Studio_Native\tools\cargo-gst-runner.ps1'
+
 [build]
 # This box has 8 GB RAM and very little headroom. `tauri dev` runs the
 # memory-hungry Next.js dev server alongside cargo. Parallel rustc jobs

@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 mod color_lut_tests;
 mod curve_adoption_tests;
+mod effect_order_conformance_tests;
 mod effects_shadows_tests;
 mod effects_tests;
 mod eo08_4_parity_tests;

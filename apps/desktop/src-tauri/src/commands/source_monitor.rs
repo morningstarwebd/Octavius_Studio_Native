@@ -174,6 +174,8 @@ pub async fn octavius_source_open(
             generation,
             duration_ms,
             fps,
+            request: std::sync::Mutex::new(None),
+            next_request: std::sync::atomic::AtomicU64::new(0),
         });
         let pump = spawn_pump(Arc::clone(&core), Arc::clone(&state.source_frame_stream));
         guard.current = Some(SourceSessionHandle {
@@ -349,11 +351,10 @@ pub async fn octavius_source_seek(
     };
     let stream = Arc::clone(&state.source_frame_stream);
     let target = Arc::clone(&core);
+    let request_id = core.accept_request(clamped);
     tauri::async_runtime::spawn_blocking(move || {
-        let _ = target.send_at(&stream, clamped);
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+        target.send_requested_at(&stream, request_id, clamped);
+    });
     source_audio_seek(&state, clamped);
     Ok(snapshot_of(&session_id, &core))
 }
@@ -387,11 +388,10 @@ pub async fn octavius_source_step_frame(
     };
     let stream = Arc::clone(&state.source_frame_stream);
     let target = Arc::clone(&core);
+    let request_id = core.accept_request(clamped);
     tauri::async_runtime::spawn_blocking(move || {
-        let _ = target.send_at(&stream, clamped);
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+        target.send_requested_at(&stream, request_id, clamped);
+    });
     source_audio_pause(&state);
     source_audio_seek(&state, clamped);
     Ok(snapshot_of(&session_id, &core))

@@ -39,25 +39,31 @@ pub struct Store {
     /// TS `hooks/use-effect-clipboard.ts` buffer: copies of copied effects.
     /// Pasting assigns FRESH ids and forces `enabled`, mirroring TS paste.
     pub effect_clipboard: Vec<AppliedEffect>,
-    batch_depth: usize,
-    batch_before: Option<Project>,
+    pub(crate) batch_depth: usize,
+    pub(crate) batch_before: Option<Project>,
     /// Bounded edits accumulated for the current gesture.
     ///
     /// `Some` while every undoable member so far has an exact inverse; `None`
     /// once a member cannot be represented that way, which forces the
     /// whole-project snapshot at close. The fallback is explicit rather than
     /// silent so a gesture never silently becomes O(project) *and* wrong.
-    batch_edits: Option<Vec<ClipEdit>>,
+    pub(crate) batch_edits: Option<Vec<ClipEdit>>,
     /// Lock 3 revision counter: bumped once per applied content mutation
     /// (dispatch / batch close / undo / redo / restore / project swap).
     /// Transport-only mirrors never bump it. The shell publishes it with
     /// `octavius://project-changed` so React mirrors know when to re-read.
-    revision: u64,
+    pub(crate) revision: u64,
     /// Lock 3 changed slices for the LAST mutation that bumped `revision`.
     /// Over-approximated from the command variant (see [`changed_slices`]);
     /// `["project"]` for the whole-project mutations (load / undo / redo /
     /// restore) and for a batch, whose member commands are not retained.
-    last_changed: Vec<String>,
+    pub(crate) last_changed: Vec<String>,
+    pub(crate) epoch: uuid::Uuid,
+    pub(crate) lineage_revision: u64,
+    pub(crate) batch_poisoned: bool,
+    pub(crate) receipts: std::collections::VecDeque<crate::dispatch_fenced::TransactionReceipt>,
+    pub(crate) pending_approvals:
+        std::collections::HashMap<uuid::Uuid, crate::dispatch_fenced::PendingTransitionApproval>,
 }
 
 impl Store {
@@ -72,6 +78,11 @@ impl Store {
             batch_edits: None,
             revision: 0,
             last_changed: Vec::new(),
+            epoch: uuid::Uuid::new_v4(),
+            lineage_revision: 0,
+            batch_poisoned: false,
+            receipts: std::collections::VecDeque::new(),
+            pending_approvals: std::collections::HashMap::new(),
         }
     }
 
@@ -151,6 +162,7 @@ impl Store {
                     self.history.push(&self.project);
                 }
                 self.revision += 1;
+                self.lineage_revision = self.revision;
                 self.last_changed = slices;
             } else {
                 // An applied effect update inside a batch has no
@@ -177,6 +189,7 @@ impl Store {
                 if let Some(edit) = finish_clip_edit(&self.project, capture) {
                     self.history.push_clip_edit(edit);
                     self.revision += 1;
+                    self.lineage_revision = self.revision;
                     self.last_changed = slices;
                 }
                 // If the command reduced but changed nothing (e.g. deleting an
@@ -190,6 +203,7 @@ impl Store {
             }
             self.history.push(&before);
             self.revision += 1;
+            self.lineage_revision = self.revision;
             self.last_changed = slices;
         } else {
             if let Some(capture) = capture_clip_edit(&self.project, &cmd) {
@@ -410,6 +424,10 @@ impl Store {
         if self.batch_depth == 0 {
             return;
         }
+        if self.batch_poisoned {
+            self.rollback_batch();
+            return;
+        }
         self.batch_depth -= 1;
         if self.batch_depth == 0 {
             if let Some(before) = self.batch_before.take() {
@@ -507,6 +525,7 @@ impl Store {
                         }
                     }
                     self.revision += 1;
+                    self.lineage_revision = self.revision;
                     // A gesture spans arbitrary commands; report the whole
                     // project rather than guess the union of member slices.
                     self.last_changed = vec![SLICE_PROJECT.to_string()];
@@ -528,6 +547,7 @@ impl Store {
             if let Some(before) = self.batch_before.take() {
                 self.project = before;
                 self.revision += 1;
+                self.lineage_revision = self.revision;
                 self.last_changed = vec![SLICE_PROJECT.to_string()];
             }
         } else {
@@ -551,6 +571,7 @@ impl Store {
         let ok = self.history.undo(&mut self.project);
         if ok {
             self.revision += 1;
+            self.lineage_revision = self.revision;
             self.last_changed = vec![SLICE_PROJECT.to_string()];
         }
         ok
@@ -560,6 +581,7 @@ impl Store {
         let ok = self.history.redo(&mut self.project);
         if ok {
             self.revision += 1;
+            self.lineage_revision = self.revision;
             self.last_changed = vec![SLICE_PROJECT.to_string()];
         }
         ok
@@ -604,7 +626,12 @@ impl Store {
         self.batch_depth = 0;
         self.batch_before = None;
         self.batch_edits = None;
+        self.batch_poisoned = false;
+        self.epoch = uuid::Uuid::new_v4();
+        self.receipts.clear();
+        self.pending_approvals.clear();
         self.revision += 1;
+        self.lineage_revision = self.revision;
         self.last_changed = vec![SLICE_PROJECT.to_string()];
     }
 }
