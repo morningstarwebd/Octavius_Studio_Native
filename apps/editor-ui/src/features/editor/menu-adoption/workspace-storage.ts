@@ -12,7 +12,7 @@ export interface SavedWorkspace {
   panelVisibility: Partial<PanelVisibility>;
 }
 
-const PANEL_KEYS = new Set(["projectPanel", "effectControls", "preview", "sourceMonitor", "audioMeters", "keyframePanel", "timeline", "videoScopes", "rotoscopePanel", "aiChat"]);
+const PANEL_KEYS = new Set(["projectPanel", "effectControls", "preview", "sourceMonitor", "keyframePanel", "timeline", "videoScopes", "rotoscopePanel", "aiChat"]);
 // The Source Monitor panel returned in Phase 1: `sourceMonitor` is a live
 // panel key again (default visible). No legacy keys remain to strip.
 const LEGACY_PANEL_KEYS = new Set<string>();
