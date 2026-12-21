@@ -11,20 +11,15 @@ pub mod atomic;
 mod load_repair;
 
 use load_repair::normalize_sequence_settings_on_load;
-pub mod autosave;
 pub mod recovery;
 
 pub use atomic::{atomic_write, cleanup_stale_temp_files, temp_path};
-pub use autosave::{
-    auto_save_dir, auto_save_name, civil, display_time, file_stem, list_auto_saves, rotate,
-    timestamp, write_auto_save, AUTO_SAVE_DIR,
-};
 pub use recovery::{
     discard_candidate, recovery_root, scan_recovery_candidates, RecoveryCandidate, RecoverySession,
     SessionLock, SessionMeta, LOCK_FILE, SESSION_META_FILE, SNAPSHOT_FILE,
 };
 
-use octavius_core::model::Project;
+use octavius_core::model::{Project, StoredMediaProbeV1};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -210,6 +205,7 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
                 .map_err(|e| FormatError::Corrupt(format!("Envelope deserialization error: {e}")))?;
 
             let mut project = env.project;
+            validate_media_probes(&mut project)?;
             normalize_duration_on_load(&mut project);
             return Ok(LoadedProject {
                 project,
@@ -233,6 +229,7 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
             });
         }
         let mut project = legacy.project;
+        validate_media_probes(&mut project)?;
         normalize_duration_on_load(&mut project);
         return Ok(LoadedProject {
             project,
@@ -248,6 +245,7 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
     let repairs = normalize_sequence_settings_on_load(&mut raw_val)?;
     let mut project: Project = serde_json::from_value(raw_val)
         .map_err(|e| FormatError::Corrupt(format!("Bare project parse failed: {e}")))?;
+    validate_media_probes(&mut project)?;
     normalize_duration_on_load(&mut project);
 
     Ok(LoadedProject {
@@ -256,6 +254,163 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
         format: None,
         generator: None,
         repairs,
+    })
+}
+
+/// Validate and normalize `MediaAsset.probe` at the persistence boundary.
+/// Version 1 payloads are validated against `StoredMediaProbeV1`; legacy
+/// untyped probe objects are normalized to `StoredMediaProbeV1` while
+/// preserving `streams`/`format`/unknown fields in `extra`; non-object
+/// probes or unsupported schema versions are rejected fail-closed.
+fn validate_media_probes(project: &mut Project) -> Result<(), FormatError> {
+    for asset in &mut project.media_assets {
+        let Some(value) = asset.probe.as_ref() else { continue };
+        let Some(object) = value.as_object() else {
+            return Err(FormatError::Corrupt(format!(
+                "media asset '{}' has non-object probe metadata",
+                asset.id
+            )));
+        };
+        let typed: StoredMediaProbeV1 = if let Some(version) = object.get("schemaVersion") {
+            if version.as_u64() != Some(1) {
+                return Err(FormatError::Corrupt(format!(
+                    "media asset '{}' has unsupported probe schema version {version}",
+                    asset.id
+                )));
+            }
+            serde_json::from_value(value.clone()).map_err(|error| {
+                FormatError::Corrupt(format!(
+                    "media asset '{}' has invalid probe metadata: {error}",
+                    asset.id
+                ))
+            })?
+        } else {
+            normalize_legacy_media_probe(object).map_err(|reason| {
+                FormatError::Corrupt(format!(
+                    "media asset '{}' has invalid legacy probe metadata: {reason}",
+                    asset.id
+                ))
+            })?
+        };
+        typed.validate().map_err(|reason| {
+            FormatError::Corrupt(format!(
+                "media asset '{}' has invalid probe metadata: {reason}",
+                asset.id
+            ))
+        })?;
+        asset.probe = Some(serde_json::to_value(typed).map_err(|error| {
+            FormatError::Corrupt(format!(
+                "media asset '{}' probe normalization failed: {error}",
+                asset.id
+            ))
+        })?);
+    }
+    Ok(())
+}
+
+fn parse_ffprobe_rate(raw: &str) -> Option<f64> {
+    if let Some((n, d)) = raw.split_once('/') {
+        let num: f64 = n.trim().parse().ok()?;
+        let den: f64 = d.trim().parse().ok()?;
+        if num > 0.0 && den > 0.0 {
+            let fps = num / den;
+            return fps.is_finite().then_some(fps);
+        }
+        return None;
+    }
+    let fps: f64 = raw.trim().parse().ok()?;
+    (fps.is_finite() && fps > 0.0).then_some(fps)
+}
+
+fn normalize_legacy_media_probe(
+    object: &serde_json::Map<String, Value>,
+) -> Result<StoredMediaProbeV1, &'static str> {
+    let duration_ms = object
+        .get("durationMs")
+        .and_then(|v| v.as_f64())
+        .or_else(|| {
+            object
+                .get("format")
+                .and_then(|f| f.get("duration"))
+                .and_then(|d| {
+                    d.as_f64()
+                        .or_else(|| d.as_str().and_then(|s| s.parse::<f64>().ok()))
+                })
+                .map(|secs| secs * 1000.0)
+        });
+    let format_name = object
+        .get("formatName")
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            object
+                .get("format")
+                .and_then(|f| f.get("format_name"))
+                .and_then(|v| v.as_str())
+        })
+        .map(str::to_string);
+
+    let streams = object.get("streams").and_then(|s| s.as_array());
+    let video_stream = streams.and_then(|arr| {
+        arr.iter()
+            .find(|s| s.get("codec_type").and_then(|t| t.as_str()) == Some("video"))
+    });
+    let audio_stream = streams.and_then(|arr| {
+        arr.iter()
+            .find(|s| s.get("codec_type").and_then(|t| t.as_str()) == Some("audio"))
+    });
+
+    let width = video_stream
+        .and_then(|s| s.get("width"))
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u32::try_from(n).ok());
+    let height = video_stream
+        .and_then(|s| s.get("height"))
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u32::try_from(n).ok());
+    let video_codec = video_stream
+        .and_then(|s| s.get("codec_name"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let fps = video_stream
+        .and_then(|s| s.get("avg_frame_rate"))
+        .and_then(|v| v.as_str())
+        .and_then(parse_ffprobe_rate);
+
+    let audio_codec = audio_stream
+        .and_then(|s| s.get("codec_name"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let sample_rate = audio_stream
+        .and_then(|s| s.get("sample_rate"))
+        .and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+        })
+        .and_then(|n| u32::try_from(n).ok());
+    let channels = audio_stream
+        .and_then(|s| s.get("channels"))
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u16::try_from(n).ok());
+
+    let mut extra = std::collections::BTreeMap::new();
+    for (k, v) in object {
+        extra.insert(k.clone(), v.clone());
+    }
+
+    Ok(StoredMediaProbeV1 {
+        schema_version: 1,
+        duration_ms,
+        width,
+        height,
+        fps,
+        sample_rate,
+        channels,
+        format_name,
+        video_codec,
+        audio_codec,
+        rotation_deg: None,
+        vfr: false,
+        extra,
     })
 }
 
@@ -320,6 +475,113 @@ mod tests {
         assert_eq!(loaded.project.clips.len(), proj.clips.len());
         assert_eq!(loaded.project.transitions.len(), proj.transitions.len());
         assert_eq!(loaded.schema_version, CURRENT_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn media_probe_v1_round_trips_and_keeps_unknown_fields() {
+        let mut project = create_test_project("Probe V1");
+        let probe = serde_json::json!({
+            "schemaVersion": 1,
+            "durationMs": 1500.0,
+            "width": 640,
+            "height": 360,
+            "fps": 29.97,
+            "formatName": "mov,mp4",
+            "videoCodec": "h264",
+            "futureField": { "source": "camera", "flags": [1, 2] }
+        });
+        project.media_assets[0].probe = Some(probe.clone());
+
+        let bytes = encode_project_file(&project).expect("encode");
+        let loaded = decode(&bytes).expect("decode");
+        let stored = loaded.project.media_assets[0].probe.as_ref().expect("probe");
+        assert_eq!(stored["schemaVersion"], 1);
+        assert_eq!(stored["durationMs"], 1500.0);
+        assert_eq!(stored["videoCodec"], "h264");
+        assert_eq!(stored["futureField"], probe["futureField"]);
+
+        let second = decode(&encode_project_file(&loaded.project).expect("re-encode"))
+            .expect("decode again");
+        assert_eq!(second.project.media_assets[0].probe.as_ref(), Some(stored));
+
+        let enveloped = encode_enveloped(&project, FORMAT_SNAPSHOT, CURRENT_SCHEMA_VERSION, false)
+            .expect("encode snapshot");
+        let snapshot = decode(&enveloped).expect("decode snapshot");
+        assert_eq!(snapshot.project.media_assets[0].probe.as_ref(), Some(stored));
+    }
+
+    #[test]
+    fn legacy_untyped_media_probe_survives_project_round_trip() {
+        let mut project = create_test_project("Legacy Probe");
+        let probe = serde_json::json!({
+            "streams": [{ "codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720, "avg_frame_rate": "24000/1001" }],
+            "format": { "duration": "1.5", "format_name": "mov,mp4" },
+            "customLegacyTag": "keep-me"
+        });
+        project.media_assets[0].probe = Some(probe.clone());
+        let loaded = decode(&encode_project_file(&project).expect("encode"))
+            .expect("decode legacy probe");
+        let normalized = loaded.project.media_assets[0].probe.as_ref().expect("normalized probe");
+        assert_eq!(normalized["schemaVersion"], 1);
+        assert_eq!(normalized["durationMs"], 1500.0);
+        assert_eq!(normalized["videoCodec"], "h264");
+        assert_eq!(normalized["width"], 1280);
+        assert_eq!(normalized["height"], 720);
+        assert_eq!(normalized["formatName"], "mov,mp4");
+        assert_eq!(normalized["streams"], probe["streams"]);
+        assert_eq!(normalized["format"], probe["format"]);
+        assert_eq!(normalized["customLegacyTag"], "keep-me");
+
+        let legacy_envelope = serde_json::json!({
+            "schemaVersion": 1,
+            "project": project
+        });
+        let legacy = decode(&serde_json::to_vec(&legacy_envelope).expect("legacy bytes"))
+            .expect("decode legacy envelope");
+        assert_eq!(legacy.project.media_assets[0].probe, loaded.project.media_assets[0].probe);
+
+        // Save normalized canonical project and reload: semantic equality holds.
+        let resaved = encode_project_file(&loaded.project).expect("resave");
+        let reloaded = decode(&resaved).expect("reload");
+        assert_eq!(reloaded.project.media_assets[0].probe, loaded.project.media_assets[0].probe);
+    }
+
+    #[test]
+    fn legacy_probe_missing_streams_and_format_still_normalizes_and_preserves_unknowns() {
+        let mut project = create_test_project("Missing Streams And Format");
+        project.media_assets[0].probe = Some(serde_json::json!({ "customTag": "preserved" }));
+        let loaded = decode(&encode_project_file(&project).expect("encode")).expect("decode");
+        let norm = loaded.project.media_assets[0].probe.as_ref().unwrap();
+        assert_eq!(norm["schemaVersion"], 1);
+        assert_eq!(norm["customTag"], "preserved");
+    }
+
+    #[test]
+    fn minimal_v1_probe_with_missing_optional_fields_is_accepted() {
+        let mut project = create_test_project("Minimal V1 Probe");
+        project.media_assets[0].probe = Some(serde_json::json!({ "schemaVersion": 1 }));
+        let loaded = decode(&encode_project_file(&project).expect("encode"))
+            .expect("decode minimal v1 probe");
+        let stored = loaded.project.media_assets[0].probe.as_ref().expect("probe");
+        assert_eq!(stored["schemaVersion"], 1);
+        assert_eq!(stored["vfr"], false);
+    }
+
+    #[test]
+    fn unsupported_or_malformed_media_probe_version_is_rejected() {
+        for probe in [
+            serde_json::json!(42),
+            serde_json::json!(["not", "an", "object"]),
+            serde_json::json!({ "schemaVersion": 2 }),
+            serde_json::json!({ "schemaVersion": 1, "width": "640" }),
+            serde_json::json!({ "schemaVersion": 1, "fps": 0.0 }),
+            serde_json::json!({ "schemaVersion": 1, "sampleRate": 0 }),
+        ] {
+            let mut project = create_test_project("Invalid Probe");
+            project.media_assets[0].probe = Some(probe);
+            let bytes = encode_project_file(&project).expect("encode");
+            assert!(matches!(decode(&bytes), Err(FormatError::Corrupt(_))));
+        }
     }
 
     #[test]
