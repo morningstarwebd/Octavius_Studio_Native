@@ -696,10 +696,16 @@ impl RenderGraphExecutor {
             .set(self.last_good_media_bytes as u64);
     }
 
-    /// The GPU memory a texture holds: RGBA8, four bytes per pixel.
+    /// The GPU memory held by the supported media target formats.
     pub(crate) fn texture_bytes(texture: &wgpu::Texture) -> usize {
         let size = texture.size();
-        (size.width as usize) * (size.height as usize) * 4
+        let bytes_per_pixel = match texture.format() {
+            wgpu::TextureFormat::Rgba16Float => 8,
+            _ => 4,
+        };
+        (size.width as usize)
+            .saturating_mul(size.height as usize)
+            .saturating_mul(bytes_per_pixel)
     }
 
     /// Read the held "last good" texture for `hold_key`, marking it as the
