@@ -357,7 +357,7 @@ test("agent task envelope: one run of tool calls = one undoable task + task undo
   const stripLoadTimebase = (s: typeof stateBefore) => {
     const copy = structuredClone(s);
     if (stateBefore.sequences?.root?.timebase === undefined && copy.sequences?.root) {
-      delete (copy.sequences.root as Record<string, unknown>).timebase;
+      delete copy.sequences.root.timebase;
     }
     return copy;
   };
