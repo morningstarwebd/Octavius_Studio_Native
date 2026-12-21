@@ -3,7 +3,14 @@
 use super::super::*;
 
 impl RenderGraphExecutor {
-    pub(crate) fn build_effect_params(&self, effect: &EffectOp) -> Vec<u8> {
+    /// Parameter buffer with the Gaussian axis used by the separable blur
+    /// passes (`1.0` horizontal, `2.0` vertical; the effect's own value for
+    /// every other effect).
+    pub(crate) fn build_effect_params_with_dims(
+        &self,
+        effect: &EffectOp,
+        gaussian_dimensions: f32,
+    ) -> Vec<u8> {
         // 248 floats = 992 bytes, matching the WGSL EffectParams struct
         // (p0..p19 scalars + the Lumetri Phase B vec4 block). Kinds that use
         // fewer floats zero-fill the rest.
@@ -43,7 +50,7 @@ impl RenderGraphExecutor {
             }
             "blur" | "gaussian-blur" => {
                 params[0] = p.blur_radius;
-                params[1] = p.gaussian_dimensions;
+                params[1] = gaussian_dimensions;
                 params[2] = if p.gaussian_repeat_edge { 1.0 } else { 0.0 };
             }
             "sharpen" => {
