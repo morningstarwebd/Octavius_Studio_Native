@@ -440,6 +440,16 @@ pub fn probe_to_record_with_cancel(
     hash: &str,
     cancel: ProbeCancel<'_>,
 ) -> Result<AssetRecord> {
+    probe_to_record_with_metadata(path, id, hash, cancel).map(|(record, _)| record)
+}
+
+/// Return the registry projection and the full probe from one invocation.
+pub fn probe_to_record_with_metadata(
+    path: &Path,
+    id: &str,
+    hash: &str,
+    cancel: ProbeCancel<'_>,
+) -> Result<(AssetRecord, MediaProbe)> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
     let kind = AssetKind::from_extension(ext);
     let media = probe_file_with_cancel(path, cancel)?;
@@ -460,7 +470,7 @@ pub fn probe_to_record_with_cancel(
         media.channels,
         media.duration_ms,
     );
-    Ok(AssetRecord {
+    let record = AssetRecord {
         id: AssetId::new(id),
         kind,
         path: path.to_string_lossy().into_owned(),
@@ -471,7 +481,8 @@ pub fn probe_to_record_with_cancel(
         fps: media.fps,
         rotation_deg: media.rotation_deg,
         vfr: media.vfr,
-    })
+    };
+    Ok((record, media))
 }
 
 #[cfg(test)]
