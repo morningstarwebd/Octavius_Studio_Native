@@ -61,9 +61,31 @@ pub struct AssetRecord {
     pub vfr: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyBinding {
+    pub original_id: AssetId,
+    pub proxy_path: String,
+    pub width: u32,
+    pub height: u32,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RelinkError {
+    #[error("asset {0} not found")]
+    AssetNotFound(String),
+    #[error("search directory does not exist: {0}")]
+    DirectoryMissing(String),
+    #[error("no matching media file found for {0}")]
+    NoMatch(String),
+    #[error("hash mismatch for {0}")]
+    HashMismatch(String),
+}
+
 #[derive(Debug, Default)]
 pub struct AssetRegistry {
     assets: HashMap<String, AssetRecord>,
+    proxies: HashMap<String, ProxyBinding>,
 }
 
 impl AssetRegistry {
@@ -81,6 +103,127 @@ impl AssetRegistry {
     }
     pub fn is_empty(&self) -> bool {
         self.assets.is_empty()
+    }
+
+    /// Find all assets sharing a non-empty content hash, deterministically sorted by id.
+    pub fn find_by_hash(&self, hash: &str) -> Vec<&AssetRecord> {
+        if hash.is_empty() {
+            return Vec::new();
+        }
+        let mut matches: Vec<&AssetRecord> = self
+            .assets
+            .values()
+            .filter(|r| r.hash == hash)
+            .collect();
+        matches.sort_by(|a, b| a.id.0.cmp(&b.id.0));
+        matches
+    }
+
+    /// Deterministic search by substring (filename/path) and optional kind.
+    pub fn search(&self, query: &str, kind: Option<AssetKind>) -> Vec<&AssetRecord> {
+        let q = query.trim().to_lowercase();
+        let mut matches: Vec<&AssetRecord> = self
+            .assets
+            .values()
+            .filter(|r| kind.is_none_or(|k| r.kind == k))
+            .filter(|r| q.is_empty() || r.path.to_lowercase().contains(&q) || r.id.0.to_lowercase().contains(&q))
+            .collect();
+        matches.sort_by(|a, b| a.id.0.cmp(&b.id.0));
+        matches
+    }
+
+    /// Return asset IDs whose backing file does not currently exist on disk.
+    pub fn detect_offline(&self) -> Vec<AssetId> {
+        let mut offline: Vec<AssetId> = self
+            .assets
+            .values()
+            .filter(|r| !std::path::Path::new(&r.path).exists())
+            .map(|r| r.id.clone())
+            .collect();
+        offline.sort_by(|a, b| a.0.cmp(&b.0));
+        offline
+    }
+
+    /// Relink an offline asset from `search_dir` by filename, optionally verifying SHA-256 hash.
+    /// Never mutates asset identity or hash.
+    pub fn relink_from_directory(
+        &mut self,
+        id: &AssetId,
+        search_dir: &std::path::Path,
+        verify_hash: bool,
+    ) -> Result<std::path::PathBuf, RelinkError> {
+        if !search_dir.is_dir() {
+            return Err(RelinkError::DirectoryMissing(search_dir.display().to_string()));
+        }
+        let (expected_name, expected_hash) = {
+            let rec = self
+                .assets
+                .get(&id.0)
+                .ok_or_else(|| RelinkError::AssetNotFound(id.0.clone()))?;
+            let name = std::path::Path::new(&rec.path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_string();
+            (name, rec.hash.clone())
+        };
+        let candidate = search_dir.join(&expected_name);
+        if !candidate.is_file() {
+            return Err(RelinkError::NoMatch(expected_name));
+        }
+        if verify_hash && !expected_hash.is_empty() {
+            let actual = crate::media_hash::sha256_of_file(&candidate)
+                .map_err(|_| RelinkError::HashMismatch(id.0.clone()))?;
+            if actual != expected_hash {
+                return Err(RelinkError::HashMismatch(id.0.clone()));
+            }
+        }
+        let new_path = candidate.to_string_lossy().into_owned();
+        if let Some(rec) = self.assets.get_mut(&id.0) {
+            rec.path = new_path;
+        }
+        Ok(candidate)
+    }
+
+    pub fn attach_proxy(&mut self, binding: ProxyBinding) -> Result<(), RelinkError> {
+        if !self.assets.contains_key(&binding.original_id.0) {
+            return Err(RelinkError::AssetNotFound(binding.original_id.0));
+        }
+        self.proxies.insert(binding.original_id.0.clone(), binding);
+        Ok(())
+    }
+
+    pub fn set_proxy_active(&mut self, id: &AssetId, active: bool) -> Result<(), RelinkError> {
+        let proxy = self
+            .proxies
+            .get_mut(&id.0)
+            .ok_or_else(|| RelinkError::AssetNotFound(id.0.clone()))?;
+        proxy.active = active;
+        Ok(())
+    }
+
+    /// Returns the proxy path when an active proxy is attached, else the original path.
+    pub fn effective_playback_path(&self, id: &AssetId) -> Option<&str> {
+        if let Some(proxy) = self.proxies.get(&id.0) {
+            if proxy.active {
+                return Some(proxy.proxy_path.as_str());
+            }
+        }
+        self.assets.get(&id.0).map(|r| r.path.as_str())
+    }
+
+    /// Return assets not present in `referenced_ids` (safe GC candidates).
+    pub fn unreferenced_assets<'a>(
+        &'a self,
+        referenced_ids: &std::collections::BTreeSet<String>,
+    ) -> Vec<&'a AssetRecord> {
+        let mut out: Vec<&AssetRecord> = self
+            .assets
+            .values()
+            .filter(|r| !referenced_ids.contains(&r.id.0))
+            .collect();
+        out.sort_by(|a, b| a.id.0.cmp(&b.id.0));
+        out
     }
 }
 
@@ -141,5 +284,78 @@ mod tests {
     fn an_unregistered_name_is_other_not_a_guess() {
         assert_eq!(AssetKind::from_extension("qqq"), AssetKind::Other);
         assert_eq!(AssetKind::from_extension(""), AssetKind::Other);
+    }
+
+    #[test]
+    fn registry_supports_hash_dedupe_search_relink_proxy_and_gc_discovery() {
+        let dir = std::env::temp_dir().join(format!("octavius_b_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("clip.bin");
+        std::fs::write(&file, b"hello-octavius-media").unwrap();
+        let hash = crate::media_hash::sha256_of_file(&file).unwrap();
+
+        let mut reg = AssetRegistry::new();
+        reg.insert(AssetRecord {
+            id: AssetId::new("a1"),
+            kind: AssetKind::Video,
+            path: dir.join("missing/clip.bin").to_string_lossy().into_owned(),
+            hash: hash.clone(),
+            duration_ms: Some(1000.0),
+            width: Some(1920),
+            height: Some(1080),
+            fps: Some(24.0),
+            rotation_deg: None,
+            vfr: false,
+        });
+        reg.insert(AssetRecord {
+            id: AssetId::new("a2"),
+            kind: AssetKind::Audio,
+            path: file.to_string_lossy().into_owned(),
+            hash: hash.clone(),
+            duration_ms: None,
+            width: None,
+            height: None,
+            fps: None,
+            rotation_deg: None,
+            vfr: false,
+        });
+
+        assert_eq!(reg.find_by_hash(&hash).len(), 2);
+        assert_eq!(reg.search("clip", Some(AssetKind::Video)).len(), 1);
+        assert_eq!(reg.detect_offline(), vec![AssetId::new("a1")]);
+
+        // Relink with hash verification succeeds and clears offline status.
+        let relinked = reg
+            .relink_from_directory(&AssetId::new("a1"), &dir, true)
+            .expect("relink");
+        assert_eq!(relinked, file);
+        assert!(reg.detect_offline().is_empty());
+
+        // Proxy attach and toggle preserve original identity.
+        reg.attach_proxy(ProxyBinding {
+            original_id: AssetId::new("a1"),
+            proxy_path: "D:/proxies/a1_720p.mp4".into(),
+            width: 1280,
+            height: 720,
+            active: true,
+        })
+        .unwrap();
+        assert_eq!(
+            reg.effective_playback_path(&AssetId::new("a1")),
+            Some("D:/proxies/a1_720p.mp4")
+        );
+        reg.set_proxy_active(&AssetId::new("a1"), false).unwrap();
+        assert_eq!(
+            reg.effective_playback_path(&AssetId::new("a1")),
+            Some(file.to_string_lossy().as_ref())
+        );
+
+        let mut refs = std::collections::BTreeSet::new();
+        refs.insert("a1".into());
+        let unref = reg.unreferenced_assets(&refs);
+        assert_eq!(unref.len(), 1);
+        assert_eq!(unref[0].id, AssetId::new("a2"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
