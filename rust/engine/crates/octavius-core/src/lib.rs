@@ -8,6 +8,7 @@
 
 pub mod audio;
 pub mod caption_templates;
+pub mod command_registry;
 pub mod commands;
 pub mod curves;
 pub mod effects;
@@ -28,8 +29,10 @@ pub mod scopes;
 pub mod selectors;
 pub mod settings_validation;
 pub mod silence_types;
+pub mod temporal;
 pub mod text;
 pub mod time;
+pub mod time_context;
 pub mod timebase;
 pub mod source_edit;
 pub mod timeline_ops;
