@@ -14,16 +14,15 @@ const EPSILON_MS: f64 = 0.5;
 /// Computes minimum clip duration in milliseconds based on the sequence frame rate.
 #[inline]
 pub fn sequence_min_clip_ms(project: &Project) -> f64 {
-    let fps = project
-        .sequences
-        .get(&project.root_sequence_id)
-        .map(|s| s.fps)
-        .unwrap_or(30.0);
-    if fps > 0.0 {
-        1000.0 / fps
-    } else {
-        DEFAULT_FRAME_MS
+    let Some(sequence) = project.sequences.get(&project.root_sequence_id) else {
+        return 1000.0 / 30.0;
+    };
+    if let Ok(context) = crate::time_context::TimeContext::for_sequence(sequence) {
+        return context.frame_ms();
     }
+    // Preserve the legacy fallback for malformed/ambiguous imported rates
+    // until the timeline operation API can propagate a typed timebase error.
+    if sequence.fps > 0.0 { 1000.0 / sequence.fps } else { DEFAULT_FRAME_MS }
 }
 
 /// Source offset in milliseconds at a given display timestamp.
@@ -734,7 +733,10 @@ pub fn slip_edit(
 ) -> Result<f64, String> {
     let clip = project.clips.get_mut(clip_id).ok_or("Clip not found")?;
     let dur = clip.trim.to - clip.trim.from;
-    let max_source = clip.source_duration.unwrap_or(f64::MAX);
+    let max_source = clip
+        .source_duration
+        .map(|s| s * 1000.0)
+        .unwrap_or(f64::MAX);
 
     let new_from = (clip.trim.from + delta_media_ms).clamp(0.0, (max_source - dur).max(0.0));
     let applied_delta = new_from - clip.trim.from;
