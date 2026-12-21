@@ -593,44 +593,16 @@ impl RenderGraphExecutor {
         for (i, effect) in effects.iter().enumerate() {
             let pair = self.effect_pipeline_for_format(effect, F16_FORMAT)?;
             let (ref pipeline, ref layout) = *pair;
-            let (next_tex, next_view) = self.create_render_target_for_format(
+            let next_tex = self.run_effect_passes(
+                effect,
+                pipeline,
+                layout,
+                Arc::clone(&current_tex),
                 src_w,
                 src_h,
                 &format!("effect_fp16_{}_{}", node_id, i),
                 F16_FORMAT,
-            );
-            let next_tex = Arc::new(next_tex);
-            let params_vec = self.build_effect_params(effect);
-            let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("effect_fp16_ubo_{}_{}", node_id, i)),
-                size: params_vec.len() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.device.queue.write_buffer(&uniform_buf, 0, &params_vec);
-            let input_view = current_tex.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = self
-                .device
-                .device
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("effect_fp16_bg_{}_{}", node_id, i)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&input_view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: uniform_buf.as_entire_binding(),
-                        },
-                    ],
-                });
-            self.run_fullscreen_pass(pipeline, &next_view, &bind_group, src_w, src_h);
+            )?;
 
             let composited = if !effect.masks.is_empty() {
                 let mut prev = HashMap::new();
@@ -687,44 +659,50 @@ impl RenderGraphExecutor {
         for (i, effect) in effects.iter().enumerate() {
             let pair = self.effect_pipeline_for_format(effect, F16_FORMAT)?;
             let (ref pipeline, ref layout) = *pair;
-            let (next_tex, next_view) = self.create_render_target_for_format(
+            let next_arc = self.run_effect_passes(
+                effect,
+                pipeline,
+                layout,
+                Arc::clone(&current_tex),
                 frame_width,
                 frame_height,
                 &format!("adj_effect_fp16_{}_{}", node_id, i),
                 F16_FORMAT,
-            );
-            let params_vec = self.build_effect_params(effect);
-            let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("adj_effect_fp16_ubo_{}_{}", node_id, i)),
-                size: params_vec.len() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.device.queue.write_buffer(&uniform_buf, 0, &params_vec);
-            let input_view = current_tex.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = self
-                .device
-                .device
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("adj_effect_fp16_bg_{}_{}", node_id, i)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&input_view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: uniform_buf.as_entire_binding(),
-                        },
-                    ],
-                });
-            self.run_fullscreen_pass(pipeline, &next_view, &bind_group, frame_width, frame_height);
-            current_tex = Arc::new(next_tex);
+            )?;
+
+            // Per-effect masks (R0-B1): same masked-contribution composite as
+            // the FP16 EffectStack above. (Previously ignored here.)
+            let composited = if !effect.masks.is_empty() {
+                let mut prev = HashMap::new();
+                prev.insert("__fx_masked_input".to_string(), Arc::clone(&next_arc));
+                let effected_masked = self.render_mask_fp16(
+                    &format!("{}_{}", node_id, i),
+                    &Port::new("__fx_masked_input"),
+                    &effect.masks,
+                    &prev,
+                    frame_width,
+                    frame_height,
+                )?;
+                let layer = CompositeLayer {
+                    input: Port::new("__fx_masked_input"),
+                    blend_mode: BlendMode::Normal,
+                    opacity: 1.0,
+                    ..Default::default()
+                };
+                Some(self.composite_fp16_layer(
+                    &current_tex,
+                    &effected_masked,
+                    &layer,
+                    frame_width,
+                    frame_height,
+                )?)
+            } else {
+                None
+            };
+            current_tex = match composited {
+                Some(tex) => tex,
+                None => next_arc,
+            };
         }
         Ok(current_tex)
     }
@@ -1395,6 +1373,20 @@ impl RenderGraphExecutor {
             graph.nodes.iter().map(|n| (n.node_id(), n)).collect();
         let mut outputs: HashMap<String, Arc<wgpu::Texture>> = HashMap::new();
         for id in sorted {
+            if let RenderNode::Adjustment { node_id, input, .. } = nodes[id] {
+                if input.node_id == "__composite_accumulator" {
+                    let below = adjustment_below_layers(graph, node_id)?;
+                    let accumulator = self.render_composite_fp16(
+                        &format!("{node_id}_accumulator"),
+                        below,
+                        &outputs,
+                        graph.frame_width,
+                        graph.frame_height,
+                        graph.background_color,
+                    )?;
+                    outputs.insert("__composite_accumulator".into(), accumulator);
+                }
+            }
             let texture = match nodes[id] {
                 RenderNode::Media {
                     node_id,
@@ -1775,6 +1767,9 @@ impl RenderGraphExecutor {
                 ),
             };
             outputs.insert(id.to_string(), texture);
+            if matches!(nodes[id], RenderNode::Adjustment { .. }) {
+                outputs.remove("__composite_accumulator");
+            }
         }
         Ok((
             Arc::clone(
