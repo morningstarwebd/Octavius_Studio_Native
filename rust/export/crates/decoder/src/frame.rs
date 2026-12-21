@@ -252,6 +252,39 @@ mod tests {
     }
 
     #[test]
+    fn release_0_2_integer_16bit_requires_explicit_decoder_boundary() {
+        let pixels: Vec<u8> = [
+            10_000u16, 20_000, 30_000, 65_535,
+            20_000, 20_000, 30_000, 65_535,
+        ]
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+        let frame = video_frame(2, 1, pixels.clone(), 12.5);
+        // The ordinary decoder transport is RGBA8; it must reject an 8-byte
+        // pixel instead of inferring its representation from the byte count.
+        assert!(matches!(
+            video_frame_to_canonical(&frame),
+            Err(FrameError::BufferSizeMismatch { expected: 8, actual: 16 })
+        ));
+        let canonical = video_frame_into_canonical_rgba16_with_color(
+            frame,
+            &DecodedColorMetadata::transport_default(),
+        )
+        .unwrap();
+        assert_eq!(canonical.descriptor.format, PixelFormat::Rgba16);
+        assert_eq!(canonical.descriptor.stride, 16);
+        assert_eq!(canonical.descriptor.alpha, AlphaMode::Straight);
+        assert_eq!(canonical.descriptor.source_color, Some(DecodedColorMetadata::transport_default()));
+        assert_eq!(canonical.data, pixels);
+        assert_eq!(canonical.descriptor.timestamp.unwrap().pts, 12_500);
+        let working = canonical.to_working().unwrap();
+        assert_eq!(working.descriptor.format, PixelFormat::Rgba16Float);
+        assert_eq!(working.descriptor.alpha, AlphaMode::Premultiplied);
+        assert_ne!(&working.data[0..2], &working.data[8..10]);
+    }
+
+    #[test]
     fn transport_frame_converts_to_working_linear() {
         let vf = video_frame(1, 1, vec![255, 255, 255, 255], 0.0);
         let working = video_frame_to_canonical(&vf).unwrap().to_working().unwrap();
