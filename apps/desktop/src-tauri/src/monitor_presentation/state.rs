@@ -53,6 +53,36 @@ impl MonitorState {
         self.state.lock().clone()
     }
 
+    /// A domain change never makes retained pixels valid for the new request.
+    pub fn on_domain_changed(&self) {
+        let mut s = self.state.lock();
+        let mut counters = self.counters.lock();
+        match &*s {
+            MonitorPresentation::Displaying { image } | MonitorPresentation::Obsolete { image } => {
+                let mut obsolete = image.clone();
+                obsolete.valid_for_current_asset = false;
+                obsolete.valid_for_current_request = false;
+                *s = MonitorPresentation::Obsolete { image: obsolete };
+                counters.obsolete_image_visible += 1;
+                counters.request_invalidated += 1;
+            }
+            MonitorPresentation::FirstFramePending { .. } => {
+                *s = MonitorPresentation::NeverReceived;
+            }
+            MonitorPresentation::Failed { image: Some(image), .. } => {
+                let mut obsolete = image.clone();
+                obsolete.valid_for_current_asset = false;
+                obsolete.valid_for_current_request = false;
+                *s = MonitorPresentation::Obsolete { image: obsolete };
+                counters.obsolete_image_visible += 1;
+            }
+            MonitorPresentation::Failed { image: None, .. } => {
+                *s = MonitorPresentation::NeverReceived;
+            }
+            MonitorPresentation::NeverReceived => {}
+        }
+    }
+
     pub fn begin_waiting(&self, request_id: u64) {
         let mut s = self.state.lock();
         if matches!(*s, MonitorPresentation::NeverReceived) {
