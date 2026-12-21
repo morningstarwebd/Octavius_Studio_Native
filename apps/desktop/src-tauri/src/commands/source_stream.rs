@@ -25,6 +25,11 @@ pub fn octavius_source_status(
         (Some(handle), None) => Some(snapshot_of(&handle.session_id, &handle.core)),
         _ => None,
     };
+    let frame_request = match (&guard.current, &session_id) {
+        (Some(handle), Some(id)) if &handle.session_id == id => handle.core.request_status(),
+        (Some(handle), None) => handle.core.request_status(),
+        _ => None,
+    };
     // Phase 1b: audio-only sessions have no video core — synthesize the
     // snapshot from the source audio session's clock.
     if current.is_none() {
@@ -55,6 +60,7 @@ pub fn octavius_source_status(
             "playing": crate::commands::source_audio::source_audio_is_playing(&state),
         },
         "current": current,
+        "frameRequest": frame_request,
     }))
 }
 
@@ -126,8 +132,10 @@ pub fn octavius_source_ack(
     context_id: u64,
     sequence: u64,
 ) -> Result<serde_json::Value, String> {
-    app.state::<AppState>()
-        .source_frame_stream
-        .note_ack(context_id, sequence);
+    let state = app.state::<AppState>();
+    state.source_frame_stream.note_ack(context_id, sequence);
+    if let Some(handle) = state.source_monitor.lock().current.as_ref() {
+        handle.core.note_presentation_ack(context_id, sequence);
+    }
     Ok(serde_json::json!({ "ok": true }))
 }
