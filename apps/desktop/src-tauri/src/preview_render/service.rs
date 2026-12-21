@@ -617,6 +617,11 @@ pub(super) fn sync_context(
         return None;
     }
     let canvas = (snapshot.state.width.max(1), snapshot.state.height.max(1));
+    // R0-B2/E-01: the artifact identity must carry the working precision the
+    // bake runs under today. The worker re-reads the same config at bake
+    // time and the profile-hash check there turns a mid-queue profile change
+    // into a stale (never wrong-profile) commit.
+    let rendering_profile = state.preview.lock().rendering_profile;
     // CONSUMPTION RULE: the reader and the still path serve a cached frame
     // ONLY when its pixels are EXACTLY the preview config's size (the
     // reader's dimension gate / the still path's size gate). A bake at any
@@ -634,7 +639,8 @@ pub(super) fn sync_context(
             PreviewConfig::MAX_DIMENSION,
             RENDERER_BUILD_ID,
         )
-        .ok()?,
+        .ok()?
+        .with_rendering_profile(rendering_profile),
         None => build_profile(
             tier_from_code(shared.tier.load(Ordering::Acquire)),
             canvas,
@@ -643,7 +649,8 @@ pub(super) fn sync_context(
             octavius_preview_cache::profile::DEFAULT_PROFILE_MAX_EDGE,
             RENDERER_BUILD_ID,
         )
-        .ok()?,
+        .ok()?
+        .with_rendering_profile(rendering_profile),
     };
     let total_frames = sequence_frame_count(&snapshot.state);
     if total_frames == 0 {
