@@ -87,11 +87,6 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	// would write the native store twice and cost two undo entries per edit
 	// (K1). Only the local leg is direct; the native leg is the per-key router.
 	"store/use-keyframe-store.ts": 1,
-	// Audio workspace operations (audio range clipboard, range ops, track ops)
-	"engine/atomic-commands.ts": 1,
-	"engine/audio-range-clipboard.ts": 5,
-	"engine/audio-range-ops.ts": 2,
-	"engine/audio-track-ops.ts": 1,
 	"timeline/items/clip-spectrogram.tsx": 1,
 };
 
