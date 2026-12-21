@@ -19,7 +19,6 @@ const ANIMATED_PANELS: readonly AnimatedPanel[] = [
   "projectPanel",
   "preview",
   "sourceMonitor",
-  "audioMeters",
   "effectControls",
   "keyframePanel",
   "timeline",
