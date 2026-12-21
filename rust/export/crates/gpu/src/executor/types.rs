@@ -658,6 +658,19 @@ pub(crate) fn transform_entry_point(kind: &str) -> &'static str {
     }
 }
 
+pub(crate) fn adjustment_below_layers<'a>(
+    graph: &'a ner_render_graph::RenderGraph,
+    adjustment_id: &str,
+) -> Result<&'a [CompositeLayer]> {
+    graph.nodes.iter().find_map(|node| match node {
+        RenderNode::Composite { layers, .. } => layers
+            .iter()
+            .position(|layer| layer.input.node_id == adjustment_id)
+            .map(|index| &layers[..index]),
+        _ => None,
+    }).with_context(|| format!("Adjustment '{adjustment_id}' has no composite layer"))
+}
+
 pub(crate) fn topological_order(graph: &ner_render_graph::RenderGraph) -> Result<Vec<&str>> {
     let n = graph.nodes.len();
     let mut in_degree: HashMap<&str, u32> = HashMap::new();
@@ -683,6 +696,14 @@ pub(crate) fn topological_order(graph: &ner_render_graph::RenderGraph) -> Result
             }
             RenderNode::Composite { layers, .. } => {
                 layers.iter().map(|l| l.input.node_id.as_str()).collect()
+            }
+            RenderNode::Adjustment { node_id, input, .. }
+                if input.node_id == "__composite_accumulator" =>
+            {
+                adjustment_below_layers(graph, node_id)?
+                    .iter()
+                    .map(|layer| layer.input.node_id.as_str())
+                    .collect()
             }
             RenderNode::Adjustment { input, .. } => vec![&input.node_id],
             RenderNode::MaskNode { input, .. } => vec![&input.node_id],
