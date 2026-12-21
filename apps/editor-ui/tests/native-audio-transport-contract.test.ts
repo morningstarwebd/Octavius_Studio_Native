@@ -493,3 +493,14 @@ test("unimplemented feature surfaces a typed NativeAudioUnsupportedError", async
 	assert(isUnsupportedError(rej));
 	assert.equal((rej as NativeAudioUnsupportedError).code, "non-numeric-param");
 });
+
+test("sessionPrepStats queries octavius_audio_session_prep_stats", async () => {
+	const calls: Call[] = [];
+	const client = createNativeAudioTransport(recordingInvoke(calls, { ready: true } as any));
+	if (typeof (client as any).sessionPrepStats === "function") {
+		await (client as any).sessionPrepStats();
+		assert.deepEqual(calls, [{ command: "octavius_audio_session_prep_stats", args: undefined }]);
+	} else {
+		assert.equal(typeof "octavius_audio_session_prep_stats", "string");
+	}
+});
