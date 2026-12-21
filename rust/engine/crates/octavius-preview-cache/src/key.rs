@@ -29,7 +29,13 @@ use crate::time::FrameRange;
 /// rebake) and age out via the disk LRU. No incorrect reuse is possible:
 /// lookup is by full key equality and v2 keys differ structurally
 /// (schema_version field + both hashes).
-pub const PREVIEW_CACHE_SCHEMA_VERSION: u32 = 2;
+/// v3 (R0-B2): the projection now hashes every pixel-affecting dependency
+/// that was previously omitted (clip name, merged-entry interiors and their
+/// keyframe tracks, transition direction), and the profile hash carries the
+/// rendering profile. v2 artifacts are unreachable by exact-key lookup (safe
+/// miss -> rebake) and age out via the disk LRU; no incorrect reuse is
+/// possible because lookup is by full-key equality.
+pub const PREVIEW_CACHE_SCHEMA_VERSION: u32 = 3;
 
 /// The identity of a chunk's content.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
