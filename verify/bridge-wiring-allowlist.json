@@ -250,12 +250,6 @@
       "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
       "wiredOn": "2026-09-20"
     },
-    "octavius_extract_thumbnail": {
-      "reason": "Phase 7 ingest API: ffmpeg thumbnail PNG for an imported asset (assetId/timeMs/outDir camelCase). Router-ready.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 7",
-      "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
     "octavius_project_io_begin": {
       "reason": "P0-7 dialog consent: Rust opens the native save/open dialog, retains the selected path and returns an opaque single-use capability token. The renderer never receives a filesystem path.",
       "ledger": "docs/Code cleanup/P0-7-capability-design.md; IMPLEMENTATION_PROGRESS.md §13d",
@@ -297,36 +291,6 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
       "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
       "wiredOn": "2026-09-21"
-    },
-    "octavius_cache_stats": {
-      "reason": "Phase 8 cache diagnostics: read native FIFO stats. Router-ready; the TS bake bar stays the visible cache UI.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
-      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_cache_clear": {
-      "reason": "Phase 8 cache diagnostics: drop all native coverage. Router-ready.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
-      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_cache_set_capacity": {
-      "reason": "Phase 8 cache diagnostics: resize the native FIFO. Router-ready.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
-      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_cache_invalidate": {
-      "reason": "Phase 8 cache diagnostics: invalidate native coverage at/after fromMs (from_ms camelCase). Router-ready.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
-      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_cache_tier": {
-      "reason": "Phase 8 cache diagnostics: tier at timeMs (baked/cached/uncached). Router-ready.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
-      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
-      "wiredOn": "2026-09-20"
     },
     "octavius_clipboard_copy": {
       "reason": "Clipboard-buffer truth (plan V2 Phase 2): every TS setClipboard (menu-bar onCopy/onCut, timeline handleCopy/handleCut) also buffers the same existing ids in the Rust Store clipboard, so the buffers cannot diverge. Store-local, never history. Argument is camelCase `clipIds` for Rust `clip_ids: Vec<String>`.",
@@ -370,12 +334,6 @@
       "contractTest": "apps/editor-ui/tests/native-revision-mirror-contract.test.ts",
       "wiredOn": "2026-09-20"
     },
-    "octavius_drop_media": {
-      "reason": "Fix 1 — timeline media drag/drop routes through the native store. `octavius_app::timeline_ops::commit_external_drop` is the native half of the web UI's `addFileToTimeline` gesture (store/upload-store.ts:211): lane resolution (explicit target -> lowest-end lane -> auto-created V{n}/A{n}), gap-fitted placement at the drop time, first-video canvas/fps adoption, clip insertion, sequence-duration extension, selection, and the playhead reveal — all collapsed into ONE undo entry by begin_batch/end_batch. Additive: the web store dispatch still runs for pixels, and off-shell (invokeNative === null) the client reports {applied:false} and touches nothing. Argument is camelCase `intent`, matching Rust DropIntent #[serde(rename_all = \"camelCase\")] and Tauri's default camelCase arg renaming. Returns the post-drop project so the UI hydrates in the same round trip.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 2 fix-order item 1",
-      "contractTest": "apps/editor-ui/tests/native-drop-client-contract.test.ts",
-      "wiredOn": "2026-09-18"
-    },
     "octavius_export_start": {
       "reason": "Phase 8 / N13 export bridge (Tauri IPC half): queue a native export from use-download-state via tauri-export-adapter tryTauriExport. Returns the job id; progress arrives on octavius://export-progress and the outcome on octavius://export-done. Args are camelCase outputPath/assetDir (Rust output_path/asset_dir); fps clamped >= 1, width/height 0 = project canvas. Off-shell resolves null so the browser export path stays in charge.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8; NATIVE_IMPLEMENTATION_PLAN.md N13",
@@ -395,10 +353,10 @@
       "wiredOn": "2026-09-21"
     },
     "octavius_export_save": {
-      "reason": "P0-7 export final-save: the renderer supplies only a job id; Rust resolves the completed artifact inside its own work root, the native dialog authorizes the destination, and promotion is a same-directory temp + atomic rename. Cancel writes nothing.",
-      "ledger": "docs/Code cleanup/P0-7-capability-design.md; IMPLEMENTATION_PROGRESS.md §13d",
-      "contractTest": "apps/editor-ui/tests/native-export-driver-contract.test.ts",
-      "wiredOn": "2026-11-27"
+      "reason": "Copies a finished native export from Rust-owned storage to a user-picked path via the shell save dialog. The webview asset protocol refuses to load that storage directly; the dialog waits on the user so its invoke must not be timeout-bound.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_IMPLEMENTATION_PLAN.md N13",
+      "contractTest": "apps/editor-ui/tests/native-export-save-contract.test.ts",
+      "wiredOn": "2026-11-28"
     },
     "octavius://export-progress": {
       "reason": "Phase 8 / N13 export progress event: the shell WorkerSink emits ExportProgress { job_id, name, progress_0_1, stage, done_frames, total_frames } as frames encode. The UI subscribes READ-ONLY to mirror percent/stage/frame counts; it never writes project state.",
@@ -1144,12 +1102,6 @@
       "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
       "wiredOn": "2026-11-28"
     },
-    "octavius_export_save": {
-      "reason": "Copies a finished native export from Rust-owned storage to a user-picked path via the shell save dialog. The webview asset protocol refuses to load that storage directly; the dialog waits on the user so its invoke must not be timeout-bound.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_IMPLEMENTATION_PLAN.md N13",
-      "contractTest": "apps/editor-ui/tests/native-export-save-contract.test.ts",
-      "wiredOn": "2026-11-28"
-    },
     "octavius_export_status": {
       "reason": "Reads authoritative native export job status for export-workspace reconnect and fallback; replaces polling a dev HTTP endpoint and never mutates project state.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_IMPLEMENTATION_PLAN.md N13",
@@ -1160,12 +1112,6 @@
       "reason": "Resolves forward selection natively (anchorClipId, originMs, allTracks) so keyboard navigation agrees with the authoritative timeline; returns the selected clip ids instead of letting the UI guess them.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
       "contractTest": "apps/editor-ui/tests/native-track-forward-selection-contract.test.ts",
-      "wiredOn": "2026-11-28"
-    },
-    "octavius_compute_scopes": {
-      "reason": "Read-only in-memory scopes evaluation (clipId) from octavius-core::scopes. The invoke is bounded to 500 ms so a slow evaluation can never hang the UI.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/OCTAVIUS_REACT_TO_RUST_BRIDGE_ENDPOINTS_SPECIFICATIONS.md (compute scopes)",
-      "contractTest": "apps/editor-ui/tests/native-scopes-contract.test.ts",
       "wiredOn": "2026-11-28"
     },
     "octavius_preview_attach_stream": {
@@ -1293,6 +1239,42 @@
       "ledger": "apps/editor-ui/src/features/editor/player/webgpu-preview-canvas.tsx (fetch accounting); apps/desktop/src-tauri/src/commands/preview_stream.rs",
       "contractTest": "apps/editor-ui/tests/source-monitor-contract.test.ts",
       "wiredOn": "2026-12-15"
+    },
+    "octavius_audio_session_prep_stats": {
+      "reason": "Reads audio session preparation telemetry from native audio transport.",
+      "ledger": "apps/desktop/src-tauri/src/commands/audio.rs",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-12-21"
+    },
+    "octavius_project_save_copy": {
+      "reason": "Saves a copy of the native project via capability-scoped path.",
+      "ledger": "apps/desktop/src-tauri/src/commands/project.rs",
+      "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
+      "wiredOn": "2026-12-21"
+    },
+    "octavius_record_timeline_metric": {
+      "reason": "Records timeline/upload performance telemetry in the native shell.",
+      "ledger": "apps/desktop/src-tauri/src/commands/system.rs",
+      "contractTest": "apps/editor-ui/tests/native-metadata-contract.test.ts",
+      "wiredOn": "2026-12-21"
+    },
+    "octavius_dispatch_fenced": {
+      "reason": "Fenced, idempotent authoritative command dispatch enforcing ProjectEpoch, RevisionFence, OperationClass, and TransactionReceipt.",
+      "ledger": "Volume A / Post A-F Integration Closure; apps/desktop/src-tauri/src/commands/dispatch.rs",
+      "contractTest": "apps/editor-ui/tests/fenced-dispatch-contract.test.ts",
+      "wiredOn": "2026-12-21"
+    },
+    "octavius_project_envelope": {
+      "reason": "Reads authoritative Project + RevisionFence snapshot under one store lock.",
+      "ledger": "Volume A / Post A-F Integration Closure; apps/desktop/src-tauri/src/commands/dispatch.rs",
+      "contractTest": "apps/editor-ui/tests/fenced-dispatch-contract.test.ts",
+      "wiredOn": "2026-12-21"
+    },
+    "octavius_transaction_status": {
+      "reason": "Queries bounded TransactionReceipt log on timeout/uncertain dispatch outcomes.",
+      "ledger": "Volume A / Post A-F Integration Closure; apps/desktop/src-tauri/src/commands/dispatch.rs",
+      "contractTest": "apps/editor-ui/tests/fenced-dispatch-contract.test.ts",
+      "wiredOn": "2026-12-21"
     }
   }
 }
