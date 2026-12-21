@@ -16,6 +16,8 @@ async fn texture_pool_never_reuses_other_format() {
     assert_eq!(executor.texture_pool.borrow().get(&key).unwrap().len(), 1);
     let (fp16_again, _) = executor.create_render_target_for_format(8, 8, "fp16_again", TextureFormat::Rgba16Float);
     assert_eq!(fp16_again.format(), TextureFormat::Rgba16Float);
+    assert_eq!(RenderGraphExecutor::texture_bytes(&rgba8), 8 * 8 * 4);
+    assert_eq!(RenderGraphExecutor::texture_bytes(&fp16_again), 8 * 8 * 8);
     assert!(executor.texture_pool.borrow().get(&key).unwrap().is_empty());
 }
 
