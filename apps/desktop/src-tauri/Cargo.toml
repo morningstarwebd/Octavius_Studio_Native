@@ -77,7 +77,6 @@ raw-window-handle = "0.6"
 # container/codec pairing at the command boundary, before a long render starts,
 # instead of letting ffmpeg fail at the end of it.
 ner-muxer = { path = "../../../rust/export/crates/muxer" }
-ner-capabilities = { path = "../../../rust/export/crates/capabilities" }
 ner-evaluation = { path = "../../../rust/export/crates/evaluation" }
 # Preview pipeline caches font-store across frames; expose the canonical
 # `build_font_store` / `used_families_for` boundary. Already a transitive
