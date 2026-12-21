@@ -35,7 +35,9 @@ pub async fn octavius_preview_attach_stream(
     // The attach contract is the ONLY active authority channel for the canvas.
     // It returns the immutable timebase and the current epochs so the frontend
     // can fence every arriving frame before it paints.
+    let _publish_gate = state.publish_gate.lock();
     let context_id = state.frame_stream.attach(webview, channel);
+    state.fence_presentation_domain_locked();
     let generation = state.preview_generation.load(Ordering::Acquire);
     let revision = state.preview_snapshot.revision();
     let project = state.store.lock().project.clone();
@@ -49,6 +51,7 @@ pub async fn octavius_preview_attach_stream(
         timebase_num: rate.num.clamp(1, u32::MAX as i64) as u32,
         timebase_den: rate.den.clamp(1, u32::MAX as i64) as u32,
     };
+    drop(_publish_gate);
     // Kick one still render so the monitor does not wait for a transport
     // event before showing the current frame. Best effort: an empty
     // project has nothing to render.
@@ -98,12 +101,18 @@ pub fn octavius_preview_detach_stream(
     app: AppHandle,
     context_id: Option<u64>,
 ) -> Result<(), String> {
-    let stream = &app.state::<AppState>().frame_stream;
-    match context_id {
+    let state = app.state::<AppState>();
+    let _publish_gate = state.publish_gate.lock();
+    let stream = &state.frame_stream;
+    let detached = match context_id {
         Some(id) => {
-            stream.detach_if_context(id);
+            stream.detach_if_context(id)
         }
-        None => stream.detach(),
+        None => { stream.detach(); true },
+    };
+    if detached {
+        state.presentation_sidecar.detach();
+        state.monitor_state.on_domain_changed();
     }
     Ok(())
 }
@@ -140,27 +149,15 @@ pub fn octavius_preview_ack(
     context_id: u64,
     sequence: u64,
 ) -> Result<serde_json::Value, String> {
-    use crate::monitor_presentation::AckOutcome;
     let state = app.state::<AppState>();
-    // Release the frame's in-flight budget slot (retention bound): the JS
-    // fetch+upload for this sequence is complete.
-    state.frame_stream.note_ack(context_id, sequence);
-    let outcome = state.presentation_sidecar.acknowledge(context_id, sequence);
-    // Return the NATIVE verdict with the ack so the frontend never hardcodes
-    // a validity claim of its own.
-    let (valid_asset, valid_request, monitor) = match state.monitor_state.snapshot() {
-        crate::monitor_presentation::MonitorPresentation::Displaying { image } => {
-            (image.valid_for_current_asset, image.valid_for_current_request, "displaying")
-        }
-        crate::monitor_presentation::MonitorPresentation::Obsolete { .. } => (false, false, "obsolete"),
-        crate::monitor_presentation::MonitorPresentation::FirstFramePending { .. } => (false, false, "waiting"),
-        crate::monitor_presentation::MonitorPresentation::NeverReceived => (false, false, "never-received"),
-        crate::monitor_presentation::MonitorPresentation::Failed { .. } => (false, false, "failed"),
-    };
+    let (outcome, valid_asset, valid_request, monitor) = acknowledge_on_state(&state, context_id, sequence);
     serde_json::to_value(serde_json::json!({
         "outcome": match outcome {
-            AckOutcome::Removed => "removed", AckOutcome::Duplicate => "duplicate",
-            AckOutcome::Unknown => "unknown", AckOutcome::Expired => "expired",
+            crate::monitor_presentation::AckOutcome::Removed => "removed",
+            crate::monitor_presentation::AckOutcome::Duplicate => "duplicate",
+            crate::monitor_presentation::AckOutcome::Unknown => "unknown",
+            crate::monitor_presentation::AckOutcome::Expired => "expired",
+            crate::monitor_presentation::AckOutcome::Stale => "stale",
         },
         "valid_for_current_asset": valid_asset,
         "valid_for_current_request": valid_request,
@@ -168,6 +165,51 @@ pub fn octavius_preview_ack(
         "is_awaiting_pixels": state.monitor_state.is_awaiting_pixels(),
         "presentation_label": state.monitor_state.presentation_label(),
     })).map_err(|e| e.to_string())
+}
+
+/// One atomic native verdict for the exact wire pair and current domain.
+/// The sidecar resolves that pair to the server-owned composition identity.
+pub(crate) fn acknowledge_on_state(
+    state: &AppState,
+    context_id: u64,
+    sequence: u64,
+) -> (crate::monitor_presentation::AckOutcome, bool, bool, &'static str) {
+    use crate::monitor_presentation::AckOutcome;
+    let _publish_gate = state.publish_gate.lock();
+    // Release the frame's in-flight budget slot (retention bound): the JS
+    // fetch+upload for this sequence is complete.
+    state.frame_stream.note_ack(context_id, sequence);
+    let domain = crate::monitor_presentation::PresentationDomain {
+        context_id: state.frame_stream.context_id(),
+        generation: state.preview_generation.load(Ordering::Acquire),
+        revision: state.preview_snapshot.revision(),
+    };
+    let eligible = state.frame_stream.is_attached()
+        && context_id == domain.context_id
+        && state.presentation_sidecar.is_current(domain)
+        && !matches!(state.monitor_state.snapshot(), crate::monitor_presentation::MonitorPresentation::Failed { .. });
+    let outcome = if eligible {
+        state.presentation_sidecar.acknowledge(context_id, sequence)
+    } else {
+        state.presentation_sidecar.note_stale_ack()
+    };
+    // Return the NATIVE verdict with the ack so the frontend never hardcodes
+    // a validity claim of its own.
+    let (valid_asset, valid_request, monitor) = match state.monitor_state.snapshot() {
+        crate::monitor_presentation::MonitorPresentation::Displaying { image } => {
+            let confirmed = outcome == AckOutcome::Removed
+                && image.composition.context_id == context_id
+                && image.composition.sequence == sequence
+                && image.composition.generation == domain.generation
+                && image.composition.revision == domain.revision;
+            (confirmed && image.valid_for_current_asset, confirmed && image.valid_for_current_request, "displaying")
+        }
+        crate::monitor_presentation::MonitorPresentation::Obsolete { .. } => (false, false, "obsolete"),
+        crate::monitor_presentation::MonitorPresentation::FirstFramePending { .. } => (false, false, "waiting"),
+        crate::monitor_presentation::MonitorPresentation::NeverReceived => (false, false, "never-received"),
+        crate::monitor_presentation::MonitorPresentation::Failed { .. } => (false, false, "failed"),
+    };
+    (outcome, valid_asset, valid_request, monitor)
 }
 
 /// Phase 5: presentation diagnostics for DevTools (state, validity, sidecar
