@@ -16,6 +16,82 @@ pub fn has_shader_for(kind: &str) -> bool {
 }
 
 impl RenderGraphExecutor {
+    /// Axis passes for one effect.
+    ///
+    /// A Gaussian blur that asks for BOTH axes is split into two single-axis
+    /// passes: the 2D kernel is mathematically separable, so this produces the
+    /// same convolution with O(2·taps) samples instead of O(taps²). Other
+    /// effects, and blurs already restricted to one axis, stay one pass.
+    pub(crate) fn effect_axis_passes(effect: &EffectOp) -> Vec<f32> {
+        let is_blur = matches!(effect.kind.as_str(), "blur" | "gaussian-blur");
+        if is_blur && effect.params.blur_radius >= 0.001 && effect.params.gaussian_dimensions == 0.0
+        {
+            vec![1.0, 2.0]
+        } else {
+            vec![effect.params.gaussian_dimensions]
+        }
+    }
+
+    /// Run one effect as one or more fullscreen passes over pooled targets.
+    ///
+    /// `format` selects the working profile (RGBA8 or FP16). The returned
+    /// texture is the last pass's output; intermediate textures return to the
+    /// texture pool when the next pass replaces them.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run_effect_passes(
+        &mut self,
+        effect: &EffectOp,
+        pipeline: &wgpu::RenderPipeline,
+        layout: &wgpu::BindGroupLayout,
+        mut input: Arc<wgpu::Texture>,
+        width: u32,
+        height: u32,
+        label: &str,
+        format: wgpu::TextureFormat,
+    ) -> Result<Arc<wgpu::Texture>> {
+        for (index, dims) in Self::effect_axis_passes(effect).iter().enumerate() {
+            let (target, target_view) = self.create_render_target_for_format(
+                width,
+                height,
+                &format!("{label}_pass{index}"),
+                format,
+            );
+            let params_vec = self.build_effect_params_with_dims(effect, *dims);
+            let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(&format!("{label}_ubo{index}")),
+                size: params_vec.len() as u64,
+                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.device.queue.write_buffer(&uniform_buf, 0, &params_vec);
+            let input_view = input.create_view(&wgpu::TextureViewDescriptor::default());
+            let bind_group =
+                self.device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("{label}_bg{index}")),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&input_view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
+            self.run_fullscreen_pass(pipeline, &target_view, &bind_group, width, height);
+            input = Arc::new(target);
+        }
+        Ok(input)
+    }
+
     /// Effect stack: runs each effect as a separate fullscreen pass.
     pub(crate) fn render_effect_stack(
         &mut self,
@@ -74,44 +150,17 @@ impl RenderGraphExecutor {
             let pair = self.effect_pipeline(effect)?;
             let (ref pipeline, ref layout) = *pair;
 
-            let (nt, nv) =
-                self.create_render_target(src_w, src_h, &format!("effect_{}_{}", node_id, i));
-            let next_tex: Arc<wgpu::Texture> = Arc::new(nt);
-            let next_view = nv;
-
-            let params_vec = self.build_effect_params(effect);
-            let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("effect_ubo_{}_{}", node_id, i)),
-                size: params_vec.len() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.device.queue.write_buffer(&uniform_buf, 0, &params_vec);
-
-            let input_view = current_tex.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = self
-                .device
-                .device
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("effect_bg_{}_{}", node_id, i)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&input_view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: uniform_buf.as_entire_binding(),
-                        },
-                    ],
-                });
-
-            self.run_fullscreen_pass(pipeline, &next_view, &bind_group, src_w, src_h);
+            let next_tex = self.run_effect_passes(
+                effect,
+                pipeline,
+                layout,
+                Arc::clone(&current_tex),
+                src_w,
+                src_h,
+                &format!("effect_{}_{}", node_id, i),
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+            )?;
+            let next_view = next_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
             // Effect masking (canonical mask system): mask = spatial selector
             // for the effect. Composite the masked effect contribution over
@@ -195,5 +244,42 @@ impl RenderGraphExecutor {
         }
 
         Ok(current_tex)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn effect(kind: &str, radius: f32, dims: f32) -> EffectOp {
+        EffectOp {
+            effect_id: "fx".into(),
+            kind: kind.into(),
+            params: EffectParams {
+                blur_radius: radius,
+                gaussian_dimensions: dims,
+                ..Default::default()
+            },
+            pipeline_stage: PipelineStage::PreCrop,
+            masks: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn both_axes_blur_is_split_into_horizontal_then_vertical() {
+        assert_eq!(RenderGraphExecutor::effect_axis_passes(&effect("blur", 4.0, 0.0)), vec![1.0, 2.0]);
+        assert_eq!(
+            RenderGraphExecutor::effect_axis_passes(&effect("gaussian-blur", 4.0, 0.0)),
+            vec![1.0, 2.0]
+        );
+    }
+
+    #[test]
+    fn single_axis_blur_and_other_effects_stay_one_pass() {
+        assert_eq!(RenderGraphExecutor::effect_axis_passes(&effect("blur", 4.0, 1.0)), vec![1.0]);
+        assert_eq!(RenderGraphExecutor::effect_axis_passes(&effect("blur", 4.0, 2.0)), vec![2.0]);
+        // A zero radius is a no-op in the shader: no reason to split it.
+        assert_eq!(RenderGraphExecutor::effect_axis_passes(&effect("blur", 0.0, 0.0)), vec![0.0]);
+        assert_eq!(RenderGraphExecutor::effect_axis_passes(&effect("invert", 4.0, 0.0)), vec![0.0]);
     }
 }
