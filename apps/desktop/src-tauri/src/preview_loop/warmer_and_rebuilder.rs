@@ -251,11 +251,15 @@ pub(crate) fn ensure_snapshot_with_budget(
         expected_revision,
         edit_generation,
     );
-    match preview_pipeline::build_snapshot(
+    // Snapshot the registry once (cheap clone) and release its lock before
+    // the build; the provider open below does filesystem and decoder work.
+    let registry_snapshot = state.with_asset_registry(|reg| reg.clone());
+    match preview_pipeline::build_snapshot_with_registry(
         project_arc,
         &state.media,
         budget,
         fallback_fonts,
+        Some(&registry_snapshot),
     ) {
         Ok(mut snap) => {
             trace_perf(state, "render.snapshot.build", t0);
