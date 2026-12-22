@@ -264,8 +264,10 @@ pub fn interpolate_keyframes(
     }
 
     for i in 0..keyframes.len() - 1 {
-        let (t0, v0, _) = keyframes[i];
-        let (t1, v1, ref interp) = keyframes[i + 1];
+        // One contract: the LEFT keyframe owns the interpolation mode
+        // (ner_curves::segment_progress; TS segmentProgress).
+        let (t0, v0, ref interp) = keyframes[i];
+        let (t1, v1, _) = keyframes[i + 1];
         if time_ms >= t0 && time_ms <= t1 {
             let t = (time_ms - t0) / (t1 - t0);
             let t_eased = apply_easing_legacy(t, interp);
@@ -725,14 +727,31 @@ mod tests {
     }
 
     #[test]
-    fn phase0_legacy_tuple_uses_next_key_interpolation() {
+    fn left_keyframe_owns_interpolation_mode() {
+        // Canonical rule: ner_curves::segment_progress (curves/src/sampler.rs:25)
+        // and the TS segmentProgress both read the LEFT keyframe's mode. The
+        // legacy tuple path must agree with that one contract.
+        let tuples = vec![kf(0.0, 0.0, "linear"), kf(100.0, 10.0, "hold")];
+        let mid = interpolate_keyframes(&tuples, 0.0, 50.0);
+        assert!(
+            (mid - 5.0).abs() < 1e-9,
+            "left key owns the mode: expected 5.0, got {mid}"
+        );
+    }
+
+    #[test]
+    fn phase0_legacy_tuple_uses_left_key_interpolation() {
         let tuples = vec![
             kf(0.0, 0.0, "linear"),
             kf(500.0, 50.0, "hold"),
             kf(1000.0, 100.0, "linear"),
         ];
         let legacy = interpolate_keyframes(&tuples, 0.0, 250.0);
-        assert_eq!(legacy, 0.0, "legacy segment uses the NEXT key's hold");
+        // Consolidated contract: the LEFT key (linear) owns the segment, so
+        // the midpoint is 25.0. It previously read the NEXT key's hold and
+        // returned 0.0; that quirk was pinned by an old test and is replaced
+        // deliberately here, not silently.
+        assert_eq!(legacy, 25.0, "legacy segment uses the LEFT key's linear mode");
 
         let mk = |time: f64, value: f64, interp: &str| ner_snapshot::Keyframe {
             typed_value: None,
@@ -760,8 +779,8 @@ mod tests {
             "structured path uses outgoing interpolation of the left key; got {structured}"
         );
         assert!(
-            (structured - legacy).abs() > 1e-6,
-            "documented divergence between legacy and authoritative sampling"
+            (structured - legacy).abs() < 1e-9,
+            "consolidated: legacy and authoritative sampling agree ({structured} vs {legacy})"
         );
     }
 
