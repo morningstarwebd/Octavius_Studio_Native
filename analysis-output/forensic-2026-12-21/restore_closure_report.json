@@ -1,9 +1,0 @@
-{
-  "restored": [
-    "features/editor/constants/payload.ts",
-    "components/shared/draggable.tsx",
-    "features/editor/hooks/is-dragging-over-timeline.tsx"
-  ],
-  "mismatched": [],
-  "still_missing": []
-}
