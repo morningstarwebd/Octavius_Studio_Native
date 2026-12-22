@@ -9,6 +9,7 @@
 
 import type { KeyframeTrack } from "../../engine/keyframe-engine";
 import { computeSourceTimeAtFrame } from "../../engine/keyframe-engine";
+import { sourceTimeForDisplay } from "../../engine/keyframe-engine/source-time";
 import type { Mask } from "../../engine/engine-core";
 
 export type MatteTimeDomain = "clip" | "source" | "timeline";
@@ -52,7 +53,18 @@ export function resolveMaskTimes(input: MaskTimeInput): MaskTimes {
   const { trim, details } = input;
   let local = sourceTimeMs(input);
   if (details.reverse === true && trim.to > trim.from) {
-    const mirrored = trim.to - (local - trim.from);
+    // Shared reverse formula (source-time.ts): trimTo - rel with rel = local - trimFrom.
+    const mirrored = sourceTimeForDisplay({
+      displayMs: local,
+      clipStartMs: trim.from,
+      trimFrom: trim.from,
+      trimTo: trim.to,
+      speed: 1,
+      reverse: true,
+    });
+    // Policy (pinned by the parity test): a mirror landing exactly on the
+    // exclusive end steps back half a millisecond so the last displayed
+    // frame stays inside the half-open range.
     local = mirrored >= trim.to ? trim.to - 0.5 : mirrored;
   }
   if (trim.to > trim.from || trim.to > 0) {
