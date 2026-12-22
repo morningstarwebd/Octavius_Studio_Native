@@ -116,7 +116,11 @@ pub(crate) fn warm_shared_gpu_device_claimed(shared: &ner_renderer::SharedGpuDev
 }
 
 pub(crate) fn content_upper_ms(state: &AppState) -> f64 {
-    select_duration(&state.store.lock().project)
+    // Playable content extent, not the stored/visible sequence duration:
+    // an empty timeline has zero content even though the UI keeps its
+    // 10 s working viewport (`select_duration`). Transport refusal and the
+    // preview diagnostics both key off this value.
+    octavius_core::selectors::content_end_ms(&state.store.lock().project)
 }
 
 /// Root sequence fps — the frame-step denominator (derived from the exact rational rate).
