@@ -38,6 +38,7 @@ fn with_new_asset(p: &Project, id: &str, name: &str) -> Project {
         content_hash: None,
         size_bytes: None,
         source_review: None,
+        proxy: None,
     });
     p
 }
