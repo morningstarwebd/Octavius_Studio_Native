@@ -219,10 +219,13 @@ fn project_name_survives_save_as_load_rename_and_repeat_save() {
 fn read_project_identity(path: &PathBuf) -> (String, String) {
     let value: serde_json::Value =
         serde_json::from_slice(&fs::read(path).expect("project file must exist"))
-            .expect("project file must be bare project JSON");
+            .expect("project file must be valid JSON");
+    // The save path writes the versioned envelope (D-29); accept a bare
+    // project too so the helper reads any supported representation.
+    let root = value.get("project").unwrap_or(&value);
     (
-        value["id"].as_str().expect("id").to_string(),
-        value["name"].as_str().expect("name").to_string(),
+        root["id"].as_str().expect("id").to_string(),
+        root["name"].as_str().expect("name").to_string(),
     )
 }
 
