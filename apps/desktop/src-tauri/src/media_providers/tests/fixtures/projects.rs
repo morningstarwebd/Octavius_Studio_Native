@@ -236,6 +236,7 @@ use super::common::*;
             content_hash: None,
             size_bytes: None,
             source_review: None,
+            proxy: None,
         }
     }
 
