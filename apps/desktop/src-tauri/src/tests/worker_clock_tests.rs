@@ -206,6 +206,15 @@ fn preview_diagnostics_name_blob_sourced_clips() {
     .expect("probe clip must deserialize from the wire shape");
     {
         let mut s = app.store.lock();
+        // The clip's track must belong to the root sequence - a real project
+        // never has an orphan track, and content extent is defined on root
+        // tracks (selectors.rs content_end_ms).
+        let root = s.project.root_sequence_id.clone();
+        if let Some(seq) = s.project.sequences.get_mut(&root) {
+            if !seq.track_ids.iter().any(|t| t == "t1") {
+                seq.track_ids.push("t1".into());
+            }
+        }
         s.project.clips.insert("c1".into(), clip);
     }
     let view = preview_diagnostics_view(&app);
