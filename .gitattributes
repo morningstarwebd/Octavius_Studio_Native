@@ -35,3 +35,6 @@
 *.exe filter=lfs diff=lfs merge=lfs -text
 docs/10_UI_PORT_ATLAS/DEEP_ANALYSIS/01_READ_LOGS/reader_sweep_rest_v2.jsonl filter=lfs diff=lfs merge=lfs -text
 docs/10_UI_PORT_ATLAS/DEEP_ANALYSIS/01_READ_LOGS/reader_sweep_rest_tail.jsonl filter=lfs diff=lfs merge=lfs -text
+# GitHub Linguist: this is a generated weights blob (74 MB), not authored C source.
+# Keeps it in the repo but out of the language statistics and collapses it in diffs.
+rust/engine/crates/rnnoise/src/rnnoise_data.c linguist-generated=true
