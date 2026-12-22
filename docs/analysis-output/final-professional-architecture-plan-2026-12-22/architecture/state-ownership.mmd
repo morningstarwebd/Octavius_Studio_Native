@@ -1,0 +1,15 @@
+flowchart LR
+  STORE["Rust Store<br/>AUTHORITATIVE project state"] -->|"DispatchReceipt<br/>revision + id mappings"| MIRROR["TS engineStore<br/>synchronized projection"]
+  STORE -->|"atomic save"| FILE["Project file<br/>document of record"]
+  STORE -->|"dirty snapshots"| JOURNAL["Recovery journal"]
+  STORE -->|"explicit versions"| VCS["VCS history<br/>(disabled by decision)"]
+  STORE --> HISTORY["Undo/redo<br/>in-session"]
+  MEDIA["Media registry<br/>assets · blobs · references"] --> STORE
+  APPSTATE["AppState<br/>runtime resources"] --> STORE
+  APPSTATE --> PLAYBACK["AudioSession<br/>playback clock"]
+  APPSTATE --> PREVIEW["PreviewRenderService"]
+  APPSTATE --> EXPORTQ["ExportQueue"]
+  UISTORE["UI stores<br/>upload-store · panel layout"] -.->|"views only"| MEDIA
+  LOCALSTORAGE["LocalStorage<br/>preferences / last resort"] -.-> MIRROR
+  MIRROR -->|"optimistic edit"| FACADE["dispatch-facade"]
+  FACADE -->|"CommandEnvelope"| STORE
