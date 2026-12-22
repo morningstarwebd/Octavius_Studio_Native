@@ -26,11 +26,29 @@ pub fn sequence_min_clip_ms(project: &Project) -> f64 {
 }
 
 /// Source offset in milliseconds at a given display timestamp.
+///
+/// One mapping: delegates to [`crate::time_convert::source_time_for_display`].
+/// Known open semantics in that mapping (pinned, not silently changed):
+/// reverse anchors at the exclusive `trim.to`, and preroll is clamped
+/// implicitly. Correcting either changes editing behaviour and requires
+/// golden evidence.
 #[inline]
 pub fn source_at_ms(clip: &Clip, display_ms: f64) -> f64 {
-    let speed = clip.details.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0).abs();
-    let rel = (display_ms - clip.display.from).max(0.0) * speed;
-    clip.trim.from + rel
+    use crate::time_convert::{source_time_for_display, DisplayMs, SourceMs};
+    let speed = clip.details.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0);
+    let reverse = clip.details.get("reverse").and_then(|v| v.as_bool()) == Some(true);
+    match source_time_for_display(
+        DisplayMs(display_ms),
+        DisplayMs(clip.display.from),
+        SourceMs(clip.trim.from),
+        SourceMs(clip.trim.to),
+        speed,
+        reverse,
+    ) {
+        Ok(mapped) => mapped.0,
+        // Non-finite speed/source: there is no meaningful mapping.
+        Err(_) => f64::NAN,
+    }
 }
 
 /// Partition an authoritative keyframe bag around an overwritten interval.
@@ -458,6 +476,13 @@ pub fn resolve_overwrite_clips(
         let Some(moving) = project.clips.get(moved_id).cloned() else {
             continue;
         };
+        if project
+            .tracks
+            .get(&moving.track_id)
+            .is_some_and(|t| t.locked)
+        {
+            continue;
+        }
         let lane_start = moving.display.from;
         let lane_end = moving.display.to;
         if (lane_end - lane_start) <= eps {
@@ -509,6 +534,12 @@ pub fn resolve_overwrite_clips(
             let group: Vec<Clip> = std::iter::once(neighbor.clone())
                 .chain(link_peers)
                 .collect();
+            if group
+                .iter()
+                .any(|m| project.tracks.get(&m.track_id).is_some_and(|t| t.locked))
+            {
+                continue;
+            }
             for member in &group {
                 handled.insert(member.id.clone());
             }
