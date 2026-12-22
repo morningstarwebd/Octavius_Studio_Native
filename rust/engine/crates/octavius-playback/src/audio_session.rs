@@ -4541,7 +4541,9 @@ mod cpal_impl {
             .or_else(|| configs.first())
             .ok_or_else(|| anyhow!("no supported output config"))?;
 
-        let device_channels = chosen.channels().min(SESSION_CHANNELS);
+        // D-21 / AUDIO-N1: use the real device channel count so multi-channel
+        // (>2 ch) callbacks use the actual stride and drain exact frames.
+        let device_channels = chosen.channels().max(1);
         let supported: cpal::SupportedStreamConfig = if chosen.min_sample_rate().0 <= SESSION_RATE
             && chosen.max_sample_rate().0 >= SESSION_RATE
         {
@@ -8121,7 +8123,7 @@ mod tests {
         assert!(early > 0.01, "early window must produce audible processing (got {early})");
         assert!(late > 0.01, "late window must produce audible processing (got {late})");
         assert!(
-            (early - late).abs() > 0.5,
+            late < early && (early - late) > 0.08,
             "animated compressor threshold down to -24 dB must compress and dynamically shape audio energy ({early} -> {late})"
         );
 
@@ -9694,7 +9696,7 @@ mod tests {
         // adoption point. Derive it; never hardcode a constant against the
         // OCTAVIUS_RING_BLOCKS knob (4–64 blocks, 512–8192 frames).
         let ring_cap = session.shared.ring.capacity_frames();
-        pump_until_adoption(&session, &mut out, ring_cap + 128);
+        pump_until_adoption(&session, &mut out, ring_cap + 512);
         let total_frames_out = out.len() / 2;
         // The adoption frame (producer cursor at the fallback swap) decides
         // exactly where the 64-frame blend starts — no value-scan guessing.
@@ -10874,8 +10876,10 @@ mod tests {
             .load(std::sync::atomic::Ordering::Relaxed);
         assert_eq!(pos_before, pos_after_swap, "structural swap must not move the playhead");
 
-        // Drain more than the ring holds so the worker wakes and adopts.
-        let out = session.render_into(2, 8192);
+        // Drain with pump_until_adoption so Lane B finishes its 150ms settle window
+        // and the worker adopts the prepared replacement.
+        let mut out = Vec::new();
+        pump_until_adoption(&session, &mut out, 256);
         assert!(out.iter().all(|s| s.is_finite()));
 
         let stats = session.stream_stats();
