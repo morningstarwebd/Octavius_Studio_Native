@@ -360,6 +360,8 @@ export function EditingToolbar({
 						break;
 					case "delete":
 					case "backspace":
+						// D-08: Shift+Delete belongs to timeline-ripple-actions.
+						if (key === "delete" && e.shiftKey) break;
 						if (selectionLength > 0) doDelete();
 						break;
 				}
