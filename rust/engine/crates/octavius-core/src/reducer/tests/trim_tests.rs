@@ -444,3 +444,69 @@ fn trim_edge_left_reveal_never_produces_negative_display() {
     assert!(clips["A"].display.from >= 0.0);
     assert!(clips["A"].display.to > clips["A"].display.from);
 }
+
+#[test]
+fn d03_ripple_trim_declines_when_downstream_clip_sits_on_locked_track() {
+    let mut p = create_empty_project("t");
+    let t2 = Track {
+        id: "t2".into(),
+        name: "Locked".into(),
+        track_type: TrackType::Video,
+        group: TrackGroup::Video,
+        order: 1,
+        muted: false,
+        hidden: false,
+        locked: true,
+        solo: false,
+        clip_ids: vec!["B".into()],
+        applied_effects: vec![],
+        paired_track_id: None,
+        format: None,
+    };
+    p.tracks.insert("t2".into(), t2);
+    p.clips.insert("A".into(), trim_clip("A", (0.0, 10000.0), (0.0, 10000.0)));
+    let mut b = trim_clip("B", (10000.0, 20000.0), (0.0, 10000.0));
+    b.track_id = "t2".into();
+    p.clips.insert("B".into(), b);
+
+    let (clips, _, _) = compute_trim_edge(
+        &p,
+        "A",
+        TrimEdge::Right,
+        TimeRange { from: 0.0, to: 12000.0 },
+        true,
+        None,
+    );
+    assert!(clips.is_empty(), "D-03: ripple trim touching a locked track must decline");
+}
+
+#[test]
+fn tl_n01_delete_unknown_clip_declines() {
+    let mut p = create_empty_project("t");
+    assert!(!reduce(&mut p, delete_clips(vec!["does-not-exist".into()])));
+}
+
+#[test]
+fn tl_n02_move_clip_onto_locked_destination_track_declines() {
+    let mut p = create_empty_project("t");
+    p.tracks.insert(
+        "t2".into(),
+        Track {
+            id: "t2".into(),
+            name: "Locked".into(),
+            track_type: TrackType::Video,
+            group: TrackGroup::Video,
+            order: 1,
+            muted: false,
+            hidden: false,
+            locked: true,
+            solo: false,
+            clip_ids: vec![],
+            applied_effects: vec![],
+            paired_track_id: None,
+            format: None,
+        },
+    );
+    p.clips.insert("A".into(), trim_clip("A", (0.0, 5000.0), (0.0, 5000.0)));
+    assert!(!reduce(&mut p, crate::commands::move_clip("A", 1000.0, Some("t2".into()))));
+}
