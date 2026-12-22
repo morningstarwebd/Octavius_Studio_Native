@@ -11,7 +11,10 @@ static DECODE_TEST_LOCK: Mutex<()> = Mutex::new(());
 fn decoder_hooks_exist_at_the_real_sites() {
     let process = include_str!("../../../../../rust/export/crates/decoder/src/streaming/process.rs");
     assert!(process.contains("record_decode("));
-    assert!(process.contains("max_edge: decode_config.max_edge"));
+    // Site assertion kept current with the implementation: the decode sample
+    // records the streamed frame extent (the old `decode_config.max_edge`
+    // expression no longer exists at this site).
+    assert!(process.contains("max_edge: stream_w.max(stream_h)"));
     assert!(process.contains("spawn_w: stream_w"));
 
     let windows = include_str!("../../../../../rust/export/crates/decoder/src/streaming/windows.rs");
