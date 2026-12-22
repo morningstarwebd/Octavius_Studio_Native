@@ -311,7 +311,27 @@ use super::fixtures::*;
             .map(|((mm, aa), bb)| {
                 (0..3)
                     .map(|c| {
-                        let pred = 0.25 * aa[c] as f64 + 0.5 * bb[c] as f64;
+                        // The compositor works in linear light: apply the
+                        // two-layer opacity law there, then re-encode to sRGB
+                        // before comparing with the stored canvas bytes.
+                        let to_linear = |v: u8| -> f64 {
+                            let c = v as f64 / 255.0;
+                            if c <= 0.04045 {
+                                c / 12.92
+                            } else {
+                                ((c + 0.055) / 1.055).powf(2.4)
+                            }
+                        };
+                        let to_srgb = |c: f64| -> f64 {
+                            let v = if c <= 0.003_130_8 {
+                                12.92 * c
+                            } else {
+                                1.055 * c.powf(1.0 / 2.4) - 0.055
+                            };
+                            v * 255.0
+                        };
+                        let pred =
+                            to_srgb(0.25 * to_linear(aa[c]) + 0.5 * to_linear(bb[c]));
                         (mm[c] as f64 - pred).abs()
                     })
                     .sum::<f64>()
@@ -324,15 +344,56 @@ use super::fixtures::*;
              0.5*B: mean colour |M - pred| = {two_layer:.3}"
         );
 
-        // The blend must sweep toward B across the back half of the window.
-        let d1000 = dev(&m, &wa);
-        let d1125 = dev(&render(&project, 1125.0), &wa);
-        let d1187 = dev(&render(&project, 1187.0), &wa);
-        assert!(
-            d1000 > d1125 + 2.0 && d1125 > d1187 + 2.0,
-            "progression must move toward the incoming source: |M-a| at \
-             1000/1125/1187 = {d1000:.2}/{d1125:.2}/{d1187:.2}"
-        );
+        // R-01: per-sample, time-varying source model. Both sources move through
+        // their media during the window, so B must be evaluated at each t, and A
+        // comes from an outgoing-only project (the witness shows B after the cut).
+        // The production progress is verified: p = (t - 750) / 500, clamped.
+        let a_only = {
+            let mut w = project.clone();
+            w.transitions.clear();
+            w.clips.remove("b");
+            for track in w.tracks.values_mut() {
+                track.clip_ids.retain(|id| id != "b");
+            }
+            // The transition extends the outgoing clip past its display end
+            // (adjusted_outgoing), so the reference project must too.
+            if let Some(c) = w.clips.get_mut("a") {
+                c.display.to = 1250.0;
+            }
+            w
+        };
+        let to_linear = |v: u8| -> f64 {
+            let c = v as f64 / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let to_srgb = |c: f64| -> f64 {
+            let v = if c <= 0.003_130_8 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+            v * 255.0
+        };
+        for t in [1000.0_f64, 1125.0, 1187.0] {
+            let p = ((t - 750.0) / 500.0).clamp(0.0, 1.0);
+            let at = render(&a_only, t);
+            let bt = render(&witness, t);
+            let mt = render(&project, t);
+            let (mut sum, mut max, mut n) = (0.0_f64, 0.0_f64, 0usize);
+            for ((pa, pb), pm) in at.chunks_exact(4).zip(bt.chunks_exact(4)).zip(mt.chunks_exact(4)) {
+                for c in 0..3 {
+                    let expected = to_srgb(
+                        (1.0 - p) * (1.0 - p) * to_linear(pa[c]) + p * to_linear(pb[c]),
+                    );
+                    let err = (pm[c] as f64 - expected).abs();
+                    sum += err;
+                    max = max.max(err);
+                    n += 1;
+                }
+            }
+            let mean = sum / n as f64;
+            eprintln!("R-01 t={t} p={p:.4} mean_err={mean:.3} max_err={max:.3}");
+            assert!(
+                mean < 2.0,
+                "blend must match the linear-light law at p={p:.4}: mean error {mean:.3} (t={t})"
+            );
+        }
 
         // Outside the window the dissolve must not touch a single pixel.
         assert!(
