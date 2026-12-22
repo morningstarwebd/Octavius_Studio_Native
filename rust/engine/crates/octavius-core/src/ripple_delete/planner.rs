@@ -347,6 +347,49 @@ pub fn plan_ripple_delete(project: &Project, operation: &RippleOperation) -> Rip
     }
 }
 
+/// Explicit outcome of applying a ripple delete plan (D-11).
+#[derive(Debug, Clone, PartialEq)]
+pub enum RippleApplyOutcome {
+    Applied(Project),
+    Invalid,
+    Stale,
+    NoOp,
+}
+
+/// Apply a ripple delete plan with explicit outcome distinction.
+pub fn apply_ripple_delete_outcome(state: &Project, plan: &RipplePlan) -> RippleApplyOutcome {
+    if !plan.valid {
+        return RippleApplyOutcome::Invalid;
+    }
+    for (cid, baseline) in &plan.baseline {
+        let Some(current) = state.clips.get(cid) else {
+            return RippleApplyOutcome::Stale;
+        };
+        if current.display.from != baseline.from
+            || current.display.to != baseline.to
+            || current.track_id != baseline.track_id
+        {
+            return RippleApplyOutcome::Stale;
+        }
+    }
+    let has_work = !plan.deletes.is_empty()
+        || !plan.updates.is_empty()
+        || !plan.creates.is_empty()
+        || !plan.moves.is_empty()
+        || !plan.transition_removed_ids.is_empty()
+        || !plan.transition_updated.is_empty()
+        || !plan.marker_deltas.is_empty()
+        || plan.playhead_to != state.ui.playhead_time
+        || plan.selection_to != state.ui.selection;
+    if !has_work && plan.regions.is_empty() {
+        return RippleApplyOutcome::NoOp;
+    }
+    match apply_ripple_delete_plan(state, plan) {
+        Some(next) => RippleApplyOutcome::Applied(next),
+        None => RippleApplyOutcome::NoOp,
+    }
+}
+
 pub fn apply_ripple_delete(project: &mut Project, operation: RippleOperation) -> bool {
     let plan = plan_ripple_delete(project, &operation);
     if !plan.valid || !ripple_plan_has_change(&plan, project) {
@@ -510,8 +553,6 @@ pub fn apply_ripple_delete_plan(state: &Project, plan: &RipplePlan) -> Option<Pr
             tid,
             Track {
                 clip_ids: new_ids,
-                solo: false,
-                applied_effects: vec![],
                 ..track
             },
         );
