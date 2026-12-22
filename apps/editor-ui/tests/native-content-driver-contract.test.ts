@@ -62,6 +62,16 @@ function recordingInvoke(
 	return <T>(command: string, args?: Record<string, unknown>) => {
 		calls.push({ command, args });
 		if (result === null) return null;
+		if (command === "octavius_project_envelope") {
+			return Promise.resolve({ fence: { epoch: "test-epoch", revision: 0 }, project: {} } as unknown as T);
+		}
+		if (command === "octavius_dispatch_fenced") {
+			return Promise.resolve({
+				applied: result,
+				fence: { epoch: "test-epoch", revision: 1 },
+				receipt: { transaction: "tx", commandTag: "CMD", payloadDigest: 0, base: { epoch: "test-epoch", revision: 0 }, result: { epoch: "test-epoch", revision: 1 }, outcome: result ? "committed" : "noOp" },
+			} as unknown as T);
+		}
 		return Promise.resolve(result as unknown as T);
 	};
 }
@@ -123,10 +133,10 @@ test("native batches execute as one queued transaction", async () => {
 	assert.equal(result, true);
 	assert.deepEqual(
 		calls.map((call) => call.command),
-		["octavius_batch_begin", "octavius_dispatch", "octavius_dispatch", "octavius_batch_end"],
+		["octavius_project_envelope", "octavius_batch_begin", "octavius_dispatch_fenced", "octavius_dispatch_fenced", "octavius_batch_end", "octavius_project_envelope"],
 	);
 	assert.deepEqual(
-		calls.slice(1, 3).map((call) => (call.args?.command as { type: string }).type),
+		calls.slice(2, 4).map((call) => (call.args?.command as { type: string }).type),
 		["ADD_TRACK", "ADD_CLIP"],
 	);
 });
@@ -155,6 +165,16 @@ test("native batches roll back when a command is declined", async () => {
 	const calls: Call[] = [];
 	const router = createNativeContentRouter(((command, args) => {
 		calls.push({ command, args });
+		if (command === "octavius_project_envelope") {
+			return Promise.resolve({ fence: { epoch: "test-epoch", revision: 0 }, project: {} });
+		}
+		if (command === "octavius_dispatch_fenced") {
+			return Promise.resolve({
+				applied: false,
+				fence: { epoch: "test-epoch", revision: 0 },
+				receipt: { transaction: "tx", commandTag: "ADD_TRACK", payloadDigest: 0, base: { epoch: "test-epoch", revision: 0 }, result: null, outcome: "noOp" },
+			});
+		}
 		if (command === "octavius_dispatch") return Promise.resolve(false);
 		return Promise.resolve(null);
 	}) as NativeInvoke);
@@ -168,7 +188,7 @@ test("native batches roll back when a command is declined", async () => {
 	);
 	assert.deepEqual(
 		calls.map((call) => call.command),
-		["octavius_batch_begin", "octavius_dispatch", "octavius_batch_cancel"],
+		["octavius_project_envelope", "octavius_batch_begin", "octavius_dispatch_fenced", "octavius_batch_cancel"],
 	);
 });
 
