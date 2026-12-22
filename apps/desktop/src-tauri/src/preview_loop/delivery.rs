@@ -8,6 +8,34 @@ use super::perf::*;
 /// of command invokes. At 1.08 MiB/frame this admits roughly seven
 /// frames in flight; newest-wins ring coalescing covers the drops.
 const DELIVERY_INFLIGHT_GATE_BYTES: usize = 4 * 1024 * 1024;
+/// Absolute upper bound for a single oversized frame (64 MiB, PREV-N1).
+const DELIVERY_ABSOLUTE_FRAME_BUDGET: usize = 64 * 1024 * 1024;
+
+/// Explicit oversized-frame admission state machine (PREV-N1 / C3.6).
+#[derive(Debug, Default)]
+pub(crate) struct OversizedAdmissionGate {
+    oversized_in_flight: bool,
+}
+
+impl OversizedAdmissionGate {
+    pub fn admit(&mut self, inflight_bytes: usize, frame_len: usize) -> bool {
+        if inflight_bytes == 0 {
+            self.oversized_in_flight = false;
+            if frame_len > DELIVERY_ABSOLUTE_FRAME_BUDGET {
+                return false;
+            }
+            if frame_len > DELIVERY_INFLIGHT_GATE_BYTES {
+                self.oversized_in_flight = true;
+            }
+            true
+        } else {
+            if self.oversized_in_flight {
+                return false;
+            }
+            inflight_bytes.saturating_add(frame_len) <= DELIVERY_INFLIGHT_GATE_BYTES
+        }
+    }
+}
 
 /// Phase 5: build the composition identity for a live frame from the current
 /// snapshot's required sources (every visible media dependency).
@@ -145,6 +173,7 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
     use crate::monitor_presentation::PresentationDecision;
     // The throttle stamp for the PRESENTATION line (one per second).
     let last_present_line_ms = std::sync::Mutex::new(0u64);
+    let mut admission_gate = OversizedAdmissionGate::default();
     loop {
         let state = app.state::<AppState>();
         let _take_t0 = std::time::Instant::now();
@@ -323,7 +352,9 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
         // soft cap so frame work queued on the shared UI pump stays
         // shallow and Play/Pause/Seek invokes are never queued
         // behind dozens of frame fetches.
-        if state.frame_stream.inflight_bytes() + frame.rgba.len() > DELIVERY_INFLIGHT_GATE_BYTES {
+        let inflight = state.frame_stream.inflight_bytes();
+        let frame_len = frame.rgba.len();
+        if !admission_gate.admit(inflight, frame_len) {
             state.perf.increment("render-loop.stream-backpressured");
             preview_diag::diag().sink_outcome("stream-backpressured", _deliv_corr, 0, None);
             state.preview_delivery.release(descriptor.slot());
@@ -503,6 +534,32 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prev_n1_oversized_admission_gate_enforces_4mib_and_64mib_contracts() {
+        let mut gate = OversizedAdmissionGate::default();
+        let frame_1080p = 1920 * 1080 * 4; // ~7.91 MiB (> 4 MiB, < 64 MiB)
+
+        // 1. 1080p frame admitted when idle
+        assert!(gate.admit(0, frame_1080p));
+        // 2. Second oversized frame rejected while first is in flight
+        assert!(!gate.admit(frame_1080p, frame_1080p));
+        // 3. Even a small frame is rejected while oversized frame is in flight
+        assert!(!gate.admit(frame_1080p, 1024));
+        // 4. Once in-flight drops to zero, oversized state clears and admits again
+        assert!(gate.admit(0, frame_1080p));
+        // 5. Frame above 64 MiB absolute budget is rejected even when idle
+        assert!(!gate.admit(0, DELIVERY_ABSOLUTE_FRAME_BUDGET + 1));
+        // 6. Normal frames <= 4 MiB aggregate budget
+        assert!(gate.admit(0, 2 * 1024 * 1024));
+        assert!(gate.admit(2 * 1024 * 1024, 2 * 1024 * 1024));
+        assert!(!gate.admit(3 * 1024 * 1024, 2 * 1024 * 1024));
     }
 }
 
