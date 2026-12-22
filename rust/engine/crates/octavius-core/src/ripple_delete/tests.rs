@@ -772,3 +772,57 @@ fn keyframe_segments_follow_ripple_partitions() {
         5_000.0
     );
 }
+
+#[test]
+fn d05_ripple_delete_preserves_track_solo_and_applied_effects() {
+    let mut t = track("v1", "V1", 0, false);
+    t.solo = true;
+    t.applied_effects = vec![crate::model::AppliedEffect {
+        id: "fx1".into(),
+        kind: "brightness".into(),
+        enabled: true,
+        params: serde_json::json!({"amount": 10.0}),
+    }];
+    let mut project = project_with(
+        vec![t],
+        vec![
+            test_clip("c1", "v1", 0.0, 5_000.0, None),
+            test_clip("c2", "v1", 10_000.0, 15_000.0, None),
+        ],
+    );
+    assert!(reduce(
+        &mut project,
+        ripple_delete(
+            vec![TimeRange { from: 5_000.0, to: 10_000.0 }],
+            RippleScope::AllUnlocked,
+            true,
+        )
+    ));
+    let survived = &project.tracks["v1"];
+    assert!(survived.solo, "D-05: track solo flag must survive ripple delete");
+    assert_eq!(survived.applied_effects.len(), 1, "D-05: track applied_effects must survive ripple delete");
+    assert_eq!(survived.applied_effects[0].id, "fx1");
+}
+
+#[test]
+fn d11_apply_ripple_delete_outcome_distinguishes_stale_and_invalid() {
+    let mut project = project_with(
+        vec![track("v1", "V1", 0, false)],
+        vec![test_clip("c1", "v1", 5_000.0, 10_000.0, None)],
+    );
+    let plan = plan_ripple_delete(
+        &project,
+        &RippleOperation {
+            regions: vec![TimeRange { from: 0.0, to: 5_000.0 }],
+            scope: RippleScope::AllUnlocked,
+            preserve_linked_sync: true,
+        },
+    );
+    assert!(plan.valid);
+    // Mutate c1 so baseline is stale
+    project.clips.get_mut("c1").unwrap().display.from = 6_000.0;
+    assert_eq!(
+        apply_ripple_delete_outcome(&project, &plan),
+        RippleApplyOutcome::Stale
+    );
+}
