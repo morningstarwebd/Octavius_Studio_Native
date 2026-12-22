@@ -64,11 +64,23 @@ test("integrated workflow: media -> source in/out -> timeline edit -> transport 
 	const nativeMirror = new EngineStore(structuredClone(initial) as Project);
 
 	const routed: string[] = [];
+	let fenceRev = 0;
 	const router = createNativeContentRouter(async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
-		if (command === "octavius_dispatch") {
-			routed.push("octavius_dispatch");
+		if (command === "octavius_project_envelope") {
+			return { fence: { epoch: "test-epoch", revision: fenceRev }, project: nativeMirror.getState() } as T;
+		}
+		if (command === "octavius_dispatch" || command === "octavius_dispatch_fenced") {
+			routed.push(command);
 			const cmd = (args as { command: never }).command;
 			nativeMirror.dispatch(structuredClone(cmd));
+			fenceRev += 1;
+			if (command === "octavius_dispatch_fenced") {
+				return {
+					applied: true,
+					fence: { epoch: "test-epoch", revision: fenceRev },
+					receipt: { transaction: "tx", commandTag: "CMD", payloadDigest: 0, base: { epoch: "test-epoch", revision: fenceRev - 1 }, result: { epoch: "test-epoch", revision: fenceRev }, outcome: "committed" },
+				} as T;
+			}
 			return true as T;
 		}
 		return null as T;
@@ -203,10 +215,23 @@ test("integrated workflow: a payload mutated after dispatch reaches the mirror u
 	const initial = createEmptyProject() as Project;
 	const ui = new EngineStore(initial);
 	const nativeMirror = new EngineStore(structuredClone(initial) as Project);
+	let fenceRev2 = 0;
 	const router = createNativeContentRouter(async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+		if (command === "octavius_project_envelope") {
+			return { fence: { epoch: "test-epoch", revision: fenceRev2 }, project: nativeMirror.getState() } as T;
+		}
 		if (command === "octavius_dispatch") {
 			nativeMirror.dispatch(structuredClone((args as { command: never }).command));
 			return true as T;
+		}
+		if (command === "octavius_dispatch_fenced") {
+			nativeMirror.dispatch(structuredClone((args as { command: never }).command));
+			fenceRev2 += 1;
+			return {
+				applied: true,
+				fence: { epoch: "test-epoch", revision: fenceRev2 },
+				receipt: { transaction: "tx", commandTag: "CMD", payloadDigest: 0, base: { epoch: "test-epoch", revision: fenceRev2 - 1 }, result: { epoch: "test-epoch", revision: fenceRev2 }, outcome: "committed" },
+			} as T;
 		}
 		return null as T;
 	});
