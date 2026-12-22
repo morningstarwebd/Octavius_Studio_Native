@@ -210,6 +210,21 @@ pub(crate) fn compute_trim_edge(
             .iter()
             .map(|(id, c)| (id.clone(), c.clone()))
             .collect();
+        // D-03: validate the full ripple move set before mutating/returning.
+        // If any downstream clip that ripple would shift sits on a locked
+        // track, decline the entire ripple trim atomically.
+        for (id, other) in &snapshot {
+            if updated.contains_key(id) || other.display.from < anchor {
+                continue;
+            }
+            if project
+                .tracks
+                .get(&other.track_id)
+                .is_some_and(|t| t.locked)
+            {
+                return (HashMap::new(), HashMap::new(), Vec::new());
+            }
+        }
         for (id, other) in snapshot {
             if updated.contains_key(&id) || other.display.from < anchor {
                 continue;
