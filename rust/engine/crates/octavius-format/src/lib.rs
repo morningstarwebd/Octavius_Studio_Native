@@ -128,11 +128,10 @@ pub fn generator_string() -> String {
     format!("Octavius {}", env!("CARGO_PKG_VERSION"))
 }
 
-/// Encodes the main `.octavius` project file in its established bare Project JSON format.
-/// Preserves full compatibility with TypeScript editors and existing readers.
+/// Encodes the main `.octavius` project file as a versioned envelope (D-29).
+/// `decode` accepts both versioned envelopes and legacy bare Project JSON.
 pub fn encode_project_file(project: &Project) -> Result<Vec<u8>, FormatError> {
-    let bytes = serde_json::to_vec_pretty(project)?;
-    Ok(bytes)
+    encode_enveloped(project, FORMAT_PROJECT, CURRENT_SCHEMA_VERSION, true)
 }
 
 /// Encodes an enveloped project payload (used for internal snapshots or recovery journals).

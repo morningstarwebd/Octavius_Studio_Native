@@ -98,11 +98,7 @@ pub(crate) async fn octavius_media_fetch(
         })
         .unwrap_or_else(|| "download".into());
     let dest = media_fetch::staging_path(&download_root, &name);
-    let client = reqwest::Client::builder()
-        .user_agent("Octavius-MediaFetch/1.0")
-        .build()
-        .map_err(|error| crate::ai::security::redact_secrets(&error.to_string()))?;
-    media_fetch::fetch_to_file(&client, url.trim(), &dest).await?;
+    media_fetch::fetch_to_file(url.trim(), &dest).await?;
     let filename = dest
         .file_name()
         .and_then(|name| name.to_str())

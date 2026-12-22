@@ -23,6 +23,16 @@ function makeCapturingInvoke() {
 	const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
 	const invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
 		calls.push({ command, args });
+		if (command === "octavius_project_envelope") {
+			return { fence: { epoch: "test-epoch", revision: 0 }, project: {} } as T;
+		}
+		if (command === "octavius_dispatch_fenced") {
+			return {
+				applied: true,
+				fence: { epoch: "test-epoch", revision: 1 },
+				receipt: { transaction: "tx", commandTag: "SET_SELECTION", payloadDigest: 0, base: { epoch: "test-epoch", revision: 0 }, result: { epoch: "test-epoch", revision: 1 }, outcome: "committed" },
+			} as T;
+		}
 		return true as T;
 	};
 	return { calls, invoke };
@@ -53,7 +63,7 @@ test("D16: batchCommands snapshots at call time too", async () => {
 	(command as { payload: { clipIds: string[] } }).payload.clipIds.push("y");
 	await pending;
 
-	const dispatchCall = calls.find((c) => c.command === "octavius_dispatch");
+	const dispatchCall = calls.find((c) => c.command === "octavius_dispatch_fenced" || c.command === "octavius_dispatch");
 	assert.ok(dispatchCall, "the batch dispatched the command");
 	const sent = (dispatchCall.args as { command: { payload: { clipIds: string[] } } }).command;
 	assert.deepEqual(sent.payload.clipIds, ["x"]);

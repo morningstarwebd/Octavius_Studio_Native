@@ -1,0 +1,62 @@
+flowchart TB
+  subgraph PRESENT["Presentation"]
+    UI["Editor UI (React/TS)"]
+    AGENT["Agent interface"]
+  end
+  subgraph CONTRACT["Command contract"]
+    ENV["CommandEnvelope<br/>command_id · revision · origin"]
+    SEM["CommandSemantics<br/>one policy per command"]
+  end
+  subgraph BOUNDARY["Integration boundary"]
+    IPC["Typed Tauri IPC<br/>commands · events · frame stream"]
+  end
+  subgraph APP["Rust application"]
+    PIPE["Canonical dispatch pipeline"]
+    STORE["Authoritative project Store"]
+    HIST["History / undo"]
+    LIFE["Project lifecycle"]
+    MEDIA["Media registry"]
+    RECOV["Recovery"]
+  end
+  subgraph DOMAIN["Domain and execution"]
+    TIME["Shared time system<br/>typed domains · one source map"]
+    EVAL["Evaluation engine"]
+    PLAN["Canonical render plan"]
+    CPU["CPU backend"]
+    GPU["GPU backend"]
+    AUDIO["Audio engine"]
+    PLAY["Playback / preview"]
+    EXPORT["Export runtime"]
+  end
+  subgraph PLATFORM["Platform and storage"]
+    FILE["Project file"]
+    JOURNAL["Recovery journal"]
+    VCS["VCS (disabled by product decision)"]
+    CACHE["Preview cache"]
+    CODECS["GStreamer / FFmpeg / wgpu / WebView2"]
+  end
+  UI --> ENV
+  AGENT --> ENV
+  ENV --> SEM --> IPC
+  IPC --> PIPE
+  PIPE --> STORE
+  PIPE --> HIST
+  STORE --> LIFE
+  STORE --> MEDIA
+  LIFE --> RECOV
+  LIFE --> FILE
+  RECOV --> JOURNAL
+  VCS --> STORE
+  VCS --> FILE
+  STORE --> TIME
+  TIME --> EVAL --> PLAN
+  PLAN --> CPU
+  PLAN --> GPU
+  PLAN --> AUDIO
+  PLAN --> PLAY
+  PLAN --> EXPORT
+  PLAY --> CACHE
+  CPU --> CODECS
+  GPU --> CODECS
+  AUDIO --> CODECS
+  EXPORT --> CODECS

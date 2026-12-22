@@ -17,6 +17,10 @@ Run-Step "Vendored Deps Gate (self-test + real)" {
     node scripts/ci/vendored-deps-gate.mjs
 }
 
+Run-Step "Capability Generator Drift Gate" {
+    node scripts/generate-capabilities.mjs --check
+}
+
 Run-Step "Bridge Wiring Gate" {
     node verify/bridge-wiring-gate.mjs
 }
@@ -38,8 +42,22 @@ Run-Step "Engine: octavius-format" {
     cargo test -q --manifest-path rust/engine/Cargo.toml -p octavius-format --lib
 }
 
+Run-Step "Engine: octavius-vcs three-representation invariant" {
+    cargo test -q --manifest-path rust/engine/Cargo.toml -p octavius-vcs --test three_representation_test
+}
+
 Run-Step "Engine: octavius-app (dispatch, media_ops, interchange)" {
     cargo test -q --manifest-path rust/engine/Cargo.toml -p octavius-app --lib
+}
+
+Run-Step "Export: preflight, render-graph oracle, runtime, audio" {
+    cargo test -q --manifest-path rust/export/Cargo.toml -p ner-preflight --lib
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    cargo test -q --manifest-path rust/export/Cargo.toml -p ner-render-graph --test semantic_oracle_test
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    cargo test -q --manifest-path rust/export/Cargo.toml -p ner-runtime --lib
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    cargo test -q --manifest-path rust/export/Cargo.toml -p ner-audio --lib
 }
 
 Run-Step "Shell: Volume D & E security/lifecycle gates" {

@@ -278,6 +278,7 @@ mod acquisition_registrar_tests {
             content_hash: None,
             size_bytes: None,
             source_review: None,
+            proxy: None,
         };
         let rows = vec![
             row("asset-old", Some("aaa")),

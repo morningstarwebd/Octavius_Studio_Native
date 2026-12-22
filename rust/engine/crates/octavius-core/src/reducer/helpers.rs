@@ -115,34 +115,10 @@ pub(crate) fn mask_element_size(project: &Project, clip_id: &str) -> Option<(f64
 /// excluded by EngineStore.dispatch before the pre-mutation history push.
 /// UNDO/REDO never push because the reducer returns the same state reference.
 pub fn is_undoable(cmd: &EditorCommand) -> bool {
-    !matches!(
-        cmd,
-        EditorCommand::SetSelection { .. }
-            | EditorCommand::SetPlayhead { .. }
-            | EditorCommand::SetExportState { .. }
-            // Transport-mirror commands: the playback clock dispatches these
-            // continuously (play/pause flips, drift re-anchors), so they must
-            // not push native undo history, and — critically — must NOT bump
-            // the Lock 3 revision. A bumped revision tells the desktop audio
-            // driver (`ensureFreshBuffer` in native-audio-driver.ts) that the
-            // project changed and the audible buffer must be re-rendered, which
-            // destroys and re-creates the audio session at position 0 on EVERY
-            // pause→resume. The video clock then got dragged back to 0 by the
-            // audio-master drift correction. TS already skips history for
-            // these dispatches; this keeps the native store at parity.
-            | EditorCommand::SetPlaying { .. }
-            | EditorCommand::SetPlaybackRate { .. }
-            // Source Monitor review checkpoints (Phase 2, plan §2.10/§2.11):
-            // persisted review metadata, never timeline edits — Undo must
-            // never walk review state, and review writes must not enter
-            // or truncate the editing history.
-            | EditorCommand::UpdateMediaAssetSourceReview { .. }
-            | EditorCommand::AddSourceMarker { .. }
-            | EditorCommand::UpdateSourceMarker { .. }
-            | EditorCommand::RemoveSourceMarker { .. }
-            | EditorCommand::Undo
-            | EditorCommand::Redo
-    )
+    // One authoritative policy: the command registry owns it.
+    crate::command_registry::command_semantics(cmd)
+        .history
+        .is_undoable()
 }
 
 pub(crate) fn set_clip_detail(clip: &mut Clip, key: &str, value: Value) {

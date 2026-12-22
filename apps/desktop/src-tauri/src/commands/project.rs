@@ -171,9 +171,9 @@ async fn save_project_to_path_async(
     path: PathBuf,
     retain_as_current: bool,
 ) -> Result<ProjectIo, String> {
-    let project = {
+    let (project, persisted_revision) = {
         let store = state.store.lock();
-        store.project.clone()
+        (store.project.clone(), store.revision())
     };
     let path_for_io = path.clone();
     let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<usize, String> {
@@ -194,6 +194,9 @@ async fn save_project_to_path_async(
     if retain_as_current {
         *state.current_project_path.lock() = Some(path.clone());
         *state.recovery_first_dirty.lock() = None;
+        if let Some(rec) = state.recovery_session.lock().as_mut() {
+            let _ = rec.mark_clean(persisted_revision);
+        }
         *state.vcs_engine.lock() = None; // Invalidate cached engine so it resolves to the new project dir
     }
 
@@ -228,12 +231,30 @@ pub(crate) fn octavius_project_load(
         .map_err(|e| format!("{e:#}"))?;
     materialize_loaded_project(&state, &mut project);
     super::media::allow_linked_video_sources(&app, &project);
+    let path_str = path.to_string_lossy().into_owned();
+    let project_id = project.id.clone();
+    let project_name = project.name.clone();
     let (revision, changed) = {
         let mut store = state.store.lock();
         store.replace_project(project);
         log_project_asset_drift(&store.project);
         revision_and_changed(&store)
     };
+
+    if let Some(old_rec) = state.recovery_session.lock().take() {
+        let _ = old_rec.shutdown();
+    }
+    if let Some(base_dir) = path.parent() {
+        if let Ok(rec) = octavius_format::RecoverySession::start(
+            base_dir,
+            &project_id,
+            &project_name,
+            Some(&path_str),
+            revision,
+        ) {
+            *state.recovery_session.lock() = Some(rec);
+        }
+    }
 
     *state.current_project_path.lock() = Some(path);
     state.saved_revision.store(revision, Ordering::SeqCst);

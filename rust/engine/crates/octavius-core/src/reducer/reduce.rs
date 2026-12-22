@@ -227,7 +227,8 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
         EditorCommand::SplitClip {
             clipId,
             splitTimeMs,
-        } => split_clip(project, &clipId, splitTimeMs),
+            temporaryIds,
+        } => split_clip_with_temp_ids(project, &clipId, splitTimeMs, temporaryIds.as_ref()),
         EditorCommand::CloneClip { clipId } => clone_clip(project, &clipId),
         EditorCommand::LinkClips { clipIds } => {
             if clipIds.len() < 2 {
@@ -328,8 +329,11 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
             let Some(c) = project.clips.get_mut(&clipId) else {
                 return false;
             };
+            // A missing instance is a no-op, exactly like TS `REMOVE_EFFECT`
+            // (reducer.ts:1387-1389): no new state means no undo entry.
+            let before = c.applied_effects.len();
             c.applied_effects.retain(|e| e.id != effectId);
-            true
+            before != c.applied_effects.len()
         }
         EditorCommand::UpdateEffect {
             clipId,
@@ -795,13 +799,20 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::UpdateUpload { id, patch } => {
-            if let Some(u) = project.uploads.iter_mut().find(|u| u.id == id) {
-                let merged =
-                    shallow_merge_value(&serde_json::to_value(&*u).unwrap_or(Value::Null), &patch);
-                if let Ok(next) = serde_json::from_value::<UploadedFile>(merged) {
-                    *u = next;
-                }
+            let Some(u) = project.uploads.iter_mut().find(|u| u.id == id) else {
+                return false;
+            };
+            let merged =
+                shallow_merge_value(&serde_json::to_value(&*u).unwrap_or(Value::Null), &patch);
+            // A patch that cannot deserialize or changes no field is not a
+            // change: report false so Store::dispatch pushes no undo entry.
+            let Ok(next) = serde_json::from_value::<UploadedFile>(merged) else {
+                return false;
+            };
+            if next == *u {
+                return false;
             }
+            *u = next;
             true
         }
         EditorCommand::RemoveUpload { id } => {
@@ -829,9 +840,13 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::RenameFolder { id, name } => {
-            if let Some(f) = project.folders.iter_mut().find(|f| f.id == id) {
-                f.name = name;
+            let Some(f) = project.folders.iter_mut().find(|f| f.id == id) else {
+                return false;
+            };
+            if f.name == name {
+                return false;
             }
+            f.name = name;
             true
         }
         EditorCommand::MoveFileToFolder { fileId, folderId } => {
@@ -840,18 +855,68 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
             }
             true
         }
-        EditorCommand::AddMediaAsset { asset } => {
-            // Idempotent by id: the same import arrives twice by design — the
-            // native command registers the asset in the authoritative store,
-            // then the webview mirrors the identical row back through
-            // `octavius_dispatch` so the TS store can show it. Blindly
-            // prepending produced two entries per import. Replace-in-place
-            // keeps the newest-first ordering for a genuinely new asset while
-            // making a re-registration a no-op instead of a duplicate.
+        EditorCommand::AddMediaAsset { mut asset } => {
+            // Idempotent by id + non-destructive merge (MEDIA-N1): if a partial
+            // TS mirror re-registers an existing asset, preserve natively
+            // populated fields (`probe`, `native_path`, `source_review`,
+            // `content_hash`, `size_bytes`, `storage_mode`) when omitted.
+            if let Some(existing) = project.media_assets.iter().find(|e| e.id == asset.id) {
+                if asset.probe.is_none() {
+                    asset.probe = existing.probe.clone();
+                }
+                if asset.native_path.is_none() {
+                    asset.native_path = existing.native_path.clone();
+                }
+                if asset.source_review.is_none() {
+                    asset.source_review = existing.source_review.clone();
+                }
+                if asset.content_hash.is_none() {
+                    asset.content_hash = existing.content_hash.clone();
+                }
+                if asset.size_bytes.is_none() {
+                    asset.size_bytes = existing.size_bytes;
+                }
+                if asset.storage_mode.is_none() {
+                    asset.storage_mode = existing.storage_mode.clone();
+                }
+            }
             project
                 .media_assets
                 .retain(|existing| existing.id != asset.id);
             project.media_assets.insert(0, asset);
+            true
+        }
+        EditorCommand::AttachProxy { assetId, proxy } => {
+            let Some(asset) = project.media_assets.iter_mut().find(|a| a.id == assetId) else {
+                return false;
+            };
+            // Replace, never duplicate: one asset carries at most one proxy.
+            // An identical re-attach is a no-op so it cannot cost an undo entry.
+            if asset.proxy.as_ref() == Some(&proxy) {
+                return false;
+            }
+            asset.proxy = Some(proxy);
+            true
+        }
+        EditorCommand::DetachProxy { assetId } => {
+            let Some(asset) = project.media_assets.iter_mut().find(|a| a.id == assetId) else {
+                return false;
+            };
+            asset.proxy.take().is_some()
+        }
+        EditorCommand::SetProxyActive { assetId, active } => {
+            let Some(proxy) = project
+                .media_assets
+                .iter_mut()
+                .find(|a| a.id == assetId)
+                .and_then(|a| a.proxy.as_mut())
+            else {
+                return false;
+            };
+            if proxy.active == active {
+                return false;
+            }
+            proxy.active = active;
             true
         }
         EditorCommand::UpdateMediaAssetSourceReview {
@@ -941,22 +1006,29 @@ fn reduce_inner(project: &mut Project, cmd: EditorCommand) -> bool {
             before != project.timeline_markers.len()
         }
         EditorCommand::UpdateMarker { id, updates } => {
-            if let Some(m) = project.timeline_markers.iter_mut().find(|m| m.id == id) {
-                if let (Some(current), Some(patch)) = (
-                    serde_json::to_value(&*m)
-                        .ok()
-                        .and_then(|v| v.as_object().cloned()),
-                    updates.as_object().cloned(),
-                ) {
-                    let mut next = current;
-                    for (k, v) in patch {
-                        next.insert(k, v);
-                    }
-                    if let Ok(updated) = serde_json::from_value(Value::Object(next)) {
-                        *m = updated;
-                    }
-                }
+            let Some(m) = project.timeline_markers.iter_mut().find(|m| m.id == id) else {
+                return false;
+            };
+            let (Some(current), Some(patch)) = (
+                serde_json::to_value(&*m)
+                    .ok()
+                    .and_then(|v| v.as_object().cloned()),
+                updates.as_object().cloned(),
+            ) else {
+                return false;
+            };
+            let mut next = current;
+            for (k, v) in patch {
+                next.insert(k, v);
             }
+            let Ok(updated) = serde_json::from_value::<crate::model::TimelineMarker>(Value::Object(next))
+            else {
+                return false;
+            };
+            if updated == *m {
+                return false;
+            }
+            *m = updated;
             true
         }
         EditorCommand::MoveMarker { id, timeMs } => {

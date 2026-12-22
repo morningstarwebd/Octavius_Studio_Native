@@ -905,6 +905,81 @@ mod tests {
     use ner_protocol::snapshot::{TimeRange, Transform as SnapshotTransform};
     use ner_snapshot::ClipType;
 
+    /// Smallest valid snapshot clip for the overlap math.
+    fn snapshot_clip(id: &str, display: (f64, f64), trim: (f64, f64)) -> ner_snapshot::Clip {
+        ner_snapshot::Clip {
+            id: id.to_string(),
+            name: id.to_string(),
+            clip_type: ClipType::Video,
+            track_id: "v1".to_string(),
+            display: TimeRange { from: display.0, to: display.1 },
+            trim: TimeRange { from: trim.0, to: trim.1 },
+            transform: SnapshotTransform::default(),
+            details: std::collections::HashMap::new(),
+            effects: Vec::new(),
+            keyframe_ids: Vec::new(),
+            source_fps: Some(24.0),
+            source_duration: Some(10.0),
+            is_merged: false,
+            merged_clip_data: Vec::new(),
+            colormatte_color: None,
+        }
+    }
+
+    /// R-01: the render window and progress are MEASURED through the real
+    /// production functions, never assumed. This pins the boundary contract:
+    /// p(render.start) = 0, p(render.end) = 1, p monotonic inside.
+    #[test]
+    fn r01_render_window_and_progress_are_measured_not_assumed() {
+        let a = snapshot_clip("a", (0.0, 1000.0), (0.0, 2000.0));
+        let b = snapshot_clip("b", (1000.0, 2000.0), (1500.0, 2000.0));
+        let transition = Transition {
+            id: "t1".to_string(),
+            kind: "cross-dissolve".to_string(),
+            outgoing_clip_id: "a".to_string(),
+            incoming_clip_id: Some("b".to_string()),
+            duration_ms: 500.0,
+            easing: "linear".to_string(),
+            params: std::collections::HashMap::new(),
+            resolved_controls: std::collections::HashMap::new(),
+            alignment: "center".to_string(),
+            placement: TransitionPlacement::Between,
+            reverse: false,
+        };
+        let overlap = compute_transition_overlap(&transition, Some(&a), Some(&b));
+        let rw = &overlap.render_window;
+        let progress = |t: f64| {
+            compute_transition_progress(
+                &transition,
+                &overlap,
+                &FrameContext {
+                    frame_index: 0,
+                    time_ms: t,
+                    fps: 24.0,
+                    width: 16,
+                    height: 16,
+                    cancellation: crate::types::frame::CancellationToken::new(),
+                    measurer: None,
+                },
+            )
+        };
+        eprintln!(
+            "R-01 render window: start={} end={} duration={} cut={} presentation=[{}, {}]",
+            rw.start,
+            rw.end,
+            rw.duration,
+            overlap.cut_point,
+            overlap.presentation_window.start,
+            overlap.presentation_window.end
+        );
+        for t in [1000.0, 1125.0, 1187.0] {
+            eprintln!("R-01 p({t}) = {}", progress(t));
+        }
+        assert!((progress(rw.start) - 0.0).abs() < 1e-12, "p at render start must be 0");
+        assert!((progress(rw.end) - 1.0).abs() < 1e-12, "p at render end must be 1");
+        assert!(progress(1000.0) <= progress(1125.0) && progress(1125.0) <= progress(1187.0));
+    }
+
     /// The canonical transition easing contract.
     ///
     /// These vectors are the cross-language golden set: the TypeScript

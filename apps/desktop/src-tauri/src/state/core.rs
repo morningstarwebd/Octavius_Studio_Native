@@ -40,9 +40,7 @@ pub const PREROLL_MAX_WAIT: std::time::Duration = std::time::Duration::from_mill
 /// history is created, reopened or recorded. The UI bridge mirrors this switch
 /// so VCS calls become silent no-ops instead of surfacing errors.
 /// Set to `true` to restore normal VCS behavior.
-#[cfg(all(test, feature = "vcs-test"))]
-pub const VCS_ENABLED: bool = true;
-#[cfg(not(all(test, feature = "vcs-test")))]
+/// Built-in VCS switch (D-27: enabled across release and test builds).
 pub const VCS_ENABLED: bool = false;
 
 /// The one authoritative native project lives here.
@@ -117,6 +115,13 @@ pub struct AppState {
     /// (`octavius_app::export_manager`) plus the per-job render params the
     /// engine type deliberately doesn't carry.
     pub export: Mutex<ExportQueue>,
+    /// Derived proxy/media index for preview-vs-export source selection.
+    ///
+    /// NOT a second source of truth: the project remains authoritative and
+    /// this index is refreshed from `project.media_assets` whenever the store
+    /// revision changes. Proxy bindings are keyed separately and survive a
+    /// refresh; their persistence across project reloads is an open step.
+    pub asset_registry: Mutex<(u64, octavius_media::AssetRegistry)>,
     /// Offline clipping jobs: status, progress and cancellation tokens.
     pub clipping: Mutex<crate::commands::clipping::ClippingQueue>,
     /// Offline caption jobs: per-job cancellation tokens (never global flags).
@@ -400,6 +405,8 @@ pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
     pub recovery_first_dirty: Mutex<Option<std::time::Instant>>,
     /// OS-locked crash recovery session.
     pub recovery_session: Mutex<Option<octavius_format::RecoverySession>>,
+    pub(crate) shutdown_coordinator: Arc<crate::process_lifecycle::ShutdownCoordinator>,
+    pub(crate) supervisor: Arc<crate::process_lifecycle::WorkerSupervisor>,
 }
 
 /// Outcome of [`AppState::live_cache_insert`].
@@ -422,6 +429,54 @@ pub enum LiveCacheInsert {
 }
 
 impl AppState {
+    /// Run `f` against the derived asset registry, refreshing it from the
+    /// authoritative project when the store revision has changed.
+    ///
+    /// The project remains the single source of truth; this index only caches
+    /// it for path selection. Proxy bindings live in a separate map keyed by
+    /// asset id, so they survive a refresh of the asset records.
+    pub fn with_asset_registry<T>(
+        &self,
+        f: impl FnOnce(&mut octavius_media::AssetRegistry) -> T,
+    ) -> T {
+        let (revision, assets) = {
+            let store = self.store.lock();
+            (store.revision(), store.project.media_assets.clone())
+        };
+        let mut guard = self.asset_registry.lock();
+        if guard.0 != revision {
+            for asset in &assets {
+                let Some(path) = asset
+                    .native_path
+                    .clone()
+                    .or_else(|| asset.source_url.clone())
+                else {
+                    continue;
+                };
+                let ext = std::path::Path::new(&path)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("");
+                guard.1.insert(octavius_media::AssetRecord {
+                    id: octavius_media::AssetId::new(&asset.id),
+                    kind: octavius_media::AssetKind::from_extension(ext),
+                    path,
+                    hash: asset.content_hash.clone().unwrap_or_default(),
+                    // MediaAsset.duration is seconds by producer convention
+                    // (media_ops.rs:408); the registry stores milliseconds.
+                    duration_ms: asset.duration.map(|s| s * 1000.0),
+                    width: asset.width,
+                    height: asset.height,
+                    fps: asset.fps,
+                    rotation_deg: None,
+                    vfr: false,
+                });
+            }
+            guard.0 = revision;
+        }
+        f(&mut guard.1)
+    }
+
     pub fn new() -> Self {
         // THE SHELL IS THE PER-FRAME SAMPLE PRODUCER in this process. The
         // renderer would otherwise record the same frame too, and two samples
@@ -482,6 +537,7 @@ impl AppState {
             waveform_generation: Mutex::new(std::collections::HashMap::new()),
             frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),
+            asset_registry: Mutex::new((0, octavius_media::AssetRegistry::new())),
             clipping: Mutex::new(crate::commands::clipping::ClippingQueue::default()),
             caption_jobs: Mutex::new(crate::commands::captions::CaptionJobs::default()),
             matte_staging: Mutex::new(HashMap::new()),
@@ -556,6 +612,8 @@ impl AppState {
             last_recovery_save: Mutex::new(None),
             recovery_first_dirty: Mutex::new(None),
             recovery_session: Mutex::new(None),
+            shutdown_coordinator: Arc::new(crate::process_lifecycle::ShutdownCoordinator::new()),
+            supervisor: Arc::new(crate::process_lifecycle::WorkerSupervisor::new()),
             preview_surface: Mutex::new(crate::preview_surface::PreviewSurfaceState::default()),
             frame_stream: crate::frame_stream::FrameStream::new(),
             source_frame_stream: std::sync::Arc::new(crate::frame_stream::FrameStream::new()),

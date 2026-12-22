@@ -66,7 +66,13 @@ pub fn sort_json_value(val: Value) -> Value {
 /// Canonicalizes a Project into deterministic compact JSON bytes and computes its
 /// content-addressed SHA-256 hash.
 pub fn canonicalize_project(project: &Project) -> Result<(Vec<u8>, String), serde_json::Error> {
-    let mut val = serde_json::to_value(project)?;
+    // VCS-N2: normalize through `octavius_format::decode` when valid so
+    // in-memory, disk, and VCS representations agree bit-for-bit.
+    let raw_bytes = serde_json::to_vec(project)?;
+    let normalized = octavius_format::decode(&raw_bytes)
+        .map(|loaded| loaded.project)
+        .unwrap_or_else(|_| project.clone());
+    let mut val = serde_json::to_value(&normalized)?;
     strip_transient_ui_state(&mut val);
     let sorted = sort_json_value(val);
     let canonical_bytes = serde_json::to_vec(&sorted)?;

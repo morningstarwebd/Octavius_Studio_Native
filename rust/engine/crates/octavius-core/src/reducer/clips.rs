@@ -1,23 +1,33 @@
 #![allow(non_snake_case)]
 
 use super::*;
-use crate::commands::{PartialTimeRange, TransformPatch};
+use crate::commands::{PartialTimeRange, SplitTemporaryIds, TransformPatch};
 use crate::model::{Clip, ClipType, Project, TimeRange, Track};
 use serde_json::Value;
 
 pub(crate) fn delete_clips_linked(project: &mut Project, requested: Vec<String>) -> bool {
+    if requested.is_empty() || requested.iter().any(|id| !project.clips.contains_key(id)) {
+        return false;
+    }
     let mut doomed = std::collections::HashSet::new();
     for id in &requested {
         for linked in get_linked_clip_ids(project, id) {
             doomed.insert(linked);
         }
     }
+    if doomed.is_empty() {
+        return false;
+    }
+    let mut removed_any = false;
     for id in &doomed {
+        if project.clips.contains_key(id) {
+            removed_any = true;
+        }
         project.keyframes_by_clip.remove(id);
         remove_clip_everywhere(project, id);
     }
     project.ui.selection.retain(|id| !doomed.contains(id));
-    true
+    removed_any
 }
 
 pub(crate) fn unmerge_clip(project: &mut Project, clip_id: &str) -> bool {
@@ -380,6 +390,25 @@ pub(crate) fn clone_clip(project: &mut Project, clip_id: &str) -> bool {
 }
 
 pub(crate) fn split_clip(project: &mut Project, clip_id: &str, split_time_ms: f64) -> bool {
+    split_clip_with_temp_ids(project, clip_id, split_time_ms, None)
+}
+
+pub(crate) fn split_clip_with_temp_ids(
+    project: &mut Project,
+    clip_id: &str,
+    split_time_ms: f64,
+    temporary_ids: Option<&SplitTemporaryIds>,
+) -> bool {
+    if let Some(temp) = temporary_ids {
+        if temp.left.is_empty()
+            || temp.right.is_empty()
+            || temp.left == temp.right
+            || project.clips.contains_key(&temp.left)
+            || project.clips.contains_key(&temp.right)
+        {
+            return false;
+        }
+    }
     let src = match project.clips.get(clip_id) {
         Some(c) => c.clone(),
         None => return false,

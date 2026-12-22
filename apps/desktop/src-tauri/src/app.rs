@@ -702,24 +702,67 @@ let builder = builder.invoke_handler(crate::app::octavius_registered_commands!()
     let app = builder
         .build(tauri::generate_context!())
         .expect("octavius tauri shell failed to run");
-    app.run(|app_handle, event| {
-        if let tauri::RunEvent::Exit = event {
-            // SHUTDOWN-DIAG (phase 2 instrumentation, logs only).
-            eprintln!("[shutdown_diag] phase=run_event_exit pid={} tid={:?}", std::process::id(), std::thread::current().id());
-            if let Some(state) = app_handle.try_state::<AppState>() {
-                let armed = *state.hw_decode_armed.lock();
-                let marker = state.decoder_marker_path.lock().clone();
-                if armed {
-                    if let Some(marker) = marker {
-                        ner_decoder::clear_decoder_marker(&marker);
-                        tracing::info!(
-                            target: "octavius_shell",
-                            marker = %marker.display(),
-                            "hardware-decode crash marker cleared on clean shutdown"
-                        );
+    let shutdown_initiated = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let shutdown_complete = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    app.run(move |app_handle, event| {
+        match event {
+            tauri::RunEvent::ExitRequested { api, .. } => {
+                if !shutdown_complete.load(std::sync::atomic::Ordering::Acquire) {
+                    api.prevent_exit();
+                    if !shutdown_initiated.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                        let handle = app_handle.clone();
+                        let complete_flag = shutdown_complete.clone();
+                        tauri::async_runtime::spawn(async move {
+                            eprintln!("[shutdown_diag] phase=exit_requested_begin pid={}", std::process::id());
+                            let mut ok = true;
+                            if let Some(state) = handle.try_state::<AppState>() {
+                                state.shutdown_coordinator.request_shutdown();
+                                state.preview_render.shutdown();
+                                {
+                                    let export_guard = state.export.lock();
+                                    for token in export_guard.cancel_tokens.values() {
+                                        token.cancel();
+                                    }
+                                }
+                                state.playback.lock().stop();
+                                if let Some(mut rec) = state.recovery_session.lock().take() {
+                                    let _ = rec.shutdown();
+                                }
+                                if let Err(err) = state.supervisor.shutdown_async(std::time::Duration::from_secs(5)).await {
+                                    eprintln!("[shutdown_diag] phase=supervisor_timeout err={err:?}");
+                                    ok = false;
+                                }
+                            }
+                            ner_gpu::mark_shutdown();
+                            complete_flag.store(true, std::sync::atomic::Ordering::Release);
+                            handle.exit(if ok { 0 } else { 1 });
+                        });
                     }
                 }
             }
+            tauri::RunEvent::Exit => {
+                // SHUTDOWN-DIAG (phase 2 instrumentation, logs only).
+                eprintln!("[shutdown_diag] phase=run_event_exit pid={} tid={:?}", std::process::id(), std::thread::current().id());
+                ner_gpu::mark_shutdown();
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    state.shutdown_coordinator.request_shutdown();
+                    state.preview_render.shutdown();
+                    state.playback.lock().stop();
+                    let armed = *state.hw_decode_armed.lock();
+                    let marker = state.decoder_marker_path.lock().clone();
+                    if armed {
+                        if let Some(marker) = marker {
+                            ner_decoder::clear_decoder_marker(&marker);
+                            tracing::info!(
+                                target: "octavius_shell",
+                                marker = %marker.display(),
+                                "hardware-decode crash marker cleared on clean shutdown"
+                            );
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     });
 }

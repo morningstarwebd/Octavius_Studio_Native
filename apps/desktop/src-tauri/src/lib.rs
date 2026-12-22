@@ -41,6 +41,7 @@ pub mod html_dom;
 pub mod mask_tracking;
 pub mod media_fetch;
 pub mod media_providers;
+pub mod proxy;
 pub mod media_search;
 mod preview_perf;
 mod media_slot_metrics;

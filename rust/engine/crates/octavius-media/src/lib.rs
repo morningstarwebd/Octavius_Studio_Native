@@ -10,13 +10,19 @@
 //! behavior tests (plan §6 N12 acceptance: mp4/webm/mp3/wav/ogg/jpg/png/svg/gif/webp).
 
 pub mod asset_id;
+pub mod blob_registry;
 pub mod media_hash;
 pub mod media_probe;
 pub mod media_thumb;
 pub mod registry;
+pub mod proxy;
 pub mod source;
 
 pub use asset_id::AssetId;
+pub use blob_registry::{
+    DerivationType, MediaAssetEntry, MediaBlob, MediaReference, OwnerType,
+    ThreeLevelMediaRegistry,
+};
 pub use registry::{AssetKind, AssetRecord, AssetRegistry};
 pub use source::{
     contain_native_asset, resolve_clip_media, resolve_media_source,

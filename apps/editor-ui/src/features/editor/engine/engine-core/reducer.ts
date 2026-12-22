@@ -22,6 +22,7 @@ import {
 } from "../transition-overlap";
 import type { PreviewGuideState } from "../../scene/guides/types";
 import { computeTrimEdge, clipSourceRate, clipIsReversed } from "../trim-logic";
+import { sourceTimeForDisplay } from "../keyframe-engine/source-time";
 import { planRippleDelete, applyRippleDeletePlan } from "../ripple-delete";
 import {
   MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, MAX_FPS, canonicalRational, rationalFromFpsInput,
@@ -724,6 +725,10 @@ export function reducer(state: Project, command: EditorCommand): Project {
       // Linked editing: deleting a linked clip also deletes its companions
       // (unless the group was unlinked, in which case each clip stands alone).
       const requested = new Set(command.payload.clipIds);
+      if (requested.size === 0) return state;
+      for (const id of requested) {
+        if (!state.clips[id]) return state;
+      }
       const idSet = new Set<string>();
       for (const id of requested) {
         for (const linkedId of getLinkedClipIds(state, id)) idSet.add(linkedId);
@@ -809,7 +814,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
 
     // ── Split clip — creates two clips from one ──────────────────────────────
     case "SPLIT_CLIP": {
-      const { clipId, splitTimeMs } = command.payload;
+      const { clipId, splitTimeMs, temporaryIds } = command.payload;
       const clip = state.clips[clipId];
       if (!clip) return state;
       if (clipIsLocked(state, clipId)) return state;
@@ -850,12 +855,18 @@ export function reducer(state: Project, command: EditorCommand): Project {
       for (const c of groupClips) {
         delete newClips[c.id];
 
-        // F-01: split boundary is a SOURCE time — timeline delta through the
-        // clip's rate, mirrored in the trim window when reversed (inverse of
-        // evaluation's resolve_source_time). Keyframe partition below stays
-        // in display-local time.
-        const srcDelta = (splitPoint - c.display.from) * clipSourceRate(c);
-        const boundary = clipIsReversed(c) ? c.trim.to - srcDelta : c.trim.from + srcDelta;
+        // F-01: split boundary is a SOURCE time - one shared mapping
+        // (source-time.ts, the Rust `source_time_for_display` contract).
+        // The split partition invariant ([from,boundary]+[boundary,to]) is
+        // tested separately from reverse-seek semantics.
+        const boundary = sourceTimeForDisplay({
+          displayMs: splitPoint,
+          clipStartMs: c.display.from,
+          trimFrom: c.trim.from,
+          trimTo: c.trim.to,
+          speed: clipSourceRate(c),
+          reverse: clipIsReversed(c),
+        });
         const firstTrim = clipIsReversed(c)
           ? { from: boundary, to: c.trim.to }
           : { from: c.trim.from, to: boundary };
@@ -863,9 +874,10 @@ export function reducer(state: Project, command: EditorCommand): Project {
           ? { from: c.trim.from, to: boundary }
           : { from: boundary, to: c.trim.to };
 
+        const useTemp = c.id === clipId && temporaryIds && temporaryIds.left && temporaryIds.right && temporaryIds.left !== temporaryIds.right && !state.clips[temporaryIds.left] && !state.clips[temporaryIds.right];
         const firstClip: Clip = {
           ...c,
-          id: nanoid(),
+          id: useTemp ? temporaryIds.left : nanoid(),
           display: { from: c.display.from, to: splitPoint },
           trim: firstTrim,
           name: `${c.name} (1)`,
@@ -874,7 +886,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
 
         const secondClip: Clip = {
           ...c,
-          id: nanoid(),
+          id: useTemp ? temporaryIds.right : nanoid(),
           display: { from: splitPoint, to: c.display.to },
           trim: secondTrim,
           name: `${c.name} (2)`,

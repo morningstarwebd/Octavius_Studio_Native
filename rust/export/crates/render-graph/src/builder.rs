@@ -314,14 +314,15 @@ impl RenderGraphBuilder {
                 continue;
             }
 
-            // Build source node for this clip
+            // Build source node for this clip (REND-N1: source nodes carry 1.0
+            // opacity; CompositeLayer below carries effective_opacity once).
             let (source_node_id, source_rect) = build_clip_source(
                 clip,
                 &mut nodes,
                 &mut next_id,
                 width,
                 height,
-                effective_opacity,
+                1.0,
             );
 
             // Add mask node if clip has masks
@@ -1131,8 +1132,117 @@ fn build_clip_source(
             (tail, rect)
         }
 
-        ClipType::Merged
-        | ClipType::Audio
+        ClipType::Merged => {
+            let entries = clip.merged_clip_data.as_deref().unwrap_or(&[]);
+            if entries.is_empty() {
+                let blank_id = next_id();
+                nodes.push(RenderNode::SolidColor {
+                    node_id: blank_id.clone(),
+                    color: [0.0, 0.0, 0.0, 0.0],
+                    width: width as f32,
+                    height: height as f32,
+                });
+                return (blank_id, None);
+            }
+            let mut child_layers = Vec::new();
+            for (idx, entry) in entries.iter().enumerate() {
+                let child_opacity = entry
+                    .details
+                    .get("opacity")
+                    .and_then(|v| v.as_f64())
+                    .map(|o| (o / 100.0).clamp(0.0, 1.0))
+                    .unwrap_or(1.0);
+                let child_eval = ner_evaluation::types::EvaluatedClip {
+                    clip_id: entry.id.clone(),
+                    clip_type: entry.clip_type,
+                    visible: true,
+                    z_index: idx as i32,
+                    transform: ner_evaluation::types::EvaluatedTransform {
+                        x: entry.transform.x,
+                        y: entry.transform.y,
+                        scale_x: entry.transform.scale_x,
+                        scale_y: entry.transform.scale_y,
+                        rotate: entry.transform.rotate,
+                        anchor_x: entry.transform.anchor_x,
+                        anchor_y: entry.transform.anchor_y,
+                        width: width as f64,
+                        height: height as f64,
+                        flip_x: entry.transform.flip_x,
+                        flip_y: entry.transform.flip_y,
+                    },
+                    compositing: ner_evaluation::types::EvaluatedCompositing {
+                        blend_mode: BlendMode::Normal,
+                        opacity: child_opacity,
+                        blend_mode_param: None,
+                    },
+                    effects: vec![],
+                    crop: None,
+                    typography: None,
+                    media: entry.details.get("src").and_then(|v| v.as_str()).map(|src| {
+                        ner_evaluation::types::MediaRef {
+                            src: src.to_string(),
+                            provider_key: src.to_string(),
+                            local_time_ms: entry.trim.from,
+                            width: width as f64,
+                            height: height as f64,
+                            frame_blend: 0.0,
+                            time_interpolation: Default::default(),
+                            speed_changed: false,
+                            source_reversed: false,
+                            trim_from_ms: entry.trim.from,
+                            trim_to_ms: entry.trim.to,
+                        }
+                    }),
+                    transition_opacity: 1.0,
+                    additive_blend: false,
+                    is_adjustment: false,
+                    is_colormatte: entry.clip_type == ClipType::ColorMatte,
+                    colormatte_color: None,
+                    shape: None,
+                    merged_clip_data: None,
+                    track_type: clip.track_type.clone(),
+                    track_order: idx as u32,
+                    masks: vec![],
+                    transition_kind: None,
+                    transition_params: std::collections::HashMap::new(),
+                    transition_pair_clip_id: None,
+                    transition_progress: 0.0,
+                    transition_is_incoming: false,
+                };
+                let (child_src, child_rect) =
+                    build_clip_source(&child_eval, nodes, next_id, width, height, 1.0);
+                child_layers.push(CompositeLayer {
+                    input: Port::new(&child_src),
+                    blend_mode: BlendMode::Normal,
+                    opacity: child_opacity,
+                    z_index: idx as i32,
+                    dest_rect: child_rect,
+                    source_has_alpha: false,
+                    blend_mode_param: None,
+                    order_rank: 0,
+                    ..CompositeLayer::default()
+                });
+            }
+            let group_id = format!("group_{}", next_id());
+            nodes.push(RenderNode::Composite {
+                node_id: group_id.clone(),
+                layers: child_layers,
+            });
+            let after_fx = if clip.effects.is_empty() {
+                group_id
+            } else {
+                let fx_id = next_id();
+                nodes.push(RenderNode::EffectStack {
+                    node_id: fx_id.clone(),
+                    input: Port::new(&group_id),
+                    effects: clip.effects.iter().map(map_effect).collect(),
+                });
+                fx_id
+            };
+            (after_fx, None)
+        }
+
+        ClipType::Audio
         | ClipType::MotionGraphic
         | ClipType::Illustration
         | ClipType::Overlay => {

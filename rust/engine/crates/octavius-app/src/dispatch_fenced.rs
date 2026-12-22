@@ -44,6 +44,23 @@ pub enum ReceiptOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum EntityKind {
+    Clip,
+    Track,
+    Effect,
+    Keyframe,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdMapping {
+    pub temporary_id: String,
+    pub authoritative_id: String,
+    pub entity_kind: EntityKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransactionReceipt {
     pub transaction: Uuid,
     pub command_tag: String,
@@ -51,6 +68,8 @@ pub struct TransactionReceipt {
     pub base: RevisionFence,
     pub result: Option<RevisionFence>,
     pub outcome: ReceiptOutcome,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub id_mappings: Vec<IdMapping>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,6 +238,19 @@ impl Store {
             return Err(StoreError::BatchPoisoned);
         }
 
+        let pending_split_temp = match &cmd {
+            EditorCommand::SplitClip {
+                clipId,
+                splitTimeMs,
+                temporaryIds: Some(temp),
+            } => self
+                .project
+                .clips
+                .get(clipId)
+                .map(|c| (c.track_id.clone(), *splitTimeMs, temp.clone(), self.project.clips.keys().cloned().collect::<std::collections::HashSet<String>>())),
+            _ => None,
+        };
+
         let applied = match cap.operation_class {
             OperationClass::TransportMirror | OperationClass::PersistentUi => {
                 // Never push history and never bump content revision.
@@ -242,6 +274,7 @@ impl Store {
                     self.epoch = Uuid::new_v4();
                     self.history = octavius_core::history::History::new();
                     self.clipboard.clear();
+                    self.clipboard_keyframes.clear();
                     self.effect_clipboard.clear();
                     self.batch_depth = 0;
                     self.batch_before = None;
@@ -256,39 +289,72 @@ impl Store {
                 ok
             }
             OperationClass::Content => {
-                let slices = changed_slices(&cmd);
-                if self.batch_depth == 0 {
-                    if let Some(capture) = capture_clip_edit(&self.project, &cmd) {
-                        let ok = reduce(&mut self.project, cmd);
-                        if ok {
-                            if let Some(edit) = finish_clip_edit(&self.project, capture) {
-                                self.history.push_clip_edit(edit);
+                if let Some(handled) = self.dispatch_store_local(&cmd) {
+                    handled
+                } else {
+                    let slices = changed_slices(&cmd);
+                    if self.batch_depth == 0 {
+                        if let Some(capture) = capture_clip_edit(&self.project, &cmd) {
+                            let ok = reduce(&mut self.project, cmd);
+                            if ok {
+                                if let Some(edit) = finish_clip_edit(&self.project, capture) {
+                                    self.history.push_clip_edit(edit);
+                                    self.revision += 1;
+                                    self.lineage_revision = self.revision;
+                                    if !slices.is_empty() {
+                                        self.last_changed = slices;
+                                    }
+                                }
+                            }
+                            ok
+                        } else {
+                            let before = self.project.clone();
+                            let ok = reduce(&mut self.project, cmd);
+                            if ok {
+                                self.history.push(&before);
                                 self.revision += 1;
                                 self.lineage_revision = self.revision;
                                 if !slices.is_empty() {
                                     self.last_changed = slices;
                                 }
                             }
+                            ok
                         }
-                        ok
                     } else {
-                        let before = self.project.clone();
-                        let ok = reduce(&mut self.project, cmd);
-                        if ok {
-                            self.history.push(&before);
-                            self.revision += 1;
-                            self.lineage_revision = self.revision;
-                            if !slices.is_empty() {
-                                self.last_changed = slices;
-                            }
-                        }
-                        ok
+                        self.dispatch(cmd)
                     }
-                } else {
-                    self.dispatch(cmd)
                 }
             }
         };
+
+        let mut id_mappings = Vec::new();
+        if applied {
+            if let Some((track_id, split_ms, temp, before_keys)) = pending_split_temp {
+                let mut left_id: Option<String> = None;
+                let mut right_id: Option<String> = None;
+                for (id, clip) in &self.project.clips {
+                    if !before_keys.contains(id) && clip.track_id == track_id {
+                        if (clip.display.to - split_ms).abs() < 1e-6 && left_id.is_none() {
+                            left_id = Some(id.clone());
+                        } else if (clip.display.from - split_ms).abs() < 1e-6 && right_id.is_none() {
+                            right_id = Some(id.clone());
+                        }
+                    }
+                }
+                if let (Some(left_auth), Some(right_auth)) = (left_id, right_id) {
+                    id_mappings.push(IdMapping {
+                        temporary_id: temp.left,
+                        authoritative_id: left_auth,
+                        entity_kind: EntityKind::Clip,
+                    });
+                    id_mappings.push(IdMapping {
+                        temporary_id: temp.right,
+                        authoritative_id: right_auth,
+                        entity_kind: EntityKind::Clip,
+                    });
+                }
+            }
+        }
 
         let receipt = TransactionReceipt {
             transaction: tx_id,
@@ -301,6 +367,7 @@ impl Store {
             } else {
                 ReceiptOutcome::NoOp
             },
+            id_mappings,
         };
         self.record_receipt(receipt.clone());
         Ok(receipt)
@@ -511,6 +578,78 @@ mod tests {
             .replace_project_lifecycle(octavius_core::model::create_empty_project("New"))
             .expect("replace");
         assert_ne!(f_new.epoch, f0.epoch);
+    }
+
+    #[test]
+    fn split_receipt_maps_temporary_ids_and_atomic_delete_rejects_partial() {
+        use octavius_core::commands::{
+            add_clip, add_track, move_clip, set_selection, SplitTemporaryIds,
+        };
+        use octavius_core::model::{Clip, Track};
+
+        let mut s = Store::new("g1-split");
+        let track: Track = serde_json::from_value(serde_json::json!({
+            "id": "t1",
+            "type": "video",
+            "group": "video",
+            "name": "V1",
+            "order": 0
+        })).unwrap();
+        let clip: Clip = serde_json::from_value(serde_json::json!({
+            "id": "c1",
+            "trackId": "t1",
+            "type": "video",
+            "name": "Clip 1",
+            "display": { "from": 0.0, "to": 2000.0 },
+            "trim": { "from": 0.0, "to": 2000.0 },
+            "sourceDuration": 5.0
+        })).unwrap();
+
+        let f0 = s.fence();
+        let r_tr = s.dispatch_fenced(Uuid::new_v4(), f0, add_track(track)).unwrap();
+        let f1 = r_tr.result.unwrap();
+        let r_cl = s.dispatch_fenced(Uuid::new_v4(), f1, add_clip(clip, Some("t1".into()))).unwrap();
+        let f2 = r_cl.result.unwrap();
+
+        let split_tx = Uuid::new_v4();
+        let split_cmd = EditorCommand::SplitClip {
+            clipId: "c1".into(),
+            splitTimeMs: 1000.0,
+            temporaryIds: Some(SplitTemporaryIds {
+                left: "temp-left".into(),
+                right: "temp-right".into(),
+            }),
+        };
+        let r_split = s.dispatch_fenced(split_tx, f2, split_cmd.clone()).unwrap();
+        assert_eq!(r_split.outcome, ReceiptOutcome::Committed);
+        assert_eq!(r_split.id_mappings.len(), 2);
+        let left_auth = r_split.id_mappings.iter().find(|m| m.temporary_id == "temp-left").unwrap().authoritative_id.clone();
+        let right_auth = r_split.id_mappings.iter().find(|m| m.temporary_id == "temp-right").unwrap().authoritative_id.clone();
+        assert_ne!(left_auth, "temp-left");
+        assert_ne!(right_auth, "temp-right");
+        assert!(s.project.clips.contains_key(&left_auth));
+        assert!(s.project.clips.contains_key(&right_auth));
+
+        // Idempotent retry returns the same id_mappings.
+        let r_retry = s.dispatch_fenced(split_tx, f2, split_cmd).unwrap();
+        assert_eq!(r_retry.id_mappings, r_split.id_mappings);
+
+        // Select -> move -> atomic delete (partial missing fails atomically) -> valid delete -> undo.
+        let f3 = r_split.result.unwrap();
+        let f4 = s.dispatch_fenced(Uuid::new_v4(), f3, set_selection(vec![right_auth.clone()])).unwrap().result.unwrap();
+        let f5 = s.dispatch_fenced(Uuid::new_v4(), f4, move_clip(&right_auth, 1500.0, None)).unwrap().result.unwrap();
+        let r_bad_del = s.dispatch_fenced(Uuid::new_v4(), f5, EditorCommand::DeleteClip { clipIds: vec![left_auth.clone(), "missing".into()] }).unwrap();
+        assert_eq!(r_bad_del.outcome, ReceiptOutcome::NoOp);
+        assert!(s.project.clips.contains_key(&left_auth), "atomic delete must preserve left_auth when sibling id is missing");
+
+        let f6 = r_bad_del.result.unwrap();
+        let r_del = s.dispatch_fenced(Uuid::new_v4(), f6, EditorCommand::DeleteClip { clipIds: vec![left_auth.clone()] }).unwrap();
+        assert_eq!(r_del.outcome, ReceiptOutcome::Committed);
+        assert!(!s.project.clips.contains_key(&left_auth));
+
+        let f7 = s.undo_fenced(r_del.result.unwrap()).unwrap();
+        assert!(s.project.clips.contains_key(&left_auth));
+        assert_eq!(s.envelope().fence, f7);
     }
 
 }

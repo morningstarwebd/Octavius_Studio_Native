@@ -637,7 +637,7 @@ pub fn segment_progress(k0: &Keyframe, k1: &Keyframe, u: f64) -> f64 {
         .unwrap_or([0.42, 0.0]);
     let inn = k1
         .in_handle
-        .or_else(|| k0.handles.as_ref().map(|h| h.r#in))
+        .or_else(|| k1.handles.as_ref().map(|h| h.r#in))
         .unwrap_or([0.58, 1.0]);
 
     let kf_a = ner_curves::CurveKeyframe {
@@ -1077,7 +1077,7 @@ mod tests {
     }
 
     #[test]
-    fn phase0_core_segment_progress_reads_left_key_in_handle() {
+    fn segment_progress_reads_right_key_in_handle() {
         let a = Keyframe {
             id: "a".into(),
             time: 0.0,
@@ -1097,8 +1097,11 @@ mod tests {
             id: "b".into(),
             time: 1000.0,
             value: json!(100.0),
-            interpolation: "linear".into(),
-            handles: None,
+            interpolation: "bezier".into(),
+            handles: Some(KeyframeHandle {
+                r#in: [0.8, 0.9],
+                out: [0.5, 0.5],
+            }),
             incoming_interpolation: None,
             outgoing_interpolation: None,
             out_handle: None,
@@ -1119,7 +1122,7 @@ mod tests {
             let kb = crate::curves::CurveKeyframe {
                 time: 1000.0,
                 value: 100.0,
-                interpolation: "linear".into(),
+                interpolation: "bezier".into(),
                 out_handle: None,
                 in_handle: Some(in_handle),
                 preset_id: None,
@@ -1127,11 +1130,7 @@ mod tests {
             };
             ner_curves::segment_progress(&ka, &kb, 0.5)
         };
-        assert!((got - expected([0.1, 0.1])).abs() < 1e-9, "got {got}");
-        assert!(
-            (got - expected([0.58, 1.0])).abs() > 1e-6,
-            "got {got} unexpectedly matches the correct right-key owner"
-        );
+        assert!((got - expected([0.8, 0.9])).abs() < 1e-9, "got {got}");
     }
 
     #[test]

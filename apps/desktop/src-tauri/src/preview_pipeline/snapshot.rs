@@ -424,6 +424,21 @@ pub fn build_snapshot(
     budget: Duration,
     fallback_font_store: Option<Arc<FontStore>>,
 ) -> Result<RenderSnapshot, SnapshotBuildError> {
+    build_snapshot_with_registry(project, media, budget, fallback_font_store, None)
+}
+
+/// Preview snapshot with proxy-aware source selection.
+///
+/// `registry` is a snapshot of the asset registry taken by the caller
+/// (the live preview warmer); it is never locked here. Export does not use
+/// this path - it resolves original media through its own snapshot.
+pub fn build_snapshot_with_registry(
+    project: Arc<Project>,
+    media: &super::media_providers::MediaProviderCache,
+    budget: Duration,
+    fallback_font_store: Option<Arc<FontStore>>,
+    registry: Option<&octavius_media::AssetRegistry>,
+) -> Result<RenderSnapshot, SnapshotBuildError> {
     let start = Instant::now();
     let deadline = start + budget;
     tracing::debug!(
@@ -449,7 +464,12 @@ pub fn build_snapshot(
         return Err(timed_out("budget"));
     }
     let required_sources = super::media_providers::required_sources_pub(&project);
-    let media_outcome = media.snapshot_with_deadline(&project, deadline);
+    let media_outcome = media.snapshot_with_selection(
+        &project,
+        deadline,
+        super::media_providers::SourceSelection::Preview,
+        registry,
+    );
     let complete = media_outcome.timed_out_sources().is_empty();
     if !complete {
         tracing::warn!(

@@ -156,6 +156,7 @@ fn synthesize_missing_media_assets(project: &mut Project) {
             content_hash: None,
             size_bytes: None,
             source_review: None,
+            proxy: None,
         });
     }
     project.media_assets.extend(synthesized);
@@ -499,11 +500,11 @@ mod tests {
         );
     }
 
-    /// The saved file must be the BARE project, exactly like TS
-    /// `localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(project))`
-    /// (editor.tsx:228) — no `schemaVersion`, no `project` wrapper.
+    /// D-29: The saved project file must use the versioned envelope
+    /// (`format`, `schema_version`, `project`) so schema versioning and
+    /// unknown-field preservation are enforced on disk.
     #[test]
-    fn saved_file_is_a_bare_ts_shaped_project() {
+    fn saved_file_uses_d29_versioned_envelope() {
         let store = _StoreAlias::new("n12-bare");
         let dir = std::env::temp_dir().join("octavius-n12-bare");
         std::fs::create_dir_all(&dir).unwrap();
@@ -512,31 +513,18 @@ mod tests {
 
         let raw = std::fs::read_to_string(&path).unwrap();
         let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
-        let obj = value.as_object().expect("project must be a JSON object");
+        let obj = value.as_object().expect("envelope must be a JSON object");
 
-        // Top level must be the project itself.
-        assert!(
-            obj.contains_key("clips"),
-            "bare project must expose `clips`"
-        );
-        assert!(
-            obj.contains_key("tracks"),
-            "bare project must expose `tracks`"
-        );
-        assert!(
-            obj.contains_key("sequences"),
-            "bare project must expose `sequences`"
-        );
-        assert!(obj.contains_key("rootSequenceId"));
-        // ...and must NOT be wrapped.
-        assert!(
-            !obj.contains_key("schemaVersion"),
-            "bare project must not carry a schemaVersion envelope key"
-        );
-        assert!(
-            !obj.contains_key("project"),
-            "bare project must not be nested under `project`"
-        );
+        assert_eq!(obj.get("format").and_then(|v| v.as_str()), Some("octavius.project"));
+        assert_eq!(obj.get("schema_version").and_then(|v| v.as_u64()), Some(1));
+        let proj = obj
+            .get("project")
+            .and_then(|v| v.as_object())
+            .expect("envelope must nest project under `project`");
+        assert!(proj.contains_key("clips"), "project must expose `clips`");
+        assert!(proj.contains_key("tracks"), "project must expose `tracks`");
+        assert!(proj.contains_key("sequences"), "project must expose `sequences`");
+        assert!(proj.contains_key("rootSequenceId"));
     }
 
     /// In-memory hydrate accepts the same bare TS-shaped value the file loader
@@ -819,6 +807,7 @@ mod tests {
             content_hash: None,
             size_bytes: None,
             source_review: None,
+            proxy: None,
         });
     }
 
@@ -1061,6 +1050,390 @@ mod tests {
             store.project.media_assets.is_empty(),
             "in-memory project untouched by writer synthesis"
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// E5: proxy metadata is project truth - it survives save/reload, the
+    /// proxy file may be absent (handled at selection, not at load), and the
+    /// original media identity is never replaced by the proxy.
+    #[test]
+    fn proxy_metadata_survives_save_and_reload() {
+        use octavius_core::model::{MediaAsset, MediaProxy, MediaProxyStatus};
+
+        let root =
+            std::env::temp_dir().join(format!("octavius-proxy-persist-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("proxy.octavius");
+
+        let original_hash = "b".repeat(64);
+        let mut store = _StoreAlias::new("proxy-persist");
+        let asset: MediaAsset = serde_json::from_value(json!({
+            "id": "m1",
+            "name": "m.mp4",
+            "kind": "video",
+            "nativePath": "C:/media/m.mp4",
+            "contentHash": original_hash,
+            "storageMode": "managed",
+            "sizeBytes": 10u64,
+        }))
+        .unwrap();
+        store.dispatch(octavius_core::commands::add_media_asset(asset));
+        let proxy = MediaProxy {
+            proxy_asset_id: "p1".into(),
+            blob_hash: "a".repeat(64),
+            path: root.join("proxies/m1.mp4").to_string_lossy().into_owned(),
+            width: 1280,
+            height: 720,
+            profile_id: "h264-mp4-yuv420p-720p-crf20".into(),
+            generator_version: 1,
+            source_content_hash: Some(original_hash.clone()),
+            active: true,
+            status: MediaProxyStatus::Missing { checked_at_ms: 7 },
+        };
+        assert!(store.dispatch(octavius_core::commands::attach_proxy(
+            "m1",
+            proxy.clone()
+        )));
+
+        save_project_to_file(&store.project, &file).expect("save");
+        let (reloaded, _) = load_project_from_file(&file).expect("reload");
+        let asset = &reloaded.media_assets[0];
+        assert_eq!(
+            asset.proxy.as_ref(),
+            Some(&proxy),
+            "proxy metadata survives save/reload"
+        );
+        assert_eq!(
+            asset.content_hash.as_deref(),
+            Some(original_hash.as_str()),
+            "original identity preserved"
+        );
+        // The proxy file does not exist: metadata alone must not break loading
+        // (a missing proxy is a selection-time concern).
+        assert!(!std::path::Path::new(&proxy.path).exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // ── Wave One W7: local persistence / recovery evidence ──────────────
+    //
+    // LOCAL, persistence-level tests only. Live kill/restart recovery needs
+    // the running app (WebView2 GUI session) and is not claimed here.
+
+    fn w7_root(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("octavius-w7-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    /// W7-1: a truncated/partial project file is corrupt data, never a partial
+    /// load. Both an empty file and a half-written copy must fail loudly.
+    #[test]
+    fn truncated_project_file_is_rejected_loudly() {
+        let root = w7_root("truncated");
+        let good = root.join("good.octavius");
+        let store = _StoreAlias::new("w7-truncated");
+        save_project_to_file(&store.project, &good).expect("save valid file");
+        let bytes = fs::read(&good).unwrap();
+        assert!(bytes.len() > 32, "fixture must be large enough to truncate");
+
+        for (name, truncated) in [
+            ("empty.octavius", Vec::new()),
+            ("half.octavius", bytes[..bytes.len() / 2].to_vec()),
+        ] {
+            let path = root.join(name);
+            fs::write(&path, &truncated).unwrap();
+            let err = load_project_from_file(&path)
+                .expect_err("a truncated project file must be rejected");
+            let msg = format!("{err:#}");
+            assert!(
+                msg.contains("decode project file"),
+                "{name}: the error must name the decode step, got: {msg}"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// W7-2: a failed save never destroys the previous file. The invalid
+    /// target's parent is a regular file, so the atomic writer fails before it
+    /// can create a temp file or rename anything.
+    #[test]
+    fn failed_save_preserves_the_previous_project_file() {
+        let root = w7_root("failed-save");
+        let file = root.join("project.octavius");
+        let original = _StoreAlias::new("w7-original");
+        save_project_to_file(&original.project, &file).expect("initial save");
+        let before_bytes = fs::read(&file).unwrap();
+        let before_project = load_project_only(&file).expect("initial load");
+
+        let blocker = root.join("blocked");
+        fs::write(&blocker, b"not a directory").unwrap();
+        let invalid_target = blocker.join("project.octavius");
+        let replacement = _StoreAlias::new("w7-replacement");
+        let save_err = save_project_to_file(&replacement.project, &invalid_target)
+            .expect_err("save to an invalid path must fail");
+        assert!(!format!("{save_err:#}").is_empty());
+        assert!(
+            !invalid_target.exists(),
+            "nothing may appear at the invalid target"
+        );
+        assert_eq!(fs::read(&blocker).unwrap(), b"not a directory");
+
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            before_bytes,
+            "previous file bytes untouched by the failed save"
+        );
+        let after_project = load_project_only(&file).expect("previous file still loads");
+        assert_eq!(
+            after_project, before_project,
+            "previous content unchanged after the failed save"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// W7-3: project integrity across a round trip - the asset registry, the
+    /// clip -> asset references and the proxy metadata all survive together.
+    #[test]
+    fn round_trip_preserves_assets_clip_references_and_proxy() {
+        use octavius_core::model::{MediaProxy, MediaProxyStatus};
+
+        let root = w7_root("integrity");
+        let file = root.join("integrity.octavius");
+
+        let mut store = _StoreAlias::new("w7-integrity");
+        store.project.tracks.clear();
+        for seq in store.project.sequences.values_mut() {
+            seq.track_ids.clear();
+        }
+        store.dispatch(add_track(octavius_core::model::Track {
+            id: "v1".into(),
+            track_type: TrackType::Video,
+            group: TrackGroup::Video,
+            name: "V1".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+            paired_track_id: None,
+            format: None,
+            solo: false,
+            applied_effects: vec![],
+        }));
+
+        let content_hash = "c".repeat(64);
+        let asset: MediaAsset = serde_json::from_value(json!({
+            "id": "m1",
+            "name": "shot.mp4",
+            "kind": "video",
+            "nativePath": "C:/media/shot.mp4",
+            "contentHash": content_hash.clone(),
+            "storageMode": "managed",
+            "sizeBytes": 1234u64,
+        }))
+        .expect("asset json");
+        store.dispatch(octavius_core::commands::add_media_asset(asset));
+
+        let proxy = MediaProxy {
+            proxy_asset_id: "p1".into(),
+            blob_hash: "d".repeat(64),
+            path: "C:/proxies/shot.mp4".into(),
+            width: 640,
+            height: 360,
+            profile_id: "h264-mp4-yuv420p-720p-crf20".into(),
+            generator_version: 2,
+            source_content_hash: Some(content_hash.clone()),
+            active: true,
+            status: MediaProxyStatus::Ready,
+        };
+        assert!(store.dispatch(octavius_core::commands::attach_proxy("m1", proxy.clone())));
+
+        store.dispatch(add_clip(
+            octavius_core::model::Clip {
+                id: "cv".into(),
+                clip_type: ClipType::Video,
+                track_id: "v1".into(),
+                asset_id: Some("m1".into()),
+                name: "shot.mp4".into(),
+                display: TimeRange { from: 0.0, to: 2000.0 },
+                trim: TimeRange { from: 0.0, to: 2000.0 },
+                transform: Transform::default(),
+                details: json!({"name": "shot.mp4", "src": "http://asset.localhost/shot.mp4"}),
+                applied_effects: vec![],
+                effect_ids: vec![],
+                keyframe_ids: vec![],
+                metadata: None,
+                link_group_id: None,
+                is_rotoscope_subject: false,
+                rotoscope_source_track_id: None,
+                rotoscope_matte_set_id: None,
+                rotoscope_matte_version: None,
+                rotoscope_matte_quality: None,
+                label: None,
+                is_merged: false,
+                merged_clip_data: None,
+                source_fps: None,
+                source_duration: Some(2000.0),
+                insertion_in: None,
+                insertion_out: None,
+            },
+            None,
+        ));
+
+        save_project_to_file(&store.project, &file).expect("save");
+        let (loaded, _) = load_project_from_file(&file).expect("load");
+
+        let asset = loaded
+            .media_assets
+            .iter()
+            .find(|a| a.id == "m1")
+            .expect("asset record m1 survives");
+        assert_eq!(asset.proxy.as_ref(), Some(&proxy), "proxy metadata survives");
+        assert_eq!(asset.content_hash.as_deref(), Some(content_hash.as_str()));
+        assert_eq!(asset.native_path.as_deref(), Some("C:/media/shot.mp4"));
+
+        let clip = loaded.clips.get("cv").expect("clip cv survives");
+        assert_eq!(
+            clip.asset_id.as_deref(),
+            Some("m1"),
+            "clip still references the asset"
+        );
+        assert!(
+            loaded
+                .media_assets
+                .iter()
+                .any(|a| Some(a.id.as_str()) == clip.asset_id.as_deref()),
+            "the referenced asset is registered in the same file"
+        );
+        assert!(
+            loaded.tracks["v1"].clip_ids.contains(&"cv".to_string()),
+            "the track still owns the clip"
+        );
+        assert_eq!(clip.details["src"], json!("http://asset.localhost/shot.mp4"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// W7-4: media missing after reload is NOT a load error. The asset stays a
+    /// record with its metadata; resolution of the file happens later, in the
+    /// runtime, never at the persistence boundary.
+    #[test]
+    fn missing_media_file_after_reload_keeps_the_asset_record() {
+        use octavius_core::model::StorageMode;
+
+        let root = w7_root("missing-media");
+        let file = root.join("missing.octavius");
+        let media = root.join("media").join("gone.mp4");
+        fs::create_dir_all(media.parent().unwrap()).unwrap();
+        fs::write(&media, b"media-bytes").unwrap();
+        let native_path = media.to_string_lossy().into_owned();
+        let content_hash = "e".repeat(64);
+
+        let mut project = create_empty_project("w7-missing-media");
+        f3_asset(
+            &mut project,
+            "gone",
+            "video",
+            Some(native_path.clone()),
+            Some(StorageMode::Managed),
+        );
+        {
+            let asset = project.media_assets.last_mut().unwrap();
+            asset.content_hash = Some(content_hash.clone());
+            asset.size_bytes = Some(11);
+        }
+        save_project_to_file(&project, &file).expect("save");
+
+        // The media disappears between save and reload.
+        fs::remove_file(&media).expect("delete media");
+        let (loaded, _) =
+            load_project_from_file(&file).expect("missing media must not fail the load");
+
+        let asset = loaded
+            .media_assets
+            .iter()
+            .find(|a| a.id == "gone")
+            .expect("asset record survives the missing file");
+        assert_eq!(asset.native_path.as_deref(), Some(native_path.as_str()));
+        assert!(
+            !Path::new(native_path.as_str()).exists(),
+            "the native file really is gone"
+        );
+        assert_eq!(asset.kind, "video");
+        assert_eq!(asset.storage_mode, Some(StorageMode::Managed));
+        assert_eq!(asset.content_hash.as_deref(), Some(content_hash.as_str()));
+        assert_eq!(asset.size_bytes, Some(11));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// W7-5: the recovery-session file format is a library surface
+    /// (`octavius-format::recovery`), so its persistence-level lifecycle is
+    /// provable headlessly: a session writes metadata + a project snapshot, a
+    /// crash (OS lock released) makes it a scanned candidate, and the snapshot
+    /// restores as a normal project file. The running app's orchestration
+    /// (dirty tracking, debounce loop, restore prompt) is NOT exercised here.
+    #[test]
+    fn recovery_snapshot_is_written_scanned_and_restorable() {
+        use octavius_format::{
+            discard_candidate, scan_recovery_candidates, RecoverySession, SessionMeta,
+            SESSION_META_FILE, SNAPSHOT_FILE,
+        };
+
+        let root = w7_root("recovery");
+        let project = create_empty_project("w7-recovery");
+        let snapshot_bytes =
+            octavius_format::encode_project_file(&project).expect("encode snapshot");
+
+        let mut session = RecoverySession::start(
+            &root,
+            &project.id,
+            &project.name,
+            Some("C:/work/w7-recovery.octavius"),
+            7,
+        )
+        .expect("start recovery session");
+        session
+            .save_snapshot(&snapshot_bytes)
+            .expect("write recovery snapshot");
+        let session_id = session.session_id.clone();
+        let session_dir = session.session_dir.clone();
+
+        // On-disk session metadata is exactly what a crashed process leaves.
+        let meta: SessionMeta =
+            serde_json::from_slice(&fs::read(session_dir.join(SESSION_META_FILE)).unwrap())
+                .expect("session.json parses");
+        assert_eq!(meta.project_id, project.id);
+        assert_eq!(meta.project_name, project.name);
+        assert_eq!(
+            meta.project_path.as_deref(),
+            Some("C:/work/w7-recovery.octavius")
+        );
+        assert_eq!(meta.revision, 7);
+        assert!(!meta.clean_exit, "a running session is not a clean exit");
+        assert!(session_dir.join(SNAPSHOT_FILE).is_file());
+
+        // While the session holds its OS lock the scanner must skip it.
+        assert!(scan_recovery_candidates(&root, None).is_empty());
+
+        // Crash: the process dies, the OS releases the lock.
+        drop(session.lock);
+
+        let candidates = scan_recovery_candidates(&root, None);
+        assert_eq!(candidates.len(), 1, "the crashed session becomes one candidate");
+        assert_eq!(candidates[0].session_id, session_id);
+        assert_eq!(candidates[0].project_name, project.name);
+        assert_eq!(candidates[0].revision, 7);
+
+        // Restore: the snapshot is an ordinary project file.
+        let restored = load_project_only(Path::new(&candidates[0].path))
+            .expect("recovery snapshot must load");
+        assert_eq!(restored.id, project.id);
+        assert_eq!(restored.name, project.name);
+
+        discard_candidate(&root, &session_id).expect("discard recovered candidate");
+        assert!(!session_dir.exists());
+        assert!(scan_recovery_candidates(&root, None).is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 }

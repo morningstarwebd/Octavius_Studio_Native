@@ -80,6 +80,14 @@ export type ReceiptOutcome =
 	| { rejected: { reason: string } }
 	| "expired";
 
+export type EntityKind = "clip" | "track" | "effect" | "keyframe";
+
+export interface IdMapping {
+	temporaryId: string;
+	authoritativeId: string;
+	entityKind: EntityKind;
+}
+
 export interface TransactionReceipt {
 	transaction: string;
 	commandTag: string;
@@ -87,6 +95,76 @@ export interface TransactionReceipt {
 	base: RevisionFence;
 	result: RevisionFence | null;
 	outcome: ReceiptOutcome;
+	idMappings?: IdMapping[];
+}
+
+export function replaceEntityIdsEverywhere<T extends Record<string, unknown>>(
+	project: T,
+	mappings: ReadonlyMap<string, string>,
+): T {
+	if (mappings.size === 0) return project;
+	const mapId = (id: string): string => mappings.get(id) ?? id;
+	const out = { ...project } as Record<string, unknown>;
+
+	if (out.clips && typeof out.clips === "object") {
+		const nextClips: Record<string, unknown> = {};
+		for (const [k, rawClip] of Object.entries(out.clips as Record<string, Record<string, unknown>>)) {
+			const nextId = mapId(k);
+			const nextClip: Record<string, unknown> = { ...rawClip, id: nextId };
+			if (typeof nextClip.linkGroupId === "string") {
+				nextClip.linkGroupId = mapId(nextClip.linkGroupId);
+			}
+			nextClips[nextId] = nextClip;
+		}
+		out.clips = nextClips;
+	}
+	if (out.tracks && typeof out.tracks === "object") {
+		const nextTracks: Record<string, unknown> = {};
+		for (const [k, rawTrack] of Object.entries(out.tracks as Record<string, Record<string, unknown>>)) {
+			const nextTrackId = mapId(k);
+			const clipIds = Array.isArray(rawTrack.clipIds)
+				? (rawTrack.clipIds as string[]).map(mapId)
+				: rawTrack.clipIds;
+			nextTracks[nextTrackId] = { ...rawTrack, id: nextTrackId, clipIds };
+		}
+		out.tracks = nextTracks;
+	}
+	if (out.ui && typeof out.ui === "object") {
+		const ui = out.ui as Record<string, unknown>;
+		if (Array.isArray(ui.selection)) {
+			out.ui = { ...ui, selection: (ui.selection as string[]).map(mapId) };
+		}
+	}
+	if (out.keyframesByClip && typeof out.keyframesByClip === "object") {
+		const nextKf: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(out.keyframesByClip as Record<string, unknown>)) {
+			nextKf[mapId(k)] = v;
+		}
+		out.keyframesByClip = nextKf;
+	}
+	if (out.transitions && typeof out.transitions === "object") {
+		const nextTr: Record<string, unknown> = {};
+		for (const [k, rawTr] of Object.entries(out.transitions as Record<string, Record<string, unknown>>)) {
+			nextTr[k] = {
+				...rawTr,
+				outgoingClipId: typeof rawTr.outgoingClipId === "string" ? mapId(rawTr.outgoingClipId) : rawTr.outgoingClipId,
+				incomingClipId: typeof rawTr.incomingClipId === "string" ? mapId(rawTr.incomingClipId) : rawTr.incomingClipId,
+			};
+		}
+		out.transitions = nextTr;
+	}
+	return out as T;
+}
+
+export function reconcileReceipt<T extends Record<string, unknown>>(
+	receipt: TransactionReceipt,
+	project: T,
+): T {
+	if (!receipt.idMappings || receipt.idMappings.length === 0) return project;
+	const mappings = new Map(
+		receipt.idMappings.map(({ temporaryId, authoritativeId }) => [temporaryId, authoritativeId]),
+	);
+	return replaceEntityIdsEverywhere(project, mappings);
 }
 
 export interface FencedDispatchResponse {
@@ -417,6 +495,7 @@ export function createNativeContentRouter(invokeNative: NativeInvoke): NativeCon
 				const envPending = invokeNative<ProjectEnvelope>("octavius_project_envelope");
 				if (!envPending) return null;
 				const env = await envPending;
+				if (!env) return null;
 				confirmedFence = env.fence;
 				opts?.onResync?.(env);
 				return env;
@@ -426,6 +505,7 @@ export function createNativeContentRouter(invokeNative: NativeInvoke): NativeCon
 					const envPending = invokeNative<ProjectEnvelope>("octavius_project_envelope");
 					if (!envPending) return { status: "offShell" };
 					const env = await envPending;
+					if (!env) return { status: "offShell" };
 					confirmedFence = env.fence;
 				}
 				const payload = snapshotArgs({
@@ -507,6 +587,7 @@ export function createNativeContentRouter(invokeNative: NativeInvoke): NativeCon
 						const envPending = invokeNative<ProjectEnvelope>("octavius_project_envelope");
 						if (!envPending) return null;
 						const env = await envPending;
+						if (!env) return null;
 						confirmedFence = env.fence;
 					}
 					const begin = invokeNative<null>("octavius_batch_begin");

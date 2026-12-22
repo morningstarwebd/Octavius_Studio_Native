@@ -254,30 +254,10 @@ impl PreviewRenderService {
         if let Some(probe) = free_space {
             store = store.with_free_space_probe(probe);
         }
-        // RECONCILE at startup: the index is authoritative, orphans are
-        // removed, temp files are garbage. The report is logged.
-        match store.reconcile() {
-            Ok(report) => {
-                if report.dropped_missing.len() + report.dropped_corrupt.len() > 0 {
-                    tracing::info!(
-                        target: "preview_render",
-                        dropped_missing = report.dropped_missing.len(),
-                        dropped_corrupt = report.dropped_corrupt.len(),
-                        removed_orphans = report.removed_orphans,
-                        removed_temps = report.removed_temps,
-                        "preview store reconciled at boot",
-                    );
-                }
-            }
-            Err(error) => {
-                // A corrupt index is a HARD failure surfaced to the user,
-                // never a silent wipe.
-                return Err(format!("preview store reconcile failed: {error}"));
-            }
-        }
+        // D-34: `PreviewArtifactStore::open` already reconciled the store once;
+        // do not reconcile a second time on the main setup thread.
         eprintln!(
-            "[preview-service-timing] reconcile_ms={}",
-            t.elapsed().as_millis()
+            "[preview-service-timing] reconcile_ms=0 (delegated to store::open)"
         );
         let t = std::time::Instant::now();
         let store = Arc::new(store);

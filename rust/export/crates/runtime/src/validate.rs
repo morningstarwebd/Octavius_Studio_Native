@@ -20,7 +20,8 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{ExportError, MuxError};
 
-/// What the finished file must contain.
+/// What the finished file must contain (S6 / D-15).
+#[derive(Default)]
 pub(crate) struct ExportExpectation {
     pub width: u32,
     pub height: u32,
@@ -33,6 +34,12 @@ pub(crate) struct ExportExpectation {
     pub expected_frames: u64,
     /// True when the job mixed a non-empty audio track.
     pub expect_audio: bool,
+    /// Optional expected video codec name (e.g. "h264", "hevc", "prores").
+    pub expected_video_codec: Option<String>,
+    /// Optional S6 reference frame (RGBA8) for content comparison at mid-timeline.
+    pub expected_frame_rgba: Option<Vec<u8>>,
+    /// Maximum allowed mean-absolute-error per channel [0..255] against `expected_frame_rgba`.
+    pub max_channel_mae: f64,
 }
 
 /// Temp sibling of the final path: same directory (so promotion is an atomic
@@ -111,6 +118,14 @@ pub(crate) async fn validate_export_output(
     if probe.video_codec.as_deref().unwrap_or("").is_empty() {
         return Err(fail("output video stream has no codec name".to_string()));
     }
+    if let Some(ref want_codec) = exp.expected_video_codec {
+        let got = probe.video_codec.as_deref().unwrap_or("");
+        if !got.eq_ignore_ascii_case(want_codec) {
+            return Err(fail(format!(
+                "output video codec '{got}' does not match requested '{want_codec}'"
+            )));
+        }
+    }
     // A missing/zero container duration is never acceptable: it is exactly
     // how a truncated or still-being-written file looks. One frame of slack
     // covers container timebase rounding without hiding a short export.
@@ -146,6 +161,48 @@ pub(crate) async fn validate_export_output(
             path.display()
         )));
     }
+    if let Some(ref expected_rgba) = exp.expected_frame_rgba {
+        compare_frame_against_oracle(&frame, expected_rgba, exp.max_channel_mae).map_err(fail)?;
+    }
+    if exp.expect_audio {
+        if let Some(audio_dur_ms) = probe.audio_duration_ms {
+            if (audio_dur_ms - exp.total_ms).abs() > duration_tolerance {
+                return Err(fail(format!(
+                    "audio duration {audio_dur_ms:.0}ms drifts from requested {:.0}ms by more than {duration_tolerance:.0}ms",
+                    exp.total_ms
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// S6 content comparison: compare decoded RGBA8 frame against authoritative
+/// render-spec expectation with explicit lossy-encode tolerance.
+pub(crate) fn compare_frame_against_oracle(
+    actual: &[u8],
+    expected: &[u8],
+    max_channel_mae: f64,
+) -> Result<(), String> {
+    if actual.len() != expected.len() || actual.is_empty() {
+        return Err(format!(
+            "frame buffer length mismatch: actual {} vs expected {}",
+            actual.len(),
+            expected.len()
+        ));
+    }
+    let total_abs: u64 = actual
+        .iter()
+        .zip(expected.iter())
+        .map(|(&a, &e)| a.abs_diff(e) as u64)
+        .sum();
+    let mae = total_abs as f64 / actual.len() as f64;
+    let tol = if max_channel_mae > 0.0 { max_channel_mae } else { 12.0 };
+    if mae > tol {
+        return Err(format!(
+            "decoded frame diverges from render specification: MAE {mae:.2} > tolerance {tol:.2}"
+        ));
+    }
     Ok(())
 }
 
@@ -157,6 +214,7 @@ struct ContainerProbe {
     video_codec: Option<String>,
     frame_count: Option<u64>,
     duration_ms: Option<f64>,
+    audio_duration_ms: Option<f64>,
 }
 
 fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
@@ -166,7 +224,7 @@ fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
         .arg("-v")
         .arg("error")
         .arg("-show_entries")
-        .arg("stream=codec_type,codec_name,width,height,nb_frames")
+        .arg("stream=codec_type,codec_name,width,height,nb_frames,duration")
         .arg("-show_entries")
         .arg("format=duration")
         .arg("-of")
@@ -190,6 +248,7 @@ fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
         video_codec: None,
         frame_count: None,
         duration_ms: None,
+        audio_duration_ms: None,
     };
     for stream in v
         .get("streams")
@@ -218,7 +277,20 @@ fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
                         .or_else(|| stream.get("nb_frames").and_then(|n| n.as_u64()));
                 }
             }
-            Some("audio") => probe.has_audio = true,
+            Some("audio") => {
+                probe.has_audio = true;
+                if probe.audio_duration_ms.is_none() {
+                    probe.audio_duration_ms = stream
+                        .get("duration")
+                        .and_then(|d| {
+                            d.as_str()
+                                .and_then(|s| s.parse::<f64>().ok())
+                                .or_else(|| d.as_f64())
+                        })
+                        .filter(|d| d.is_finite() && *d > 0.0)
+                        .map(|d| d * 1000.0);
+                }
+            }
             _ => {}
         }
     }
@@ -255,14 +327,30 @@ async fn decode_check_frame(path: &Path, exp: &ExportExpectation) -> Result<Vec<
     let frame = provider
         .get_frame(t_ms)
         .map_err(|e| format!("cannot decode frame at {t_ms:.0}ms: {e}"))?;
-    if frame.data.len() != (w as usize) * (h as usize) * 4 {
+    Ok(if frame.data.len() == (w as usize) * (h as usize) * 4 {
+        frame.data
+    } else {
         return Err(format!(
             "decoded {} bytes, expected {} for {w}x{h} RGBA",
             frame.data.len(),
             (w as usize) * (h as usize) * 4
         ));
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn s6_oracle_accepts_expected_black_and_rejects_unexpected_black() {
+        let black = vec![0, 0, 0, 255, 0, 0, 0, 255];
+        let red = vec![255, 0, 0, 255, 255, 0, 0, 255];
+        // Intentionally black scene passes
+        assert!(compare_frame_against_oracle(&black, &black, 12.0).is_ok());
+        // Unexpectedly black frame for a red scene fails
+        assert!(compare_frame_against_oracle(&black, &red, 12.0).is_err());
     }
-    Ok(frame.data)
 }
 
 /// Promote a validated temp file to its final destination using a backup swap.

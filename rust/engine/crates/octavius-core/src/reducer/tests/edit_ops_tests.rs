@@ -38,7 +38,8 @@ fn scripted_edit_sequence_matches_ts_semantics() {
         &mut p,
         EditorCommand::SplitClip {
             clipId: "a".into(),
-            splitTimeMs: 1000.0
+            splitTimeMs: 1000.0,
+            temporaryIds: None,
         }
     ));
     assert_eq!(p.clips.len(), 2);
@@ -98,7 +99,8 @@ fn split_outside_clip_is_noop_like_ts_guard() {
         &mut p,
         EditorCommand::SplitClip {
             clipId: "a".into(),
-            splitTimeMs: 5000.0
+            splitTimeMs: 5000.0,
+            temporaryIds: None,
         }
     ));
 }
@@ -333,7 +335,8 @@ fn split_partitions_keyframes_names_selection_and_track_membership_like_ts() {
         &mut p,
         EditorCommand::SplitClip {
             clipId: "a".into(),
-            splitTimeMs: 1000.0
+            splitTimeMs: 1000.0,
+            temporaryIds: None,
         }
     ));
     assert!(!p.clips.contains_key("a"));

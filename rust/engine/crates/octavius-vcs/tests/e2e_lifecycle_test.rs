@@ -88,7 +88,7 @@ fn build_lifecycle_project(proj_id: &str) -> Project {
         asset_ref: Some(format!("sha256-{}", id.replace(['.', '-'], "0"))),
         decode_strategy: Some("browser".to_string()), native_path: Some(id.to_string()),
         source_url: None, provenance: None,
-        storage_mode: None, content_hash: None, size_bytes: None, source_review: None,
+        storage_mode: None, content_hash: None, size_bytes: None, source_review: None, proxy: None,
     };
     p.media_assets.push(mk_asset("asset-v1.mp4", "Hero.mp4", "video", 5000.0));
     p.media_assets.push(mk_asset("asset-v2.mp4", "Broll.mp4", "video", 3000.0));

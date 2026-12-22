@@ -83,6 +83,7 @@ pub enum RelinkError {
 }
 
 #[derive(Debug, Default)]
+#[derive(Clone)]
 pub struct AssetRegistry {
     assets: HashMap<String, AssetRecord>,
     proxies: HashMap<String, ProxyBinding>,
@@ -209,6 +210,14 @@ impl AssetRegistry {
                 return Some(proxy.proxy_path.as_str());
             }
         }
+        self.assets.get(&id.0).map(|r| r.path.as_str())
+    }
+
+    /// Returns the original path for export, regardless of an active proxy.
+    ///
+    /// A proxy is a preview optimization only: export always resolves the
+    /// intended original (or an explicitly selected source elsewhere).
+    pub fn effective_export_path(&self, id: &AssetId) -> Option<&str> {
         self.assets.get(&id.0).map(|r| r.path.as_str())
     }
 
@@ -347,6 +356,17 @@ mod tests {
         reg.set_proxy_active(&AssetId::new("a1"), false).unwrap();
         assert_eq!(
             reg.effective_playback_path(&AssetId::new("a1")),
+            Some(file.to_string_lossy().as_ref())
+        );
+
+        // Export never follows the proxy, even while it is active.
+        reg.set_proxy_active(&AssetId::new("a1"), true).unwrap();
+        assert_eq!(
+            reg.effective_playback_path(&AssetId::new("a1")),
+            Some("D:/proxies/a1_720p.mp4")
+        );
+        assert_eq!(
+            reg.effective_export_path(&AssetId::new("a1")),
             Some(file.to_string_lossy().as_ref())
         );
 

@@ -1,0 +1,53 @@
+flowchart TB
+  subgraph UI_GROUP["TypeScript"]
+    UI["editor UI"]
+    BRIDGE["bridge: facade + driver"]
+    MIRROR["engine mirror"]
+    UPLOAD["upload-store (view)"]
+  end
+  subgraph BOUNDARY["Tauri"]
+    IPC["command registry / events"]
+  end
+  subgraph ENGINE["Rust engine"]
+    APP["octavius-app: Store, media_ops, persistence_ops"]
+    CORE["octavius-core: model, reducer, history, time"]
+    FORMAT["octavius-format"]
+    MEDIA["octavius-media"]
+    VCS["octavius-vcs (disabled)"]
+    PLAYBACK["octavius-playback"]
+  end
+  subgraph EXPORT["Rust export stack"]
+    SNAPSHOT["snapshot"]
+    EVALUATION["evaluation"]
+    GRAPH["render-graph"]
+    GPU["gpu"]
+    RENDERER["renderer (CPU)"]
+    RUNTIME["runtime / encoder / muxer / audio"]
+  end
+  subgraph SHELL["Tauri shell"]
+    APPSTATE["AppState + lifecycle"]
+    PREVIEW["preview_loop / preview_render"]
+    EXPORTQ["ExportQueue"]
+  end
+  UI --> BRIDGE --> IPC
+  UI --> MIRROR --> BRIDGE
+  UPLOAD --> IPC
+  IPC --> APPSTATE
+  APPSTATE --> APP
+  APP --> CORE
+  APP --> FORMAT
+  APP --> MEDIA
+  APP --> VCS
+  APPSTATE --> PLAYBACK
+  APPSTATE --> PREVIEW
+  APPSTATE --> EXPORTQ
+  EXPORTQ --> RUNTIME
+  PREVIEW --> SNAPSHOT
+  RUNTIME --> SNAPSHOT
+  SNAPSHOT --> EVALUATION --> GRAPH
+  GRAPH --> GPU
+  GRAPH --> RENDERER
+  RUNTIME --> FORMAT
+  MEDIA --> FORMAT
+
+  DIR["Allowed direction: UI -> boundary -> Rust -> engines -> platform.<br/>Prohibited: engines calling UI; TS mirror becoming a second domain authority."]

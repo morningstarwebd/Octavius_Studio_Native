@@ -231,7 +231,10 @@ pub fn changed_slices(cmd: &EditorCommand) -> Vec<String> {
 
         // ── Media library ─────────────────────────────────────────────────
         EditorCommand::AddMediaAsset { .. }
-        | EditorCommand::UpdateMediaAssetSourceReview { .. } => &[SLICE_MEDIA_ASSETS],
+        | EditorCommand::UpdateMediaAssetSourceReview { .. }
+        | EditorCommand::AttachProxy { .. }
+        | EditorCommand::DetachProxy { .. }
+        | EditorCommand::SetProxyActive { .. } => &[SLICE_MEDIA_ASSETS],
         EditorCommand::AddUpload { .. }
         | EditorCommand::UpdateUpload { .. }
         | EditorCommand::RemoveUpload { .. } => &[SLICE_UPLOADS],

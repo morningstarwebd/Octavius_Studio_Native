@@ -1,0 +1,64 @@
+﻿== A. Time ==
+  complete |w_us - t_us| bound = 1.7383 us (quant 0.5 + int->f64 0.0 + div 0.4883 + mul 0.25 + round 0.5)
+  exactness of int->f64: US_MAX=4.398e+15 < 2^53=9.007e+15: True
+[PASS] uncertainty band (1.7383 us) is not smaller than the proven bound (band 1.7383 vs bound 1.7383)
+[PASS] true frame always inside the candidate set (420 samples, 180 ambiguous, 0 violations)
+[PASS] measured wire error stays under the complete bound 
+[PASS] containment is exact on the rational path 
+[PASS] a timestamp inside a frame is certain 
+[PASS] a boundary timestamp is reported ambiguous, not silently advanced 
+[PASS] negative fixture: old epsilon rule misplaces the 23.976 boundary (got 0)
+[PASS] negative fixture: a +2us bias silently advances a time just below the boundary (biased 1, true 0)
+[PASS] rational frame formula agrees with an independent integer formulation 
+[PASS] largest supported frame index fits i64 
+
+== B. Colour ==
+[PASS] sRGB EOTF(0.5) = 0.214041 (got 0.214041)
+[PASS] BT.709 inverse OETF(0.5) = 0.259589 (got 0.259589)
+[PASS] BT.1886 V^2.4(0.5) = 0.189465 (got 0.189465)
+[PASS] BT.1886 is not universally V^2.4 (black 0.1/white 100: 21.605 vs 0.1895)
+[PASS] BT.601 full-range red round-trips to its primary (got (0.996, 0.0, -0.001))
+[PASS] BT.601 full-range green round-trips to its primary (got (-0.0, 1.001, 0.005))
+[PASS] BT.601 full-range blue round-trips to its primary (got (-0.002, 0.001, 0.996))
+[PASS] BT.709 full-range red round-trips (got (0.996, -0.0, 0.001))
+[PASS] BT.709 limited neutral Y'=126 -> 0.5023 
+[PASS] BT.709 limited white Y'=235 -> 1.0 
+[PASS] BT.709 full white Y'=255 -> 1.0 
+[PASS] BT.709 full black Y'=0 -> 0.0 
+[PASS] 10-bit limited white -> 1.0 
+[PASS] 12-bit limited white -> 1.0 
+[PASS] full-range chroma excursions are symmetric around neutral (+0.8658 / 0.1381)
+[PASS] negative fixture: divisor 127 produces a different chroma magnitude (255-scale 0.3638 vs 127-scale 0.7306)
+[PASS] left-sited chroma upsamples by replication 
+[PASS] centre-sited chroma upsamples bilinearly without a half-pixel shift 
+[PASS] unsupported bit depths and subsampling are rejected explicitly 
+
+== C. FP16 ==
+[PASS] ULP distance: one step above 1.0 (got 1, want 1)
+[PASS] ULP distance: two steps above 1.0 (got 2, want 2)
+[PASS] ULP distance: exponent transition below 1.0 (got 1, want 1)
+[PASS] ULP distance: min normal vs max subnormal (got 1, want 1)
+[PASS] ULP distance: first subnormal vs zero (got 1, want 1)
+[PASS] ULP distance: max finite boundary (got 1, want 1)
+[PASS] ULP distance: negative one step (got 1, want 1)
+[PASS] ULP distance: signed zero (got 1, want 1)
+[PASS] 65505 is above the declared domain even though FP16 would round it to max 
+[PASS] 65520 rounds to infinity in FP16 (bits 0x7C00)
+[PASS] accepts(1.0, 1.0009765625, rgb) == True (got True)
+[PASS] accepts(1.0, 1.001953125, rgb) == True (got True)
+[PASS] accepts(1.0, 1.001953125, alpha) == False (got False)
+[PASS] accepts(0.0, 1e-06, rgb) == True (got True)
+[PASS] accepts(0.0, 0.0001, rgb) == False (got False)
+[PASS] accepts(6.097555160522461e-05, 6.103515625e-05, rgb) == True (got True)
+[PASS] accepts(-1.0, 1.0, rgb) == False (got False)
+[PASS] accepts(100.0, 100.0, rgb) == True (got True)
+[PASS] accepts(65505.0, 65504.0, rgb) == False (got False)
+[PASS] accepts(0.5, 0.5, alpha) == True (got True)
+[PASS] accepts(0.0, 1e-06, alpha) == False (got False)
+[PASS] accepts(nan, 0.5, rgb) == False (got False)
+[PASS] accepts(inf, 0.5, rgb) == False (got False)
+[PASS] accepts(0.5, nan, rgb) == False (got False)
+[PASS] negative fixture: exponent-formula ULP differs from bit-pattern ULP across 1.0 (4.88e-04 vs 9.77e-04)
+
+== Result ==
+ALL CHECKS PASS

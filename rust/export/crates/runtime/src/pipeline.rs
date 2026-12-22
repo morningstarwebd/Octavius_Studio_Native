@@ -686,7 +686,9 @@ pub async fn run_export_job(
     // Out-of-range clips cannot appear in this export, so their sources are
     // reported as warnings above but do not block.
     if !failed_sources.is_empty() {
-        let export_ms = total_frames as f64 * f64::from(fps_den) * 1000.0 / f64::from(fps_num);
+        let frame_ms = f64::from(fps_den) * 1000.0 / f64::from(fps_num);
+        let start_ms = snapshot.start_frame as f64 * frame_ms;
+        let end_ms = snapshot.end_frame as f64 * frame_ms;
         let mut blocking: Vec<String> = failed_sources
             .into_iter()
             .filter(|src| {
@@ -695,8 +697,8 @@ pub async fn run_export_job(
                         .get("src")
                         .and_then(|s| s.as_str())
                         .is_some_and(|s| s == src)
-                        && c.display.from < export_ms
-                        && c.display.to > 0.0
+                        && c.display.from < end_ms
+                        && c.display.to > start_ms
                 })
             })
             .collect();
@@ -1015,6 +1017,7 @@ pub async fn run_export_job(
                 total_ms,
                 expected_frames: total_frames as u64,
                 expect_audio: audio_stats.frames_written > 0,
+                ..Default::default()
             },
         )
         .await?;
@@ -2120,6 +2123,7 @@ mod tests {
             total_ms: 1000.0,
             expected_frames: 30,
             expect_audio: false,
+            ..Default::default()
         };
         // validate_export_output is async: drive it without a runtime dep.
         let result = tokio::runtime::Builder::new_current_thread()

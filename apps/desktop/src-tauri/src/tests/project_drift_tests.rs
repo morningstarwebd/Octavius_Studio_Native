@@ -101,6 +101,7 @@ fn genuinely_foreign_identity_is_reported() {
             content_hash: None,
             size_bytes: None,
             source_review: None,
+            proxy: None,
         }],
     );
     project.id = "active-id".to_string();
@@ -136,6 +137,7 @@ fn media_assets_foreign_identity_is_reported() {
             content_hash: None,
             size_bytes: None,
             source_review: None,
+            proxy: None,
         }],
     );
     let mut project = project;

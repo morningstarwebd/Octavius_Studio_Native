@@ -1,0 +1,32 @@
+sequenceDiagram
+  participant U as UI / Agent
+  participant F as dispatch-facade
+  participant N as native-content-driver
+  participant T as Tauri IPC
+  participant S as Store (dispatch)
+  participant R as octavius-core reducer
+  participant H as History
+  U->>F: typed command
+  F->>F: optimistic mirror update
+  F->>N: mirrorCommandToNative
+  N->>T: CommandEnvelope (command_id, expected revision)
+  T->>S: dispatch(env, options)
+  S->>S: validate + revision check
+  S->>R: prepare edit plan
+  R-->>S: planned operations
+  S->>S: apply to working copy + invariant check
+  alt no change
+    S-->>T: receipt(applied=false) - no history entry
+  else committed
+    S->>H: record inverse/patch/snapshot
+    S-->>T: receipt(revision, id mappings)
+  else rejected
+    S-->>T: DispatchError (typed)
+  end
+  T-->>N: response
+  N-->>F: outcome
+  alt committed
+    F->>F: reconcile ids + apply receipt
+  else rejected / failed
+    F->>F: rollback optimistic state
+  end

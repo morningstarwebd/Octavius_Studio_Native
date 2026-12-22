@@ -66,7 +66,7 @@ fn test_split_clip_retargets_transition_endpoints_to_surviving_halves() {
     with_transition(&mut p, transition("t-dc", TransitionPlacement::Between, "d", Some("c"))); // incoming entrance -> L
     with_transition(&mut p, transition("t-c2d", TransitionPlacement::Between, "c", Some("d")));
 
-    let ok = reduce(&mut p, EditorCommand::SplitClip { clipId: "c".into(), splitTimeMs: 1500.0 });
+    let ok = reduce(&mut p, EditorCommand::SplitClip { clipId: "c".into(), splitTimeMs: 1500.0, temporaryIds: None });
     assert!(ok);
     assert!(!p.clips.contains_key("c"));
 
@@ -93,7 +93,7 @@ fn test_split_clip_preserves_unrelated_transitions_identity() {
     let mut p = project_with_clips(&[("c", 0.0, 4000.0), ("d", 4000.0, 7000.0)]);
     with_transition(&mut p, transition("t", TransitionPlacement::Between, "d", Some("c")));
     let before = p.transitions["t"].clone();
-    let ok = reduce(&mut p, EditorCommand::SplitClip { clipId: "c".into(), splitTimeMs: 1000.0 });
+    let ok = reduce(&mut p, EditorCommand::SplitClip { clipId: "c".into(), splitTimeMs: 1000.0, temporaryIds: None });
     assert!(ok);
     assert_ne!(p.transitions["t"].incoming_clip_id.as_deref(), Some("c"));
     assert_eq!(p.transitions["t"].id, "t", "transition identity preserved");

@@ -110,9 +110,13 @@ function trimOf(clip: Clip): TrimRange {
 	return clip.trim ?? { from: 0, to: clip.display.to - clip.display.from };
 }
 
-/** Source offset of display time `t` for a clip. */
+/** Source offset of display time `t` for a clip (D-07: honors speed & reverse). */
 function sourceAt(clip: Clip, t: number): number {
-	return trimOf(clip).from + (t - clip.display.from);
+	const trim = trimOf(clip);
+	const speed = Math.abs(Number((clip.details as Record<string, unknown> | undefined)?.speed ?? 1));
+	const reverse = (clip.details as Record<string, unknown> | undefined)?.reverse === true;
+	const rel = Math.max(0, t - clip.display.from) * (Number.isFinite(speed) ? speed : 1);
+	return reverse ? trim.to - rel : trim.from + rel;
 }
 
 /** Linked clips covering exactly the same display range (audio companions). */

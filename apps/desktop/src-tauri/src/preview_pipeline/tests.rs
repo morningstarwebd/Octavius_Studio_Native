@@ -684,13 +684,16 @@
             // The two readers only coincide on the well-behaved values; stating
             // the divergence keeps the reason for this seam from being "tidied"
             // away by a future refactor that unifies them by accident.
-            if root_fps <= 0.0 || root_fps > 120.0 {
+            if root_fps > 120.0 {
                 assert_ne!(
                     scene, transport_fps,
-                    "root fps {root_fps} is exactly where the two readers diverge"
+                    "root fps {root_fps} is exactly where the two readers diverge (transport clamps to 120)"
                 );
             } else {
-                assert_eq!(scene, transport_fps);
+                // Contract: an invalid or missing root fps uses the same
+                // documented fallback chain (valid timebase, else 30.0) in
+                // both readers, so they agree at <= 0 as well.
+                assert_eq!(scene, transport_fps, "root fps {root_fps}");
             }
         }
     }

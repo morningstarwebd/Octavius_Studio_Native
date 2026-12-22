@@ -788,7 +788,7 @@ fn probe_padding_and_effects_diagnostics() {
     // of the fill silhouette (CSS text-shadow convention).
     {
         let clip = text_clip(json!({
-            "text": "Hi", "color": "#ffffff", "fontSize": 40.0,
+            "text": "I", "color": "#ffffff", "fontSize": 40.0,
             "effects": { "shadow": { "enabled": true, "layers": [
                 {"x": 30.0, "y": 0.0, "blur": 0.0, "color": "#00ff00", "opacity": 1.0}
             ]}}

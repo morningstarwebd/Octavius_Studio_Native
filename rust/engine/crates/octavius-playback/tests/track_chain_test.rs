@@ -17,11 +17,15 @@ use std::path::PathBuf;
 
 const DURATION_MS: f64 = 500.0;
 
-fn tone_dir(prefix: &str) -> PathBuf {
+fn tone_dir_amp(prefix: &str, amp: f32) -> PathBuf {
     let dir = temp_assets(prefix);
-    let samples = synthesize_sine(DURATION_MS, AUDIO_TARGET_RATE, 440.0, 440.0, 0.5);
+    let samples = synthesize_sine(DURATION_MS, AUDIO_TARGET_RATE, 440.0, 440.0, amp);
     write_wav(&dir.join("tone.wav"), &samples, AUDIO_TARGET_RATE, 2).expect("write tone.wav");
     dir
+}
+
+fn tone_dir(prefix: &str) -> PathBuf {
+    tone_dir_amp(prefix, 0.5)
 }
 
 fn audio_track(id: &str, order: i32) -> Track {
@@ -103,7 +107,7 @@ fn rms(samples: &[f32]) -> f64 {
 
 #[test]
 fn track_chain_applies_in_live_playback() {
-    let dir = tone_dir("track-chain-live");
+    let dir = tone_dir_amp("track-chain-live", 0.05);
     let mut a1 = audio_track("a1", 0);
     a1.applied_effects = vec![AppliedEffect {
         id: "te1".into(),
@@ -117,7 +121,7 @@ fn track_chain_applies_in_live_playback() {
     boosted.play();
     let boosted_out = boosted.render_into(2, 24_000);
     assert!(
-        peak(&boosted_out) > 1.5,
+        peak(&boosted_out) > 0.4,
         "track chain must boost live output, got peak {}",
         peak(&boosted_out)
     );
@@ -220,7 +224,7 @@ fn solo_isolates_tracks_in_live_session() {
 
 #[test]
 fn track_chain_automation_ramps_live() {
-    let dir = tone_dir("track-chain-auto");
+    let dir = tone_dir_amp("track-chain-auto", 0.05);
     let mut a1 = audio_track("a1", 0);
     a1.applied_effects = vec![AppliedEffect {
         id: "te-auto".into(),

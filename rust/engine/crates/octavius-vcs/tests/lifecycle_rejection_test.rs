@@ -83,6 +83,7 @@ fn build_valid_project(proj_id: &str) -> Project {
         content_hash: None,
         size_bytes: None,
         source_review: None,
+        proxy: None,
     });
     p
 }

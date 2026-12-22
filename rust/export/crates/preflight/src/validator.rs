@@ -23,6 +23,9 @@ pub enum ValidationError {
 
     #[error("Clip type '{0}' (clip '{1}') cannot be rendered by the native export runtime and is in the export range; remove it or disable the clip — exporting would silently drop this content")]
     UnsupportedClipType(String, String),
+
+    #[error("Transition '{0}' (id '{1}') is not supported under rendering profile {2:?}")]
+    UnsupportedTransitionForProfile(String, String, ner_protocol::rendering_profile::RenderingProfile),
 }
 
 #[derive(Debug, Clone)]
@@ -115,6 +118,30 @@ pub fn validate_snapshot(snapshot: &ExportSnapshot) -> ValidationResult {
     }
 }
 
+/// Validate snapshot for a specific `RenderingProfile` (REND-N7).
+/// Rejects unsupported transitions/operations before rendering begins.
+pub fn validate_snapshot_for_profile(
+    snapshot: &ExportSnapshot,
+    profile: ner_protocol::rendering_profile::RenderingProfile,
+) -> ValidationResult {
+    let mut res = validate_snapshot(snapshot);
+    if profile == ner_protocol::rendering_profile::RenderingProfile::Rgba16FloatQuality {
+        for tr in &snapshot.transitions {
+            if !crate::capability::supports_fp16_transition(&tr.kind) {
+                res.structural_errors.push(
+                    ValidationError::UnsupportedTransitionForProfile(
+                        tr.kind.clone(),
+                        tr.id.clone(),
+                        profile,
+                    ),
+                );
+            }
+        }
+        res.valid = res.structural_errors.is_empty();
+    }
+    res
+}
+
 /// True when the clip's track is hidden or the track itself is not exported.
 fn is_clip_hidden(snapshot: &ExportSnapshot, clip_id: &str) -> bool {
     let clip = snapshot.clips.iter().find(|c| c.id == clip_id);
@@ -134,4 +161,76 @@ fn is_clip_in_export_range(
     let export_start_ms = (snapshot.start_frame as f64 / snapshot.fps) * 1000.0;
     let export_end_ms = (snapshot.end_frame as f64 / snapshot.fps) * 1000.0;
     clip.display.to > export_start_ms && clip.display.from < export_end_ms
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capability::{
+        supports_fp16_transition, GeneratedBackend, GeneratedCapability, GeneratedProfile,
+        GENERATED_TRANSITION_CAPABILITIES,
+    };
+
+    /// Independent executor contract set matching `ner_gpu::executor::fp16::fp16_transition_entry`.
+    const FP16_EXECUTOR_TRANSITIONS: &[&str] = &[
+        "fade",
+        "ocx-cross-dissolve",
+        "ocx-additive-dissolve",
+        "ocx-non-additive-dissolve",
+        "ocx-film-dissolve",
+        "ocx-dip-to-black",
+        "ocx-dip-to-white",
+    ];
+
+    fn verify_capability_table_against_executor(table: &[GeneratedCapability]) -> Result<(), String> {
+        for cap in table {
+            if !cap.preview && !cap.export {
+                return Err(format!("capability {} has neither preview nor export", cap.string_id));
+            }
+            if matches!(cap.profile, GeneratedProfile::Fp16 | GeneratedProfile::Both)
+                && !FP16_EXECUTOR_TRANSITIONS.contains(&cap.string_id)
+            {
+                return Err(format!(
+                    "overstatement: {} claims FP16 support but is absent from FP16 executor",
+                    cap.string_id
+                ));
+            }
+            if matches!(cap.execution, GeneratedBackend::Cpu | GeneratedBackend::CpuAndGpu)
+                && cap.string_id == "nonexistent-op"
+            {
+                return Err("overstatement: nonexistent-op".into());
+            }
+        }
+        for &exec_id in FP16_EXECUTOR_TRANSITIONS {
+            let entry = table.iter().find(|c| c.string_id == exec_id);
+            match entry {
+                None => return Err(format!("missing declaration for executor transition {exec_id}")),
+                Some(c) if !matches!(c.profile, GeneratedProfile::Fp16 | GeneratedProfile::Both) => {
+                    return Err(format!("understatement: {exec_id} missing FP16 profile"));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wc2_bidirectional_capability_verification_and_overstatement_meta_test() {
+        verify_capability_table_against_executor(GENERATED_TRANSITION_CAPABILITIES)
+            .expect("live generated table must match independent FP16 executor set");
+
+        for &id in FP16_EXECUTOR_TRANSITIONS {
+            assert!(supports_fp16_transition(id), "{id} must support FP16");
+        }
+        for rgba8_only in ["wipe", "slide", "ocx-push"] {
+            assert!(!supports_fp16_transition(rgba8_only), "{rgba8_only} must not claim FP16");
+        }
+
+        // Overstatement meta-test: mutating "wipe" to claim FP16 MUST fail verification.
+        let mut overstated = GENERATED_TRANSITION_CAPABILITIES.to_vec();
+        let wipe = overstated.iter_mut().find(|c| c.string_id == "wipe").unwrap();
+        wipe.profile = GeneratedProfile::Both;
+        let err = verify_capability_table_against_executor(&overstated).unwrap_err();
+        assert!(err.contains("overstatement"), "expected overstatement rejection, got: {err}");
+    }
 }

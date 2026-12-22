@@ -1125,7 +1125,7 @@ pub(crate) async fn octavius_extract_audio(
                 name: existing.name.clone(),
                 source_name: existing.name.clone(),
                 kind: "audio".to_string(),
-                duration_ms: existing.duration,
+                duration_ms: existing.duration.map(|s| s * 1000.0),
                 width: None,
                 height: None,
                 fps: None,

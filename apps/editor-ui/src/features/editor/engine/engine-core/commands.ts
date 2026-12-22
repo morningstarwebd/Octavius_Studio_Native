@@ -24,7 +24,7 @@ export type EditorCommand =
   | { type: "CLEAR_ALL";  payload?: undefined }
 
   // Split and clone
-  | { type: "SPLIT_CLIP"; payload: { clipId: string; splitTimeMs: number } }
+  | { type: "SPLIT_CLIP"; payload: { clipId: string; splitTimeMs: number; temporaryIds?: { left: string; right: string } } }
   | { type: "CLONE_CLIP"; payload: { clipId: string } }
 
   // Link/Unlink groups

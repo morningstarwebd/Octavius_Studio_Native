@@ -114,6 +114,7 @@ mod tests {
             content_hash: None,
             size_bytes: None,
             source_review: None,
+            proxy: None,
         });
 
         let res = VcsOperations::save_version(&repo, &p, Some("v1".into()), None, None).unwrap();

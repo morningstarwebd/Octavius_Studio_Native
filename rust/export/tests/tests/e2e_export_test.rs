@@ -7,8 +7,8 @@ use ner_decoder::{FrameProvider, VideoProvider};
 use ner_evaluation::{CancellationToken, EvaluationEngine, FrameContext};
 use ner_preflight::{analyze_project_requirements, CapabilityRegistry};
 use ner_protocol::snapshot::{
-    Background, Effect, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading,
-    TimeRange, Transform, SNAPSHOT_VERSION,
+    Background, Effect, ExportClip, ExportKeyframeTrack, ExportSnapshot, ExportTrack,
+    ExportTransition, GlobalGrading, Keyframe, TimeRange, Transform, SNAPSHOT_VERSION,
 };
 use ner_renderer::{Backend, RenderPipeline, RenderedFrame};
 use ner_snapshot::ProjectState;
@@ -48,6 +48,7 @@ fn make_colormatte_snapshot(w: u32, h: u32, frames: u32) -> ExportSnapshot {
         fps: 30.0,
         width: w,
         height: h,
+        pixel_aspect: None,
         duration_ms: (frames as f64 / 30.0 * 1000.0).max(33.0),
         start_frame: 0,
         end_frame: frames - 1,
@@ -222,6 +223,7 @@ fn make_torture_snapshot() -> ExportSnapshot {
         fps: 30.0,
         width: 32,
         height: 32,
+        pixel_aspect: None,
         duration_ms: 100.0,
         start_frame: 0,
         end_frame: 3,
@@ -283,6 +285,288 @@ fn make_torture_snapshot() -> ExportSnapshot {
         global_grading: GlobalGrading {
             enabled: false,
             params: HashMap::new(),
+        },
+        master_volume: 1.0,
+    }
+}
+
+/// Representative integrated snapshot - every W3 feature in ONE project:
+///
+/// - multi-track: a base matte lane with two clips joined by a cross-dissolve,
+///   a caption overlay lane and an audio lane;
+/// - a canonical `details.masks` bag (vector diamond) on the base matte;
+/// - global colour grading with real parameters;
+/// - a `timeRemap` (speed) keyframe track and an `opacity` keyframe track;
+/// - an applied brightness effect;
+/// - an audio clip on the audio track.
+fn make_representative_snapshot() -> ExportSnapshot {
+    const W: u32 = 64;
+    const H: u32 = 64;
+    const FPS: f64 = 30.0;
+    const FRAMES: u32 = 24;
+    const CUT_MS: f64 = 400.0;
+    let duration_ms = FRAMES as f64 * 1000.0 / FPS; // 800 ms
+
+    // Canonical `details.masks` bag (same shape as the mask E2E test): a
+    // vector diamond centred in the frame.
+    let masks = serde_json::json!({
+        "masks": [{
+            "id": "mask-diamond",
+            "type": "custom",
+            "combine": "add",
+            "feather": 0.02,
+            "opacity": 1.0,
+            "points": [
+                { "x": 0.5, "y": 0.15 },
+                { "x": 0.85, "y": 0.5 },
+                { "x": 0.5, "y": 0.85 },
+                { "x": 0.15, "y": 0.5 }
+            ],
+            "path": {
+                "vertices": [
+                    { "point": [0.5, 0.15], "handle_in": [-0.1, 0.0], "handle_out": [0.1, 0.0], "smooth": true },
+                    { "point": [0.85, 0.5], "handle_in": [0.0, -0.1], "handle_out": [0.0, 0.1], "smooth": true },
+                    { "point": [0.5, 0.85], "handle_in": [0.1, 0.0], "handle_out": [-0.1, 0.0], "smooth": true },
+                    { "point": [0.15, 0.5], "handle_in": [0.0, 0.1], "handle_out": [0.0, -0.1], "smooth": true }
+                ],
+                "closed": true
+            }
+        }]
+    });
+
+    let clip = |id: &str,
+                track_id: &str,
+                clip_type: &str,
+                name: &str,
+                from: f64,
+                to: f64,
+                details: HashMap<String, serde_json::Value>|
+     -> ExportClip {
+        ExportClip {
+            id: id.into(),
+            clip_type: clip_type.into(),
+            track_id: track_id.into(),
+            name: name.into(),
+            display: TimeRange { from, to },
+            trim: TimeRange {
+                from: 0.0,
+                to: to - from,
+            },
+            transform: default_transform(),
+            details,
+            applied_effects: vec![],
+            keyframe_ids: vec![],
+            source_fps: None,
+            source_duration: None,
+            is_merged: Some(false),
+            merged_clip_data: None,
+        }
+    };
+
+    // Base matte A: masked red, with a brightness effect and a speed track.
+    let mut clip_red = clip(
+        "clip-red",
+        "track-base",
+        "colormatte",
+        "Masked Red",
+        0.0,
+        CUT_MS,
+        HashMap::from([
+            ("color".to_string(), serde_json::json!("#FF0000")),
+            ("masks".to_string(), masks),
+        ]),
+    );
+    clip_red.applied_effects.push(Effect {
+        id: "eff-bright".into(),
+        kind: "brightness".into(),
+        enabled: true,
+        // Effect params are percentages: 120 = 1.2x brightness.
+        params: HashMap::from([("brightness".into(), serde_json::json!(120.0))]),
+    });
+
+    // Base matte B: plain blue, with opacity keyframes fading it out.
+    let clip_blue = clip(
+        "clip-blue",
+        "track-base",
+        "colormatte",
+        "Blue",
+        CUT_MS,
+        duration_ms,
+        HashMap::from([("color".to_string(), serde_json::json!("#0000FF"))]),
+    );
+
+    // Caption overlay (only in the second half so the mask/transition frames
+    // stay free of text pixels).
+    let clip_caption = clip(
+        "clip-caption",
+        "track-caption",
+        "caption",
+        "W3 Caption",
+        duration_ms / 2.0 + 50.0,
+        duration_ms,
+        HashMap::from([
+            ("text".to_string(), serde_json::json!("W3")),
+            ("fontFamily".to_string(), serde_json::json!("Arial")),
+            ("fontSize".to_string(), serde_json::json!(16.0)),
+            ("color".to_string(), serde_json::json!("#FFFFFF")),
+            ("textAlign".to_string(), serde_json::json!("center")),
+        ]),
+    );
+
+    // Audio clip on the audio lane.
+    let clip_audio = clip(
+        "clip-audio",
+        "track-audio",
+        "audio",
+        "Music Bed",
+        0.0,
+        duration_ms,
+        HashMap::from([
+            ("src".to_string(), serde_json::json!("representative-audio.wav")),
+            (
+                "audio".to_string(),
+                serde_json::json!({
+                    "volume": 0.8,
+                    "fadeInMs": 100.0,
+                    "fadeOutMs": 100.0,
+                    "playbackRate": 1.0,
+                    "muted": false
+                }),
+            ),
+        ]),
+    );
+
+    let track = |id: &str, track_type: &str, name: &str, order: u32, clip_ids: &[&str]| ExportTrack {
+        id: id.into(),
+        track_type: track_type.into(),
+        group: String::new(),
+        name: name.into(),
+        order,
+        locked: false,
+        muted: false,
+        hidden: false,
+        clip_ids: clip_ids.iter().map(|c| c.to_string()).collect(),
+        format: None,
+        solo: false,
+        effects: vec![],
+    };
+
+    // Opacity keyframes on the blue clip: 1.0 at its in-point -> 0.25 at its
+    // out-point (clip-local time, ADR D-001).
+    let opacity_track = ExportKeyframeTrack {
+        property: "opacity".into(),
+        default_value: 1.0,
+        value_type_name: Some("number".into()),
+        keyframes: vec![
+            Keyframe {
+                id: "kf-opacity-in".into(),
+                time: 0.0,
+                value: 1.0,
+                interpolation: "linear".into(),
+                ..Default::default()
+            },
+            Keyframe {
+                id: "kf-opacity-out".into(),
+                time: CUT_MS,
+                value: 0.25,
+                interpolation: "linear".into(),
+                ..Default::default()
+            },
+        ],
+    };
+
+    // Speed keyframes on the red clip (timeRemap is percent of real time).
+    let remap_track = ExportKeyframeTrack {
+        property: "timeRemap".into(),
+        default_value: 100.0,
+        value_type_name: Some("number".into()),
+        keyframes: vec![
+            Keyframe {
+                id: "kf-speed-in".into(),
+                time: 0.0,
+                value: 100.0,
+                interpolation: "linear".into(),
+                ..Default::default()
+            },
+            Keyframe {
+                id: "kf-speed-out".into(),
+                time: CUT_MS,
+                value: 200.0,
+                interpolation: "linear".into(),
+                ..Default::default()
+            },
+        ],
+    };
+
+    let mut keyframes_by_clip = HashMap::new();
+    keyframes_by_clip.insert(
+        "clip-blue".to_string(),
+        HashMap::from([("opacity".to_string(), opacity_track)]),
+    );
+    keyframes_by_clip.insert(
+        "clip-red".to_string(),
+        HashMap::from([("timeRemap".to_string(), remap_track)]),
+    );
+
+    ExportSnapshot {
+        version: SNAPSHOT_VERSION,
+        evaluator_version: 1,
+        scene_revision: 1,
+        id: "e2e-representative".into(),
+        name: "E2E Representative Multitrack".into(),
+        fps: FPS,
+        width: W,
+        height: H,
+        pixel_aspect: None,
+        duration_ms,
+        start_frame: 0,
+        end_frame: FRAMES - 1,
+        total_frames: FRAMES,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
+        tracks: vec![
+            track(
+                "track-base",
+                "video",
+                "Base Matte",
+                0,
+                &["clip-red", "clip-blue"],
+            ),
+            track("track-caption", "caption", "Captions", 1, &["clip-caption"]),
+            track("track-audio", "audio", "Audio", 2, &["clip-audio"]),
+        ],
+        clips: vec![clip_red, clip_blue, clip_caption, clip_audio],
+        transitions: vec![ExportTransition {
+            id: "trans-cross".into(),
+            kind: "ocx-cross-dissolve".into(),
+            outgoing_clip_id: "clip-red".into(),
+            incoming_clip_id: Some("clip-blue".into()),
+            duration_ms: 100.0,
+            alignment: "center".into(),
+            easing: "linear".into(),
+            params: HashMap::new(),
+            reverse: false,
+            placement: Some("BETWEEN".into()),
+            resolved_controls: Default::default(),
+            family: Default::default(),
+            shader: Default::default(),
+        }],
+        keyframes_by_clip,
+        fonts: vec![],
+        global_grading: GlobalGrading {
+            enabled: true,
+            params: HashMap::from([
+                (
+                    "light".to_string(),
+                    serde_json::json!({ "exposure": 0.6, "contrast": 40.0 }),
+                ),
+                (
+                    "adjustments".to_string(),
+                    serde_json::json!({ "saturation": 150.0 }),
+                ),
+            ]),
         },
         master_volume: 1.0,
     }
@@ -663,6 +947,47 @@ fn pixel_variance(rgba: &[u8], width: u32, height: u32) -> f64 {
     variance / pixel_count
 }
 
+/// RGBA pixel at (x, y).
+fn pixel_at(rgba: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * width + x) * 4) as usize;
+    [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+}
+
+/// Per-channel means over every pixel (RGB only).
+fn channel_means(rgba: &[u8]) -> (f64, f64, f64) {
+    let mut sums = [0u64; 3];
+    let mut count = 0u64;
+    for px in rgba.chunks_exact(4) {
+        for c in 0..3 {
+            sums[c] += px[c] as u64;
+        }
+        count += 1;
+    }
+    let n = count.max(1) as f64;
+    (
+        sums[0] as f64 / n,
+        sums[1] as f64 / n,
+        sums[2] as f64 / n,
+    )
+}
+
+/// Mean absolute RGB difference between two RGBA buffers (alpha ignored).
+fn mean_abs_rgb_diff(a: &[u8], b: &[u8]) -> f64 {
+    let mut sum = 0u64;
+    let mut count = 0u64;
+    for (ca, cb) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+        for c in 0..3 {
+            sum += ca[c].abs_diff(cb[c]) as u64;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        0.0
+    } else {
+        sum as f64 / count as f64
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════
 // 5E — E2E Tests
 // ═══════════════════════════════════════════════════════════════
@@ -873,10 +1198,21 @@ async fn e2e_torture_cpu_to_mp4() {
     // Compare decoded with expected (lossy h264 at 32×32, text edges are
     // high-frequency — allow higher MSE; variance already proves content).
     let comparison = compare_frames(&decoded, &result.frames[0], 300.0);
+    let channels_over_32 = decoded
+        .iter()
+        .zip(result.frames[0].iter())
+        .filter(|(a, b)| a.abs_diff(**b) > 32)
+        .count();
+    eprintln!(
+        "[E2E] torture diagnostics: max_diff={} channels_over_32={} of {}",
+        comparison.max_diff,
+        channels_over_32,
+        decoded.len().min(result.frames[0].len())
+    );
     assert!(
         comparison.pass,
-        "Torture frame mismatch after encode/decode: MSE={:.4} SSIM={:.6}",
-        comparison.mse, comparison.ssim
+        "Torture frame mismatch after encode/decode: MSE={:.4} SSIM={:.6} max_diff={} over32={}",
+        comparison.mse, comparison.ssim, comparison.max_diff, channels_over_32
     );
 
     println!(
@@ -884,6 +1220,265 @@ async fn e2e_torture_cpu_to_mp4() {
         result.frames.len(),
         variance,
         comparison.mse
+    );
+}
+
+/// Test 3b: representative multi-track export - combined features in ONE
+/// snapshot, decoded back from the real MP4 with objective measurements.
+///
+/// Covers: two video tracks (base matte with a cross-dissolve + caption
+/// overlay), a canonical mask bag, global grading, a timeRemap speed track,
+/// opacity keyframes, an applied effect, and an audio track with an audio
+/// clip.
+#[tokio::test]
+async fn e2e_representative_multitrack_export() {
+    if !ffmpeg_available() {
+        eprintln!("[SKIP] e2e_representative_multitrack_export - ffmpeg not available");
+        return;
+    }
+
+    let snapshot = make_representative_snapshot();
+
+    // Preflight: the whole combined project must be renderable on CPU.
+    let report = analyze_project_requirements(
+        &snapshot,
+        &CapabilityRegistry::gpu_supported(),
+        &CapabilityRegistry::cpu_supported(),
+    );
+    assert!(
+        report.cpu_supported,
+        "representative project must pass CPU preflight: {:?}",
+        report.cpu_reasons
+    );
+
+    let result = run_export_pipeline(&snapshot, Backend::Cpu)
+        .await
+        .expect("representative CPU pipeline should succeed");
+    assert_eq!(result.frames.len(), 24, "24 frames at 30 fps for 800 ms");
+
+    // Grading: the same snapshot with grading disabled must render
+    // differently, otherwise the grading params were silently ignored.
+    let mut ungraded = snapshot.clone();
+    ungraded.global_grading.enabled = false;
+    let ungraded_result = run_export_pipeline(&ungraded, Backend::Cpu)
+        .await
+        .expect("ungraded CPU pipeline should succeed");
+    let grading_diff = mean_abs_rgb_diff(&result.frames[22], &ungraded_result.frames[22]);
+    assert!(
+        grading_diff > 1.0,
+        "global grading must change the render: mean |diff| = {:.3}",
+        grading_diff
+    );
+
+    // Caption: white text over a flat matte must raise the pixel variance.
+    let mut no_caption = snapshot.clone();
+    no_caption.tracks[1].hidden = true;
+    let no_caption_result = run_export_pipeline(&no_caption, Backend::Cpu)
+        .await
+        .expect("caption-less CPU pipeline should succeed");
+    let var_caption = pixel_variance(&result.frames[18], result.width, result.height);
+    let var_no_caption = pixel_variance(
+        &no_caption_result.frames[18],
+        no_caption_result.width,
+        no_caption_result.height,
+    );
+    assert!(
+        var_caption > var_no_caption + 20.0,
+        "caption must add pixel variance: with={:.1} without={:.1}",
+        var_caption,
+        var_no_caption
+    );
+
+    // Mux with a known non-silent signal: 440 Hz sine, 48 kHz stereo.
+    let sample_rate = 48_000u32;
+    let channels = 2u16;
+    let n = ((snapshot.duration_ms / 1000.0) * sample_rate as f64) as usize;
+    let mut mixed: Vec<f32> = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        let v = (2.0 * std::f64::consts::PI * 440.0 * i as f64 / sample_rate as f64).sin() as f32;
+        mixed.push(v);
+        mixed.push(v);
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mp4_path = tmp.path().join("representative_multitrack.mp4");
+    assert!(
+        try_mux_to_mp4_with_audio(
+            &result.frames,
+            &mixed,
+            sample_rate,
+            channels,
+            result.width,
+            result.height,
+            result.fps,
+            &mp4_path,
+        ),
+        "representative MP4 mux should succeed"
+    );
+
+    // Probe: container truth, not the encoder's return code.
+    let probe = probe_mp4(&mp4_path).expect("Failed to probe representative MP4");
+    assert!(probe.has_video_stream, "MP4 must have a video stream");
+    assert!(probe.has_audio_stream, "MP4 must have an audio stream");
+    assert_eq!(probe.width, 64, "probed width");
+    assert_eq!(probe.height, 64, "probed height");
+    assert_eq!(probe.frame_count, 24, "probed frame count");
+    assert!(
+        (probe.fps - 30.0).abs() < 0.1,
+        "probed fps {:.3} should be 30",
+        probe.fps
+    );
+    let frame_duration_ms = 1000.0 / 30.0;
+    assert!(
+        (probe.duration_ms - 800.0).abs() < frame_duration_ms,
+        "probed duration {:.1}ms should be within one frame of 800ms",
+        probe.duration_ms
+    );
+
+    // The decoded audio must actually carry the signal (not silence).
+    let decoded_audio = decode_audio_from_mp4(&mp4_path).expect("decode representative audio");
+    assert!(!decoded_audio.is_empty(), "decoded audio must not be empty");
+    let audio_rms = (decoded_audio
+        .iter()
+        .map(|v| (*v as f64) * (*v as f64))
+        .sum::<f64>()
+        / decoded_audio.len() as f64)
+        .sqrt();
+    assert!(
+        audio_rms > 0.3,
+        "decoded audio must be non-silent: RMS {:.3}",
+        audio_rms
+    );
+
+    // Decode frames back: 0 ms, 410 ms (transition midpoint), 610 ms
+    // (caption), 750 ms (blue faded by the opacity keyframes).
+    let f0 = decode_frame_from_mp4(&mp4_path, 0.0)
+        .await
+        .expect("Failed to decode frame 0");
+    let f_trans = decode_frame_from_mp4(&mp4_path, 410.0)
+        .await
+        .expect("Failed to decode transition frame");
+    let f_caption = decode_frame_from_mp4(&mp4_path, 610.0)
+        .await
+        .expect("Failed to decode caption frame");
+    let f_end = decode_frame_from_mp4(&mp4_path, 750.0)
+        .await
+        .expect("Failed to decode end frame");
+
+    // Mask: the diamond region is painted, everything outside stays
+    // background.
+    let center = pixel_at(&f0, probe.width, 32, 32);
+    let corner = pixel_at(&f0, probe.width, 2, 2);
+    eprintln!(
+        "[E2E] representative diagnostics - rendered f0 center={:?} corner={:?}, ungraded center={:?}, decoded f0 center={:?} corner={:?}",
+        pixel_at(&result.frames[0], result.width, 32, 32),
+        pixel_at(&result.frames[0], result.width, 2, 2),
+        pixel_at(&ungraded_result.frames[0], result.width, 32, 32),
+        center,
+        corner
+    );
+    assert!(
+        center[0] > 150 && center[0] as i32 - corner[0] as i32 > 100,
+        "masked centre must be painted red: center={:?} corner={:?}",
+        center,
+        corner
+    );
+    assert!(
+        corner[..3].iter().all(|&c| c < 30),
+        "outside the mask must stay background: corner={:?}",
+        corner
+    );
+
+    // Transition: at the midpoint both colours contribute; at the ends only
+    // one of them does.
+    let (r0, _, b0) = channel_means(&f0);
+    let (r_trans, _, b_trans) = channel_means(&f_trans);
+    let (r_end, _, _) = channel_means(&f_end);
+    assert!(
+        r_trans > r_end + 10.0,
+        "transition frame must still carry the outgoing red: r_trans={:.1} r_end={:.1}",
+        r_trans,
+        r_end
+    );
+    assert!(
+        b_trans > b0 + 10.0,
+        "transition frame must already carry the incoming blue: b_trans={:.1} b_start={:.1}",
+        b_trans,
+        b0
+    );
+
+    // Opacity keyframes: the blue clip fades out across its 400 ms span. The
+    // graded decoded frame saturates blue (grading clamps), so the fade is
+    // measured on the ungraded render of the same snapshot; the compositor
+    // works in linear light, so opacity o reads back as sRGB(o) bytes.
+    let (_, _, b_opa_in) = channel_means(&ungraded_result.frames[12]);
+    let (_, _, b_opa_out) = channel_means(&ungraded_result.frames[22]);
+    assert!(
+        b_opa_in > b_opa_out + 50.0,
+        "opacity keyframes must fade the blue clip out: b(f12)={:.1} b(f22)={:.1}",
+        b_opa_in,
+        b_opa_out
+    );
+    eprintln!(
+        "[E2E] representative diagnostics - curve(ungraded, graded-off) {}",
+        ungraded_result
+            .frames
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let (r, _, b) = channel_means(f);
+                format!("{i}:r{:.0}/b{:.0}", r, b)
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+
+    // Caption in the decoded output: variance must exceed the same frame
+    // decoded from the caption-less mux.
+    let no_caption_mp4 = tmp.path().join("representative_no_caption.mp4");
+    assert!(
+        try_mux_to_mp4(
+            &no_caption_result.frames,
+            no_caption_result.width,
+            no_caption_result.height,
+            no_caption_result.fps,
+            &no_caption_mp4,
+        ),
+        "caption-less MP4 mux should succeed"
+    );
+    let f_caption_without = decode_frame_from_mp4(&no_caption_mp4, 610.0)
+        .await
+        .expect("Failed to decode caption-less frame");
+    let caption_var_decoded = pixel_variance(&f_caption, probe.width, probe.height);
+    let no_caption_var_decoded =
+        pixel_variance(&f_caption_without, probe.width, probe.height);
+    assert!(
+        caption_var_decoded > no_caption_var_decoded + 10.0,
+        "decoded caption frame must have text variance: with={:.1} without={:.1}",
+        caption_var_decoded,
+        no_caption_var_decoded
+    );
+
+    println!(
+        "[E2E] representative_multitrack PASS - frames={} {}x{} fps={:.3} duration={:.1}ms audio_rms={:.3}",
+        probe.frame_count,
+        probe.width,
+        probe.height,
+        probe.fps,
+        probe.duration_ms,
+        audio_rms
+    );
+    println!(
+        "[E2E] representative metrics - grading_diff={:.3} caption_var(with={:.1} without={:.1} decoded_with={:.1} decoded_without={:.1})",
+        grading_diff,
+        var_caption,
+        var_no_caption,
+        caption_var_decoded,
+        no_caption_var_decoded
+    );
+    println!(
+        "[E2E] representative metrics - mask center={:?} corner={:?} means: f0=({:.1},{:.1}) trans=({:.1},{:.1}) end_r={:.1} opacity_b(in={:.1} out={:.1})",
+        center, corner, r0, b0, r_trans, b_trans, r_end, b_opa_in, b_opa_out
     );
 }
 
@@ -1136,4 +1731,144 @@ async fn e2e_av_sync_fixture() {
     } else {
         println!("[E2E] av_sync_fixture PASS (mux skipped — ffprobe not available)");
     }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 5G — Decoded audio validation
+// ═══════════════════════════════════════════════════════════════
+
+/// Decode the muxed audio back to interleaved stereo f32 at 48 kHz.
+fn decode_audio_from_mp4(path: &Path) -> anyhow::Result<Vec<f32>> {
+    let ffmpeg = ner_muxer::find_ffmpeg().context("ffmpeg not found")?;
+    let out = std::env::temp_dir().join(format!(
+        "octavius-decoded-audio-{}-{}.f32",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let status = std::process::Command::new(ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(path)
+        .args(["-vn", "-f", "f32le", "-ac", "2", "-ar", "48000"])
+        .arg(&out)
+        .status()
+        .context("run ffmpeg audio decode")?;
+    anyhow::ensure!(status.success(), "ffmpeg audio decode failed: {status}");
+    let bytes = std::fs::read(&out).context("read decoded audio")?;
+    let _ = std::fs::remove_file(&out);
+    Ok(bytes
+        .chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect())
+}
+
+/// The exported audio must BE the signal that was mixed in: present with the
+/// expected duration, amplitude and dominant frequency, and continuous.
+#[tokio::test]
+async fn e2e_decoded_audio_matches_the_muxed_signal() {
+    if !ffmpeg_available() {
+        eprintln!("[SKIP] e2e_decoded_audio_matches_the_muxed_signal — ffmpeg not available");
+        return;
+    }
+
+    let snapshot = make_colormatte_snapshot(32, 32, 10);
+    let result = run_export_pipeline(&snapshot, Backend::Cpu)
+        .await
+        .expect("CPU pipeline should succeed");
+
+    // Known signal: 440 Hz sine, 48 kHz stereo, for the project duration.
+    let sample_rate = 48_000u32;
+    let channels = 2u16;
+    let n = ((snapshot.duration_ms / 1000.0) * sample_rate as f64) as usize;
+    let mut mixed: Vec<f32> = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        let v = (2.0 * std::f64::consts::PI * 440.0 * i as f64 / sample_rate as f64).sin() as f32;
+        mixed.push(v);
+        mixed.push(v);
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mp4_path = tmp.path().join("audio_e2e.mp4");
+    assert!(
+        try_mux_to_mp4_with_audio(
+            &result.frames,
+            &mixed,
+            sample_rate,
+            channels,
+            result.width,
+            result.height,
+            result.fps,
+            &mp4_path,
+        ),
+        "audio mux should succeed"
+    );
+    let probe = probe_mp4(&mp4_path).expect("probe muxed file");
+    assert!(probe.has_audio_stream, "exported MP4 must contain audio");
+
+    let decoded = decode_audio_from_mp4(&mp4_path).expect("decode exported audio");
+    assert!(!decoded.is_empty(), "decoded audio must not be empty");
+
+    let per_channel = decoded.len() / 2;
+    let expected = n as f64;
+    let length_error = (per_channel as f64 - expected).abs() / expected;
+    assert!(
+        length_error < 0.05,
+        "decoded {per_channel} samples per channel, expected {expected} (error {:.1}%)",
+        length_error * 100.0
+    );
+
+    // Analyse the middle 80% to stay clear of encoder priming/padding.
+    let left: Vec<f64> = decoded
+        .iter()
+        .step_by(2)
+        .skip(per_channel / 10)
+        .take(per_channel * 8 / 10)
+        .map(|v| *v as f64)
+        .collect();
+    let rms = (left.iter().map(|v| v * v).sum::<f64>() / left.len() as f64).sqrt();
+    assert!(
+        (rms - std::f64::consts::FRAC_1_SQRT_2).abs() < 0.05,
+        "decoded RMS {rms:.4} should match a unit sine ({:.4})",
+        std::f64::consts::FRAC_1_SQRT_2
+    );
+
+    // Dominant frequency via hysteresis crossings (AAC noise cannot flap it).
+    let duration_s = left.len() as f64 / sample_rate as f64;
+    let mut high = false;
+    let mut cycles = 0u32;
+    for &v in &left {
+        if !high && v > 0.2 {
+            high = true;
+            cycles += 1;
+        } else if high && v < -0.2 {
+            high = false;
+        }
+    }
+    let measured_hz = cycles as f64 / duration_s;
+    assert!(
+        (measured_hz - 440.0).abs() < 15.0,
+        "decoded dominant frequency {measured_hz:.1} Hz should be 440 Hz"
+    );
+
+    // Continuity: no interior gap longer than 5 ms.
+    let mut longest_gap = 0usize;
+    let mut run = 0usize;
+    for &v in &left {
+        if v.abs() < 1e-4 {
+            run += 1;
+            longest_gap = longest_gap.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    assert!(
+        longest_gap < sample_rate as usize / 1000 * 5,
+        "longest interior silence run {longest_gap} samples exceeds 5 ms"
+    );
+
+    println!(
+        "[E2E] decoded_audio PASS — {per_channel} samples/ch, RMS {rms:.3}, {measured_hz:.1} Hz, longest gap {longest_gap}"
+    );
 }

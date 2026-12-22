@@ -1,0 +1,23 @@
+stateDiagram-v2
+  [*] --> Closed
+  Closed --> Opening: NewProject / OpenProject
+  Closed --> Recovering: Recover(candidate)
+  Opening --> Hydrating: project decoded
+  Opening --> Failed: load error
+  Hydrating --> ReadyClean: hydrated, revision == saved
+  Hydrating --> ReadyDirty: hydrated, revision != saved
+  ReadyClean --> ReadyDirty: committed edit
+  ReadyDirty --> ReadyDirty: committed edit
+  ReadyClean --> Saving: Save / SaveAs / SaveCopy
+  ReadyDirty --> Saving: Save / SaveAs / SaveCopy
+  Saving --> ReadyClean: durable write, revision unchanged
+  Saving --> ReadyDirty: durable write, revision advanced during save
+  Saving --> ReadyDirty: save failure (never marked clean)
+  Recovering --> ReadyDirty: accept recovery
+  Recovering --> Closed: reject recovery
+  ReadyClean --> Closing: Close
+  ReadyDirty --> Closing: Close (save or discard)
+  Closing --> Closed: workers joined, recovery flushed
+  Closing --> Failed: shutdown timeout
+  Failed --> Opening: OpenProject / NewProject
+  Failed --> Recovering: Recover

@@ -150,6 +150,10 @@ pub fn evaluate_clip(
         .collect();
 
     let track = project.tracks.iter().find(|t| t.id == clip.track_id);
+    // D-02: hidden visual tracks contribute no pixels to preview or export.
+    if track.is_some_and(|t| t.hidden) && clip.clip_type != SnapshotClipType::Audio {
+        return None;
+    }
     let track_type = track.map(|t| t.track_type.clone()).unwrap_or_default();
     let track_order = track.map(|t| t.order).unwrap_or(0);
 

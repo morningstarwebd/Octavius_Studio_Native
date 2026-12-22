@@ -93,6 +93,303 @@ use super::fixtures::*;
         );
     }
 
+    /// Proxy selection policy at the resolver: preview may follow an active
+    /// proxy; export never does; a selected-but-invalid proxy fails loudly.
+    #[test]
+    fn proxy_selection_prefers_the_active_proxy_for_preview_only() {
+        let root = scope_test_root("proxy-selection");
+        let dir = project_assets_dir_for(&root, "project-a");
+        let original = dir.join("clip.png");
+        write_png(&original, 4, 4, [255, 0, 0, 255]);
+        let proxy_dir = root.join("proxies");
+        std::fs::create_dir_all(&proxy_dir).unwrap();
+        let proxy = proxy_dir.join("clip_720.png");
+        write_png(&proxy, 2, 2, [0, 0, 255, 255]);
+
+        let clip_entry = clip_with_asset(
+            "c1",
+            Some("asset-a"),
+            &original.to_string_lossy(),
+            Some(&original.to_string_lossy()),
+        );
+        let project = project_with_assets(
+            "project-a",
+            vec![media_asset("asset-a", &original)],
+            vec![clip_entry.clone()],
+        );
+        let id = octavius_media::AssetId::new("asset-a");
+        let mut reg = octavius_media::AssetRegistry::new();
+        reg.insert(octavius_media::AssetRecord {
+            id: id.clone(),
+            kind: octavius_media::AssetKind::Image,
+            path: original.to_string_lossy().into_owned(),
+            hash: String::new(),
+            duration_ms: None,
+            width: None,
+            height: None,
+            fps: None,
+            rotation_deg: None,
+            vfr: false,
+        });
+        let clip = &project.clips["c1"];
+
+        // Proxy inactive: both selections use the original.
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Preview, Some(&reg)).unwrap(),
+            original
+        );
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Export, Some(&reg)).unwrap(),
+            original
+        );
+
+        // Proxy active: preview follows it.
+        reg.attach_proxy(octavius_media::registry::ProxyBinding {
+            original_id: id.clone(),
+            proxy_path: proxy.to_string_lossy().into_owned(),
+            width: 2,
+            height: 2,
+            active: true,
+        })
+        .unwrap();
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Preview, Some(&reg)).unwrap(),
+            proxy
+        );
+        // Export while the proxy is active: still the original.
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Export, Some(&reg)).unwrap(),
+            original
+        );
+
+        // Missing selected proxy: explicit error, never a fallback.
+        reg.attach_proxy(octavius_media::registry::ProxyBinding {
+            original_id: id.clone(),
+            proxy_path: proxy_dir.join("missing.png").to_string_lossy().into_owned(),
+            width: 2,
+            height: 2,
+            active: true,
+        })
+        .unwrap();
+        assert!(matches!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Preview, Some(&reg)),
+            Err(AssetResolutionError::SourceNotReadable { .. })
+        ));
+
+        // Relative proxy path is rejected like any record path.
+        reg.attach_proxy(octavius_media::registry::ProxyBinding {
+            original_id: id.clone(),
+            proxy_path: "relative/proxy.png".into(),
+            width: 2,
+            height: 2,
+            active: true,
+        })
+        .unwrap();
+        assert!(matches!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Preview, Some(&reg)),
+            Err(AssetResolutionError::AssetPathMismatch { .. })
+        ));
+
+        // Project reload: the association is keyed by asset id in the registry,
+        // so the reloaded project keeps it.
+        reg.attach_proxy(octavius_media::registry::ProxyBinding {
+            original_id: id.clone(),
+            proxy_path: proxy.to_string_lossy().into_owned(),
+            width: 2,
+            height: 2,
+            active: true,
+        })
+        .unwrap();
+        let reloaded = project_with_assets(
+            "project-a",
+            vec![media_asset("asset-a", &original)],
+            vec![clip_entry],
+        );
+        assert_eq!(
+            resolve_clip_asset_for_selection(&reloaded, &reloaded.clips["c1"], &dir, SourceSelection::Preview, Some(&reg)).unwrap(),
+            proxy
+        );
+
+        // Toggle off: selection returns to the original.
+        reg.set_proxy_active(&id, false).unwrap();
+        assert_eq!(
+            resolve_clip_asset_for_selection(&reloaded, &reloaded.clips["c1"], &dir, SourceSelection::Preview, Some(&reg)).unwrap(),
+            original
+        );
+    }
+
+    /// E5: the PERSISTED proxy on the project asset is authoritative for
+    /// selection - no runtime registry is consulted for that asset - and the
+    /// association survives save/reload because it is project state.
+    #[test]
+    fn persisted_proxy_is_authoritative_for_selection_and_survives_reload() {
+        use octavius_core::model::{MediaProxy, MediaProxyStatus};
+
+        let root = scope_test_root("persisted-proxy");
+        let dir = project_assets_dir_for(&root, "project-a");
+        let original = dir.join("clip.png");
+        write_png(&original, 4, 4, [255, 0, 0, 255]);
+        let proxy_dir = root.join("proxies");
+        std::fs::create_dir_all(&proxy_dir).unwrap();
+        let proxy_file = proxy_dir.join("clip_720.png");
+        write_png(&proxy_file, 2, 2, [0, 0, 255, 255]);
+
+        let mk_proxy = |active: bool, status: MediaProxyStatus, path: &std::path::Path| MediaProxy {
+            proxy_asset_id: "proxy-a".into(),
+            blob_hash: "a".repeat(64),
+            path: path.to_string_lossy().into_owned(),
+            width: 2,
+            height: 2,
+            profile_id: "prof".into(),
+            generator_version: 1,
+            source_content_hash: None,
+            active,
+            status,
+        };
+        let clip_entry = clip_with_asset(
+            "c1",
+            Some("asset-a"),
+            &original.to_string_lossy(),
+            Some(&original.to_string_lossy()),
+        );
+        let mut asset = media_asset("asset-a", &original);
+        asset.proxy = Some(mk_proxy(true, MediaProxyStatus::Ready, &proxy_file));
+        let project = project_with_assets("project-a", vec![asset], vec![clip_entry]);
+        let clip = &project.clips["c1"];
+
+        // No runtime registry at all: the persisted field alone decides.
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Preview, None).unwrap(),
+            proxy_file
+        );
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Export, None).unwrap(),
+            original,
+            "export always resolves the original"
+        );
+
+        // Save/reload: the association is project state, so it survives.
+        let raw = serde_json::to_string(&project).unwrap();
+        let reloaded: octavius_core::model::Project = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            resolve_clip_asset_for_selection(&reloaded, &reloaded.clips["c1"], &dir, SourceSelection::Preview, None).unwrap(),
+            proxy_file
+        );
+
+        // Inactive: preview returns to the original.
+        let mut inactive = project.clone();
+        inactive.media_assets[0].proxy.as_mut().unwrap().active = false;
+        assert_eq!(
+            resolve_clip_asset_for_selection(&inactive, &inactive.clips["c1"], &dir, SourceSelection::Preview, None).unwrap(),
+            original
+        );
+
+        // Stale / Failed: fall back to the original.
+        for status in [
+            MediaProxyStatus::Stale { reason: "original changed".into() },
+            MediaProxyStatus::Failed { reason: "encode failed".into() },
+        ] {
+            let mut p = project.clone();
+            p.media_assets[0].proxy.as_mut().unwrap().status = status;
+            assert_eq!(
+                resolve_clip_asset_for_selection(&p, &p.clips["c1"], &dir, SourceSelection::Preview, None).unwrap(),
+                original
+            );
+        }
+
+        // Missing, or Ready-but-vanished: explicit error, never a fallback.
+        let mut missing = project.clone();
+        missing.media_assets[0].proxy.as_mut().unwrap().status =
+            MediaProxyStatus::Missing { checked_at_ms: 1 };
+        assert!(matches!(
+            resolve_clip_asset_for_selection(&missing, &missing.clips["c1"], &dir, SourceSelection::Preview, None),
+            Err(AssetResolutionError::SourceNotReadable { .. })
+        ));
+        let mut vanished = project.clone();
+        vanished.media_assets[0].proxy.as_mut().unwrap().path =
+            proxy_dir.join("gone.png").to_string_lossy().into_owned();
+        assert!(matches!(
+            resolve_clip_asset_for_selection(&vanished, &vanished.clips["c1"], &dir, SourceSelection::Preview, None),
+            Err(AssetResolutionError::SourceNotReadable { .. })
+        ));
+    }
+
+    /// The ACTUAL provider (decoder input) follows the preview proxy while
+    /// export keeps decoding the original. Dimensions prove which file opened.
+    #[test]
+    fn preview_snapshot_decodes_the_active_proxy_while_export_keeps_the_original() {
+        let root = scope_test_root("proxy-decoder");
+        let dir = project_assets_dir_for(&root, "project-a");
+        let original = dir.join("clip.png");
+        write_png(&original, 4, 4, [255, 0, 0, 255]);
+        let proxy_dir = root.join("proxies");
+        std::fs::create_dir_all(&proxy_dir).unwrap();
+        let proxy = proxy_dir.join("clip_720.png");
+        write_png(&proxy, 2, 2, [0, 0, 255, 255]);
+
+        let clip_entry = clip_with_asset(
+            "c1",
+            Some("asset-a"),
+            &original.to_string_lossy(),
+            Some(&original.to_string_lossy()),
+        );
+        let project = project_with_assets(
+            "project-a",
+            vec![media_asset("asset-a", &original)],
+            vec![clip_entry],
+        );
+
+        let id = octavius_media::AssetId::new("asset-a");
+        let mut reg = octavius_media::AssetRegistry::new();
+        reg.insert(octavius_media::AssetRecord {
+            id: id.clone(),
+            kind: octavius_media::AssetKind::Image,
+            path: original.to_string_lossy().into_owned(),
+            hash: String::new(),
+            duration_ms: None,
+            width: None,
+            height: None,
+            fps: None,
+            rotation_deg: None,
+            vfr: false,
+        });
+        reg.attach_proxy(octavius_media::registry::ProxyBinding {
+            original_id: id.clone(),
+            proxy_path: proxy.to_string_lossy().into_owned(),
+            width: 2,
+            height: 2,
+            active: true,
+        })
+        .unwrap();
+
+        let cache = MediaProviderCache::new(dir.clone());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let key = ner_evaluation::provider_key_for(&original.to_string_lossy(), "c1");
+
+        let preview = cache.snapshot_with_selection(&project, deadline, SourceSelection::Preview, Some(&reg));
+        assert_eq!(
+            preview.providers().get(&key).expect("preview provider").dimensions(),
+            (2, 2),
+            "preview must open the PROXY file"
+        );
+
+        let export = cache.snapshot_with_selection(&project, deadline, SourceSelection::Export, Some(&reg));
+        assert_eq!(
+            export.providers().get(&key).expect("export provider").dimensions(),
+            (4, 4),
+            "export must open the ORIGINAL file"
+        );
+
+        // Toggle off: the next preview snapshot must not present the proxy decoder.
+        reg.set_proxy_active(&id, false).unwrap();
+        let toggled = cache.snapshot_with_selection(&project, deadline, SourceSelection::Preview, Some(&reg));
+        assert_eq!(
+            toggled.providers().get(&key).expect("toggled provider").dimensions(),
+            (4, 4),
+            "disabling the proxy must invalidate the decoder and reopen the original"
+        );
+    }
+
     /// The repair is a REPAIR, not a hole in the scope rule: a clip whose
     /// asset record is lost AND whose path points into another project is
     /// still refused. The cross-project guarantee is untouched.
@@ -259,5 +556,276 @@ use super::fixtures::*;
              A graph with no EffectStack node -- or an effect the executor skipped -- leaves the \
              frame untouched, and that is the 'the UI says the effect is on, the monitor shows \
              nothing' defect"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Export source selection (W3): export is the original, always.
+    // -----------------------------------------------------------------------
+
+    use octavius_core::model::{MediaProxy, MediaProxyStatus};
+
+    /// A persisted proxy for the export-selection tests: one shape, varied
+    /// only by activation and lifecycle state.
+    fn proxy_fixture(path: &Path, active: bool, status: MediaProxyStatus) -> MediaProxy {
+        MediaProxy {
+            proxy_asset_id: "proxy-a".into(),
+            blob_hash: "b".repeat(64),
+            path: path.to_string_lossy().into_owned(),
+            width: 2,
+            height: 2,
+            profile_id: "preview-720".into(),
+            generator_version: 1,
+            source_content_hash: None,
+            active,
+            status,
+        }
+    }
+
+    /// A project with one clip and one registered asset, plus the matching
+    /// original and an on-disk proxy. Original and proxy differ in size, so a
+    /// decoded result proves which file a consumer chose.
+    fn export_selection_fixture(name: &str) -> (PathBuf, PathBuf, PathBuf, Project) {
+        let root = scope_test_root(name);
+        let dir = project_assets_dir_for(&root, "project-a");
+        let original = dir.join("clip.png");
+        write_png(&original, 4, 4, [255, 0, 0, 255]);
+        let proxy_dir = root.join("proxies");
+        std::fs::create_dir_all(&proxy_dir).expect("create proxy dir");
+        let proxy = proxy_dir.join("clip_720.png");
+        write_png(&proxy, 2, 2, [0, 0, 255, 255]);
+
+        let clip = clip_with_asset(
+            "c1",
+            Some("asset-a"),
+            &original.to_string_lossy(),
+            Some(&original.to_string_lossy()),
+        );
+        let project = project_with_assets(
+            "project-a",
+            vec![media_asset("asset-a", &original)],
+            vec![clip],
+        );
+        (dir, original, proxy, project)
+    }
+
+    /// A legacy runtime-registry record, used to prove the registry is not
+    /// consulted for an asset that carries a persisted proxy.
+    fn runtime_registry_entry(id: &str, path: &Path) -> octavius_media::AssetRecord {
+        octavius_media::AssetRecord {
+            id: octavius_media::AssetId::new(id),
+            kind: octavius_media::AssetKind::Image,
+            path: path.to_string_lossy().into_owned(),
+            hash: String::new(),
+            duration_ms: None,
+            width: None,
+            height: None,
+            fps: None,
+            rotation_deg: None,
+            vfr: false,
+        }
+    }
+
+    /// EXPORT 1: an active, Ready, PRESENT proxy is a preview-only
+    /// optimization - export still selects the original.
+    #[test]
+    fn export_selects_the_original_while_an_active_ready_proxy_is_present() {
+        let (dir, original, proxy, mut project) =
+            export_selection_fixture("export-active-ready");
+        project.media_assets[0].proxy =
+            Some(proxy_fixture(&proxy, true, MediaProxyStatus::Ready));
+        let clip = &project.clips["c1"];
+
+        // The proxy is genuinely eligible: preview follows it.
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Preview, None).unwrap(),
+            proxy,
+            "the fixture must be an active, Ready, present proxy"
+        );
+        // Export ignores it.
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, clip, &dir, SourceSelection::Export, None).unwrap(),
+            original,
+            "export must select the original even while the proxy is active and Ready"
+        );
+    }
+
+    /// EXPORT 2: every persisted proxy state selects the original for export.
+    /// A proxy is a preview optimization, so a broken one must never fail or
+    /// redirect a final render.
+    #[test]
+    fn export_selects_the_original_in_every_persisted_proxy_state() {
+        let (dir, original, proxy, project) =
+            export_selection_fixture("export-all-states");
+        let vanished = proxy.with_file_name("vanished_720.png");
+        let states = vec![
+            ("active Ready", proxy_fixture(&proxy, true, MediaProxyStatus::Ready)),
+            ("inactive Ready", proxy_fixture(&proxy, false, MediaProxyStatus::Ready)),
+            (
+                "active Missing",
+                proxy_fixture(&proxy, true, MediaProxyStatus::Missing { checked_at_ms: 1 }),
+            ),
+            (
+                "active Stale",
+                proxy_fixture(&proxy, true, MediaProxyStatus::Stale { reason: "original changed".into() }),
+            ),
+            (
+                "active Failed",
+                proxy_fixture(&proxy, true, MediaProxyStatus::Failed { reason: "encode failed".into() }),
+            ),
+            (
+                "active Ready, file vanished",
+                proxy_fixture(&vanished, true, MediaProxyStatus::Ready),
+            ),
+        ];
+        for (label, persisted) in states {
+            let mut p = project.clone();
+            p.media_assets[0].proxy = Some(persisted);
+            match resolve_clip_asset_for_selection(&p, &p.clips["c1"], &dir, SourceSelection::Export, None) {
+                Ok(selected) => assert_eq!(
+                    selected, original,
+                    "export in state '{label}' must select the original"
+                ),
+                Err(error) => panic!("export in state '{label}' must not error, got: {error}"),
+            }
+        }
+    }
+
+    /// EXPORT 3: the persisted proxy is project state. A save/reload keeps its
+    /// metadata exactly, and the selection it produces is unchanged.
+    #[test]
+    fn persisted_proxy_metadata_and_export_selection_survive_save_and_reload() {
+        let (dir, original, proxy, mut project) = export_selection_fixture("export-reload");
+        project.media_assets[0].proxy =
+            Some(proxy_fixture(&proxy, true, MediaProxyStatus::Ready));
+        let preview = |p: &Project| {
+            resolve_clip_asset_for_selection(p, &p.clips["c1"], &dir, SourceSelection::Preview, None)
+        };
+        let export = |p: &Project| {
+            resolve_clip_asset_for_selection(p, &p.clips["c1"], &dir, SourceSelection::Export, None)
+        };
+
+        assert_eq!(preview(&project).unwrap(), proxy);
+        assert_eq!(export(&project).unwrap(), original);
+
+        let raw = serde_json::to_string(&project).unwrap();
+        let reloaded: Project = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            reloaded.media_assets[0].proxy, project.media_assets[0].proxy,
+            "the proxy metadata must round-trip through save/reload"
+        );
+        assert_eq!(
+            preview(&reloaded).unwrap(), proxy,
+            "preview selection must be unchanged after reload"
+        );
+        assert_eq!(
+            export(&reloaded).unwrap(), original,
+            "export selection must be unchanged after reload"
+        );
+
+        // Every lifecycle state also survives serde unchanged and keeps
+        // export on the original.
+        for status in [
+            MediaProxyStatus::Ready,
+            MediaProxyStatus::Missing { checked_at_ms: 1 },
+            MediaProxyStatus::Stale { reason: "original changed".into() },
+            MediaProxyStatus::Failed { reason: "encode failed".into() },
+        ] {
+            let mut p = reloaded.clone();
+            p.media_assets[0].proxy = Some(proxy_fixture(&proxy, true, status));
+            let raw = serde_json::to_string(&p).unwrap();
+            let again: Project = serde_json::from_str(&raw).unwrap();
+            assert_eq!(again.media_assets[0].proxy, p.media_assets[0].proxy);
+            assert_eq!(export(&again).unwrap(), original);
+        }
+    }
+
+    /// EXPORT 4: a selected-but-missing proxy is an explicit PREVIEW error and
+    /// still an original for EXPORT - the two selections disagree by design.
+    #[test]
+    fn preview_with_a_missing_selected_proxy_errors_while_export_returns_the_original() {
+        let (dir, original, proxy, mut project) =
+            export_selection_fixture("export-missing-proxy");
+
+        // Recorded as Missing.
+        project.media_assets[0].proxy =
+            Some(proxy_fixture(&proxy, true, MediaProxyStatus::Missing { checked_at_ms: 1 }));
+        assert!(
+            matches!(
+                resolve_clip_asset_for_selection(&project, &project.clips["c1"], &dir, SourceSelection::Preview, None),
+                Err(AssetResolutionError::SourceNotReadable { .. })
+            ),
+            "a selected Missing proxy must fail preview loudly"
+        );
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, &project.clips["c1"], &dir, SourceSelection::Export, None).unwrap(),
+            original,
+            "export must not inherit the preview error"
+        );
+
+        // Ready, but the proxy file vanished from disk.
+        let vanished = proxy.with_file_name("vanished_720.png");
+        project.media_assets[0].proxy =
+            Some(proxy_fixture(&vanished, true, MediaProxyStatus::Ready));
+        assert!(
+            matches!(
+                resolve_clip_asset_for_selection(&project, &project.clips["c1"], &dir, SourceSelection::Preview, None),
+                Err(AssetResolutionError::SourceNotReadable { .. })
+            ),
+            "a selected proxy whose file vanished must fail preview loudly"
+        );
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, &project.clips["c1"], &dir, SourceSelection::Export, None).unwrap(),
+            original,
+            "export must not inherit the preview error"
+        );
+    }
+
+    /// EXPORT 5: when the asset carries a persisted proxy, the runtime
+    /// registry is not consulted at all - not for preview and not for export -
+    /// even when it is bound to different, existing files.
+    #[test]
+    fn the_runtime_registry_is_ignored_when_the_asset_carries_a_persisted_proxy() {
+        let (dir, original, proxy, mut project) =
+            export_selection_fixture("export-registry-ignored");
+        project.media_assets[0].proxy =
+            Some(proxy_fixture(&proxy, true, MediaProxyStatus::Ready));
+
+        // The registry disagrees with the project on BOTH paths and has an
+        // active proxy of its own: a legacy fallback that must never win.
+        let decoy_original = dir.join("other-clip.png");
+        write_png(&decoy_original, 8, 8, [0, 255, 0, 255]);
+        let decoy_proxy = dir.join("other-clip_720.png");
+        write_png(&decoy_proxy, 1, 1, [255, 255, 0, 255]);
+        let id = octavius_media::AssetId::new("asset-a");
+        let mut reg = octavius_media::AssetRegistry::new();
+        reg.insert(runtime_registry_entry("asset-a", &decoy_original));
+        reg.attach_proxy(octavius_media::registry::ProxyBinding {
+            original_id: id,
+            proxy_path: decoy_proxy.to_string_lossy().into_owned(),
+            width: 1,
+            height: 1,
+            active: true,
+        })
+        .unwrap();
+
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, &project.clips["c1"], &dir, SourceSelection::Preview, Some(&reg)).unwrap(),
+            proxy,
+            "preview must follow the PERSISTED proxy, not the registry's"
+        );
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, &project.clips["c1"], &dir, SourceSelection::Export, Some(&reg)).unwrap(),
+            original,
+            "export must resolve the original, not the registry's path"
+        );
+
+        // With the persisted proxy inactive the answer is the original - still
+        // not the registry's active proxy.
+        project.media_assets[0].proxy.as_mut().unwrap().active = false;
+        assert_eq!(
+            resolve_clip_asset_for_selection(&project, &project.clips["c1"], &dir, SourceSelection::Preview, Some(&reg)).unwrap(),
+            original,
+            "an inactive persisted proxy falls back to the original, never to the registry"
         );
     }

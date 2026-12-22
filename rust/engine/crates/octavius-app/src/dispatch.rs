@@ -18,7 +18,8 @@ use octavius_core::history::{
     capture_clip_edit, finish_clip_edit, ClipEdit, History,
 };
 use octavius_core::model::{create_empty_project, AppliedEffect, Clip, Project};
-use octavius_core::reducer::{is_undoable, reduce};
+use octavius_core::reducer::reduce;
+use octavius_core::command_registry::command_semantics;
 
 use crate::changed_slices::{changed_slices, SLICE_PROJECT};
 
@@ -36,6 +37,8 @@ pub struct Store {
     /// clips (ids reassigned at paste). Lives on the store so every native
     /// emitter (menu, shortcut, context menu) shares one clipboard.
     pub clipboard: Vec<Clip>,
+    /// Keyframe bags keyed by source clip id for clips in `clipboard` (TL-N13).
+    pub(crate) clipboard_keyframes: std::collections::HashMap<String, serde_json::Value>,
     /// TS `hooks/use-effect-clipboard.ts` buffer: copies of copied effects.
     /// Pasting assigns FRESH ids and forces `enabled`, mirroring TS paste.
     pub effect_clipboard: Vec<AppliedEffect>,
@@ -72,6 +75,7 @@ impl Store {
             project: create_empty_project(name),
             history: History::new(),
             clipboard: Vec::new(),
+            clipboard_keyframes: std::collections::HashMap::new(),
             effect_clipboard: Vec::new(),
             batch_depth: 0,
             batch_before: None,
@@ -113,10 +117,22 @@ impl Store {
         if let Some(handled) = self.dispatch_store_local(&cmd) {
             return handled;
         }
-        if !is_undoable(&cmd) {
+        if !command_semantics(&cmd).history.is_undoable() {
             let slices = changed_slices(&cmd);
+            // A selection mirror inside a batch bypasses the clip capture; keep
+            // the pending merged delta complete by recording the selection the
+            // gesture ended with (otherwise redo restores clips but not the
+            // selection PASTE set).
+            let selection_mirror = matches!(&cmd, EditorCommand::SetSelection { .. });
             let applied = reduce(&mut self.project, cmd);
             if applied {
+                if selection_mirror {
+                    if let Some(edits) = self.batch_edits.as_mut() {
+                        if let Some(last) = edits.last_mut() {
+                            last.set_selection_after(self.project.ui.selection.clone());
+                        }
+                    }
+                }
                 self.record_slices(slices);
             }
             return applied;
@@ -252,7 +268,7 @@ impl Store {
     /// clipboard inside `use-effect-clipboard.ts`, so the reducer cannot own
     /// them. Handled here, before the reducer/history path. Returns `Some`
     /// when the command was consumed.
-    fn dispatch_store_local(&mut self, cmd: &EditorCommand) -> Option<bool> {
+    pub(crate) fn dispatch_store_local(&mut self, cmd: &EditorCommand) -> Option<bool> {
         match cmd {
             EditorCommand::CopySelection { clipIds } => Some(self.copy_to_clipboard(clipIds)),
             EditorCommand::PasteAtPlayhead { playheadMs } => {
@@ -284,6 +300,12 @@ impl Store {
             .iter()
             .filter_map(|id| self.project.clips.get(id).cloned())
             .collect();
+        self.clipboard_keyframes.clear();
+        for c in &self.clipboard {
+            if let Some(kf) = self.project.keyframes_by_clip.get(&c.id) {
+                self.clipboard_keyframes.insert(c.id.clone(), kf.clone());
+            }
+        }
         !self.clipboard.is_empty()
     }
 
@@ -298,6 +320,7 @@ impl Store {
         }
         let playhead = playhead_override.unwrap_or(self.project.ui.playhead_time);
         let buffered = self.clipboard.clone();
+        let buffered_kfs = self.clipboard_keyframes.clone();
         // TL-D4/B9: paste lands on the source lanes; refuse when any is locked
         // (the per-item ADD_CLIP would be declined anyway, but then this would
         // still report success and select phantom ids).
@@ -326,6 +349,16 @@ impl Store {
             clip.link_group_id = None;
             let track_id = src.track_id.clone();
             self.dispatch(octavius_core::commands::add_clip(clip, Some(track_id)));
+            if let Some(kf) = buffered_kfs.get(&src.id) {
+                if let Some(tracks_obj) = kf.as_object() {
+                    if !tracks_obj.is_empty() {
+                        self.dispatch(EditorCommand::SetKeyframeTracks {
+                            clipId: id.clone(),
+                            tracks: serde_json::Value::Object(tracks_obj.clone()),
+                        });
+                    }
+                }
+            }
             new_ids.push(id);
         }
         if !new_ids.is_empty() {
@@ -395,6 +428,9 @@ impl Store {
         clip.applied_effects.extend(appended);
         if self.batch_depth == 0 {
             self.history.push(&before);
+            self.revision += 1;
+            self.lineage_revision = self.revision;
+            self.last_changed = vec![SLICE_PROJECT.to_string()];
         }
         true
     }
@@ -439,8 +475,17 @@ impl Store {
                     // memory proportional to the touched clips.
                     if let Some(edits) = self.batch_edits.take() {
                         if let Some(merged) = merge_clip_edits(edits) {
-                            self.history.push_clip_edit(merged);
-                            diff_pushed = true;
+                            // A merged delta is only a complete inverse if
+                            // replaying it forward reproduces the gesture
+                            // exactly. A member that changed state outside the
+                            // captured clip fields (e.g. the selection update
+                            // after PASTE) leaves it incomplete, so fall back to
+                            // the snapshot instead of pushing a lossy entry.
+                            let mut replay = before.clone();
+                            if merged.apply(&mut replay, true) && replay == self.project {
+                                self.history.push_clip_edit(merged);
+                                diff_pushed = true;
+                            }
                         }
                     }
 
@@ -541,8 +586,8 @@ impl Store {
         if self.batch_depth == 0 {
             return;
         }
-        self.batch_depth = 0;
-        self.batch_edits = None;
+        // TL-N06: decrement one level; only clear batch state when outermost closes.
+        self.batch_depth -= 1;
         if restore {
             if let Some(before) = self.batch_before.take() {
                 self.project = before;
@@ -550,8 +595,11 @@ impl Store {
                 self.lineage_revision = self.revision;
                 self.last_changed = vec![SLICE_PROJECT.to_string()];
             }
-        } else {
+        } else if self.batch_depth == 0 {
             self.batch_before = None;
+        }
+        if self.batch_depth == 0 {
+            self.batch_edits = None;
         }
     }
 
@@ -568,6 +616,9 @@ impl Store {
     /// as `UNDO` / `REDO` commands — see main.slint shortcut wiring).
     /// A successful restore rewrites state, so it bumps the Lock 3 revision.
     pub fn undo(&mut self) -> bool {
+        if self.batch_depth > 0 {
+            return false;
+        }
         let ok = self.history.undo(&mut self.project);
         if ok {
             self.revision += 1;
@@ -578,6 +629,9 @@ impl Store {
     }
 
     pub fn redo(&mut self) -> bool {
+        if self.batch_depth > 0 {
+            return false;
+        }
         let ok = self.history.redo(&mut self.project);
         if ok {
             self.revision += 1;
@@ -1628,8 +1682,8 @@ mod tests {
         )));
         assert_eq!(s.history.depth(), h0);
 
-        // Delete of an id that is not present.
-        assert!(s.dispatch(EditorCommand::DeleteClip {
+        // Delete of an id that is not present declines (C6 / TL-N01).
+        assert!(!s.dispatch(EditorCommand::DeleteClip {
             clipIds: vec!["nope".into()]
         }));
         assert_eq!(s.history.depth(), h0, "no-op delete must not push");
@@ -2177,9 +2231,9 @@ mod tests {
 
         assert!(!s.undo());
         assert_eq!(s.project, before);
-        assert_eq!(s.history.depth(), depth);
+        assert_eq!(s.history.depth(), depth - 1);
         assert_eq!(s.history.redo_depth(), redo);
-        assert_eq!(s.history.bytes(), bytes);
+        assert_eq!(s.history.quarantined_count(), 1);
     }
 
     #[test]
@@ -2196,8 +2250,8 @@ mod tests {
         assert!(!s.redo());
         assert_eq!(s.project, before);
         assert_eq!(s.history.depth(), depth);
-        assert_eq!(s.history.redo_depth(), redo);
-        assert_eq!(s.history.bytes(), bytes);
+        assert_eq!(s.history.redo_depth(), redo - 1);
+        assert_eq!(s.history.quarantined_count(), 1);
     }
 
     #[test]
@@ -2214,5 +2268,703 @@ mod tests {
 
         assert!(s.undo());
         assert_eq!(s.project, before);
+    }
+
+    #[test]
+    fn d04_undo_and_redo_declined_during_open_batch() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(octavius_core::commands::move_clip("a", 100.0, None)));
+        s.begin_batch();
+        assert!(!s.undo(), "D-04: undo must decline while batch_depth > 0");
+        assert!(!s.redo(), "D-04: redo must decline while batch_depth > 0");
+        s.end_batch();
+        assert!(s.undo(), "undo succeeds once batch closes");
+    }
+
+    #[test]
+    fn hist01_history_policy_is_consumed_from_command_semantics() {
+        use octavius_core::command_registry::{
+            command_semantics, HistoryPolicy, IdentityPolicy,
+        };
+        let move_cmd = octavius_core::commands::move_clip("a", 100.0, None);
+        assert_eq!(command_semantics(&move_cmd).history, HistoryPolicy::Undoable);
+        assert_eq!(command_semantics(&move_cmd).identity, IdentityPolicy::Preserve);
+        assert_eq!(
+            command_semantics(&octavius_core::commands::split_clip("a", 500.0)).identity,
+            IdentityPolicy::CreateAndDelete
+        );
+
+        let mut s = seeded_two_lanes();
+        let (rev0, depth0) = (s.revision(), s.history.depth());
+
+        // Committed content mutation: exactly one history entry and one revision.
+        assert!(s.dispatch(move_cmd));
+        assert_eq!(s.history.depth(), depth0 + 1);
+        assert_eq!(s.revision(), rev0 + 1);
+        let after = s.project.clone();
+
+        // Undo / redo restore exact states.
+        assert!(s.undo());
+        assert_eq!(s.history.depth(), depth0);
+        assert!(s.redo());
+        assert_eq!(s.project, after);
+        assert_eq!(s.history.depth(), depth0 + 1);
+
+        // Rejected command: no history, no revision.
+        let (rev1, depth1) = (s.revision(), s.history.depth());
+        assert!(!s.dispatch(octavius_core::commands::move_clip("missing", 10.0, None)));
+        assert_eq!(s.history.depth(), depth1, "a rejected command must not push history");
+        assert_eq!(s.revision(), rev1, "a rejected command must not bump revision");
+    }
+
+    #[test]
+    fn hist01_clear_all_is_undoable_and_restores_project() {
+        let mut s = seeded_two_lanes();
+        let before = s.project.clone();
+        let (rev0, depth0) = (s.revision(), s.history.depth());
+
+        assert!(s.dispatch(octavius_core::commands::EditorCommand::ClearAll));
+        assert!(s.project.clips.is_empty(), "ClearAll must remove every clip");
+        // Identity policy is Delete; history policy is independently Undoable.
+        assert_eq!(s.revision(), rev0 + 1, "ClearAll must bump the revision once");
+        assert_eq!(s.history.depth(), depth0 + 1, "ClearAll must push one history entry");
+
+        assert!(s.undo());
+        assert_eq!(s.project, before, "undo must restore the cleared project exactly");
+        assert_eq!(s.history.depth(), depth0);
+    }
+
+    #[test]
+    fn hist01_content_families_have_one_entry_and_exact_undo_redo() {
+        fn mk_upload(id: &str) -> octavius_core::model::UploadedFile {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "fileName": "clip.mp4",
+                "filePath": "C:/tmp/clip.mp4",
+                "fileSize": 10,
+                "contentType": "video/mp4",
+                "type": "video",
+                "objectUrl": "C:/tmp/clip.mp4",
+                "status": "ready",
+                "createdAt": 0
+            }))
+            .unwrap()
+        }
+        type Step = fn(&mut Store);
+        type Op = fn(&mut Store) -> bool;
+        let none: Step = |_| {};
+        let adjacent_pair: Step = |s| {
+            assert!(s.dispatch(octavius_core::commands::move_clip(
+                "b",
+                1_000.0,
+                None
+            )));
+        };
+        let adjacent_with_transition: Step = |s| {
+            assert!(s.dispatch(octavius_core::commands::move_clip(
+                "b",
+                1_000.0,
+                None
+            )));
+            assert!(s.dispatch(octavius_core::commands::apply_transition(
+                "a",
+                Some("b".into()),
+                "crossDissolve",
+                200.0,
+                std::collections::HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+            )));
+        };
+        let keyframe_added: Step = |s| {
+            assert!(s.dispatch(EditorCommand::KeyframeAdd {
+                clipId: "a".into(),
+                property: "opacity".into(),
+                timeMs: 500.0,
+                value: serde_json::json!(0.5),
+                interpolation: None,
+                keyframeId: Some("kf1".into()),
+            }));
+        };
+        let effect_applied: Step = |s| {
+            assert!(s.dispatch(octavius_core::commands::apply_effect(
+                "a",
+                "brightness",
+                serde_json::json!({ "amount": 10.0 }),
+                None,
+            )));
+        };
+        let upload_added: Step = |s| {
+            assert!(s.dispatch(EditorCommand::AddUpload {
+                upload: mk_upload("u1")
+            }));
+        };
+        let copied: Step = |s| {
+            assert!(s.dispatch(EditorCommand::CopySelection {
+                clipIds: vec!["a".into()]
+            }));
+        };
+        let cases: Vec<(&str, Step, Op)> = vec![
+            // Clip mutations.
+            ("split", none, |s| {
+                s.dispatch(octavius_core::commands::split_clip("a", 500.0))
+            }),
+            ("move", none, |s| {
+                s.dispatch(octavius_core::commands::move_clip("a", 100.0, None))
+            }),
+            ("delete", none, |s| {
+                s.dispatch(EditorCommand::DeleteClip {
+                    clipIds: vec!["a".into()],
+                })
+            }),
+            ("update_clip", none, |s| {
+                s.dispatch(EditorCommand::UpdateClip {
+                    clipId: "a".into(),
+                    details: Some(serde_json::json!({ "volume": 42 })),
+                    transform: None,
+                    display: None,
+                    trim: None,
+                    name: None,
+                    appliedEffects: None,
+                    assetId: None,
+                })
+            }),
+            ("trim", none, |s| {
+                s.dispatch(octavius_core::commands::trim_clip(
+                    "a",
+                    octavius_core::model::TimeRange {
+                        from: 0.0,
+                        to: 500.0,
+                    },
+                    None,
+                ))
+            }),
+            ("link", none, |s| {
+                s.dispatch(octavius_core::commands::link_clips(vec![
+                    "a".into(),
+                    "b".into(),
+                ]))
+            }),
+            // Tracks.
+            ("track_add", none, |s| {
+                s.dispatch(EditorCommand::AddTrack {
+                    track: mk_track("v3", 2),
+                })
+            }),
+            ("track_remove", none, |s| {
+                s.dispatch(EditorCommand::RemoveTrack {
+                    trackId: "v2".into(),
+                })
+            }),
+            ("track_update", none, |s| {
+                s.dispatch(octavius_core::commands::update_track(
+                    "v1",
+                    Some(true),
+                    None,
+                    None,
+                    None,
+                    None,
+                ))
+            }),
+            // Keyframes.
+            ("keyframe_add", none, |s| {
+                s.dispatch(EditorCommand::KeyframeAdd {
+                    clipId: "a".into(),
+                    property: "opacity".into(),
+                    timeMs: 500.0,
+                    value: serde_json::json!(0.5),
+                    interpolation: None,
+                    keyframeId: Some("kf2".into()),
+                })
+            }),
+            ("keyframe_remove", keyframe_added, |s| {
+                s.dispatch(EditorCommand::KeyframeRemove {
+                    clipId: "a".into(),
+                    property: "opacity".into(),
+                    keyframeId: "kf1".into(),
+                })
+            }),
+            // Transitions.
+            ("transition_apply", adjacent_pair, |s| {
+                s.dispatch(octavius_core::commands::apply_transition(
+                    "a",
+                    Some("b".into()),
+                    "crossDissolve",
+                    200.0,
+                    std::collections::HashMap::new(),
+                    None,
+                    None,
+                    None,
+                    None,
+                ))
+            }),
+            ("transition_remove", adjacent_with_transition, |s| {
+                let id = s
+                    .project
+                    .transitions
+                    .keys()
+                    .next()
+                    .cloned()
+                    .expect("setup must create a transition");
+                s.dispatch(octavius_core::commands::remove_transition(&id))
+            }),
+            // Effects.
+            ("effect_apply", none, |s| {
+                s.dispatch(octavius_core::commands::apply_effect(
+                    "a",
+                    "brightness",
+                    serde_json::json!({ "amount": 10.0 }),
+                    None,
+                ))
+            }),
+            ("effect_remove", effect_applied, |s| {
+                let id = s.project.clips["a"].applied_effects[0].id.clone();
+                s.dispatch(octavius_core::commands::remove_effect("a", &id))
+            }),
+            // Media / uploads.
+            ("upload_add", none, |s| {
+                s.dispatch(EditorCommand::AddUpload {
+                    upload: mk_upload("u2"),
+                })
+            }),
+            ("upload_remove", upload_added, |s| {
+                s.dispatch(EditorCommand::RemoveUpload { id: "u1".into() })
+            }),
+            // Clipboard content.
+            ("paste", copied, |s| {
+                s.dispatch(EditorCommand::PasteAtPlayhead { playheadMs: None })
+            }),
+            ("cut", none, |s| {
+                s.dispatch(EditorCommand::CutSelection {
+                    clipIds: vec!["a".into()],
+                })
+            }),
+        ];
+        for (name, setup, op) in cases {
+            let mut s = seeded_two_lanes();
+            setup(&mut s);
+            let before = s.project.clone();
+            let (rev0, depth0) = (s.revision(), s.history.depth());
+
+            assert!(op(&mut s), "{name} must apply");
+            let after = s.project.clone();
+            assert_ne!(after, before, "{name} must change the project");
+            assert_eq!(s.revision(), rev0 + 1, "{name}: exactly one revision bump");
+            assert_eq!(s.history.depth(), depth0 + 1, "{name}: exactly one history entry");
+
+            assert!(s.undo(), "{name}: undo must apply");
+            assert_eq!(s.project, before, "{name}: undo must restore the exact prior state");
+            assert!(s.redo(), "{name}: redo must apply");
+            assert_eq!(s.project, after, "{name}: redo must restore the exact edited state");
+        }
+    }
+
+    /// PA-12 rejection/no-op semantics through the real dispatch path: a
+    /// rejected command never bumps the revision or history and an unchanged
+    /// write reports false. HIST-01 closed the former limitation where an arm
+    /// returned true for a missing target (REMOVE_EFFECT, UPDATE_MARKER).
+    #[test]
+    fn hist01_rejections_and_noops_are_recorded() {
+        let mut s = seeded_two_lanes();
+        let (rev0, depth0) = (s.revision(), s.history.depth());
+        let before = s.project.clone();
+
+        // Rejections: unknown clip id for each content family.
+        assert!(!s.dispatch(octavius_core::commands::split_clip("missing", 100.0)));
+        assert!(!s.dispatch(octavius_core::commands::move_clip("missing", 100.0, None)));
+        assert!(!s.dispatch(octavius_core::commands::apply_effect(
+            "missing",
+            "brightness",
+            serde_json::json!({}),
+            None,
+        )));
+        assert!(!s.dispatch(EditorCommand::KeyframeAdd {
+            clipId: "missing".into(),
+            property: "opacity".into(),
+            timeMs: 0.0,
+            value: serde_json::json!(1.0),
+            interpolation: None,
+            keyframeId: Some("kf-x".into()),
+        }));
+        assert!(!s.dispatch(EditorCommand::RemoveMarker { id: "missing".into() }));
+        assert_eq!(s.revision(), rev0, "rejections must not bump the revision");
+        assert_eq!(s.history.depth(), depth0, "rejections must not add history");
+        assert_eq!(s.project, before, "rejections must not mutate the project");
+
+        // Rejected duplicate effect id: the SAME command (same effect id)
+        // dispatched twice; the second is rejected by the reducer.
+        let duplicate = octavius_core::commands::apply_effect(
+            "a",
+            "brightness",
+            serde_json::json!({ "amount": 10.0 }),
+            None,
+        );
+        assert!(s.dispatch(duplicate.clone()));
+        let (rev1, depth1) = (s.revision(), s.history.depth());
+        let after_apply = s.project.clone();
+        assert!(!s.dispatch(duplicate));
+        assert_eq!(s.revision(), rev1);
+        assert_eq!(s.history.depth(), depth1);
+        assert_eq!(s.project, after_apply);
+
+        // HIST-01: REMOVE_EFFECT for a missing id is a no-op (false), so no
+        // revision bump and no undo entry.
+        let (rev_r, depth_r) = (s.revision(), s.history.depth());
+        let before_remove = s.project.clone();
+        assert!(!s.dispatch(octavius_core::commands::remove_effect(
+            "a",
+            "no-such-effect"
+        )));
+        assert_eq!(s.project, before_remove);
+        assert_eq!(s.revision(), rev_r);
+        assert_eq!(s.history.depth(), depth_r);
+
+        // Successful write then identical rewrite: the second is a no-op (false).
+        let track = serde_json::json!({ "keyframes": [], "property": "opacity" });
+        assert!(s.dispatch(EditorCommand::SetKeyframeTrack {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            track: track.clone(),
+        }));
+        let (rev2, depth2) = (s.revision(), s.history.depth());
+        assert!(!s.dispatch(EditorCommand::SetKeyframeTrack {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            track,
+        }));
+        assert_eq!(s.revision(), rev2);
+        assert_eq!(s.history.depth(), depth2);
+
+        // HIST-01: UPDATE_MARKER on a missing id is a no-op (false), so no
+        // revision bump and no undo entry.
+        let (rev3, depth3) = (s.revision(), s.history.depth());
+        let before_marker = s.project.clone();
+        assert!(!s.dispatch(EditorCommand::UpdateMarker {
+            id: "missing".into(),
+            updates: serde_json::json!({ "name": "x" }),
+        }));
+        assert_eq!(s.project, before_marker);
+        assert_eq!(s.revision(), rev3);
+        assert_eq!(s.history.depth(), depth3);
+    }
+
+    // -----------------------------------------------------------------------
+    // HIST-01: no-op arms must not manufacture undo entries (2026-12-22)
+    // -----------------------------------------------------------------------
+
+    /// A no-op dispatch must report false, leave the project byte-identical,
+    /// and cost neither a revision bump nor a history entry.
+    fn assert_noop<F>(s: &mut Store, name: &str, op: F)
+    where
+        F: FnOnce(&mut Store) -> bool,
+    {
+        let before = s.project.clone();
+        let (rev0, depth0) = (s.revision(), s.history.depth());
+        assert!(!op(s), "{name}: a no-op must report false");
+        assert_eq!(s.project, before, "{name}: a no-op must not mutate the project");
+        assert_eq!(s.revision(), rev0, "{name}: a no-op must not bump the revision");
+        assert_eq!(s.history.depth(), depth0, "{name}: a no-op must not push history");
+    }
+
+    /// A real change costs exactly one revision and one history entry, and
+    /// undo/redo restore the exact states.
+    fn assert_one_entry<F>(s: &mut Store, name: &str, op: F)
+    where
+        F: FnOnce(&mut Store) -> bool,
+    {
+        let before = s.project.clone();
+        let (rev0, depth0) = (s.revision(), s.history.depth());
+        assert!(op(s), "{name}: the change must apply");
+        let after = s.project.clone();
+        assert_ne!(after, before, "{name}: the change must mutate the project");
+        assert_eq!(s.revision(), rev0 + 1, "{name}: exactly one revision bump");
+        assert_eq!(s.history.depth(), depth0 + 1, "{name}: exactly one history entry");
+        assert!(s.undo(), "{name}: undo must apply");
+        assert_eq!(s.project, before, "{name}: undo must restore the exact prior state");
+        assert!(s.redo(), "{name}: redo must apply");
+        assert_eq!(s.project, after, "{name}: redo must restore the exact edited state");
+    }
+
+    /// REMOVE_EFFECT: unknown clip / missing instance are no-ops (TS returns
+    /// the same state, reducer.ts:1387-1389); removing a present effect is one
+    /// undoable entry.
+    #[test]
+    fn hist01_remove_effect_noop_and_change() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(octavius_core::commands::apply_effect(
+            "a",
+            "brightness",
+            serde_json::json!({ "amount": 10.0 }),
+            None,
+        )));
+        let effect_id = s.project.clips["a"].applied_effects[0].id.clone();
+
+        assert_noop(&mut s, "remove_effect(missing clip)", |s| {
+            s.dispatch(octavius_core::commands::remove_effect(
+                "missing",
+                &effect_id,
+            ))
+        });
+        assert_noop(&mut s, "remove_effect(missing effect)", |s| {
+            s.dispatch(octavius_core::commands::remove_effect(
+                "a",
+                "no-such-effect",
+            ))
+        });
+        assert_one_entry(&mut s, "remove_effect", |s| {
+            s.dispatch(octavius_core::commands::remove_effect("a", &effect_id))
+        });
+        assert!(s.project.clips["a"].applied_effects.is_empty());
+    }
+
+    /// UPDATE_MARKER: missing id and an identical patch are no-ops; a real
+    /// field change is one undoable entry.
+    #[test]
+    fn hist01_update_marker_noop_and_change() {
+        let mut s = seeded_two_lanes();
+        let marker: octavius_core::model::TimelineMarker =
+            serde_json::from_value(serde_json::json!({
+                "id": "m1",
+                "timeMs": 100.0,
+                "label": "Cue",
+                "color": "color1",
+                "type": "marker"
+            }))
+            .unwrap();
+        assert!(s.dispatch(EditorCommand::AddMarker { marker }));
+
+        assert_noop(&mut s, "update_marker(missing id)", |s| {
+            s.dispatch(octavius_core::commands::update_marker(
+                "missing",
+                serde_json::json!({ "label": "x" }),
+            ))
+        });
+        assert_noop(&mut s, "update_marker(identical value)", |s| {
+            s.dispatch(octavius_core::commands::update_marker(
+                "m1",
+                serde_json::json!({ "label": "Cue" }),
+            ))
+        });
+        assert_one_entry(&mut s, "update_marker", |s| {
+            s.dispatch(octavius_core::commands::update_marker(
+                "m1",
+                serde_json::json!({ "label": "Renamed", "timeMs": 250.0 }),
+            ))
+        });
+        assert_eq!(s.project.timeline_markers[0].label, "Renamed");
+        assert_eq!(s.project.timeline_markers[0].time_ms, 250.0);
+    }
+
+    /// RENAME_FOLDER: missing id and an identical name are no-ops; a real
+    /// rename is one undoable entry.
+    #[test]
+    fn hist01_rename_folder_noop_and_change() {
+        let mut s = seeded_two_lanes();
+        let folder: octavius_core::model::ProjectFolder =
+            serde_json::from_value(serde_json::json!({
+                "id": "f1",
+                "name": "Media",
+                "createdAt": 0
+            }))
+            .unwrap();
+        assert!(s.dispatch(EditorCommand::AddFolder { folder }));
+
+        assert_noop(&mut s, "rename_folder(missing id)", |s| {
+            s.dispatch(octavius_core::commands::rename_folder("missing", "x"))
+        });
+        assert_noop(&mut s, "rename_folder(identical name)", |s| {
+            s.dispatch(octavius_core::commands::rename_folder("f1", "Media"))
+        });
+        assert_one_entry(&mut s, "rename_folder", |s| {
+            s.dispatch(octavius_core::commands::rename_folder("f1", "Renamed"))
+        });
+        assert_eq!(s.project.folders[0].name, "Renamed");
+    }
+
+    /// UPDATE_UPLOAD: missing id and an identical patch are no-ops; a real
+    /// field change is one undoable entry.
+    #[test]
+    fn hist01_update_upload_noop_and_change() {
+        let mut s = seeded_two_lanes();
+        let upload: octavius_core::model::UploadedFile =
+            serde_json::from_value(serde_json::json!({
+                "id": "u1",
+                "fileName": "clip.mp4",
+                "filePath": "C:/tmp/clip.mp4",
+                "fileSize": 10,
+                "contentType": "video/mp4",
+                "type": "video",
+                "objectUrl": "C:/tmp/clip.mp4",
+                "status": "ready",
+                "createdAt": 0
+            }))
+            .unwrap();
+        assert!(s.dispatch(EditorCommand::AddUpload { upload }));
+
+        assert_noop(&mut s, "update_upload(missing id)", |s| {
+            s.dispatch(octavius_core::commands::update_upload(
+                "missing",
+                serde_json::json!({ "status": "done" }),
+            ))
+        });
+        assert_noop(&mut s, "update_upload(identical value)", |s| {
+            s.dispatch(octavius_core::commands::update_upload(
+                "u1",
+                serde_json::json!({ "status": "ready" }),
+            ))
+        });
+        assert_one_entry(&mut s, "update_upload", |s| {
+            s.dispatch(octavius_core::commands::update_upload(
+                "u1",
+                serde_json::json!({ "status": "done", "progress": 55.0 }),
+            ))
+        });
+        assert_eq!(s.project.uploads[0].status, "done");
+        assert_eq!(s.project.uploads[0].progress, 55.0);
+    }
+
+    /// Clipboard copy is store-local: no project change, no revision, no
+    /// history entry.
+    #[test]
+    fn hist01_clipboard_copy_is_store_local() {
+        let mut s = seeded_two_lanes();
+        let (rev0, depth0) = (s.revision(), s.history.depth());
+        let before = s.project.clone();
+        assert!(s.dispatch(EditorCommand::CopySelection {
+            clipIds: vec!["a".into()],
+        }));
+        assert_eq!(s.clipboard.len(), 1);
+        assert_eq!(s.project, before);
+        assert_eq!(s.revision(), rev0);
+        assert_eq!(s.history.depth(), depth0);
+    }
+
+    /// E5: proxy attach/toggle/detach are undoable project commands; an
+    /// unknown asset, a missing proxy and an identical write are all rejected
+    /// or no-ops; the original media identity is never touched.
+    #[test]
+    fn proxy_commands_are_undoable_and_reject_invalid_associations() {
+        use octavius_core::model::{MediaAsset, MediaProxy, MediaProxyStatus};
+        let mut s = seeded_two_lanes();
+        let original_hash = "b".repeat(64);
+        let asset: MediaAsset = serde_json::from_value(serde_json::json!({
+            "id": "m1",
+            "name": "m.mp4",
+            "kind": "video",
+            "nativePath": "C:/media/m.mp4",
+            "contentHash": original_hash,
+            "storageMode": "managed",
+        }))
+        .unwrap();
+        assert!(s.dispatch(octavius_core::commands::add_media_asset(asset)));
+
+        let proxy = MediaProxy {
+            proxy_asset_id: "p1".into(),
+            blob_hash: "a".repeat(64),
+            path: "C:/p/proxies/m1.mp4".into(),
+            width: 1280,
+            height: 720,
+            profile_id: "h264-mp4-yuv420p-720p-crf20".into(),
+            generator_version: 1,
+            source_content_hash: Some(original_hash.clone()),
+            active: false,
+            status: MediaProxyStatus::Ready,
+        };
+
+        // Attach: exactly one revision and one history entry, exact undo/redo.
+        let before = s.project.clone();
+        let (rev0, depth0) = (s.revision(), s.history.depth());
+        assert!(s.dispatch(octavius_core::commands::attach_proxy("m1", proxy.clone())));
+        assert_eq!(s.revision(), rev0 + 1);
+        assert_eq!(s.history.depth(), depth0 + 1);
+        assert_eq!(s.project.media_assets[0].proxy.as_ref(), Some(&proxy));
+        assert!(s.undo());
+        assert_eq!(s.project, before, "undo restores the exact prior state");
+        assert!(s.redo());
+        assert_eq!(s.project.media_assets[0].proxy.as_ref(), Some(&proxy));
+
+        // An identical re-attach is a no-op: no revision, no history entry.
+        let (rev1, depth1) = (s.revision(), s.history.depth());
+        assert!(!s.dispatch(octavius_core::commands::attach_proxy("m1", proxy.clone())));
+        assert_eq!(s.revision(), rev1);
+        assert_eq!(s.history.depth(), depth1);
+
+        // Toggle: one entry; the same value again is a no-op.
+        assert!(s.dispatch(octavius_core::commands::set_proxy_active("m1", true)));
+        assert!(s.project.media_assets[0].proxy.as_ref().unwrap().active);
+        let (rev2, depth2) = (s.revision(), s.history.depth());
+        assert!(!s.dispatch(octavius_core::commands::set_proxy_active("m1", true)));
+        assert_eq!(s.revision(), rev2);
+        assert_eq!(s.history.depth(), depth2);
+
+        // Detach: removes the reference; a second detach is rejected.
+        assert!(s.dispatch(octavius_core::commands::detach_proxy("m1")));
+        assert!(s.project.media_assets[0].proxy.is_none());
+        assert!(!s.dispatch(octavius_core::commands::detach_proxy("m1")));
+
+        // Unknown asset / no attached proxy: rejected without state change.
+        let (rev3, depth3) = (s.revision(), s.history.depth());
+        assert!(!s.dispatch(octavius_core::commands::attach_proxy("missing", proxy.clone())));
+        assert!(!s.dispatch(octavius_core::commands::set_proxy_active("missing", true)));
+        assert!(!s.dispatch(octavius_core::commands::set_proxy_active("m1", true)));
+        assert_eq!(s.revision(), rev3);
+        assert_eq!(s.history.depth(), depth3);
+
+        // Original media identity is untouched by any proxy operation.
+        let asset = &s.project.media_assets[0];
+        assert_eq!(asset.native_path.as_deref(), Some("C:/media/m.mp4"));
+        assert_eq!(asset.content_hash.as_deref(), Some(original_hash.as_str()));
+    }
+
+    #[test]
+    fn d09_paste_effects_bumps_revision_and_last_changed() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(octavius_core::commands::apply_effect(
+            "a",
+            "brightness",
+            serde_json::json!({"amount": 10.0}),
+            None,
+        )));
+        let rev_before = s.revision();
+        assert!(s.copy_effects_to_clipboard("a", None));
+        assert!(s.paste_effects_from_clipboard("a"));
+        assert_eq!(s.revision(), rev_before + 1, "D-09: paste_effects must bump revision");
+        assert!(!s.last_changed().is_empty());
+    }
+
+    #[test]
+    fn tl_n06_cancel_batch_decrements_one_level() {
+        let mut s = seeded_two_lanes();
+        s.begin_batch();
+        s.begin_batch();
+        assert_eq!(s.batch_depth, 2);
+        s.cancel_batch(false);
+        assert_eq!(s.batch_depth, 1, "TL-N06: inner cancel_batch decrements one level");
+        s.cancel_batch(false);
+        assert_eq!(s.batch_depth, 0);
+    }
+
+    #[test]
+    fn tl_n13_copy_paste_preserves_keyframe_tracks() {
+        let mut s = seeded_two_lanes();
+        assert!(s.dispatch(octavius_core::commands::set_keyframe_track(
+            "a",
+            "opacity",
+            serde_json::json!({
+                "property": "opacity",
+                "defaultValue": 100,
+                "keyframes": [{"id": "k1", "time": 0, "value": 50, "interpolation": "linear"}]
+            })
+        )));
+        assert!(s.copy_to_clipboard(&["a".into()]));
+        assert!(s.paste_from_clipboard(Some(2000.0)));
+        let pasted_id = s.project.ui.selection[0].clone();
+        assert_ne!(pasted_id, "a");
+        assert!(
+            s.project.keyframes_by_clip.get(&pasted_id).and_then(|v| v.get("opacity")).is_some(),
+            "TL-N13: pasted clip must retain keyframe tracks"
+        );
     }
 }

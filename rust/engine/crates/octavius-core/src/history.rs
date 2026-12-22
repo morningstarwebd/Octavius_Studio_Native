@@ -430,6 +430,35 @@ pub enum ClipEdit {
     Split(SplitDelta),
 }
 
+impl ClipEdit {
+    /// Replays this edit in either direction.
+    ///
+    /// Used by the batch close to prove a merged delta is a COMPLETE inverse
+    /// before it is pushed: a gesture whose members changed state outside the
+    /// captured clip fields (for example the selection update that follows a
+    /// paste) must fall back to the snapshot instead of a lossy entry.
+    pub fn apply(&self, project: &mut Project, forward: bool) -> bool {
+        match self {
+            ClipEdit::Structural(delta) => delta.apply(project, forward),
+            ClipEdit::Patch(patch) => patch.apply(project, forward),
+            ClipEdit::Split(delta) => delta.apply(project, forward),
+        }
+    }
+
+    /// Records the selection a gesture ended with.
+    ///
+    /// A selection mirror dispatched inside a batch bypasses the clip capture,
+    /// so without this the merged delta would redo the clips but not the
+    /// selection they were paired with.
+    pub fn set_selection_after(&mut self, selection: Vec<String>) {
+        match self {
+            ClipEdit::Structural(delta) => delta.selection_after = selection,
+            ClipEdit::Patch(patch) => patch.selection_after = selection,
+            ClipEdit::Split(delta) => delta.selection_after = selection,
+        }
+    }
+}
+
 fn insert_one(project: &mut Project, r: &ClipRestore) {
     let id = r.clip.id.clone();
     let track_id = r.clip.track_id.clone();
@@ -533,6 +562,9 @@ pub struct History {
     /// it again.
     snapshot_pushes: u64,
     delta_pushes: u64,
+    /// Entries that failed to apply during undo/redo and were quarantined
+    /// so they cannot wedge the stack (D-06).
+    quarantined_count: u64,
 }
 
 impl Default for History {
@@ -545,6 +577,7 @@ impl Default for History {
             byte_budget: MAX_HISTORY_BYTES,
             snapshot_pushes: 0,
             delta_pushes: 0,
+            quarantined_count: 0,
         }
     }
 }
@@ -726,6 +759,12 @@ impl History {
             Some(HistoryEntry::Split(delta)) => delta.apply(project, false),
         };
         if !applied {
+            // D-06: quarantine the failing entry so it cannot permanently
+            // wedge the undo stack.
+            if let Some(broken) = self.past.pop_back() {
+                self.past_bytes = self.past_bytes.saturating_sub(broken.approx_bytes());
+                self.quarantined_count += 1;
+            }
             return false;
         }
 
@@ -776,6 +815,12 @@ impl History {
             Some(HistoryEntry::Split(delta)) => delta.apply(project, true),
         };
         if !applied {
+            // D-06: quarantine the failing entry so it cannot permanently
+            // wedge the redo stack.
+            if let Some(broken) = self.future.pop() {
+                self.future_bytes = self.future_bytes.saturating_sub(broken.approx_bytes());
+                self.quarantined_count += 1;
+            }
             return false;
         }
 
@@ -791,6 +836,10 @@ impl History {
         self.past.push_back(undo_entry);
         self.enforce_budget();
         true
+    }
+
+    pub fn quarantined_count(&self) -> u64 {
+        self.quarantined_count
     }
 
     pub fn depth(&self) -> usize {
@@ -979,6 +1028,7 @@ pub fn capture_clip_edit(
         EditorCommand::SplitClip {
             clipId,
             splitTimeMs,
+            temporaryIds: _,
         } => {
             // Mirror `split_clip`'s guards exactly. A capture that disagreed
             // with the reducer would either miss a real edit (no undo) or
@@ -1917,13 +1967,13 @@ mod tests {
 
         assert!(!h.undo(&mut p));
         assert_eq!(p, before, "failed undo must not touch the project");
-        assert_eq!(h.depth(), depth);
+        assert_eq!(h.depth(), depth - 1, "D-06: broken entry must be quarantined");
         assert_eq!(h.redo_depth(), redo);
-        assert_eq!(h.bytes(), bytes);
+        assert_eq!(h.quarantined_count(), 1);
     }
 
     #[test]
-    fn failed_param_diff_redo_leaves_stacks_and_project_untouched() {
+    fn failed_param_diff_redo_quarantines_entry_and_leaves_project_untouched() {
         let mut h = History::new();
         let mut p = project_with_track();
         p.clips.insert("c1".into(), clip_with_effect("c1", 0.0));
@@ -1947,12 +1997,12 @@ mod tests {
         assert!(!h.redo(&mut p));
         assert_eq!(p, before, "failed redo must not touch the project");
         assert_eq!(h.depth(), depth);
-        assert_eq!(h.redo_depth(), redo);
-        assert_eq!(h.bytes(), bytes);
+        assert_eq!(h.redo_depth(), redo - 1, "D-06: broken redo entry must be quarantined");
+        assert_eq!(h.quarantined_count(), 1);
     }
 
     #[test]
-    fn failed_snapshot_restore_leaves_stacks_and_project_untouched() {
+    fn failed_snapshot_restore_quarantines_entry_and_leaves_project_untouched() {
         let mut h = History::new();
         let mut p = project_with_track();
         // Undecodable snapshot, injected directly to exercise the failure path.
@@ -1962,9 +2012,38 @@ mod tests {
 
         assert!(!h.undo(&mut p));
         assert_eq!(p, before);
-        assert_eq!(h.depth(), depth);
+        assert_eq!(h.depth(), depth - 1, "D-06: undecodable snapshot must be quarantined");
         assert_eq!(h.redo_depth(), redo);
-        assert_eq!(h.bytes(), bytes);
+        assert_eq!(h.quarantined_count(), 1);
+    }
+
+    #[test]
+    fn quarantined_entry_does_not_wedge_valid_entry_underneath() {
+        let mut h = History::new();
+        let mut p = project_with_track();
+        p.clips.insert("c1".into(), clip_with_effect("c1", 0.0));
+        h.push_param_diff(
+            "c1".into(),
+            "e1".into(),
+            serde_json::json!({ "gain": 0.0 }),
+            serde_json::json!({ "gain": 6.0 }),
+        );
+        p.clips.get_mut("c1").unwrap().applied_effects[0].params = serde_json::json!({ "gain": 6.0 });
+
+        // Push a broken entry on top.
+        h.push_param_diff(
+            "missing".into(),
+            "e1".into(),
+            serde_json::json!({ "gain": 0.0 }),
+            serde_json::json!({ "gain": 3.0 }),
+        );
+        assert!(!h.undo(&mut p), "broken top entry fails and is quarantined");
+        assert_eq!(h.quarantined_count(), 1);
+        assert!(h.undo(&mut p), "valid entry underneath must still undo");
+        assert_eq!(
+            p.clips["c1"].applied_effects[0].params,
+            serde_json::json!({ "gain": 0.0 })
+        );
     }
 
     // -- byte budget across the full lifecycle ----------------------------

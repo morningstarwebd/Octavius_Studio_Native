@@ -221,6 +221,19 @@ pub fn marker_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join("octavius").join(MARKER_FILE)
 }
 
+/// Parse the PID from an existing marker body (`armed pid=<N> ...`).
+pub fn parse_marker_pid(path: &Path) -> Option<u32> {
+    let text = std::fs::read_to_string(path).ok()?;
+    for tok in text.split_whitespace() {
+        if let Some(rest) = tok.strip_prefix("pid=") {
+            if let Ok(pid) = rest.parse::<u32>() {
+                return Some(pid);
+            }
+        }
+    }
+    None
+}
+
 /// Any existing marker counts, whatever its content (fail closed).
 pub fn marker_present(path: &Path) -> bool {
     path.is_file()

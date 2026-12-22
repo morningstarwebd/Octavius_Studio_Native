@@ -1222,6 +1222,11 @@ impl RenderGraphExecutor {
             ),
 
             RenderNode::Composite { node_id, layers } => {
+                let bg = if node_id.starts_with("group_") {
+                    [0.0, 0.0, 0.0, 0.0]
+                } else {
+                    graph.background_color
+                };
                 let tex = self.render_composite(
                     node_id,
                     layers,
@@ -1229,7 +1234,7 @@ impl RenderGraphExecutor {
                     graph.frame_width,
                     graph.frame_height,
                     frame_idx,
-                    graph.background_color,
+                    bg,
                 )?;
                 if let Some(f) = ner_forensic::forensic() {
                     if f.should_capture(frame_idx) {

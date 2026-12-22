@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use octavius_core::model::{Clip, MediaAsset, Project};
+use octavius_core::model::{Clip, MediaAsset, MediaProxy, MediaProxyStatus, Project};
 use parking_lot::Mutex;
 use super::*;
 
@@ -422,6 +422,123 @@ pub(crate) enum SlotSource {
     Failed(AssetResolutionError),
 }
 
+/// Which consumer is asking for a clip's media path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SourceSelection {
+    /// Interactive playback: may follow an active proxy.
+    Preview,
+    /// Final export: always the original media.
+    Export,
+}
+
+/// Selection-aware resolution: preview may use an active proxy, export never.
+///
+/// The registry lookup is cheap and performs no I/O; callers must not hold the
+/// registry lock while opening or decoding the returned path. A proxy that was
+/// selected but is missing or relative is an explicit error - never a silent
+/// fallback to a different asset.
+pub(crate) fn resolve_clip_asset_for_selection(
+    project: &Project,
+    clip: &Clip,
+    assets_dir: &Path,
+    selection: SourceSelection,
+    registry: Option<&octavius_media::AssetRegistry>,
+) -> Result<PathBuf, AssetResolutionError> {
+    let original = resolve_clip_asset_in_project(project, clip, assets_dir)?;
+    // The project's persisted proxy is authoritative whenever the asset
+    // carries one; the runtime registry is only a legacy fallback for assets
+    // that have not been migrated yet (it is never a second source for the
+    // same asset).
+    if let Some(proxy) = clip_asset_reference(clip)
+        .as_deref()
+        .and_then(|reference| registered_asset(project, reference))
+        .and_then(|asset| asset.proxy.as_ref())
+    {
+        return resolve_persisted_proxy(project, clip, assets_dir, selection, proxy, original);
+    }
+    let (Some(registry), Some(reference)) = (registry, clip_asset_reference(clip)) else {
+        return Ok(original);
+    };
+    let id = octavius_media::AssetId::new(&reference);
+    let selected = match selection {
+        SourceSelection::Preview => registry.effective_playback_path(&id),
+        SourceSelection::Export => registry.effective_export_path(&id),
+    };
+    let Some(selected) = selected else {
+        return Ok(original);
+    };
+    let selected = PathBuf::from(selected);
+    if selected == original {
+        return Ok(original);
+    }
+    if !selected.is_absolute() {
+        return Err(AssetResolutionError::AssetPathMismatch {
+            clip_id: clip.id.clone(),
+            asset_id: reference,
+            project_id: project.id.clone(),
+            path: redacted_name(&selected),
+            assets_dir: redacted_name(assets_dir),
+        });
+    }
+    if !selected.is_file() {
+        return Err(AssetResolutionError::SourceNotReadable {
+            clip_id: clip.id.clone(),
+            reference: redacted_name(&selected),
+        });
+    }
+    Ok(selected)
+}
+
+/// Selection for a PROXY PERSISTED on the project asset (`MediaAsset.proxy`).
+///
+/// Policy (the rules live in `octavius_media::proxy`; this maps them to the
+/// resolver's error contract):
+/// - export always resolves the original;
+/// - preview follows the proxy only while it is active, `Ready` and present;
+/// - a selected proxy that is `Missing` (or vanished while `Ready`) is an
+///   explicit error - never a silent fallback;
+/// - `Stale` and `Failed` proxies fall back to the original, which is always
+///   a correct picture.
+fn resolve_persisted_proxy(
+    project: &Project,
+    clip: &Clip,
+    assets_dir: &Path,
+    selection: SourceSelection,
+    proxy: &MediaProxy,
+    original: PathBuf,
+) -> Result<PathBuf, AssetResolutionError> {
+    if selection == SourceSelection::Export || !proxy.active {
+        return Ok(original);
+    }
+    let path = PathBuf::from(&proxy.path);
+    match &proxy.status {
+        MediaProxyStatus::Missing { .. } => {
+            return Err(AssetResolutionError::SourceNotReadable {
+                clip_id: clip.id.clone(),
+                reference: redacted_name(&path),
+            })
+        }
+        MediaProxyStatus::Stale { .. } | MediaProxyStatus::Failed { .. } => return Ok(original),
+        MediaProxyStatus::Ready => {}
+    }
+    if !path.is_absolute() {
+        return Err(AssetResolutionError::AssetPathMismatch {
+            clip_id: clip.id.clone(),
+            asset_id: clip_asset_reference(clip).unwrap_or_else(|| NO_ASSET_ID.to_string()),
+            project_id: project.id.clone(),
+            path: redacted_name(&path),
+            assets_dir: redacted_name(assets_dir),
+        });
+    }
+    if !path.is_file() {
+        return Err(AssetResolutionError::SourceNotReadable {
+            clip_id: clip.id.clone(),
+            reference: redacted_name(&path),
+        });
+    }
+    Ok(path)
+}
+
 /// Resolve one slot's source inside the active project.
 ///
 /// A slot groups the clips that share one `src`, but the project-scoped answer
@@ -434,6 +551,8 @@ pub(crate) fn resolve_slot_source(
     project: &Project,
     slot: &ProviderSlot,
     assets_dir: &Path,
+    selection: SourceSelection,
+    registry: Option<&octavius_media::AssetRegistry>,
 ) -> SlotSource {
     for clip_id in &slot.clip_ids {
         let Some(clip) = project.clips.get(clip_id) else {
@@ -442,7 +561,7 @@ pub(crate) fn resolve_slot_source(
         if clip_asset_reference(clip).is_none() && clip_native_path(clip).is_none() {
             continue;
         }
-        return match resolve_clip_asset_in_project(project, clip, assets_dir) {
+        return match resolve_clip_asset_for_selection(project, clip, assets_dir, selection, registry) {
             Ok(path) => SlotSource::Resolved {
                 path,
                 project_scoped: true,
@@ -455,7 +574,7 @@ pub(crate) fn resolve_slot_source(
         let Some(clip) = project.clips.get(clip_id) else {
             continue;
         };
-        return match resolve_clip_asset_in_project(project, clip, assets_dir) {
+        return match resolve_clip_asset_for_selection(project, clip, assets_dir, selection, registry) {
             Ok(path) => SlotSource::Resolved {
                 path,
                 project_scoped: false,
