@@ -50,7 +50,6 @@ pub(crate) fn locked_content_target(project: &Project, cmd: &EditorCommand) -> O
         | EditorCommand::SplitClip { clipId, .. }
         | EditorCommand::CloneClip { clipId }
         | EditorCommand::UnmergeClip { clipId }
-        | EditorCommand::MoveClip { clipId, .. }
         | EditorCommand::UpdateClip { clipId, .. }
         | EditorCommand::TrimClip { clipId, .. }
         | EditorCommand::TrimClipEdge { clipId, .. }
@@ -79,6 +78,16 @@ pub(crate) fn locked_content_target(project: &Project, cmd: &EditorCommand) -> O
         | EditorCommand::MaskAssetLink { clipId, .. }
         | EditorCommand::MaskAssetUnlink { clipId, .. }
         | EditorCommand::EffectPaste { clipId } => clip_ids.push(clipId.clone()),
+        EditorCommand::MoveClip {
+            clipId,
+            newTrackId,
+            ..
+        } => {
+            clip_ids.push(clipId.clone());
+            if let Some(tid) = newTrackId {
+                track_ids.push(tid.clone());
+            }
+        }
 
         EditorCommand::RollClip { leftClipId, rightClipId, .. } => {
             clip_ids.push(leftClipId.clone());
