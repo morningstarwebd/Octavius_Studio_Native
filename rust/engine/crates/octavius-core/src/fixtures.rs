@@ -429,6 +429,7 @@ pub fn create_test_project(name: &str) -> Project {
         content_hash: None,
         size_bytes: None,
         source_review: None,
+        proxy: None,
     });
 
     // Second asset — clips below reference it. (The fixture previously
@@ -465,6 +466,7 @@ pub fn create_test_project(name: &str) -> Project {
         content_hash: None,
         size_bytes: None,
         source_review: None,
+        proxy: None,
     });
 
     // Timeline Markers
