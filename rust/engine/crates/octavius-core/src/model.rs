@@ -1062,6 +1062,57 @@ impl StoredMediaProbeV1 {
     }
 }
 
+/// Persisted preview-proxy reference attached to one media asset (E5).
+///
+/// A proxy is a DERIVED asset of exactly one original: the original's
+/// `native_path`, `content_hash` and `storage_mode` are never replaced.
+/// Export always resolves the original; `active` only affects preview.
+/// Identity is content-based (original + profile + generator version), so
+/// moving the proxy file invalidates `path` but not identity - relink repairs
+/// it. The runtime policy (selection, validation, staleness) lives in
+/// `octavius_media::proxy`; this is the persisted shape only.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaProxy {
+    /// Id of the derived asset in the media registry.
+    pub proxy_asset_id: String,
+    /// SHA-256 of the proxy bytes (blob identity / GC handle).
+    #[serde(default)]
+    pub blob_hash: String,
+    /// Absolute path of the proxy file.
+    pub path: String,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+    pub profile_id: String,
+    pub generator_version: u32,
+    /// Content hash of the original this proxy was made from, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_content_hash: Option<String>,
+    /// Per-asset activation. Export ignores it by contract.
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub status: MediaProxyStatus,
+}
+
+/// Lifecycle of one attached proxy. `Ready` is the only state preview may
+/// decode; `Stale` and `Failed` fall back to the original; a selected
+/// `Missing` proxy is a typed error, never a silent fallback.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum MediaProxyStatus {
+    #[default]
+    Ready,
+    Missing {
+        #[serde(rename = "checkedAtMs")]
+        checked_at_ms: u64,
+    },
+    Stale { reason: String },
+    Failed { reason: String },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaAsset {
@@ -1112,6 +1163,11 @@ pub struct MediaAsset {
     /// assets; absent serializes omitted (additive, backward compatible).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_review: Option<SourceReview>,
+    /// Preview proxy (E5). `None` = no proxy attached. Additive: absent
+    /// serializes omitted, so older projects and TS readers are unaffected,
+    /// and the original media identity above is never replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<MediaProxy>,
 }
 
 /// TS `FontData` (engine-core.ts:131). Canonical family in `name`; snapshot
@@ -1794,5 +1850,96 @@ mod tests {
         assert_eq!(out["storageMode"], serde_json::json!("managed"));
         assert_eq!(out["sizeBytes"], serde_json::json!(104857600u64));
         assert!(out["contentHash"].as_str().unwrap().len() == 64);
+    }
+
+    // ── E5 proxy serde contract ─────────────────────────────────────────
+
+    #[test]
+    fn proxy_absent_and_null_are_none() {
+        let missing: MediaAsset = serde_json::from_value(bare_asset(Default::default())).unwrap();
+        assert_eq!(missing.proxy, None);
+        let nulled: MediaAsset = serde_json::from_value(
+            bare_asset(serde_json::json!({ "proxy": null }).as_object().unwrap().clone()),
+        )
+        .unwrap();
+        assert_eq!(nulled.proxy, None, "null proxy is no proxy, like TS null");
+    }
+
+    #[test]
+    fn proxy_round_trips_and_absent_is_omitted() {
+        let blob = "a".repeat(64);
+        let asset: MediaAsset = serde_json::from_value(
+            bare_asset(
+                serde_json::json!({
+                    "proxy": {
+                        "proxyAssetId": "proxy-a1",
+                        "blobHash": blob,
+                        "path": "C:/p/proxies/a1.mp4",
+                        "width": 1280, "height": 720,
+                        "profileId": "h264-mp4-yuv420p-720p-crf20",
+                        "generatorVersion": 1,
+                        "sourceContentHash": "orig",
+                        "active": true,
+                        "status": { "state": "missing", "checkedAtMs": 7 }
+                    }
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            ),
+        )
+        .unwrap();
+        let p = asset.proxy.clone().expect("proxy");
+        assert_eq!((p.width, p.height), (1280, 720));
+        assert_eq!(p.status, MediaProxyStatus::Missing { checked_at_ms: 7 });
+        let out = serde_json::to_value(&asset).unwrap();
+        assert_eq!(out["proxy"]["proxyAssetId"], serde_json::json!("proxy-a1"));
+        assert_eq!(out["proxy"]["status"]["state"], serde_json::json!("missing"));
+        let back: MediaAsset = serde_json::from_value(out).unwrap();
+        assert_eq!(back, asset, "project round-trip equality");
+
+        let bare: MediaAsset = serde_json::from_value(bare_asset(Default::default())).unwrap();
+        let out = serde_json::to_value(&bare).unwrap();
+        assert!(
+            !out.as_object().unwrap().contains_key("proxy"),
+            "absent proxy is omitted, not null (TS undefined)"
+        );
+    }
+
+    #[test]
+    fn proxy_never_touches_original_media_identity() {
+        let original: MediaAsset = serde_json::from_value(
+            bare_asset(
+                serde_json::json!({
+                    "nativePath": "C:/media/orig.mp4",
+                    "contentHash": "b".repeat(64),
+                    "storageMode": "managed",
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            ),
+        )
+        .unwrap();
+        let mut with_proxy = original.clone();
+        with_proxy.proxy = Some(MediaProxy {
+            proxy_asset_id: "p".into(),
+            blob_hash: "a".repeat(64),
+            path: "C:/p/proxies/orig.mp4".into(),
+            width: 1280,
+            height: 720,
+            profile_id: "prof".into(),
+            generator_version: 1,
+            source_content_hash: Some("b".repeat(64)),
+            active: true,
+            status: MediaProxyStatus::Ready,
+        });
+        // Only the proxy field differs: the original identity is untouched.
+        let mut stripped = with_proxy.clone();
+        stripped.proxy = None;
+        assert_eq!(stripped, original);
+        assert_eq!(with_proxy.native_path, original.native_path);
+        assert_eq!(with_proxy.content_hash, original.content_hash);
+        assert_eq!(with_proxy.storage_mode, original.storage_mode);
     }
 }
