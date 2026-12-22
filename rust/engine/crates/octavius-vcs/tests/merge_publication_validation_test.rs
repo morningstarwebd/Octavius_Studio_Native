@@ -84,6 +84,7 @@ fn test_valid_clean_merge_publishes_successfully() {
         content_hash: None,
         size_bytes: None,
         source_review: None,
+        proxy: None,
     });
     let s_main = engine.save_version(&p_main, Some("Add Extra Clip".into()), None, None).unwrap();
 
