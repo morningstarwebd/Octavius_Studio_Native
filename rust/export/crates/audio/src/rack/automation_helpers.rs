@@ -179,16 +179,14 @@ pub fn apply_volume(
         Some(a) => {
             for (block_start, chunk) in l.chunks_mut(128).enumerate() {
                 let t_ms = (block_start * 128) as f64 / sr * 1000.0;
-                let v = a.value_at(t_ms);
-                let g = (if v > 1.0 { v / 100.0 } else { v }) as f32;
+                let g = (a.value_at(t_ms) / 100.0).max(0.0) as f32;
                 for s in chunk.iter_mut() {
                     *s *= g;
                 }
             }
             for (block_start, chunk) in r.chunks_mut(128).enumerate() {
                 let t_ms = (block_start * 128) as f64 / sr * 1000.0;
-                let v = a.value_at(t_ms);
-                let g = (if v > 1.0 { v / 100.0 } else { v }) as f32;
+                let g = (a.value_at(t_ms) / 100.0).max(0.0) as f32;
                 for s in chunk.iter_mut() {
                     *s *= g;
                 }
@@ -320,8 +318,7 @@ pub fn apply_volume_block(
                 let mut abs = (origin_frames / 128) * 128;
                 while abs < origin_frames + data.len() as u64 {
                     let t_ms = abs as f64 / sr * 1000.0;
-                    let v = a.value_at(t_ms);
-                    let g = (if v > 1.0 { v / 100.0 } else { v }) as f32;
+                    let g = (a.value_at(t_ms) / 100.0).max(0.0) as f32;
                     let lo = abs.max(origin_frames) - origin_frames;
                     let hi = (abs + 128).min(origin_frames + data.len() as u64) - origin_frames;
                     for s in data[lo as usize..hi as usize].iter_mut() {
@@ -470,6 +467,68 @@ pub fn apply_fades(l: &mut [f32], r: &mut [f32], fade_in_ms: f64, fade_out_ms: f
             let g = (attack * release) as f32;
             l[i] *= g;
             r[i] *= g;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ner_protocol::snapshot::{ExportKeyframeTrack, Keyframe};
+
+    #[test]
+    fn audio_n6_volume_ramp_has_no_100x_discontinuity_around_1_percent() {
+        let track = ExportKeyframeTrack {
+            property: "volume".into(),
+            default_value: 100.0,
+            value_type_name: None,
+            keyframes: vec![
+                Keyframe {
+                    id: "k1".into(),
+                    time: 0.0,
+                    value: 0.5,
+                    interpolation: "linear".into(),
+                    handles: None,
+                    incoming_interpolation: None,
+                    outgoing_interpolation: None,
+                    out_handle: None,
+                    in_handle: None,
+                    preset_id: None,
+                    preset_params: None,
+                    typed_value: None,
+                    extra: Default::default(),
+                },
+                Keyframe {
+                    id: "k2".into(),
+                    time: 100.0,
+                    value: 1.5,
+                    interpolation: "linear".into(),
+                    handles: None,
+                    incoming_interpolation: None,
+                    outgoing_interpolation: None,
+                    out_handle: None,
+                    in_handle: None,
+                    preset_id: None,
+                    preset_params: None,
+                    typed_value: None,
+                    extra: Default::default(),
+                },
+            ],
+        };
+        let auto = crate::automation::ParamAutomation::from_track(Some(&track), 100.0);
+        let sr = 48_000.0;
+        let len = 4_800; // 100ms
+        let l = vec![1.0f32; len];
+        let r = vec![1.0f32; len];
+        let (out_l, _) = apply_volume(l, r, 1.0, Some(&auto), sr);
+        // Must be monotonically increasing from ~0.005 to ~0.015 (never jumping to 1.0!)
+        for w in out_l.windows(2) {
+            assert!(
+                w[1] + 1e-6 >= w[0] && w[1] < 0.02,
+                "AUDIO-N6 discontinuity: {} -> {}",
+                w[0],
+                w[1]
+            );
         }
     }
 }
