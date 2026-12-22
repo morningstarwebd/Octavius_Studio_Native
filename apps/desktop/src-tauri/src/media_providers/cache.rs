@@ -107,6 +107,9 @@ struct Inner {
     /// pixels for project B's clip — the relative-src aliasing defect. Absent
     /// for base-independent sources: their file does not depend on the base.
     token_base: HashMap<String, PathBuf>,
+    /// Resolved media path each cursor was opened against. A cursor may be
+    /// reused only for the same source, so a proxy toggle invalidates it.
+    token_source: HashMap<String, String>,
     /// The base each base-dependent failure was recorded against, by `src`.
     /// A failure under project A's base does not condemn the same-named file
     /// under project B's base.
@@ -192,6 +195,19 @@ impl MediaProviderCache {
             .providers
     }
 
+    /// Selection-aware snapshot: preview may follow an active proxy, export
+    /// never does. Existing callers keep the original-media behaviour through
+    /// [`Self::snapshot_with_deadline`].
+    pub fn snapshot_with_selection(
+        &self,
+        project: &Project,
+        deadline: Instant,
+        selection: SourceSelection,
+        registry: Option<&octavius_media::AssetRegistry>,
+    ) -> MediaSnapshot {
+        self.snapshot_impl(project, deadline, selection, registry)
+    }
+
     /// Deadline-bounded provider snapshot.
     ///
     /// Before each source the remaining budget is checked; a source reached
@@ -208,6 +224,16 @@ impl MediaProviderCache {
     /// exactly like before.
     #[must_use = "timed-out sources must be surfaced (log + skipped_sources), never dropped silently"]
     pub fn snapshot_with_deadline(&self, project: &Project, deadline: Instant) -> MediaSnapshot {
+        self.snapshot_impl(project, deadline, SourceSelection::Export, None)
+    }
+
+    fn snapshot_impl(
+        &self,
+        project: &Project,
+        deadline: Instant,
+        selection: SourceSelection,
+        registry: Option<&octavius_media::AssetRegistry>,
+    ) -> MediaSnapshot {
         let slots = allocate_provider_slots(project);
         let needed_srcs = required_sources(project);
 
@@ -271,7 +297,7 @@ impl MediaProviderCache {
             // before anything is reused or opened. A clip whose media belongs
             // to another project is refused HERE, loudly, and never served
             // from this project's cache.
-            let source = resolve_slot_source(project, slot, &current_base);
+            let source = resolve_slot_source(project, slot, &current_base, selection, registry);
             let resolved = match &source {
                 SlotSource::Resolved { path, project_scoped } => {
                     Some((path.clone(), *project_scoped))
@@ -294,11 +320,24 @@ impl MediaProviderCache {
                 {
                     let mut inner = self.inner.lock();
                     if inner.cursors.contains_key(&slot.token) {
+                        // A cursor is bound to the SOURCE it decoded: switching
+                        // proxy state (or any resolved-path change) must not
+                        // reuse the previous decoder.
+                        let resolved_src = resolved
+                            .as_ref()
+                            .map(|(p, _)| p.to_string_lossy().into_owned());
+                        let source_current = match (
+                            inner.token_source.get(&slot.token),
+                            resolved_src.as_deref(),
+                        ) {
+                            (Some(bound), Some(current)) => bound == current,
+                            _ => true,
+                        };
                         let base_current = match inner.token_base.get(&slot.token) {
                             Some(bound) if base_dependent => *bound == current_base,
                             Some(_) | None => true,
                         };
-                        if base_current || !base_dependent {
+                        if (base_current || !base_dependent) && source_current {
                             // Reused: RE-BIND the slot's keys.
                             //
                             // The slot's MEMBERSHIP can change between
@@ -327,6 +366,7 @@ impl MediaProviderCache {
                         // happen under the cache mutex.
                         let retired = inner.cursors.remove(&slot.token);
                         inner.token_base.remove(&slot.token);
+                        inner.token_source.remove(&slot.token);
                         inner.routes.retain(|_, tok| tok != &slot.token);
                         drop(inner);
                         drop(retired);
@@ -388,6 +428,7 @@ impl MediaProviderCache {
                     let mut inner = self.inner.lock();
                     inner.cursors.remove(&slot.token);
                     inner.token_base.remove(&slot.token);
+                    inner.token_source.remove(&slot.token);
                     inner.routes.retain(|_, tok| tok != &slot.token);
                     inner.record_failure(
                         &slot.src,
@@ -421,6 +462,7 @@ impl MediaProviderCache {
                 let mut inner = self.inner.lock();
                 inner.cursors.remove(&slot.token);
                 inner.token_base.remove(&slot.token);
+                inner.token_source.remove(&slot.token);
                 inner.routes.retain(|_, tok| tok != &slot.token);
                 // Vendor formats can never open without an SDK: permanent
                 // (no backoff retry) until the source leaves the project.
@@ -448,6 +490,9 @@ impl MediaProviderCache {
                     } else {
                         inner.token_base.remove(&slot.token);
                     }
+                    inner
+                        .token_source
+                        .insert(slot.token.clone(), path.to_string_lossy().into_owned());
                     for key in &slot.keys {
                         inner.routes.insert(key.clone(), slot.token.clone());
                     }
