@@ -8,8 +8,13 @@ use crate::*;
 /// by the user in `octavius_export_save`'s native dialog and copied afterwards.
 /// Keeping this as a pure function makes the "renderer cannot choose a write
 /// location" invariant testable without starting a render.
-pub(crate) fn export_work_output(_caller_output_path: &str, job_id: &str) -> std::path::PathBuf {
-    ner_runtime::NativeDirs::standard().output_for(job_id)
+pub(crate) fn export_work_output(caller_output_path: &str, job_id: &str) -> std::path::PathBuf {
+    let ext = std::path::Path::new(caller_output_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp4");
+    let container = ner_runtime::native_config::ContainerKind::from_str_lossy(ext);
+    ner_runtime::NativeDirs::standard().output_for_container(job_id, container)
 }
 
 /// Resolve a finished export artifact from a job id. The renderer supplies an
