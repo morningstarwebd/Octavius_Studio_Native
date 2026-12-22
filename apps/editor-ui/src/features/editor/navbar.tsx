@@ -106,36 +106,11 @@ export default function Navbar({
     const onVcsChange = () => void fetchVcsState();
     window.addEventListener("octavius-vcs-changed", onVcsChange);
 
-    // Ctrl+S shortcut handler for auto-save version
+    // Ctrl+S shortcut handler saves the project document (D-28 / C5).
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        void (async () => {
-          try {
-            const canvas =
-              document.querySelector<HTMLCanvasElement>('canvas[data-scope-source="gpu"]') ??
-              document.querySelector<HTMLCanvasElement>('canvas');
-            let thumbnailBase64: string | undefined = undefined;
-            if (canvas && canvas.width > 0 && canvas.height > 0) {
-              try {
-                const dataUrl = canvas.toDataURL("image/jpeg", 0.7);
-                const prefix = "data:image/jpeg;base64,";
-                if (dataUrl.startsWith(prefix)) thumbnailBase64 = dataUrl.slice(prefix.length);
-              } catch {}
-            }
-            const res = await nativeVcsClient.saveVersion({ thumbnailBase64 });
-            if (res) {
-              showEditorNotice(
-                res.is_new
-                  ? `Version ${res.summary.sequence_number} saved permanently.`
-                  : `Project unchanged (already at Version ${res.summary.sequence_number}).`
-              );
-              void fetchVcsState();
-            }
-          } catch (err) {
-            console.error("Ctrl+S save failed:", err);
-          }
-        })();
+        void handleSaveRef.current();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -167,6 +142,7 @@ export default function Navbar({
   // never silently merged. Off-shell the client resolves null: fall back to
   // the web behavior (localStorage autosave keeps running untouched).
   const lastSavePathRef = useRef<string | null>(null);
+  const handleSaveRef = useRef<() => Promise<void>>(async () => {});
 
   const handleSaveAs = useCallback(async () => {
     try {
@@ -215,6 +191,7 @@ export default function Navbar({
       showEditorNotice(`Save failed: ${error instanceof Error ? error.message : error}`);
     }
   }, []);
+  handleSaveRef.current = handleSave;
 
   const handleOpen = useCallback(async () => {
     try {
