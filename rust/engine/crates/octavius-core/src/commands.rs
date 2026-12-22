@@ -16,10 +16,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::model::{
-    AppliedEffect, Background, Clip, CropSize, FontData, MediaAsset, ProjectFolder, SourceMarker,
-    SourceReview, TimeRange, TimelineMarker, Track, TransitionAlignment, TransitionEasing,
+    AppliedEffect, Background, Clip, CropSize, FontData, MediaAsset, MediaProxy, ProjectFolder,
+    SourceMarker, SourceReview, TimeRange, TimelineMarker, Track, TransitionAlignment,
+    TransitionEasing,
     TransitionPlacement, UploadedFile,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitTemporaryIds {
+    pub left: String,
+    pub right: String,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -160,7 +168,12 @@ pub enum EditorCommand {
     #[serde(rename = "CLEAR_ALL")]
     ClearAll,
     #[serde(rename = "SPLIT_CLIP")]
-    SplitClip { clipId: String, splitTimeMs: f64 },
+    SplitClip {
+        clipId: String,
+        splitTimeMs: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        temporaryIds: Option<SplitTemporaryIds>,
+    },
     #[serde(rename = "CLONE_CLIP")]
     CloneClip { clipId: String },
     #[serde(rename = "LINK_CLIPS")]
@@ -451,6 +464,19 @@ pub enum EditorCommand {
         assetId: String,
         sourceReview: Option<SourceReview>,
     },
+    /// Attach (or replace) one asset's preview proxy. The proxy is a derived
+    /// asset: the original's path, hash and storage mode are never replaced.
+    #[serde(rename = "ATTACH_PROXY")]
+    AttachProxy {
+        assetId: String,
+        proxy: MediaProxy,
+    },
+    /// Remove the proxy reference; its blob becomes GC-eligible.
+    #[serde(rename = "DETACH_PROXY")]
+    DetachProxy { assetId: String },
+    /// Toggle preview use of an attached proxy. Export ignores it by contract.
+    #[serde(rename = "SET_PROXY_ACTIVE")]
+    SetProxyActive { assetId: String, active: bool },
     #[serde(rename = "SET_UPLOAD_MODAL")]
     SetUploadModal { show: bool },
     #[serde(rename = "SET_FONTS")]
@@ -926,6 +952,7 @@ pub fn split_clip(clip_id: &str, split_time_ms: f64) -> EditorCommand {
     EditorCommand::SplitClip {
         clipId: clip_id.to_string(),
         splitTimeMs: split_time_ms,
+        temporaryIds: None,
     }
 }
 /// TS: `setClipLabel(clipId, label?)` — label color key or undefined.
@@ -1303,6 +1330,26 @@ pub fn update_media_asset_source_review(
         sourceReview: source_review,
     }
 }
+/// Attach (or replace) one asset's preview proxy.
+pub fn attach_proxy(asset_id: &str, proxy: MediaProxy) -> EditorCommand {
+    EditorCommand::AttachProxy {
+        assetId: asset_id.to_string(),
+        proxy,
+    }
+}
+/// Remove the proxy reference of one asset.
+pub fn detach_proxy(asset_id: &str) -> EditorCommand {
+    EditorCommand::DetachProxy {
+        assetId: asset_id.to_string(),
+    }
+}
+/// Toggle preview use of an attached proxy.
+pub fn set_proxy_active(asset_id: &str, active: bool) -> EditorCommand {
+    EditorCommand::SetProxyActive {
+        assetId: asset_id.to_string(),
+        active,
+    }
+}
 pub fn set_upload_modal(show: bool) -> EditorCommand {
     EditorCommand::SetUploadModal { show }
 }
@@ -1470,6 +1517,9 @@ pub fn is_edit_mutation_command(cmd: &EditorCommand) -> bool {
             | EditorCommand::MaskAssetLink { .. }
             | EditorCommand::MaskAssetUnlink { .. }
             | EditorCommand::ShapeAdd { .. }
+            | EditorCommand::AttachProxy { .. }
+            | EditorCommand::DetachProxy { .. }
+            | EditorCommand::SetProxyActive { .. }
             | EditorCommand::EffectPaste { .. }
             | EditorCommand::Undo
             | EditorCommand::Redo
