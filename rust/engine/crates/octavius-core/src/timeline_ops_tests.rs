@@ -412,7 +412,7 @@ fn remediation_a12_exact_boundary_key_is_left_biased_and_subframe_exact() {
         ], "defaultValue": 0.0 }
     }));
     assert!(crate::reduce(&mut p, crate::commands::EditorCommand::SplitClip {
-        clipId: "base-1".into(), splitTimeMs: 3000.5,
+        clipId: "base-1".into(), splitTimeMs: 3000.5, temporaryIds: None,
     }));
     let mut all: Vec<(String, f64)> = p.keyframes_by_clip.values()
         .filter_map(|bag| {
@@ -524,6 +524,7 @@ fn d001_split_offsets_only_the_tail_with_subframe_precision() {
         crate::commands::EditorCommand::SplitClip {
             clipId: "base-1".into(),
             splitTimeMs: 3_000.5,
+            temporaryIds: None,
         }
     ));
     let mut all: Vec<(String, f64)> = p
