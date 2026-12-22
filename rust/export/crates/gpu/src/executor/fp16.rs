@@ -1715,14 +1715,21 @@ impl RenderGraphExecutor {
                     graph.frame_height,
                     &outputs,
                 )?,
-                RenderNode::Composite { node_id, layers } => self.render_composite_fp16(
-                    node_id,
-                    layers,
-                    &outputs,
-                    graph.frame_width,
-                    graph.frame_height,
-                    graph.background_color,
-                )?,
+                RenderNode::Composite { node_id, layers } => {
+                    let bg = if node_id.starts_with("group_") {
+                        [0.0, 0.0, 0.0, 0.0]
+                    } else {
+                        graph.background_color
+                    };
+                    self.render_composite_fp16(
+                        node_id,
+                        layers,
+                        &outputs,
+                        graph.frame_width,
+                        graph.frame_height,
+                        bg,
+                    )?
+                }
                 RenderNode::Adjustment {
                     node_id,
                     input,
