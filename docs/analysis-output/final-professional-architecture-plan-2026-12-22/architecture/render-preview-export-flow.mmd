@@ -1,0 +1,17 @@
+flowchart TB
+  STORE["Authoritative project state"] --> SNAP["Immutable project snapshot"]
+  SNAP --> EVAL["Timeline evaluation"]
+  EVAL --> TIME["Source time mapping<br/>typed rational"]
+  TIME --> KEY["Effect / transition / keyframe evaluation"]
+  KEY --> IR["Render intermediate representation"]
+  IR --> CAP["Capability resolution<br/>preview/export · CPU/GPU · profile"]
+  CAP -->|"supported"| CPU["CPU executor"]
+  CAP -->|"supported"| GPU["GPU executor"]
+  CAP -->|"unsupported"| REJECT["Explicit rejection before render"]
+  CPU --> NORM["Normalized output"]
+  GPU --> NORM
+  NORM --> PREVIEW["Preview consumer"]
+  NORM --> ENC["Export encode / mux"]
+  ENC --> VALID["Output validation vs render specification"]
+  VALID --> ART["Final artifact"]
+  PREVIEW --> SURF["Preview surface"]
