@@ -164,6 +164,7 @@ fn run() {
         .unwrap_or(true);
     let mut last = ResourcePressureTier::Normal;
     let mut last_enforce = Instant::now();
+    let mut applied_total: u64 = 0;
     loop {
         if let Some(headroom) = crate::resource_telemetry::system_headroom() {
             let forced = lever.as_ref().filter(|l| l.active()).map(|l| l.tier);
@@ -175,6 +176,21 @@ fn run() {
                 );
             }
             let tier = resource_pressure::publish_system_headroom_with(headroom, forced);
+            // Phase 7: scale tracked-memory ceilings to detected RAM once
+            // per distinct total (never below the proven defaults).
+            if headroom.total_physical_bytes > 0 && headroom.total_physical_bytes != applied_total {
+                applied_total = headroom.total_physical_bytes;
+                let (soft, hard) = resource_pressure::scaled_memory_ceilings(applied_total);
+                resource_pressure::set_memory_ceilings(soft, hard);
+                tracing::info!(
+                    target: "resource_governor",
+                    class = ?resource_pressure::machine_memory_class(applied_total),
+                    total_mib = applied_total / (1024 * 1024),
+                    soft_mib = soft / (1024 * 1024),
+                    hard_mib = hard / (1024 * 1024),
+                    "[RESOURCE] tracked-memory ceilings scaled to machine"
+                );
+            }
             if tier != last {
                 // One line per TRANSITION, never per sample. The tier is
                 // latched upstream, so this fires at most once per rise or
