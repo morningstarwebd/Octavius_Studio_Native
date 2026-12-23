@@ -284,13 +284,7 @@ impl RenderGraphExecutor {
     ) -> Arc<wgpu::Texture> {
         let (target, view) =
             self.create_render_target_for_format(width, height, label, F16_FORMAT);
-        let mut encoder =
-            self.device
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("fp16_clear_encoder"),
-                });
-        {
+        self.with_batch_encoder(|encoder| {
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("fp16_clear_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -305,8 +299,7 @@ impl RenderGraphExecutor {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-        }
-        self.device.queue.submit(Some(encoder.finish()));
+        });
         Arc::new(target)
     }
 
@@ -314,28 +307,23 @@ impl RenderGraphExecutor {
         let size = src.size();
         let (target, _) =
             self.create_render_target_for_format(size.width, size.height, label, F16_FORMAT);
-        let mut encoder =
-            self.device
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("fp16_copy_encoder"),
-                });
-        encoder.copy_texture_to_texture(
-            wgpu::ImageCopyTexture {
-                texture: src,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::ImageCopyTexture {
-                texture: &target,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            size,
-        );
-        self.device.queue.submit(Some(encoder.finish()));
+        self.with_batch_encoder(|encoder| {
+            encoder.copy_texture_to_texture(
+                wgpu::ImageCopyTexture {
+                    texture: src,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::ImageCopyTexture {
+                    texture: &target,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                size,
+            );
+        });
         Arc::new(target)
     }
 
@@ -455,14 +443,11 @@ impl RenderGraphExecutor {
             blend_mode_to_f32(&layer.blend_mode),
             blend_param,
         );
-        let uniform = self
-            .device
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fp16_composite_params"),
-                contents: bytemuck::bytes_of(&params),
-                usage: BufferUsages::UNIFORM,
-            });
+        let (uniform, uniform_offset, uniform_size) =
+            self.next_uniform_slot(bytemuck::bytes_of(&params).len());
+        self.device
+            .queue
+            .write_buffer(&uniform, uniform_offset, bytemuck::bytes_of(&params));
         let dst_view = dst.create_view(&wgpu::TextureViewDescriptor::default());
         let src_view = src.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = self
@@ -486,7 +471,11 @@ impl RenderGraphExecutor {
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: uniform.as_entire_binding(),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform,
+                            offset: uniform_offset,
+                            size: Some(uniform_size),
+                        }),
                     },
                 ],
             });
@@ -731,15 +720,13 @@ impl RenderGraphExecutor {
         let pair = self.grading_pipeline_for_format(F16_FORMAT)?;
         let (ref pipeline, ref layout) = *pair;
         let uniform_vec = params.to_uniform_vec();
-        let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(&format!("grading_fp16_ubo_{}", node_id)),
-            size: (uniform_vec.len() * 4) as u64,
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.device
-            .queue
-            .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&uniform_vec[..]));
+        let (uniform_buf, uniform_offset, uniform_size) =
+            self.next_uniform_slot(uniform_vec.len() * 4);
+        self.device.queue.write_buffer(
+            &uniform_buf,
+            uniform_offset,
+            bytemuck::cast_slice(&uniform_vec[..]),
+        );
         let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = self
             .device
@@ -758,7 +745,11 @@ impl RenderGraphExecutor {
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: uniform_buf.as_entire_binding(),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buf,
+                            offset: uniform_offset,
+                            size: Some(uniform_size),
+                        }),
                     },
                 ],
             });
@@ -924,15 +915,11 @@ impl RenderGraphExecutor {
                 [matte.mode, matte.alpha, matte_w, matte_h],
             );
             let uniform_bytes = bytemuck::bytes_of(&uniform);
-            let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("mask_fp16_ubo_{}_{}", node_id, i)),
-                size: uniform_bytes.len() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let (uniform_buf, uniform_offset, uniform_size) =
+                self.next_uniform_slot(uniform_bytes.len());
             self.device
                 .queue
-                .write_buffer(&uniform_buf, 0, uniform_bytes);
+                .write_buffer(&uniform_buf, uniform_offset, uniform_bytes);
             let (poly_buf, poly_bytes): (wgpu::Buffer, Vec<f32>) = if mask.points.len() >= 3 {
                 let flat: Vec<f32> = mask
                     .points
@@ -983,7 +970,11 @@ impl RenderGraphExecutor {
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: uniform_buf.as_entire_binding(),
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &uniform_buf,
+                                offset: uniform_offset,
+                                size: Some(uniform_size),
+                        }),
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
@@ -1218,14 +1209,11 @@ impl RenderGraphExecutor {
             _pad1: 0.0,
             dip,
         };
-        let uniform_buf = self
-            .device
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(&format!("fp16_transition_ubo_{}", node_id)),
-                contents: bytemuck::bytes_of(&uniform),
-                usage: BufferUsages::UNIFORM,
-            });
+        let (uniform_buf, uniform_offset, uniform_size) =
+            self.next_uniform_slot(bytemuck::bytes_of(&uniform).len());
+        self.device
+            .queue
+            .write_buffer(&uniform_buf, uniform_offset, bytemuck::bytes_of(&uniform));
         let view_a = tex_a.create_view(&wgpu::TextureViewDescriptor::default());
         let view_b = tex_b.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = self
@@ -1249,7 +1237,11 @@ impl RenderGraphExecutor {
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: uniform_buf.as_entire_binding(),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buf,
+                            offset: uniform_offset,
+                            size: Some(uniform_size),
+                        }),
                     },
                 ],
             });
@@ -1313,14 +1305,11 @@ impl RenderGraphExecutor {
             _pad1: 0.0,
             _pad2: 0.0,
         };
-        let uniform_buf = self
-            .device
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(&format!("fp16_temporal_ubo_{}", label)),
-                contents: bytemuck::bytes_of(&uniform),
-                usage: BufferUsages::UNIFORM,
-            });
+        let (uniform_buf, uniform_offset, uniform_size) =
+            self.next_uniform_slot(bytemuck::bytes_of(&uniform).len());
+        self.device
+            .queue
+            .write_buffer(&uniform_buf, uniform_offset, bytemuck::bytes_of(&uniform));
         let view_a = primary.create_view(&wgpu::TextureViewDescriptor::default());
         let view_b = neighbour.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = self
@@ -1344,7 +1333,11 @@ impl RenderGraphExecutor {
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: uniform_buf.as_entire_binding(),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buf,
+                            offset: uniform_offset,
+                            size: Some(uniform_size),
+                        }),
                     },
                 ],
             });
@@ -1368,6 +1361,9 @@ impl RenderGraphExecutor {
         if self.is_cancelled() {
             bail!("GPU execution cancelled");
         }
+        // Phase 5: one batched submission for the whole FP16 execute,
+        // same guard contract as the RGBA8 path (discard on any bail).
+        let batch_guard = SubmissionBatchGuard::begin(self);
         let sorted = topological_order(graph)?;
         let nodes: HashMap<&str, &RenderNode> =
             graph.nodes.iter().map(|n| (n.node_id(), n)).collect();
@@ -1778,13 +1774,12 @@ impl RenderGraphExecutor {
                 outputs.remove("__composite_accumulator");
             }
         }
-        Ok((
-            Arc::clone(
-                outputs
-                    .get(graph.output_node.as_str())
-                    .context("FP16 output missing")?,
-            ),
-            None,
-        ))
+        let output = Arc::clone(
+            outputs
+                .get(graph.output_node.as_str())
+                .context("FP16 output missing")?,
+        );
+        batch_guard.commit();
+        Ok((output, None))
     }
 }
