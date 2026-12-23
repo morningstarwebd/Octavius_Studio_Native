@@ -136,6 +136,41 @@ struct QueueInner {
     queued_chunks: std::collections::HashSet<(String, FrameRange)>,
 }
 
+/// How many TERMINAL job records are retained for post-completion queries.
+///
+/// Retention rationale (Increment 2F.1, source-inventoried): no production
+/// consumer queries terminal queue state. The UI reads the published
+/// chunk-status table and the active job id; `octavius_preview_render_cancel`
+/// ignores the per-id result; `state()` has no shell callsite; `jobs()` is
+/// used only to enumerate ids for cancel-all. The history therefore exists
+/// so a just-finished job stays queryable for diagnostics/tests (and any
+/// future polling) without letting one record per user action accumulate for
+/// the whole session. It is deliberately small and is a policy constant,
+/// not a measured optimum: with no consumer, any positive cap is defensive.
+pub const MAX_TERMINAL_JOB_HISTORY: usize = 16;
+
+impl QueueInner {
+    /// Drop the oldest terminal records beyond [`MAX_TERMINAL_JOB_HISTORY`].
+    /// Queued, running or otherwise non-terminal jobs are never removed.
+    fn prune_terminal_history(&mut self) {
+        let mut terminal_seen = 0usize;
+        let mut doomed = Vec::new();
+        // Newest first, so `doomed` is in descending index order and the
+        // removals cannot shift an index that is still to be removed.
+        for (index, job) in self.jobs.iter().enumerate().rev() {
+            if job.state.is_terminal() {
+                terminal_seen += 1;
+                if terminal_seen > MAX_TERMINAL_JOB_HISTORY {
+                    doomed.push(index);
+                }
+            }
+        }
+        for index in doomed {
+            self.jobs.remove(index);
+        }
+    }
+}
+
 impl PreviewRenderQueue {
     /// An empty queue.
     pub fn new() -> Self {
@@ -173,6 +208,7 @@ impl PreviewRenderQueue {
         let total = job.chunks.len();
         let id = job.id.clone();
         inner.jobs.push_back(job);
+        inner.prune_terminal_history();
         drop(inner);
 
         EnqueueOutcome {
@@ -274,6 +310,7 @@ impl PreviewRenderQueue {
             for identity in identities {
                 inner.queued_chunks.remove(&identity);
             }
+            inner.prune_terminal_history();
         }
     }
 
@@ -293,6 +330,7 @@ impl PreviewRenderQueue {
         for identity in identities {
             inner.queued_chunks.remove(&identity);
         }
+        inner.prune_terminal_history();
         true
     }
 
@@ -314,10 +352,16 @@ impl PreviewRenderQueue {
         for identity in identities {
             inner.queued_chunks.remove(&identity);
         }
+        inner.prune_terminal_history();
         cancelled
     }
 
     /// The state of a job.
+    ///
+    /// `None` means the id is unknown OR its terminal record has been
+    /// released by the bounded history (see [`MAX_TERMINAL_JOB_HISTORY`]).
+    /// Callers must treat both alike: the job is finished, and the
+    /// published status table - not this queue - is the surface of record.
     pub fn state(&self, job_id: &str) -> Option<PreviewJobState> {
         self.inner
             .lock()
@@ -537,6 +581,153 @@ mod tests {
             queue.state("cancel-me"),
             Some(PreviewJobState::Cancelled)
         );
+    }
+
+    // ─── Increment 2F.1: bounded terminal-job retention ───────────────────
+
+    fn complete(queue: &PreviewRenderQueue, id: &str, state: PreviewJobState) {
+        queue.set_state(id, state);
+    }
+
+    #[test]
+    fn terminal_job_stays_queryable_immediately_after_completion() {
+        let queue = PreviewRenderQueue::new();
+        queue.enqueue(job("a", PreviewJobPriority::UserRequested, vec![chunk("seq", 0, 60)]));
+        complete(&queue, "a", PreviewJobState::Ready);
+        assert_eq!(queue.state("a"), Some(PreviewJobState::Ready));
+    }
+
+    #[test]
+    fn terminal_history_is_bounded_across_repeated_jobs() {
+        let queue = PreviewRenderQueue::new();
+        for i in 0..(MAX_TERMINAL_JOB_HISTORY as i64 + 20) {
+            let id = format!("job-{i}");
+            queue.enqueue(job(&id, PreviewJobPriority::Background, vec![chunk("seq", i, i + 1)]));
+            complete(&queue, &id, PreviewJobState::Ready);
+        }
+        assert!(
+            queue.jobs().len() <= MAX_TERMINAL_JOB_HISTORY,
+            "terminal records must stay bounded, got {}",
+            queue.jobs().len()
+        );
+        assert_eq!(queue.state("job-0"), None, "oldest terminal record released");
+        let newest = format!("job-{}", MAX_TERMINAL_JOB_HISTORY as i64 + 19);
+        assert_eq!(queue.state(&newest), Some(PreviewJobState::Ready));
+    }
+
+    #[test]
+    fn active_and_running_jobs_are_never_pruned() {
+        let queue = PreviewRenderQueue::new();
+        for i in 0..(MAX_TERMINAL_JOB_HISTORY as i64 + 5) {
+            let id = format!("done-{i}");
+            queue.enqueue(job(&id, PreviewJobPriority::Background, vec![chunk("seq", i, i + 1)]));
+            complete(&queue, &id, PreviewJobState::Ready);
+        }
+        queue.enqueue(job(
+            "active",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("active", 0, 60)],
+        ));
+        assert_eq!(queue.state("active"), Some(PreviewJobState::Queued));
+        let (taken, _) = queue.take_next().expect("active job still servable");
+        assert_eq!(taken.id, "active");
+    }
+
+    #[test]
+    fn cancelled_and_failed_states_remain_distinguishable_while_retained() {
+        let queue = PreviewRenderQueue::new();
+        queue.enqueue(job("c", PreviewJobPriority::Background, vec![chunk("s1", 0, 1)]));
+        queue.enqueue(job("f", PreviewJobPriority::Background, vec![chunk("s2", 0, 1)]));
+        queue.cancel("c");
+        complete(
+            &queue,
+            "f",
+            PreviewJobState::Failed {
+                code: "encode".into(),
+                message: "boom".into(),
+            },
+        );
+        assert_eq!(queue.state("c"), Some(PreviewJobState::Cancelled));
+        assert!(matches!(
+            queue.state("f"),
+            Some(PreviewJobState::Failed { .. })
+        ));
+    }
+
+    #[test]
+    fn a_pruned_job_id_yields_documented_results() {
+        let queue = PreviewRenderQueue::new();
+        for i in 0..(MAX_TERMINAL_JOB_HISTORY as i64 + 2) {
+            let id = format!("job-{i}");
+            queue.enqueue(job(&id, PreviewJobPriority::Background, vec![chunk("seq", i, i + 1)]));
+            complete(&queue, &id, PreviewJobState::Ready);
+        }
+        // Documented meaning of an expired id: unknown/released.
+        assert_eq!(queue.state("job-0"), None);
+        assert!(!queue.cancel("job-0"));
+        assert!(queue.job_chunks("job-0").is_empty());
+        assert_eq!(queue.remaining_chunks("job-0"), 0);
+    }
+
+    #[test]
+    fn job_ids_are_never_reused() {
+        let queue = PreviewRenderQueue::new();
+        let first = queue.next_job_id("render");
+        let second = queue.next_job_id("render");
+        assert_ne!(first, second, "a reused id could inherit stale state");
+    }
+
+    #[test]
+    fn terminal_release_frees_the_chunk_identity_for_re_enqueue() {
+        let queue = PreviewRenderQueue::new();
+        queue.enqueue(job("a", PreviewJobPriority::UserRequested, vec![chunk("seq", 0, 60)]));
+        complete(&queue, "a", PreviewJobState::Ready);
+        // Ready clears queued_chunks exactly like cancel did.
+        let outcome = queue.enqueue(job(
+            "b",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 0, 60)],
+        ));
+        assert_eq!(outcome.queued_chunks, 1);
+    }
+
+    #[test]
+    fn concurrent_producers_keep_history_bounded() {
+        let queue = Arc::new(PreviewRenderQueue::new());
+        let mut handles = Vec::new();
+        for t in 0..4i64 {
+            let queue = Arc::clone(&queue);
+            handles.push(std::thread::spawn(move || {
+                for i in 0..25i64 {
+                    let id = queue.next_job_id("t");
+                    queue.enqueue(job(
+                        &id,
+                        PreviewJobPriority::Background,
+                        vec![chunk(&format!("s{t}-{i}"), 0, 1)],
+                    ));
+                    let _ = queue.take_next();
+                    queue.set_state(&id, PreviewJobState::Ready);
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert!(
+            queue.jobs().len() <= MAX_TERMINAL_JOB_HISTORY + 4,
+            "history bounded under concurrency, got {}",
+            queue.jobs().len()
+        );
+    }
+
+    #[test]
+    fn destruction_releases_retained_queue_state() {
+        let queue = Arc::new(PreviewRenderQueue::new());
+        let weak = Arc::downgrade(&queue);
+        queue.enqueue(job("a", PreviewJobPriority::UserRequested, vec![chunk("seq", 0, 60)]));
+        complete(&queue, "a", PreviewJobState::Ready);
+        drop(queue);
+        assert!(weak.upgrade().is_none(), "queue state released on destruction");
     }
 
     #[test]
