@@ -1,0 +1,219 @@
+{
+  "commit": "b4e0e5af2",
+  "defects": [
+    "op 1 KEYFRAMES: FAIL: redo did not restore the exact post-state",
+    "save/reload 20: reloaded project differs from in-memory project (39508 bytes)",
+    "save/reload 999999: reloaded project differs from in-memory project (42440 bytes)"
+  ],
+  "dimension": "A-timeline",
+  "final": {
+    "clips": 31,
+    "history_bytes": 341225,
+    "history_depth": 69,
+    "tracks": 3
+  },
+  "finished_unix": 1797965813,
+  "fixture": {
+    "build_ms": 14,
+    "clips": 30,
+    "tracks": 3
+  },
+  "level": "L0",
+  "memory": {
+    "after_build": {
+      "peak_private_bytes": 1646592,
+      "peak_ws_bytes": 7368704,
+      "private_bytes": 1576960,
+      "ws_bytes": 7303168
+    },
+    "before": {
+      "peak_private_bytes": 978944,
+      "peak_ws_bytes": 5652480,
+      "private_bytes": 958464,
+      "ws_bytes": 5652480
+    },
+    "checkpoints": [],
+    "final": {
+      "peak_private_bytes": 3284992,
+      "peak_ws_bytes": 10186752,
+      "private_bytes": 3063808,
+      "ws_bytes": 9760768
+    }
+  },
+  "operations": [
+    {
+      "count": 1,
+      "kind": "ADD_EFFECT",
+      "max_us": 1262,
+      "ok": 1,
+      "p50_us": 1262,
+      "p90_us": 1262,
+      "p95_us": 1262,
+      "p99_us": 1262,
+      "rejected": 0
+    },
+    {
+      "count": 1,
+      "kind": "BATCH",
+      "max_us": 582,
+      "ok": 1,
+      "p50_us": 582,
+      "p90_us": 582,
+      "p95_us": 582,
+      "p99_us": 582,
+      "rejected": 0
+    },
+    {
+      "count": 4,
+      "kind": "DELETE",
+      "max_us": 117,
+      "ok": 4,
+      "p50_us": 72,
+      "p90_us": 117,
+      "p95_us": 117,
+      "p99_us": 117,
+      "rejected": 0
+    },
+    {
+      "count": 1,
+      "kind": "KEYFRAMES",
+      "max_us": 1610,
+      "ok": 1,
+      "p50_us": 1610,
+      "p90_us": 1610,
+      "p95_us": 1610,
+      "p99_us": 1610,
+      "rejected": 0
+    },
+    {
+      "count": 6,
+      "kind": "MOVE",
+      "max_us": 123,
+      "ok": 6,
+      "p50_us": 83,
+      "p90_us": 123,
+      "p95_us": 123,
+      "p99_us": 123,
+      "rejected": 0
+    },
+    {
+      "count": 4,
+      "kind": "REDO",
+      "max_us": 1733,
+      "ok": 1,
+      "p50_us": 0,
+      "p90_us": 1733,
+      "p95_us": 1733,
+      "p99_us": 1733,
+      "rejected": 3
+    },
+    {
+      "count": 2,
+      "kind": "ROLL",
+      "max_us": 2026,
+      "ok": 2,
+      "p50_us": 2026,
+      "p90_us": 2026,
+      "p95_us": 2026,
+      "p99_us": 2026,
+      "rejected": 0
+    },
+    {
+      "count": 1,
+      "kind": "SLIDE",
+      "max_us": 1041,
+      "ok": 1,
+      "p50_us": 1041,
+      "p90_us": 1041,
+      "p95_us": 1041,
+      "p99_us": 1041,
+      "rejected": 0
+    },
+    {
+      "count": 1,
+      "kind": "SLIP",
+      "max_us": 1074,
+      "ok": 1,
+      "p50_us": 1074,
+      "p90_us": 1074,
+      "p95_us": 1074,
+      "p99_us": 1074,
+      "rejected": 0
+    },
+    {
+      "count": 5,
+      "kind": "SPLIT",
+      "max_us": 323,
+      "ok": 5,
+      "p50_us": 271,
+      "p90_us": 323,
+      "p95_us": 323,
+      "p99_us": 323,
+      "rejected": 0
+    },
+    {
+      "count": 1,
+      "kind": "TOGGLE_EFFECT",
+      "max_us": 1106,
+      "ok": 1,
+      "p50_us": 1106,
+      "p90_us": 1106,
+      "p95_us": 1106,
+      "p99_us": 1106,
+      "rejected": 0
+    },
+    {
+      "count": 4,
+      "kind": "TRANSFORM",
+      "max_us": 88,
+      "ok": 4,
+      "p50_us": 84,
+      "p90_us": 88,
+      "p95_us": 88,
+      "p99_us": 88,
+      "rejected": 0
+    },
+    {
+      "count": 2,
+      "kind": "TRIM_EDGE",
+      "max_us": 384,
+      "ok": 2,
+      "p50_us": 384,
+      "p90_us": 384,
+      "p95_us": 384,
+      "p99_us": 384,
+      "rejected": 0
+    },
+    {
+      "count": 4,
+      "kind": "UNDO",
+      "max_us": 1459,
+      "ok": 4,
+      "p50_us": 1380,
+      "p90_us": 1459,
+      "p95_us": 1459,
+      "p99_us": 1459,
+      "rejected": 0
+    },
+    {
+      "count": 1,
+      "kind": "UPDATE_EFFECT",
+      "max_us": 39,
+      "ok": 1,
+      "p50_us": 39,
+      "p90_us": 39,
+      "p95_us": 39,
+      "p99_us": 39,
+      "rejected": 0
+    }
+  ],
+  "ops_requested": 40,
+  "outcome": "FAIL",
+  "reloads": 0,
+  "run_id": "OFS-20261223-TIMELINE-L0-01",
+  "scale": 1,
+  "seed": 12648430,
+  "skipped": 2,
+  "started_unix": 1797965813,
+  "warnings": []
+}
