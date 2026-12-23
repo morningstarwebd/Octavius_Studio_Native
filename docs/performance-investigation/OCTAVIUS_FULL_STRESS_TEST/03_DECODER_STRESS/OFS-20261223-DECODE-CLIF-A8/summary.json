@@ -1,0 +1,1644 @@
+{
+  "aggregate_fps": 44.63455458434071,
+  "commit": "b4e0e5af2",
+  "cpu_busy_percent": 99.94549418604652,
+  "dimension": "C-decoder",
+  "errors": 0,
+  "frames_per_stream": 60,
+  "max_abs_seek_delta_ms": 0.0,
+  "media": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\media-fixtures\\fixture_720p30_longgop_10s.mp4",
+  "media_bytes": 3520092,
+  "memory": {
+    "after_private_bytes": 4018176,
+    "after_ws_bytes": 6754304,
+    "before_ws_bytes": 4292608,
+    "handles": 61,
+    "system_available_bytes": 1519058944,
+    "system_total_bytes": 8419024896
+  },
+  "monitor": {
+    "max_processes": 22,
+    "max_threads": 249,
+    "min_available_bytes": 735719424,
+    "samples": 31
+  },
+  "outcome": "PASS",
+  "per_stream": [
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 2474226,
+      "fps": 30.0,
+      "fps_out": 11.492051331162612,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 5082511,
+      "pts_regressions": 0,
+      "restarts": 2,
+      "seek": {
+        "count": 0,
+        "max_us": 0,
+        "p50_us": 0,
+        "p90_us": 0,
+        "p95_us": 0,
+        "p99_us": 0,
+        "sum_us": 0
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 2474226,
+        "p50_us": 33297,
+        "p90_us": 77795,
+        "p95_us": 95781,
+        "p99_us": 410264,
+        "sum_us": 5108114
+      },
+      "stalls": {
+        "cache_hits": 0,
+        "calls": 0,
+        "covered": 0,
+        "fallbacks": 0,
+        "kill_us": 0,
+        "max_total_us": 0,
+        "respawns": 0,
+        "spawn_us": 0,
+        "stall_cutoffs": 0,
+        "timeouts": 0,
+        "wait_us": 0
+      },
+      "stream": 0,
+      "synthetic": 0,
+      "wall_ms": 5221
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 302931,
+      "fps": 30.0,
+      "fps_out": 21.90580503833516,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 3111863,
+      "pts_regressions": 0,
+      "restarts": 1,
+      "seek": {
+        "count": 0,
+        "max_us": 0,
+        "p50_us": 0,
+        "p90_us": 0,
+        "p95_us": 0,
+        "p99_us": 0,
+        "sum_us": 0
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 302931,
+        "p50_us": 32355,
+        "p90_us": 73901,
+        "p95_us": 80852,
+        "p99_us": 174373,
+        "sum_us": 2657691
+      },
+      "stalls": {
+        "cache_hits": 0,
+        "calls": 0,
+        "covered": 0,
+        "fallbacks": 0,
+        "kill_us": 0,
+        "max_total_us": 0,
+        "respawns": 0,
+        "spawn_us": 0,
+        "stall_cutoffs": 0,
+        "timeouts": 0,
+        "wait_us": 0
+      },
+      "stream": 1,
+      "synthetic": 0,
+      "wall_ms": 2739
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 289601,
+      "fps": 30.0,
+      "fps_out": 13.708019191226867,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 3049104,
+      "pts_regressions": 0,
+      "restarts": 1,
+      "seek": {
+        "count": 0,
+        "max_us": 0,
+        "p50_us": 0,
+        "p90_us": 0,
+        "p95_us": 0,
+        "p99_us": 0,
+        "sum_us": 0
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 289601,
+        "p50_us": 63434,
+        "p90_us": 114243,
+        "p95_us": 152093,
+        "p99_us": 204114,
+        "sum_us": 4274702
+      },
+      "stalls": {
+        "cache_hits": 0,
+        "calls": 0,
+        "covered": 0,
+        "fallbacks": 0,
+        "kill_us": 0,
+        "max_total_us": 0,
+        "respawns": 0,
+        "spawn_us": 0,
+        "stall_cutoffs": 0,
+        "timeouts": 0,
+        "wait_us": 0
+      },
+      "stream": 2,
+      "synthetic": 0,
+      "wall_ms": 4377
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 2132785,
+      "fps": 30.0,
+      "fps_out": 12.389015073301673,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 5529846,
+      "pts_regressions": 0,
+      "restarts": 2,
+      "seek": {
+        "count": 0,
+        "max_us": 0,
+        "p50_us": 0,
+        "p90_us": 0,
+        "p95_us": 0,
+        "p99_us": 0,
+        "sum_us": 0
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 2132785,
+        "p50_us": 33957,
+        "p90_us": 56827,
+        "p95_us": 82768,
+        "p99_us": 518124,
+        "sum_us": 4725241
+      },
+      "stalls": {
+        "cache_hits": 0,
+        "calls": 0,
+        "covered": 0,
+        "fallbacks": 0,
+        "kill_us": 0,
+        "max_total_us": 0,
+        "respawns": 0,
+        "spawn_us": 0,
+        "stall_cutoffs": 0,
+        "timeouts": 0,
+        "wait_us": 0
+      },
+      "stream": 3,
+      "synthetic": 0,
+      "wall_ms": 4843
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 2091489,
+      "fps": 30.0,
+      "fps_out": 14.044943820224718,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 5496126,
+      "pts_regressions": 0,
+      "restarts": 2,
+      "seek": {
+        "count": 0,
+        "max_us": 0,
+        "p50_us": 0,
+        "p90_us": 0,
+        "p95_us": 0,
+        "p99_us": 0,
+        "sum_us": 0
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 2091489,
+        "p50_us": 26932,
+        "p90_us": 41381,
+        "p95_us": 55238,
+        "p99_us": 477886,
+        "sum_us": 4120256
+      },
+      "stalls": {
+        "cache_hits": 0,
+        "calls": 0,
+        "covered": 0,
+        "fallbacks": 0,
+        "kill_us": 0,
+        "max_total_us": 0,
+        "respawns": 0,
+        "spawn_us": 0,
+        "stall_cutoffs": 0,
+        "timeouts": 0,
+        "wait_us": 0
+      },
+      "stream": 4,
+      "synthetic": 0,
+      "wall_ms": 4272
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 387900,
+      "fps": 30.0,
+      "fps_out": 22.89202594429607,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 3050204,
+      "pts_regressions": 0,
+      "restarts": 1,
+      "seek": {
+        "count": 0,
+        "max_us": 0,
+        "p50_us": 0,
+        "p90_us": 0,
+        "p95_us": 0,
+        "p99_us": 0,
+        "sum_us": 0
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 387900,
+        "p50_us": 32213,
+        "p90_us": 65729,
+        "p95_us": 73622,
+        "p99_us": 111470,
+        "sum_us": 2524422
+      },
+      "stalls": {
+        "cache_hits": 0,
+        "calls": 0,
+        "covered": 0,
+        "fallbacks": 0,
+        "kill_us": 0,
+        "max_total_us": 0,
+        "respawns": 0,
+        "spawn_us": 0,
+        "stall_cutoffs": 0,
+        "timeouts": 0,
+        "wait_us": 0
+      },
+      "stream": 5,
+      "synthetic": 0,
+      "wall_ms": 2621
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 490893,
+      "fps": 30.0,
+      "fps_out": 14.214641080312722,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 3048451,
+      "pts_regressions": 0,
+      "restarts": 1,
+      "seek": {
+        "count": 0,
+        "max_us": 0,
+        "p50_us": 0,
+        "p90_us": 0,
+        "p95_us": 0,
+        "p99_us": 0,
+        "sum_us": 0
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 490893,
+        "p50_us": 61763,
+        "p90_us": 99244,
+        "p95_us": 133713,
+        "p99_us": 175582,
+        "sum_us": 4072856
+      },
+      "stalls": {
+        "cache_hits": 0,
+        "calls": 0,
+        "covered": 0,
+        "fallbacks": 0,
+        "kill_us": 0,
+        "max_total_us": 0,
+        "respawns": 0,
+        "spawn_us": 0,
+        "stall_cutoffs": 0,
+        "timeouts": 0,
+        "wait_us": 0
+      },
+      "stream": 6,
+      "synthetic": 0,
+      "wall_ms": 4221
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 2335282,
+      "fps": 30.0,
+      "fps_out": 13.812154696132596,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 5052723,
+      "pts_regressions": 0,
+      "restarts": 2,
+      "seek": {
+        "count": 0,
+        "max_us": 0,
+        "p50_us": 0,
+        "p90_us": 0,
+        "p95_us": 0,
+        "p99_us": 0,
+        "sum_us": 0
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 2335282,
+        "p50_us": 27457,
+        "p90_us": 43562,
+        "p95_us": 58087,
+        "p99_us": 309847,
+        "sum_us": 4191380
+      },
+      "stalls": {
+        "cache_hits": 0,
+        "calls": 0,
+        "covered": 0,
+        "fallbacks": 0,
+        "kill_us": 0,
+        "max_total_us": 0,
+        "respawns": 0,
+        "spawn_us": 0,
+        "stall_cutoffs": 0,
+        "timeouts": 0,
+        "wait_us": 0
+      },
+      "stream": 7,
+      "synthetic": 0,
+      "wall_ms": 4344
+    }
+  ],
+  "processes": [
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "ffprobe.exe",
+      "pid": 100,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 1884,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1228800,
+      "max_threads": 3,
+      "max_ws_bytes": 7352320,
+      "name": "conhost.exe",
+      "pid": 2120,
+      "samples": 6
+    },
+    {
+      "cpu_percent_of_wall": 0.7264738701878372,
+      "cpu_seconds": 0.078125,
+      "max_private_bytes": 2670592,
+      "max_threads": 7,
+      "max_ws_bytes": 13914112,
+      "name": "taskkill.exe",
+      "pid": 2520,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.2905895480751348,
+      "cpu_seconds": 0.03125,
+      "max_private_bytes": 1241088,
+      "max_threads": 3,
+      "max_ws_bytes": 7360512,
+      "name": "conhost.exe",
+      "pid": 3228,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 3688,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 3.051190254788916,
+      "cpu_seconds": 0.328125,
+      "max_private_bytes": 51728384,
+      "max_threads": 29,
+      "max_ws_bytes": 52133888,
+      "name": "ffmpeg.exe",
+      "pid": 3692,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "ffprobe.exe",
+      "pid": 3736,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "ffprobe.exe",
+      "pid": 3764,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 6408,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 1245184,
+      "max_threads": 3,
+      "max_ws_bytes": 7356416,
+      "name": "conhost.exe",
+      "pid": 6884,
+      "samples": 6
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 1,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 7464,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 9.880044634554585,
+      "cpu_seconds": 1.0625,
+      "max_private_bytes": 111976448,
+      "max_threads": 35,
+      "max_ws_bytes": 112242688,
+      "name": "ffmpeg.exe",
+      "pid": 8412,
+      "samples": 6
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1241088,
+      "max_threads": 3,
+      "max_ws_bytes": 7352320,
+      "name": "conhost.exe",
+      "pid": 10020,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.8717686442254045,
+      "cpu_seconds": 0.09375,
+      "max_private_bytes": 2605056,
+      "max_threads": 7,
+      "max_ws_bytes": 13836288,
+      "name": "taskkill.exe",
+      "pid": 10600,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1257472,
+      "max_threads": 3,
+      "max_ws_bytes": 7372800,
+      "name": "conhost.exe",
+      "pid": 10672,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 11420,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.4358843221127022,
+      "cpu_seconds": 0.046875,
+      "max_private_bytes": 1228800,
+      "max_threads": 3,
+      "max_ws_bytes": 7352320,
+      "name": "conhost.exe",
+      "pid": 12032,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1241088,
+      "max_threads": 3,
+      "max_ws_bytes": 7348224,
+      "name": "conhost.exe",
+      "pid": 12640,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.4358843221127022,
+      "cpu_seconds": 0.046875,
+      "max_private_bytes": 2437120,
+      "max_threads": 7,
+      "max_ws_bytes": 13668352,
+      "name": "taskkill.exe",
+      "pid": 13112,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 1.307652966338107,
+      "cpu_seconds": 0.140625,
+      "max_private_bytes": 16105472,
+      "max_threads": 15,
+      "max_ws_bytes": 17600512,
+      "name": "ffmpeg.exe",
+      "pid": 13380,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.2905895480751348,
+      "cpu_seconds": 0.03125,
+      "max_private_bytes": 2592768,
+      "max_threads": 7,
+      "max_ws_bytes": 13836288,
+      "name": "taskkill.exe",
+      "pid": 13748,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 3.632369350939185,
+      "cpu_seconds": 0.390625,
+      "max_private_bytes": 53653504,
+      "max_threads": 25,
+      "max_ws_bytes": 53403648,
+      "name": "ffmpeg.exe",
+      "pid": 13752,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 1,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 13888,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.2905895480751348,
+      "cpu_seconds": 0.03125,
+      "max_private_bytes": 14802944,
+      "max_threads": 4,
+      "max_ws_bytes": 14721024,
+      "name": "ffprobe.exe",
+      "pid": 15732,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 1,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 18124,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 1220608,
+      "max_threads": 3,
+      "max_ws_bytes": 7344128,
+      "name": "conhost.exe",
+      "pid": 18672,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "ffprobe.exe",
+      "pid": 19908,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 20304,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.7264738701878372,
+      "cpu_seconds": 0.078125,
+      "max_private_bytes": 2605056,
+      "max_threads": 7,
+      "max_ws_bytes": 13832192,
+      "name": "taskkill.exe",
+      "pid": 20332,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1224704,
+      "max_threads": 3,
+      "max_ws_bytes": 7348224,
+      "name": "conhost.exe",
+      "pid": 20396,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 20832,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 7,
+      "max_ws_bytes": 0,
+      "name": "taskkill.exe",
+      "pid": 21736,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 14.093593081644041,
+      "cpu_seconds": 1.515625,
+      "max_private_bytes": 112197632,
+      "max_threads": 35,
+      "max_ws_bytes": 112390144,
+      "name": "ffmpeg.exe",
+      "pid": 21868,
+      "samples": 10
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 21908,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 22116,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 2.1794216105635114,
+      "cpu_seconds": 0.234375,
+      "max_private_bytes": 32268288,
+      "max_threads": 33,
+      "max_ws_bytes": 32690176,
+      "name": "ffmpeg.exe",
+      "pid": 22272,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 22424,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 22868,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 22948,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.2905895480751348,
+      "cpu_seconds": 0.03125,
+      "max_private_bytes": 1236992,
+      "max_threads": 3,
+      "max_ws_bytes": 7348224,
+      "name": "conhost.exe",
+      "pid": 23276,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 14311424,
+      "max_threads": 1,
+      "max_ws_bytes": 9801728,
+      "name": "ffmpeg.exe",
+      "pid": 23364,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 15.546540822019713,
+      "cpu_seconds": 1.671875,
+      "max_private_bytes": 112013312,
+      "max_threads": 35,
+      "max_ws_bytes": 108576768,
+      "name": "ffmpeg.exe",
+      "pid": 23756,
+      "samples": 7
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1236992,
+      "max_threads": 3,
+      "max_ws_bytes": 7356416,
+      "name": "conhost.exe",
+      "pid": 23788,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.4358843221127022,
+      "cpu_seconds": 0.046875,
+      "max_private_bytes": 1224704,
+      "max_threads": 3,
+      "max_ws_bytes": 7348224,
+      "name": "conhost.exe",
+      "pid": 23948,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 1224704,
+      "max_threads": 3,
+      "max_ws_bytes": 7348224,
+      "name": "conhost.exe",
+      "pid": 24296,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.5811790961502696,
+      "cpu_seconds": 0.0625,
+      "max_private_bytes": 1241088,
+      "max_threads": 3,
+      "max_ws_bytes": 7356416,
+      "name": "conhost.exe",
+      "pid": 25124,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 25176,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 1236992,
+      "max_threads": 3,
+      "max_ws_bytes": 7356416,
+      "name": "conhost.exe",
+      "pid": 25712,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 15593472,
+      "max_threads": 1,
+      "max_ws_bytes": 10317824,
+      "name": "ffprobe.exe",
+      "pid": 26428,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 26600,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 26928,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 27580,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 2,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 27920,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1228800,
+      "max_threads": 3,
+      "max_ws_bytes": 7352320,
+      "name": "conhost.exe",
+      "pid": 28192,
+      "samples": 9
+    },
+    {
+      "cpu_percent_of_wall": 0.2905895480751348,
+      "cpu_seconds": 0.03125,
+      "max_private_bytes": 1228800,
+      "max_threads": 3,
+      "max_ws_bytes": 7356416,
+      "name": "conhost.exe",
+      "pid": 28336,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 11.623581923005395,
+      "cpu_seconds": 1.25,
+      "max_private_bytes": 108302336,
+      "max_threads": 35,
+      "max_ws_bytes": 108539904,
+      "name": "ffmpeg.exe",
+      "pid": 28708,
+      "samples": 7
+    },
+    {
+      "cpu_percent_of_wall": 0.2905895480751348,
+      "cpu_seconds": 0.03125,
+      "max_private_bytes": 17346560,
+      "max_threads": 4,
+      "max_ws_bytes": 15556608,
+      "name": "ffprobe.exe",
+      "pid": 29332,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 29388,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 13.51241398549377,
+      "cpu_seconds": 1.453125,
+      "max_private_bytes": 104738816,
+      "max_threads": 35,
+      "max_ws_bytes": 104919040,
+      "name": "ffmpeg.exe",
+      "pid": 29552,
+      "samples": 9
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 30032,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.4358843221127022,
+      "cpu_seconds": 0.046875,
+      "max_private_bytes": 2387968,
+      "max_threads": 7,
+      "max_ws_bytes": 13484032,
+      "name": "taskkill.exe",
+      "pid": 30296,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 30348,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1228800,
+      "max_threads": 3,
+      "max_ws_bytes": 7356416,
+      "name": "conhost.exe",
+      "pid": 30376,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.2905895480751348,
+      "cpu_seconds": 0.03125,
+      "max_private_bytes": 2543616,
+      "max_threads": 7,
+      "max_ws_bytes": 13774848,
+      "name": "taskkill.exe",
+      "pid": 30396,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.4358843221127022,
+      "cpu_seconds": 0.046875,
+      "max_private_bytes": 2420736,
+      "max_threads": 7,
+      "max_ws_bytes": 13516800,
+      "name": "taskkill.exe",
+      "pid": 30844,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 31356,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 23,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 31364,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.2905895480751348,
+      "cpu_seconds": 0.03125,
+      "max_private_bytes": 1249280,
+      "max_threads": 4,
+      "max_ws_bytes": 7352320,
+      "name": "conhost.exe",
+      "pid": 31680,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1236992,
+      "max_threads": 3,
+      "max_ws_bytes": 7356416,
+      "name": "conhost.exe",
+      "pid": 31824,
+      "samples": 7
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 31852,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 2,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 32164,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1224704,
+      "max_threads": 3,
+      "max_ws_bytes": 7348224,
+      "name": "conhost.exe",
+      "pid": 32172,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1228800,
+      "max_threads": 3,
+      "max_ws_bytes": 7352320,
+      "name": "conhost.exe",
+      "pid": 32592,
+      "samples": 10
+    },
+    {
+      "cpu_percent_of_wall": 0.4358843221127022,
+      "cpu_seconds": 0.046875,
+      "max_private_bytes": 26828800,
+      "max_threads": 1,
+      "max_ws_bytes": 27529216,
+      "name": "ffmpeg.exe",
+      "pid": 32716,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 10.461223730704855,
+      "cpu_seconds": 1.125,
+      "max_private_bytes": 108310528,
+      "max_threads": 35,
+      "max_ws_bytes": 105820160,
+      "name": "ffmpeg.exe",
+      "pid": 33032,
+      "samples": 9
+    },
+    {
+      "cpu_percent_of_wall": 3.3417798028640506,
+      "cpu_seconds": 0.359375,
+      "max_private_bytes": 62476288,
+      "max_threads": 32,
+      "max_ws_bytes": 61091840,
+      "name": "ffmpeg.exe",
+      "pid": 33396,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 33432,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "ffprobe.exe",
+      "pid": 33752,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1232896,
+      "max_threads": 3,
+      "max_ws_bytes": 7352320,
+      "name": "conhost.exe",
+      "pid": 33940,
+      "samples": 9
+    },
+    {
+      "cpu_percent_of_wall": 11.332992374930258,
+      "cpu_seconds": 1.21875,
+      "max_private_bytes": 108253184,
+      "max_threads": 35,
+      "max_ws_bytes": 108515328,
+      "name": "ffmpeg.exe",
+      "pid": 34664,
+      "samples": 6
+    },
+    {
+      "cpu_percent_of_wall": 10.461223730704855,
+      "cpu_seconds": 1.125,
+      "max_private_bytes": 100941824,
+      "max_threads": 35,
+      "max_ws_bytes": 101191680,
+      "name": "ffmpeg.exe",
+      "pid": 34792,
+      "samples": 9
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "ffprobe.exe",
+      "pid": 35616,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 35660,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 36096,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1228800,
+      "max_threads": 3,
+      "max_ws_bytes": 7352320,
+      "name": "conhost.exe",
+      "pid": 36708,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1236992,
+      "max_threads": 3,
+      "max_ws_bytes": 7348224,
+      "name": "conhost.exe",
+      "pid": 36908,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 37176,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 231.30928026780734,
+      "cpu_seconds": 24.875,
+      "max_private_bytes": 308207616,
+      "max_threads": 28,
+      "max_ws_bytes": 304353280,
+      "name": "self",
+      "pid": 37268,
+      "samples": 31
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 14086144,
+      "max_threads": 1,
+      "max_ws_bytes": 3620864,
+      "name": "ffmpeg.exe",
+      "pid": 37396,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.4358843221127022,
+      "cpu_seconds": 0.046875,
+      "max_private_bytes": 15900672,
+      "max_threads": 1,
+      "max_ws_bytes": 10825728,
+      "name": "ffmpeg.exe",
+      "pid": 37540,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 38168,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 14909440,
+      "max_threads": 1,
+      "max_ws_bytes": 4558848,
+      "name": "ffmpeg.exe",
+      "pid": 38368,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 15183872,
+      "max_threads": 1,
+      "max_ws_bytes": 6717440,
+      "name": "ffmpeg.exe",
+      "pid": 39580,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1232896,
+      "max_threads": 3,
+      "max_ws_bytes": 7360512,
+      "name": "conhost.exe",
+      "pid": 39712,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.7264738701878372,
+      "cpu_seconds": 0.078125,
+      "max_private_bytes": 2371584,
+      "max_threads": 7,
+      "max_ws_bytes": 13479936,
+      "name": "taskkill.exe",
+      "pid": 39812,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "ffprobe.exe",
+      "pid": 39944,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 40132,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 1245184,
+      "max_threads": 3,
+      "max_ws_bytes": 7360512,
+      "name": "conhost.exe",
+      "pid": 40520,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 1,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 41252,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.5811790961502696,
+      "cpu_seconds": 0.0625,
+      "max_private_bytes": 2654208,
+      "max_threads": 7,
+      "max_ws_bytes": 13893632,
+      "name": "taskkill.exe",
+      "pid": 41744,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 42248,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.7264738701878372,
+      "cpu_seconds": 0.078125,
+      "max_private_bytes": 2379776,
+      "max_threads": 7,
+      "max_ws_bytes": 13475840,
+      "name": "taskkill.exe",
+      "pid": 42444,
+      "samples": 2
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1241088,
+      "max_threads": 3,
+      "max_ws_bytes": 7356416,
+      "name": "conhost.exe",
+      "pid": 42740,
+      "samples": 9
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 42808,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 43032,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 3,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 43704,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 1249280,
+      "max_threads": 3,
+      "max_ws_bytes": 7360512,
+      "name": "conhost.exe",
+      "pid": 43852,
+      "samples": 7
+    },
+    {
+      "cpu_percent_of_wall": 0.4358843221127022,
+      "cpu_seconds": 0.046875,
+      "max_private_bytes": 1236992,
+      "max_threads": 3,
+      "max_ws_bytes": 7352320,
+      "name": "conhost.exe",
+      "pid": 43860,
+      "samples": 3
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 2,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 43972,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 44048,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 18,
+      "max_ws_bytes": 0,
+      "name": "ffmpeg.exe",
+      "pid": 44124,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 15462400,
+      "max_threads": 1,
+      "max_ws_bytes": 12976128,
+      "name": "ffprobe.exe",
+      "pid": 44404,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 0,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 44644,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 15691776,
+      "max_threads": 1,
+      "max_ws_bytes": 13414400,
+      "name": "ffprobe.exe",
+      "pid": 45128,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.1452947740375674,
+      "cpu_seconds": 0.015625,
+      "max_private_bytes": 1245184,
+      "max_threads": 3,
+      "max_ws_bytes": 7356416,
+      "name": "conhost.exe",
+      "pid": 45176,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.0,
+      "cpu_seconds": 0.0,
+      "max_private_bytes": 0,
+      "max_threads": 4,
+      "max_ws_bytes": 0,
+      "name": "conhost.exe",
+      "pid": 45276,
+      "samples": 1
+    },
+    {
+      "cpu_percent_of_wall": 0.4358843221127022,
+      "cpu_seconds": 0.046875,
+      "max_private_bytes": 15572992,
+      "max_threads": 1,
+      "max_ws_bytes": 12693504,
+      "name": "ffmpeg.exe",
+      "pid": 45488,
+      "samples": 1
+    }
+  ],
+  "pts_regressions": 0,
+  "run_id": "OFS-20261223-DECODE-CLIF-A8",
+  "seed": 12648430,
+  "seek": {
+    "count": 0,
+    "max_us": 0,
+    "p50_us": 0,
+    "p90_us": 0,
+    "p95_us": 0,
+    "p99_us": 0,
+    "sum_us": 0
+  },
+  "seek_mode": "simultaneous",
+  "seeks_per_stream": 0,
+  "sequential": {
+    "count": 480,
+    "max_us": 2474226,
+    "p50_us": 33489,
+    "p90_us": 81294,
+    "p95_us": 114243,
+    "p99_us": 490893,
+    "sum_us": 31674662
+  },
+  "stalls": {
+    "fallbacks": 0,
+    "max_total_us": 0,
+    "respawns": 0,
+    "stall_cutoffs": 0,
+    "timeouts": 0,
+    "wait_us": 0
+  },
+  "streams": 8,
+  "synthetic": 0,
+  "wall_ms": 10754
+}
