@@ -1,0 +1,47 @@
+{
+  "audio": {
+    "audio_clips": 6,
+    "elapsed_us": 152078,
+    "peak": 0.16250495612621307,
+    "real_time_factor": 394.534383671537,
+    "rms": 0.047440748661756516,
+    "sample_frames": 2640000,
+    "wav": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\12_CINEMATIC_PRODUCTION\\OFS-20261223-AUDIO-MIX-60S-02-mix.wav",
+    "wav_written": true,
+    "window_ms": 60000.0,
+    "window_start_ms": 300000.0
+  },
+  "clips": 2640,
+  "commit": "b4e0e5af2",
+  "continuous": {
+    "frames_requested": 0,
+    "start_ms": 300000.0
+  },
+  "dimension": "cinematic-continuous",
+  "fps": 30.0,
+  "frames_duplicate": 0,
+  "frames_empty": 0,
+  "frames_failed": 0,
+  "frames_rendered": 0,
+  "memory": {
+    "after_private_bytes": 25202688,
+    "after_ws_bytes": 30928896,
+    "before_ws_bytes": 25919488,
+    "handles": 83,
+    "system_available_bytes": 1718800384,
+    "system_total_bytes": 8419024896
+  },
+  "outcome": "PASS",
+  "project": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\12_CINEMATIC_PRODUCTION\\project-4h-v3.json",
+  "provider_open_ms": 1244,
+  "providers": 16,
+  "records": [],
+  "render_avg_us": 0,
+  "render_max_us": 0,
+  "render_p50_us": 0,
+  "render_p95_us": 0,
+  "render_p99_us": 0,
+  "run_id": "OFS-20261223-AUDIO-MIX-60S-02",
+  "timeline_end_ms": 14400000.0,
+  "tracks": 16
+}
