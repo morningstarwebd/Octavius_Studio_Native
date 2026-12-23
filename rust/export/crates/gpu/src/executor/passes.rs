@@ -330,6 +330,138 @@ impl RenderGraphExecutor {
         }
     }
 
+    /// Lifetime submissions made by this executor (batched flushes plus
+    /// standalone pass/readback submits). Phase 5 observability: a batched
+    /// `execute` of N passes increments this by 1, not N.
+    pub fn submission_count(&self) -> u64 {
+        lock_batch(&self.batch).submissions
+    }
+
+    fn new_batch_encoder(&self) -> wgpu::CommandEncoder {
+        self.device
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("executor_batch"),
+            })
+    }
+
+    /// Submit the accumulated batch encoder now (no-op when nothing
+    /// recorded). Called before any CPU readback, whose copy must observe
+    /// the completed frame; batch commit goes through
+    /// [`SubmissionBatchGuard::commit`].
+    pub(crate) fn flush_submission_batch(&self) {
+        let mut state = lock_batch(&self.batch);
+        if let Some(encoder) = state.encoder.take() {
+            self.device.queue.submit(Some(encoder.finish()));
+            state.submissions += 1;
+            // Submission is the proven-safe uniform-ring boundary: draws
+            // in the submitted batch read their slots before any later
+            // queue write can reuse them.
+            state.uniform_slots_used = 0;
+        }
+    }
+
+    /// Record `record` into the batch encoder when a batch is open
+    /// (see [`SubmissionBatchGuard`]); otherwise record into a fresh
+    /// encoder and submit it immediately (standalone probes/tests keep
+    /// their exact prior behaviour). Pass boundaries, ordering and
+    /// load/store semantics are unchanged either way.
+    pub(crate) fn with_batch_encoder<R>(
+        &self,
+        record: impl FnOnce(&mut wgpu::CommandEncoder) -> R,
+    ) -> R {
+        if lock_batch(&self.batch).depth > 0 {
+            let mut state = lock_batch(&self.batch);
+            let encoder = state.encoder.get_or_insert_with(|| self.new_batch_encoder());
+            record(encoder)
+        } else {
+            let mut encoder = self.new_batch_encoder();
+            let out = record(&mut encoder);
+            self.device.queue.submit(Some(encoder.finish()));
+            lock_batch(&self.batch).submissions += 1;
+            out
+        }
+    }
+
+    /// Next uniform slot: `(buffer, offset, size)` for a `size`-byte uniform
+    /// binding. Slots are device-aligned strides in one bounded ring buffer,
+    /// handed out round-robin. Reuse is safe across SUBMISSIONS (queue FIFO:
+    /// a later write cannot affect an already-submitted draw) but never
+    /// within one unsubmitted batch — at ring capacity the batch flushes
+    /// first (see the flush logic below). Requests larger than one slot
+    /// fall back to a dedicated buffer of the exact requested size.
+    pub(crate) fn next_uniform_slot(
+        &self,
+        size: usize,
+    ) -> (Arc<wgpu::Buffer>, u64, std::num::NonZeroU64) {
+        const RING_BYTES: u64 = 64 * 1024;
+        let align = (self.device.device.limits().min_uniform_buffer_offset_alignment as u64).max(16);
+        let stride = align.max(256);
+        let needed = (size as u64).max(4);
+        if needed > stride {
+            let buffer = self.device.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("uniform_oversize"),
+                size: needed,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            return (
+                Arc::new(buffer),
+                0,
+                std::num::NonZeroU64::new(needed).unwrap(),
+            );
+        }
+        let mut ring = self.uniform_ring.borrow_mut();
+        let state = ring.get_or_insert_with(|| UniformRingState {
+            buffer: Arc::new(self.device.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("uniform_ring"),
+                size: RING_BYTES,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })),
+            stride,
+            capacity: RING_BYTES,
+            next_offset: 0,
+        });
+        // Same-batch safety (Phase 5.1): queue writes execute BEFORE the
+        // batch submit, so re-handing a slot inside one unsubmitted batch
+        // would let a later write overwrite data an earlier recorded draw
+        // still reads. Count handouts per batch (any starting offset gives
+        // `slot_count` DISTINCT slots) and flush — a real submission
+        // boundary — instead of wrapping inside the batch. Standalone
+        // (depth 0) draws submit per draw, where reuse is FIFO-safe.
+        let slot_count = (state.capacity / state.stride) as usize;
+        let flush_first = {
+            let mut batch = lock_batch(&self.batch);
+            if batch.depth > 0 && batch.uniform_slots_used >= slot_count {
+                true
+            } else {
+                if batch.depth > 0 {
+                    batch.uniform_slots_used += 1;
+                }
+                false
+            }
+        };
+        if flush_first {
+            self.flush_submission_batch();
+            lock_batch(&self.batch).uniform_slots_used = 1;
+        }
+        let mut offset = state.next_offset;
+        if offset + needed > state.capacity {
+            offset = 0;
+        }
+        state.next_offset = if offset + state.stride > state.capacity {
+            0
+        } else {
+            offset + state.stride
+        };
+        (
+            Arc::clone(&state.buffer),
+            offset,
+            std::num::NonZeroU64::new(needed).unwrap(),
+        )
+    }
+
     pub(crate) fn run_fullscreen_pass(
         &self,
         pipeline: &wgpu::RenderPipeline,
@@ -338,14 +470,7 @@ impl RenderGraphExecutor {
         _width: u32,
         _height: u32,
     ) {
-        let mut encoder = self
-            .device
-            .device
-            .create_command_encoder(&CommandEncoderDescriptor {
-                label: Some("fullscreen_pass"),
-            });
-
-        {
+        self.with_batch_encoder(|encoder| {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("fullscreen_render_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -369,9 +494,7 @@ impl RenderGraphExecutor {
             rpass.set_pipeline(pipeline);
             rpass.set_bind_group(0, bind_group, &[]);
             rpass.draw(0..6, 0..1);
-        }
-
-        self.device.queue.submit(Some(encoder.finish()));
+        });
     }
 
     /// Build a common fullscreen pipeline with given vertex/fragment modules.
@@ -649,13 +772,7 @@ impl RenderGraphExecutor {
         _width: u32,
         _height: u32,
     ) {
-        let mut encoder = self
-            .device
-            .device
-            .create_command_encoder(&CommandEncoderDescriptor {
-                label: Some("blended_load_pass"),
-            });
-        {
+        self.with_batch_encoder(|encoder| {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("blended_load_render_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -673,8 +790,7 @@ impl RenderGraphExecutor {
             rpass.set_pipeline(pipeline);
             rpass.set_bind_group(0, bind_group, &[]);
             rpass.draw(0..6, 0..1);
-        }
-        self.device.queue.submit(Some(encoder.finish()));
+        });
     }
 
     pub(crate) fn copy_pipeline(&mut self) -> Result<Arc<PipelinePair>> {
@@ -741,13 +857,7 @@ impl RenderGraphExecutor {
         // flooded the dev toolchain and exhausted the Node dev process.
         // A render-pass LoadOp::Clear needs no optional feature and allocates
         // no full-frame CPU buffer, so the original OOM fix is preserved.
-        let mut encoder = self
-            .device
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("blank-texture-clear"),
-            });
-        {
+        self.with_batch_encoder(|encoder| {
             let _rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("blank-texture-clear-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -767,8 +877,7 @@ impl RenderGraphExecutor {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-        }
-        self.device.queue.submit(Some(encoder.finish()));
+        });
         Ok(Arc::new(texture))
     }
 
@@ -806,6 +915,10 @@ impl RenderGraphExecutor {
         let readback_h = height.min(tex_h).max(1);
 
         let row_pitch = readback_w * 4;
+
+        // The copy below must observe the finished frame: submit any
+        // batched encoder first (queue FIFO then orders the copy after it).
+        self.flush_submission_batch();
 
         // A REUSABLE slot from the bounded ring, instead of a fresh buffer
         // per readback. The slot is only released back AFTER the map has
@@ -845,6 +958,7 @@ impl RenderGraphExecutor {
         );
 
         self.device.queue.submit(Some(encoder.finish()));
+        lock_batch(&self.batch).submissions += 1;
 
         let buffer_slice = buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
