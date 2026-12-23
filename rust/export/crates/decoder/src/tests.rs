@@ -495,6 +495,172 @@ fn still_timeline_records_real_child_cancel_and_reap() {
     assert!(timeline.child_reaped_us() >= timeline.cancel_observed_us());
 }
 
+/// Flood-child entry point: when `OCTAVIUS_TEST_CHILD_FLOOD` is set this
+/// test (running as a re-exec'd child of the collect test below) writes
+/// ~8 MiB to stderr interleaved with stdout, far beyond any pipe buffer,
+/// then exits 7. Without the env var it returns immediately.
+#[test]
+fn piped_child_flood_entry() {
+    if std::env::var_os("OCTAVIUS_TEST_CHILD_SLEEP").is_some() {
+        std::thread::sleep(Duration::from_secs(30));
+        std::process::exit(0);
+    }
+    if std::env::var_os("OCTAVIUS_TEST_CHILD_FLOOD").is_none() {
+        return;
+    }
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    let mut err = std::io::stderr().lock();
+    let err_chunk = vec![b'E'; 4096];
+    let out_chunk = [b'O'; 64];
+    for _ in 0..2000 {
+        let _ = err.write_all(&err_chunk);
+        let _ = err.flush();
+        let _ = out.write_all(&out_chunk);
+        let _ = out.flush();
+    }
+    std::process::exit(7);
+}
+
+/// Regression (Increment G): the one-shot audio/image providers read
+/// stdout to EOF before touching stderr — a child emitting more than a
+/// pipe buffer of stderr deadlocks. The shared collector must drain
+/// stderr concurrently, cap retained stdout, drain the remainder to
+/// a sink, and still reap + report the child's exit status.
+#[test]
+fn collect_piped_output_survives_stderr_flood() {
+    let exe = std::env::current_exe().expect("test exe path");
+    let mut cmd = StdCommand::new(exe);
+    cmd.args(["--exact", "tests::piped_child_flood_entry", "--nocapture"])
+        .env("OCTAVIUS_TEST_CHILD_FLOOD", "1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().expect("spawn flood child");
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result = crate::ffmpeg::collect_piped_child_output(
+            &mut child,
+            Vec::new(),
+            1024,
+            Duration::from_secs(30),
+            &|| false,
+            "test-collect",
+            Path::new("flood"),
+        );
+        let summary = result.map(|(bytes, status, stderr)| (bytes.len(), status.code(), stderr.len()));
+        let _ = tx.send(summary);
+    });
+    let (out_len, code, err_len) = rx
+        .recv_timeout(Duration::from_secs(30))
+        .expect("flood child must complete: stderr drained concurrently")
+        .expect("collect must succeed");
+    assert_eq!(out_len, 1024, "only the capped stdout prefix is retained");
+    assert_eq!(code, Some(7), "child exit status is reaped and reported");
+    assert!(
+        err_len >= 2000 * 4096,
+        "stderr fully drained, got {err_len} bytes"
+    );
+}
+
+/// Happy path: a quiet child still collects exactly as before.
+#[test]
+fn collect_piped_output_passes_quiet_child_through() {
+    let mut cmd = noop_command();
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().expect("spawn noop child");
+    let (bytes, status, stderr) = crate::ffmpeg::collect_piped_child_output(
+        &mut child,
+        Vec::new(),
+        1024,
+        Duration::from_secs(10),
+        &|| false,
+        "test-collect",
+        Path::new("x"),
+    )
+    .expect("quiet child collects");
+    assert!(status.success());
+    assert!(bytes.is_empty());
+    assert!(stderr.is_empty());
+}
+
+fn spawn_sleep_child() -> std::process::Child {
+    let exe = std::env::current_exe().expect("test exe path");
+    let mut cmd = StdCommand::new(exe);
+    cmd.args(["--exact", "tests::piped_child_flood_entry", "--nocapture"])
+        .env("OCTAVIUS_TEST_CHILD_SLEEP", "1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    cmd.spawn().expect("spawn sleep child")
+}
+
+/// Increment G2: a wedged one-shot child must be timed out, killed and
+/// reaped near the budget — never hang the caller (the pre-G2 collector
+/// had no deadline at all).
+#[test]
+fn collect_piped_output_times_out_and_kills_child() {
+    let mut child = spawn_sleep_child();
+    let t0 = Instant::now();
+    let err = crate::ffmpeg::collect_piped_child_output(
+        &mut child,
+        Vec::new(),
+        1024,
+        Duration::from_millis(300),
+        &|| false,
+        "audio-decode",
+        Path::new("Z:/hung/clip.wav"),
+    )
+    .expect_err("a 30s sleep must exceed a 300ms budget");
+    assert!(
+        t0.elapsed() < Duration::from_secs(10),
+        "must return near the budget, took {:?}",
+        t0.elapsed()
+    );
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("timed out") && msg.contains("clip.wav"),
+        "typed timeout must name op/source, got: {msg}"
+    );
+    assert!(
+        err.downcast_ref::<FfmpegTimeout>().is_some(),
+        "timeout must be typed FfmpegTimeout, got: {msg}"
+    );
+}
+
+/// Increment G2: cancellation must terminate the child promptly (with
+/// the canonical cancel sentinel), not merely stop awaiting it.
+#[test]
+fn collect_piped_output_cancel_kills_child_promptly() {
+    let mut child = spawn_sleep_child();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let setter = Arc::clone(&cancel);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        setter.store(true, Ordering::Release);
+    });
+    let t0 = Instant::now();
+    let err = crate::ffmpeg::collect_piped_child_output(
+        &mut child,
+        Vec::new(),
+        1024,
+        Duration::from_secs(30),
+        &|| cancel.load(Ordering::Acquire),
+        "audio-decode",
+        Path::new("Z:/superseded/clip.wav"),
+    )
+    .expect_err("a superseded collect must not succeed");
+    assert!(
+        is_preview_cancel_error(&err),
+        "must be the canonical cancel sentinel, got: {err:#}"
+    );
+    assert!(
+        t0.elapsed() < Duration::from_secs(10),
+        "cancel must preempt the 30s budget, took {:?}",
+        t0.elapsed()
+    );
+}
+
 #[test]
 fn probe_with_zero_budget_fails_fast_without_spawning() {
     // A non-positive remaining budget (snapshot deadline already gone)
