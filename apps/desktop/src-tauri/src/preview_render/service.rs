@@ -142,6 +142,9 @@ impl PreviewRenderShared {
 /// The shell-side service held on `AppState`.
 pub struct PreviewRenderService {
     pub shared: Arc<PreviewRenderShared>,
+    /// Bake and reader handles. The status flusher is owned inside
+    /// `StatusBroadcaster`, which exposes only a stop flag (see shutdown).
+    workers: Mutex<Vec<(&'static str, std::thread::JoinHandle<()>)>>,
 }
 
 /// The late-bound handle on `AppState`.
@@ -185,11 +188,12 @@ impl PreviewRenderHolder {
             .ok_or_else(|| "preview_render_not_ready".to_string())
     }
 
-    /// Stop workers + flusher (shutdown hook).
-    pub fn shutdown(&self) {
-        if let Some(service) = self.0.get() {
-            service.shutdown();
-        }
+    /// Stop workers + flusher and join what can be joined.
+    pub fn shutdown(&self) -> Vec<&'static str> {
+        self.0
+            .get()
+            .map(|service| service.shutdown())
+            .unwrap_or_default()
     }
 
     /// TRUE when the reader worker already published THIS exact frame from
@@ -287,14 +291,14 @@ impl PreviewRenderService {
         // ONE bake worker (chunks are sequential resources; a second worker
         // would just double GPU queue pressure).
         let worker_shared = shared.clone();
-        std::thread::Builder::new()
+        let bake = std::thread::Builder::new()
             .name("preview-render-bake".into())
             .spawn(move || super::worker::run(worker_shared))
             .map_err(|e| format!("spawn bake worker: {e}"))?;
 
         // ONE reader worker.
         let reader_shared = shared.clone();
-        std::thread::Builder::new()
+        let reader = std::thread::Builder::new()
             .name("preview-render-reader".into())
             .spawn(move || super::reader::run(reader_shared))
             .map_err(|e| format!("spawn reader worker: {e}"))?;
@@ -304,7 +308,13 @@ impl PreviewRenderService {
             t0.elapsed().as_millis()
         );
 
-        Ok(Self { shared })
+        Ok(Self {
+            shared,
+            workers: Mutex::new(vec![
+                ("preview-render-bake", bake),
+                ("preview-render-reader", reader),
+            ]),
+        })
     }
 
     /// Enable or disable the cache path. Disabling stops serving cached
@@ -563,11 +573,35 @@ impl PreviewRenderService {
         self.shared.store.clear().map_err(|e| e.to_string())
     }
 
-    /// Stop both workers and the flusher (shutdown path).
-    pub fn shutdown(&self) {
+    /// Stop all workers and the flusher, then join bake, reader and status
+    /// within a bounded period. Returns survivor labels for unjoined workers.
+    pub fn shutdown(&self) -> Vec<&'static str> {
         self.shared.stop.store(true, Ordering::Release);
         self.shared.gate.wake();
         self.shared.status.stop();
+        let mut survivors = Vec::new();
+        if let Some(label) = self.shared.status.join(std::time::Duration::from_secs(3)) {
+            survivors.push(label);
+        }
+        let mut handles = self.workers.lock();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut retained = Vec::new();
+        for (label, handle) in handles.drain(..) {
+            loop {
+                if handle.is_finished() {
+                    let _ = handle.join();
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    retained.push((label, handle));
+                    survivors.push(label);
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        *handles = retained;
+        survivors
     }
 
     // ------------------------------------------------------------------
