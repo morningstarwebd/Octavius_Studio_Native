@@ -167,6 +167,12 @@ struct CacheEntry {
     /// The identity epoch this entry was inserted under. A lookup in another
     /// epoch is a miss even before `set_identity` clears (defence in depth).
     identity_epoch: u64,
+    /// Timeline span `[span_start_ms, span_end_ms)` this frame covers,
+    /// recorded at insert (from the fps in force then). Eviction
+    /// rebuilds `cached_ranges` from retained entries' spans, so
+    /// coverage can never outlive the frames it describes.
+    span_start_ms: f64,
+    span_end_ms: f64,
 }
 
 /// N4 cache-bar colors.
@@ -250,9 +256,16 @@ impl FrameKey {
     /// Video is discrete, so the preview serves the frame for its index rather
     /// than a unique key per continuous timestamp — that is what makes the
     /// cache hit at all during scrub/playback.
+    ///
+    /// Floor semantics: frame `idx` owns `[idx/fps, (idx+1)/fps)`, the
+    /// same mapping as insert spans, `tier_at`, `scene::frame_index_at`
+    /// and the shell's exact-rational `FrameRate::frame_at_ms`. (This
+    /// previously used `round()`, which disagreed with all of them in
+    /// every frame's second half — `invalidate_from_ms` then spared
+    /// the frame containing the edit time.)
     pub fn at_time(time_ms: f64, fps: f64, width: u32, height: u32) -> Self {
         let safe_fps = if fps > 0.0 { fps } else { DEFAULT_FPS };
-        Self::new((time_ms / 1000.0 * safe_fps).round() as i64, width, height)
+        Self::new((time_ms / 1000.0 * safe_fps).floor() as i64, width, height)
     }
 }
 
@@ -560,7 +573,13 @@ impl FrameCache {
         let start = key.frame_index as f64 / safe_fps * 1000.0;
         let end = (key.frame_index + 1) as f64 / safe_fps * 1000.0;
 
-        let entry = CacheEntry { frame, png: None, identity_epoch: self.identity_epoch };
+        let entry = CacheEntry {
+            frame,
+            png: None,
+            identity_epoch: self.identity_epoch,
+            span_start_ms: start,
+            span_end_ms: end,
+        };
         let incoming = entry.frame.byte_len();
         let existing_bytes = self
             .frames
@@ -661,17 +680,39 @@ impl FrameCache {
             ResourcePressureTier::Critical => self.byte_budget / 2,
             _ => self.byte_budget,
         };
+        let mut evicted_any = false;
         while self.frames.len() > self.capacity || self.bytes_held > effective_budget {
             let Some(key) = self.order.pop_front() else {
                 break;
             };
             if let Some(entry) = self.frames.remove(&key) {
+                evicted_any = true;
                 self.bytes_held = self.bytes_held.saturating_sub(
                     entry.frame.byte_len() + entry.png.as_ref().map_or(0, |p| p.len()),
                 );
             }
         }
+        if evicted_any {
+            self.rebuild_ranges_from_entries();
+        }
         self.accounting.set(self.bytes_held as u64);
+    }
+
+    /// Re-derive cached coverage from the spans of frames actually
+    /// retained. Eviction previously removed frames but left their
+    /// coverage in `cached_ranges`, so `tier_at` reported Cached for
+    /// spans whose frames were gone (ghost ranges).
+    fn rebuild_ranges_from_entries(&mut self) {
+        let mut spans: Vec<(f64, f64)> = self
+            .frames
+            .values()
+            .map(|e| (e.span_start_ms, e.span_end_ms))
+            .collect();
+        spans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        self.cached_ranges.clear();
+        for (a, b) in spans {
+            self.mark_cached(a, b);
+        }
     }
 
     /// Extend cached coverage with `[a,b)`, merging overlapping/adjacent ranges.
@@ -796,17 +837,98 @@ mod tests {
 
     #[test]
     fn frame_key_quantizes_time_onto_the_frame_grid() {
-        // 30 fps => 33.333 ms per frame.
+        // 30 fps => 33.333 ms per frame. Floor semantics (Increment E):
+        // the frame CONTAINING t — 33.0 ms is still frame 0, 50 ms is
+        // frame 1 — matching insert spans, tier_at and the shell's
+        // rational frame_at_ms. (This previously asserted round().)
         let k0 = FrameKey::at_time(0.0, 30.0, 640, 360);
         let k1 = FrameKey::at_time(33.0, 30.0, 640, 360);
         let k2 = FrameKey::at_time(50.0, 30.0, 640, 360);
         assert_eq!(0, k0.frame_index);
-        assert_eq!(1, k1.frame_index);
-        // 50 ms is closer to frame 2 (66.6 ms) than frame 1 (33.3 ms)? No:
-        // 50/1000*30 = 1.5 => rounds to 2.
-        assert_eq!(2, k2.frame_index);
+        assert_eq!(0, k1.frame_index);
+        assert_eq!(1, k2.frame_index);
         // Size is part of the identity.
         assert_ne!(k1, FrameKey::at_time(33.0, 30.0, 320, 180));
+    }
+
+    /// Regression (Increment E): `at_time` must use the canonical
+    /// floor mapping — the frame CONTAINING t — matching insert spans,
+    /// `tier_at`, and the shell's exact-rational `frame_at_ms`. The
+    /// former round() moved second-half-of-frame requests into the
+    /// NEXT frame's key.
+    #[test]
+    fn at_time_floors_to_containing_frame() {
+        // 30 fps: frame 0 = [0,33.33), frame 1 = [33.33,66.67), frame 2 = [66.67,100)
+        assert_eq!(FrameKey::at_time(0.0, 30.0, 640, 360).frame_index, 0);
+        assert_eq!(FrameKey::at_time(33.0, 30.0, 640, 360).frame_index, 0);
+        assert_eq!(FrameKey::at_time(50.0, 30.0, 640, 360).frame_index, 1);
+        assert_eq!(FrameKey::at_time(66.0, 30.0, 640, 360).frame_index, 1);
+        assert_eq!(FrameKey::at_time(67.0, 30.0, 640, 360).frame_index, 2);
+        assert_eq!(FrameKey::at_time(99.9, 30.0, 640, 360).frame_index, 2);
+        assert_eq!(FrameKey::at_time(100.1, 30.0, 640, 360).frame_index, 3);
+        // Negative: floor owns [-33.33, 0) as frame -1 (the shell
+        // clamps t>=0 upstream; the cache mapping itself stays total).
+        assert_eq!(FrameKey::at_time(-1.0, 30.0, 640, 360).frame_index, -1);
+        assert_eq!(FrameKey::at_time(-34.0, 30.0, 640, 360).frame_index, -2);
+    }
+
+    /// Regression: an edit in the second half of frame 1 must drop
+    /// frame 1. Round mapped t=50ms to index 2 and spared it, serving
+    /// a stale frame after the edit while tier_at already said Uncached.
+    #[test]
+    fn invalidate_from_ms_drops_frame_containing_edit_time() {
+        let mut cache = FrameCache::new(60);
+        for i in 0..=5i64 {
+            cache.insert(FrameKey::new(i, 32, 32), frame(32, 32, i as u8), 30.0);
+        }
+        cache.invalidate_from_ms(50.0, 30.0);
+        assert!(
+            cache.contains(FrameKey::new(0, 32, 32)),
+            "frame before the edit is retained"
+        );
+        assert!(
+            !cache.contains(FrameKey::new(1, 32, 32)),
+            "frame containing the edit time is dropped"
+        );
+        assert!(!cache.contains(FrameKey::new(5, 32, 32)));
+        assert_eq!(CacheTier::Uncached, cache.tier_at(50.0));
+    }
+
+    /// Regression: eviction removed frames but left ghost coverage in
+    /// cached_ranges, so tier_at reported Cached for evicted spans.
+    #[test]
+    fn eviction_prunes_cached_ranges() {
+        let mut cache = FrameCache::new(3);
+        for i in 0..=3i64 {
+            cache.insert(FrameKey::new(i, 32, 32), frame(32, 32, i as u8), 30.0);
+        }
+        assert!(!cache.contains(FrameKey::new(0, 32, 32)), "oldest evicted");
+        assert_eq!(
+            CacheTier::Uncached,
+            cache.tier_at(10.0),
+            "evicted span must not report Cached"
+        );
+        assert_eq!(
+            CacheTier::Cached,
+            cache.tier_at(50.0),
+            "retained frame 1 span covers 50ms"
+        );
+    }
+
+    /// NTSC rates: the float path may land one frame BELOW the exact
+    /// rational index at an exact boundary (the f64 product lands just
+    /// under the integer), which only over-invalidates — the safe
+    /// direction. It must never land above the rational index.
+    #[test]
+    fn at_time_ntsc_boundary_never_exceeds_rational_frame() {
+        for k in 1..50i64 {
+            let t = k as f64 * 1001.0 / 24.0;
+            let idx = FrameKey::at_time(t, 23.976, 640, 360).frame_index;
+            assert!(
+                idx >= k - 1 && idx <= k,
+                "boundary {k}: float idx {idx} outside [k-1, k]"
+            );
+        }
     }
 
     #[test]
