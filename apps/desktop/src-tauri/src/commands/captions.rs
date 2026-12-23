@@ -254,10 +254,26 @@ pub(crate) async fn octavius_captions_generate(
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
-        let status = cmd.arg("-hide_banner").arg("-loglevel").arg("error").arg("-y")
+        cmd.arg("-hide_banner").arg("-loglevel").arg("error").arg("-y")
             .arg("-i").arg(&source_path).arg("-vn")
             .arg("-c:a").arg("pcm_s16le").arg("-ar").arg("16000").arg("-ac").arg("1")
-            .arg(&wav).status().map_err(|e| format!("ffmpeg spawn failed: {e}"))?;
+            .arg(&wav)
+            .stderr(std::process::Stdio::piped());
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("ffmpeg spawn failed: {e}"))?;
+        let stderr = child.stderr.take();
+        // Bounded wait (Increment G2): job cancellation now terminates
+        // the conversion child instead of being consulted only after
+        // ffmpeg exits on its own.
+        let is_cancelled = || cancel.load(std::sync::atomic::Ordering::SeqCst);
+        let (status, _stderr) = super::media::wait_child_bounded(
+            &mut child,
+            stderr,
+            super::media::AUDIO_CONVERSION_TIMEOUT,
+            Some(&is_cancelled),
+            "ffmpeg audio conversion",
+        )?;
         if !status.success() {
             return Err("audio conversion failed".to_string());
         }
