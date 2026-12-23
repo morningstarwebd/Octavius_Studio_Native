@@ -330,14 +330,26 @@ pub(crate) fn run_parked_playback_clock(state: &AppState) -> bool {
 /// The per-tick scheduler hand-off is [`publish_desired_preview_frame`], which
 /// is a separate function so a test can reach it ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â see that function for why.
 pub(crate) fn spawn_playback_clock(app: tauri::AppHandle) {
-    preview_diag::diag()
-        .event("worker", "clock-spawned", preview_diag::Correlation::default(), 0, Some("playback-clock".into()));
-    std::thread::spawn(move || {
+    let supervisor = app.state::<AppState>().supervisor.clone();
+    let registered = supervisor.spawn_thread("playback-clock", move |stop| {
         preview_diag::run_guarded(move || {
-            playback_clock_main(app);
+            playback_clock_main(app, stop);
             Ok(())
         });
     });
+    match registered {
+        Ok(_) => preview_diag::diag().event(
+            "worker",
+            "clock-spawned",
+            preview_diag::Correlation::default(),
+            0,
+            Some("playback-clock".into()),
+        ),
+        Err(error) => tracing::error!(
+            target: "lifecycle",
+            "[SUPERVISOR] playback-clock registration failed: {error}"
+        ),
+    }
 }
 
 // TEMP DIAGNOSTIC: shared wall-clock microsecond stamp for log correlation.
@@ -350,7 +362,7 @@ fn diag_t_us() -> u64 {
 
 /// Body of the playback clock, split out so the spawn site can wrap it in the
 /// diagnostic panic guard without changing what it does.
-fn playback_clock_main(app: tauri::AppHandle) {
+fn playback_clock_main(app: tauri::AppHandle, stop: tokio_util::sync::CancellationToken) {
         // Fixed cadence while playing: 8 ms (~120 Hz internal) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â higher
         // than the previous 16 ms because the per-tick work is now trivial
         // (no reducer pass). The playhead is continuous regardless, but the
@@ -383,6 +395,9 @@ fn playback_clock_main(app: tauri::AppHandle) {
         let mut diag_last_sample: Option<f64> = None;
 
         loop {
+            if stop.is_cancelled() {
+                break;
+            }
             let state = app.state::<AppState>();
 
             // A historical VCS preview owns transport. Freeze the live clock
@@ -423,6 +438,9 @@ fn playback_clock_main(app: tauri::AppHandle) {
                 if !remaining.is_zero() {
                     std::thread::sleep(remaining);
                 }
+            }
+            if stop.is_cancelled() {
+                break;
             }
             next_tick = std::time::Instant::now() + tick_interval;
 
