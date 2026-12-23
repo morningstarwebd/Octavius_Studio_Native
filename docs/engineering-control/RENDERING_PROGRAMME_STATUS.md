@@ -906,8 +906,53 @@ Phase 3E.2 is accepted with limitations and closed. Phase 4.1 is registered as t
 |---|---|
 | Implementing agent | SubQ Savant 1.4 (OpenCode) |
 | Non-overlapping write paths verified | `rust/export/crates/decoder/src/streaming/windows.rs`; `streaming/tail.rs`; `streaming/lag.rs`; `decoder_policy.rs`; `ffmpeg/capabilities.rs`; `ffmpeg/diagnostics.rs`; `apps/desktop/src-tauri/src/media_providers/cache.rs`; `rust/export/crates/protocol/src/resource_pressure.rs`; existing AW-20261223-01 paths `preview_loop/render.rs`, `preview_loop/warmer_and_rebuilder.rs` and `scene/warming.rs` for integration only. |
-| Protected paths requiring EO08 approval | `decoder/src/ffmpeg.rs`; `decoder/src/streaming/{types,provider,process}.rs`; `decoder/src/gstreamer_provider.rs`; `decoder/src/video_provider.rs`; `decoder/src/prefetch.rs`. These are EO08-owned under AW-20261218-02 and must not be modified without explicit ownership approval. |
+| Protected paths requiring EO08 approval | `decoder/src/ffmpeg.rs`; `decoder/src/streaming/{types,provider,process}.rs`; `decoder/src/gstreamer_provider.rs`; `decoder/src/video_provider.rs`; `decoder/src/prefetch.rs`. **Approved 2026-12-23 by explicit human/coordinator directive for Phase 4.1 session/concurrency/lifecycle work only.** Canonical contracts remain protected: `decoder/src/frame.rs`, the `FrameProvider` trait surface in `decoder/src/types.rs`, and all `color` crate paths. |
 | Preserved | `FrameProvider` contract; GStreamer/FFmpeg responsibilities; canonical high-bit-depth paths; rendering/export semantics; offline-first operation; Windows compatibility. |
 | Acceptance | No unnecessary decoder respawn during normal forward playback; bounded decoder concurrency under pressure; reliable seek/cancellation; correct frame ordering/timestamps; no orphan decoder processes; no silent SW/HW fallback claims; no high-bit-depth regression; measured qualification where feasible. |
-| Status | **ACTIVE (2026-12-23)** for the verified non-overlapping paths. Core session work in EO08-owned files remains gated on explicit ownership approval. |
+| Status | **ACTIVE (2026-12-23)** - full Phase 4.1 scope authorised: non-overlapping paths plus the listed EO08 session files (approval above). Canonical contract files remain protected. |
 | Evidence | This registration and the matching `ACTIVE_WORK_REGISTER.md` entry. No implementation evidence yet. |
+
+## OAMR Phase 4.2 registration (2026-12-23)
+
+**Assignment: AW-20261223-01 - Decoder process containment and streaming qualification.**
+Phase 4.1 is accepted with limitations and closed. Phase 4.2 is registered as the next increment.
+
+| Field | Record |
+|---|---|
+| Implementing agent | SubQ Savant 1.4 (OpenCode) |
+| Non-overlapping write paths verified | `apps/desktop/src-tauri/src/app.rs` (containment-hook registration call only); `apps/desktop/src-tauri/src/process_lifecycle.rs` (existing mechanism, reused unfactored); control-doc rows in this entry and `ACTIVE_WORK_REGISTER.md`. |
+| Protected paths requiring EO08 approval | `decoder/src/streaming/{types,process}.rs`; `decoder/src/streaming/tests.rs`; `decoder/src/gstreamer_provider.rs`. **Approved 2026-12-23 by explicit human/coordinator directive for Phase 4.2 containment/admission/codec-cap work only** (same files already approved for Phase 4.1 session work). Canonical contracts remain protected: `decoder/src/frame.rs`, the `FrameProvider` trait surface in `decoder/src/types.rs`, and all `color` crate paths. |
+| Preserved | `FrameProvider` contract; GStreamer/FFmpeg responsibilities; canonical high-bit-depth paths; existing `resource_pressure` authority (no new scheduler or resource manager); preview warming behaviour; offline-first operation; Windows compatibility. |
+| Acceptance | Streaming children assigned to kill-on-job-close containment where the host registers it; graceful shutdown/reaping/thread joins preserved; aggregate live-window ceiling enforced at actual spawn/build admission across providers and shrinking under pressure; codec-aware GStreamer cap from existing probe information; integrated regression coverage for termination, cancellation, seeking, recovery, ordering/timestamps and high-bit-depth paths; measured qualification only where feasible. |
+| Status | **ACTIVE (2026-12-23)** - Phase 4.2 scope authorised on the paths above. Canonical contract files remain protected. |
+| Evidence | This registration, the matching `ACTIVE_WORK_REGISTER.md` entry, and the explicit Phase 4.2 directive on 2026-12-23. No implementation evidence yet. |
+
+## OAMR Phase 5 registration (2026-12-23)
+
+**Assignment: AW-20261223-01 - GPU execution: submission batching, pool consolidation and uniform ring.**
+Phase 4.2 is accepted with limitations and closed. Phase 5 is registered as the next increment.
+
+| Field | Record |
+|---|---|
+| Implementing agent | SubQ Savant 1.4 (OpenCode) |
+| Non-overlapping write paths verified | `rust/export/crates/gpu/src/executor/{core,passes,fp16,types,transform,transitions}.rs`; `rust/export/crates/gpu/src/executor/effects/mod.rs`; Phase 5.1 adds `rust/export/crates/gpu/src/executor/composite.rs` (uniform sites only); Phase 6 adds `rust/export/crates/muxer/src/lib.rs`; `rust/export/crates/encoder/src/lib.rs` (exact-length admission only, EO08-listed); `rust/export/crates/runtime/src/{pipeline,validate,bake_job,job}.rs`; Phase 6.1 adds `rust/export/crates/audio/src/lib.rs`; Phase 7 adds `apps/desktop/src-tauri/src/resource_governor.rs`; `rust/export/crates/decoder/src/video_provider.rs` (EO08-listed, thread-default policy only); `rust/export/crates/gpu/src/executor/tests.rs`; `matte_tests.rs` (tests only if needed); control-doc rows. Wave 2A is DONE, Wave 2B implementation-complete, AW-20261219-03 superseded for future writes: no other active owner of these files. AW-20261220-01's twelve presentation files are untouched. |
+| Protected paths requiring EO08 approval | `gpu/src/{lib,canonical,canonical_tests,parity_probe}.rs`; `gpu/src/shaders/**`. **Not approved and not touched by Phase 5.** Phase 5 proceeds by explicit directive on 2026-12-23 on the executor paths above only. Canonical contracts remain protected: `decoder/src/frame.rs`, the `FrameProvider` trait surface in `decoder/src/types.rs`, and all `color` crate paths. |
+| Preserved | Existing executor/renderer composition semantics and effect ordering; canonical pixel formats and high-bit-depth paths; alpha/mask/transition/colour correctness; preview/export parity; explicit CPU fallback; existing `resource_pressure` authority (no new GPU manager, scheduler or render-graph authority). |
+| Acceptance | Batched submission with flush-before-readback and unchanged pass ordering/results; shared texture-pool admission under existing pressure accounting with strong-count in-flight guard preserved; bounded aligned uniform ring with dedicated-buffer fallback for oversize; no silent quality/format/fallback change; GPU + pixel-parity tests green; runtime submission counts only when measured. |
+| Status | **ACTIVE (2026-12-23)** - Phase 5 scope authorised on the paths above. |
+| Evidence | This registration, the matching `ACTIVE_WORK_REGISTER.md` entry, and the explicit Phase 5 directive on 2026-12-23. No implementation evidence yet.
+
+## OAMR Phase 6 registration (2026-12-23)
+
+**Assignment: AW-20261223-01 - Bounded, deterministic export pipeline.**
+Phase 5/5.1 are accepted with limitations and closed. Phase 6 is registered as the next increment.
+
+| Field | Record |
+|---|---|
+| Implementing agent | SubQ Savant 1.4 (OpenCode) |
+| Non-overlapping write paths verified | `rust/export/crates/muxer/src/lib.rs`; `rust/export/crates/encoder/src/lib.rs` (exact-length admission only); `rust/export/crates/runtime/src/{pipeline,validate,bake_job}.rs`; control-doc rows. Existing authorities extended only: runtime export job, muxer StreamHandle pattern, validate temp/promote, audio windowed streaming (verified bounded, unchanged). |
+| Protected paths | EO08 canonical contracts (`decoder/src/frame.rs`, `FrameProvider` surface in `decoder/src/types.rs`, all `color` paths, `gpu/src/{lib,canonical,canonical_tests,parity_probe}.rs`, `shaders/**`) remain protected and unchanged. `encoder/src/lib.rs` is EO08-listed in the register and is approved for Phase 6 by explicit directive on 2026-12-23, limited to exact-length frame admission. AW-20261220-01 files untouched. |
+| Preserved | Store/canonical composition authorities; rational timebases and VFR semantics; codec/profile settings; bit depth/colour metadata; A/V sync; fail-closed transitions; temp→validate→promote destination integrity. |
+| Acceptance | Container and picture-sequence export memory bounded independent of duration (no whole-timeline frame Vec); streamed bake; exact-length admission at encoder/muxer boundaries; sequence completion by exact file count with cleanup on failure; previous valid destination preserved on every failure; 1440-wide geometry pinned by a real export test; four-hour qualification status reported honestly (no stress run below RAM threshold). |
+| Status | **ACTIVE (2026-12-23)** - Phase 6 scope authorised on the paths above. |
+| Evidence | This registration, the matching `ACTIVE_WORK_REGISTER.md` entry, and the explicit Phase 6 directive on 2026-12-23. No implementation evidence yet. |
