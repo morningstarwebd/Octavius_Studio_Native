@@ -1,0 +1,838 @@
+{
+  "ablation": null,
+  "audio": null,
+  "clips": 2640,
+  "commit": "b4e0e5af2",
+  "continuous": {
+    "frames_requested": 100,
+    "start_ms": 1800000.0
+  },
+  "dimension": "cinematic-continuous",
+  "fps": 30.0,
+  "frames_duplicate": 0,
+  "frames_empty": 0,
+  "frames_failed": 0,
+  "frames_rendered": 100,
+  "memory": {
+    "after_private_bytes": 445554688,
+    "after_ws_bytes": 343396352,
+    "before_ws_bytes": 25788416,
+    "handles": 113,
+    "system_available_bytes": 909512704,
+    "system_total_bytes": 8419024896
+  },
+  "outcome": "PASS",
+  "project": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\12_CINEMATIC_PRODUCTION\\project-4h-v3.json",
+  "provider_open_ms": 1555,
+  "providers": 16,
+  "records": [
+    {
+      "frame": 0,
+      "hash": "95fdeec5d83d2bfa",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800000.0,
+      "us": 2208873
+    },
+    {
+      "frame": 1,
+      "hash": "21c47f130f37a82f",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800033.3333333333,
+      "us": 2634424
+    },
+    {
+      "frame": 2,
+      "hash": "05eb3dad34b20204",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800066.6666666667,
+      "us": 3022851
+    },
+    {
+      "frame": 3,
+      "hash": "fe6469f8dfa94f08",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1800100.0,
+      "us": 3124943
+    },
+    {
+      "frame": 4,
+      "hash": "41e05334846658f6",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800133.3333333333,
+      "us": 2282358
+    },
+    {
+      "frame": 5,
+      "hash": "7cd1ab7c82a868a1",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1800166.6666666667,
+      "us": 4797781
+    },
+    {
+      "frame": 6,
+      "hash": "987633da54fd60ab",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800200.0,
+      "us": 2743937
+    },
+    {
+      "frame": 7,
+      "hash": "452b4fb15f6f5409",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800233.3333333333,
+      "us": 4366817
+    },
+    {
+      "frame": 8,
+      "hash": "d43ed96ebd803602",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1800266.6666666667,
+      "us": 2876827
+    },
+    {
+      "frame": 9,
+      "hash": "cd76a48fec7e7218",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800300.0,
+      "us": 2345220
+    },
+    {
+      "frame": 10,
+      "hash": "1bcc9c2c63935e2b",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1800333.3333333333,
+      "us": 2652581
+    },
+    {
+      "frame": 11,
+      "hash": "c1b3616e056567f4",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1800366.6666666667,
+      "us": 2947573
+    },
+    {
+      "frame": 12,
+      "hash": "5abab21a8e818ecc",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800400.0,
+      "us": 1952072
+    },
+    {
+      "frame": 13,
+      "hash": "67f580f7db545365",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800433.3333333333,
+      "us": 1544528
+    },
+    {
+      "frame": 14,
+      "hash": "7e138964505466a1",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800466.6666666667,
+      "us": 1931698
+    },
+    {
+      "frame": 15,
+      "hash": "daf0ce54e854f82d",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1800500.0,
+      "us": 1717911
+    },
+    {
+      "frame": 16,
+      "hash": "716536268e157dfd",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1800533.3333333333,
+      "us": 1565873
+    },
+    {
+      "frame": 17,
+      "hash": "b075dff06ab4ff7f",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1800566.6666666667,
+      "us": 1222960
+    },
+    {
+      "frame": 18,
+      "hash": "b2a1aa3db1a02346",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800600.0,
+      "us": 1751919
+    },
+    {
+      "frame": 19,
+      "hash": "831c98d9bde7db5a",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1800633.3333333333,
+      "us": 1549756
+    },
+    {
+      "frame": 20,
+      "hash": "50d015698aceadb2",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800666.6666666667,
+      "us": 1257715
+    },
+    {
+      "frame": 21,
+      "hash": "056b2cb773b4bb69",
+      "non_black_px": 777593,
+      "ok": true,
+      "time_ms": 1800700.0,
+      "us": 1033949
+    },
+    {
+      "frame": 22,
+      "hash": "bd80c1cdbb08ec22",
+      "non_black_px": 777592,
+      "ok": true,
+      "time_ms": 1800733.3333333333,
+      "us": 1267783
+    },
+    {
+      "frame": 23,
+      "hash": "63dec30beec8d316",
+      "non_black_px": 777594,
+      "ok": true,
+      "time_ms": 1800766.6666666667,
+      "us": 1159643
+    },
+    {
+      "frame": 24,
+      "hash": "8e4b4eb99d5589ca",
+      "non_black_px": 777595,
+      "ok": true,
+      "time_ms": 1800800.0,
+      "us": 1292944
+    },
+    {
+      "frame": 25,
+      "hash": "889e234c43afe790",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800833.3333333333,
+      "us": 1558066
+    },
+    {
+      "frame": 26,
+      "hash": "fb0308afd723d24c",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800866.6666666667,
+      "us": 1247838
+    },
+    {
+      "frame": 27,
+      "hash": "c32c1d96ecaf7505",
+      "non_black_px": 777594,
+      "ok": true,
+      "time_ms": 1800900.0,
+      "us": 1090804
+    },
+    {
+      "frame": 28,
+      "hash": "bd6954cc73d6f8bb",
+      "non_black_px": 777594,
+      "ok": true,
+      "time_ms": 1800933.3333333333,
+      "us": 1079576
+    },
+    {
+      "frame": 29,
+      "hash": "8355b5a23a1909f7",
+      "non_black_px": 777595,
+      "ok": true,
+      "time_ms": 1800966.6666666667,
+      "us": 1097775
+    },
+    {
+      "frame": 30,
+      "hash": "b69522fe00b38dce",
+      "non_black_px": 777595,
+      "ok": true,
+      "time_ms": 1801000.0,
+      "us": 1073846
+    },
+    {
+      "frame": 31,
+      "hash": "fdd6d9b1595e768c",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1801033.3333333333,
+      "us": 1110226
+    },
+    {
+      "frame": 32,
+      "hash": "030c12e643e232da",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801066.6666666667,
+      "us": 1087092
+    },
+    {
+      "frame": 33,
+      "hash": "6facaa7fc834056a",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1801100.0,
+      "us": 1094274
+    },
+    {
+      "frame": 34,
+      "hash": "c0d7062ff471e169",
+      "non_black_px": 777595,
+      "ok": true,
+      "time_ms": 1801133.3333333333,
+      "us": 1158169
+    },
+    {
+      "frame": 35,
+      "hash": "f44d08bac4b8c79b",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1801166.6666666667,
+      "us": 1112188
+    },
+    {
+      "frame": 36,
+      "hash": "7677c3b699090ccf",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801200.0,
+      "us": 1252455
+    },
+    {
+      "frame": 37,
+      "hash": "804d82123eef59c5",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1801233.3333333333,
+      "us": 1148195
+    },
+    {
+      "frame": 38,
+      "hash": "2b2a8fe242642912",
+      "non_black_px": 777595,
+      "ok": true,
+      "time_ms": 1801266.6666666667,
+      "us": 1164456
+    },
+    {
+      "frame": 39,
+      "hash": "8520fcfab0de24ae",
+      "non_black_px": 777594,
+      "ok": true,
+      "time_ms": 1801300.0,
+      "us": 1119768
+    },
+    {
+      "frame": 40,
+      "hash": "29412d6b1e6251ff",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1801333.3333333333,
+      "us": 1660416
+    },
+    {
+      "frame": 41,
+      "hash": "ad159a94fb2baefd",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1801366.6666666667,
+      "us": 1405680
+    },
+    {
+      "frame": 42,
+      "hash": "59d7904fcd687270",
+      "non_black_px": 777595,
+      "ok": true,
+      "time_ms": 1801400.0,
+      "us": 1313888
+    },
+    {
+      "frame": 43,
+      "hash": "f36015bc5fbfdaaa",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801433.3333333333,
+      "us": 1551080
+    },
+    {
+      "frame": 44,
+      "hash": "08defd3987612fa7",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801466.6666666667,
+      "us": 1181649
+    },
+    {
+      "frame": 45,
+      "hash": "d1c362360af3b752",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801500.0,
+      "us": 1074975
+    },
+    {
+      "frame": 46,
+      "hash": "da908518811c631f",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801533.3333333333,
+      "us": 1144071
+    },
+    {
+      "frame": 47,
+      "hash": "923d3ca6fd7b9d89",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1801566.6666666667,
+      "us": 1109882
+    },
+    {
+      "frame": 48,
+      "hash": "40a973d71ae50e58",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1801600.0,
+      "us": 990408
+    },
+    {
+      "frame": 49,
+      "hash": "7537dc38ef4626fc",
+      "non_black_px": 777592,
+      "ok": true,
+      "time_ms": 1801633.3333333333,
+      "us": 1072380
+    },
+    {
+      "frame": 50,
+      "hash": "d44bc50370dad957",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1801666.6666666667,
+      "us": 1148583
+    },
+    {
+      "frame": 51,
+      "hash": "180723f6f47bc819",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1801700.0,
+      "us": 1021832
+    },
+    {
+      "frame": 52,
+      "hash": "61ca52a7bbebd0a2",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801733.3333333333,
+      "us": 1601678
+    },
+    {
+      "frame": 53,
+      "hash": "307e00ac2ff423b4",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1801766.6666666667,
+      "us": 1505834
+    },
+    {
+      "frame": 54,
+      "hash": "f9218f38614afbc5",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1801800.0,
+      "us": 1725354
+    },
+    {
+      "frame": 55,
+      "hash": "83b0cad0da3f900d",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1801833.3333333333,
+      "us": 1310009
+    },
+    {
+      "frame": 56,
+      "hash": "8c99a45405a076e1",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801866.6666666667,
+      "us": 1212727
+    },
+    {
+      "frame": 57,
+      "hash": "bce4c967ff7df54a",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801900.0,
+      "us": 1456943
+    },
+    {
+      "frame": 58,
+      "hash": "fe259dfe63eb1f02",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1801933.3333333333,
+      "us": 1467504
+    },
+    {
+      "frame": 59,
+      "hash": "5aec3fbd044a8305",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1801966.6666666667,
+      "us": 1415030
+    },
+    {
+      "frame": 60,
+      "hash": "71e3a91c3e9e4c33",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802000.0,
+      "us": 1231062
+    },
+    {
+      "frame": 61,
+      "hash": "b2269e6a65ce09e8",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802033.3333333333,
+      "us": 1302831
+    },
+    {
+      "frame": 62,
+      "hash": "1406852a86b4ca66",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1802066.6666666667,
+      "us": 1372421
+    },
+    {
+      "frame": 63,
+      "hash": "a4f7039badb36ce9",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1802100.0,
+      "us": 1287835
+    },
+    {
+      "frame": 64,
+      "hash": "ab7f1ca7eef6cb09",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1802133.3333333333,
+      "us": 1636448
+    },
+    {
+      "frame": 65,
+      "hash": "b7c9431f8c437df9",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802166.6666666667,
+      "us": 1424181
+    },
+    {
+      "frame": 66,
+      "hash": "54154c666bd793b6",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1802200.0,
+      "us": 1320427
+    },
+    {
+      "frame": 67,
+      "hash": "afe1138c87404395",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802233.3333333333,
+      "us": 1330929
+    },
+    {
+      "frame": 68,
+      "hash": "0d50be08ba4f6956",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1802266.6666666667,
+      "us": 1347950
+    },
+    {
+      "frame": 69,
+      "hash": "a4d38d541cb1f112",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802300.0,
+      "us": 1212344
+    },
+    {
+      "frame": 70,
+      "hash": "562a92e5b6b489e4",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1802333.3333333333,
+      "us": 1555094
+    },
+    {
+      "frame": 71,
+      "hash": "4cc4345d77132a7c",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1802366.6666666667,
+      "us": 1415739
+    },
+    {
+      "frame": 72,
+      "hash": "c23eb598530f7097",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1802400.0,
+      "us": 1291663
+    },
+    {
+      "frame": 73,
+      "hash": "249d2873f5167f5f",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1802433.3333333333,
+      "us": 1358486
+    },
+    {
+      "frame": 74,
+      "hash": "6d41b7138b4f2012",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1802466.6666666667,
+      "us": 1293106
+    },
+    {
+      "frame": 75,
+      "hash": "bc0418d1d97af8a8",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1802500.0,
+      "us": 1382402
+    },
+    {
+      "frame": 76,
+      "hash": "1e53e9b078172978",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1802533.3333333333,
+      "us": 1263107
+    },
+    {
+      "frame": 77,
+      "hash": "3366555db727bc99",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1802566.6666666667,
+      "us": 1328477
+    },
+    {
+      "frame": 78,
+      "hash": "164bcaee32a3e6b9",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802600.0,
+      "us": 1248980
+    },
+    {
+      "frame": 79,
+      "hash": "3a2309c6a55ced39",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802633.3333333333,
+      "us": 1179076
+    },
+    {
+      "frame": 80,
+      "hash": "a80528f6de47e820",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802666.6666666667,
+      "us": 1282362
+    },
+    {
+      "frame": 81,
+      "hash": "eec27588e31b0402",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802700.0,
+      "us": 1513197
+    },
+    {
+      "frame": 82,
+      "hash": "c9ba6f3b26900e63",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1802733.3333333333,
+      "us": 1658064
+    },
+    {
+      "frame": 83,
+      "hash": "ddf1aae593f0ea72",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802766.6666666667,
+      "us": 1286241
+    },
+    {
+      "frame": 84,
+      "hash": "a12b217bc7bedc8a",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1802800.0,
+      "us": 1277765
+    },
+    {
+      "frame": 85,
+      "hash": "f739ebf64219f09e",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1802833.3333333333,
+      "us": 1516329
+    },
+    {
+      "frame": 86,
+      "hash": "0416d0fd588cd5b0",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1802866.6666666667,
+      "us": 1735652
+    },
+    {
+      "frame": 87,
+      "hash": "dd1bc716ea50c062",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1802900.0,
+      "us": 1352738
+    },
+    {
+      "frame": 88,
+      "hash": "6100c6716d19138d",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1802933.3333333333,
+      "us": 1296747
+    },
+    {
+      "frame": 89,
+      "hash": "68369532dd2c3afc",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1802966.6666666667,
+      "us": 1294307
+    },
+    {
+      "frame": 90,
+      "hash": "5ee98c3dc432eed7",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1803000.0,
+      "us": 1310511
+    },
+    {
+      "frame": 91,
+      "hash": "70d10293a3416b0e",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1803033.3333333333,
+      "us": 1233262
+    },
+    {
+      "frame": 92,
+      "hash": "ffb22d7e5943c683",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1803066.6666666667,
+      "us": 1248881
+    },
+    {
+      "frame": 93,
+      "hash": "9fa1b51b822f9893",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1803100.0,
+      "us": 1286456
+    },
+    {
+      "frame": 94,
+      "hash": "cecebd0cd9ed94fd",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1803133.3333333333,
+      "us": 1256660
+    },
+    {
+      "frame": 95,
+      "hash": "378c60663de585e9",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1803166.6666666667,
+      "us": 1240080
+    },
+    {
+      "frame": 96,
+      "hash": "956419d415dc21bb",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1803200.0,
+      "us": 1302796
+    },
+    {
+      "frame": 97,
+      "hash": "35f0278996ad837d",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1803233.3333333333,
+      "us": 1198335
+    },
+    {
+      "frame": 98,
+      "hash": "37d4605e650ad740",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1803266.6666666667,
+      "us": 1449810
+    },
+    {
+      "frame": 99,
+      "hash": "4b34d65a0c0b70a0",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1803300.0,
+      "us": 1241786
+    }
+  ],
+  "render_avg_us": 1527821,
+  "render_max_us": 4797781,
+  "render_p50_us": 1302831,
+  "render_p95_us": 2876827,
+  "render_p99_us": 4366817,
+  "run_id": "OFS-20261223-MEMORY-100F-01",
+  "timeline_end_ms": 14400000.0,
+  "tracks": 16
+}
