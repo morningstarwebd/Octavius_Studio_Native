@@ -1,0 +1,73 @@
+{
+  "cinematic": {
+    "audio_clips": 768,
+    "build_ms": 46231,
+    "caption_clips": 960,
+    "clips": 2640,
+    "effects": 1760,
+    "keyframe_tracks": 528,
+    "masks_accepted": 377,
+    "masks_requested": 377,
+    "scenes": 48,
+    "timeline_end_ms": 14400000.0,
+    "tracks": 16,
+    "transitions": 15,
+    "video_clips": 912
+  },
+  "commit": "b4e0e5af2",
+  "defects": [],
+  "dimension": "A-timeline",
+  "final": {
+    "clips": 2640,
+    "history_bytes": 0,
+    "history_depth": 0,
+    "tracks": 16
+  },
+  "finished_unix": 1797971160,
+  "fixture": {
+    "build_ms": 46231,
+    "clips": 2640,
+    "tracks": 16
+  },
+  "level": "L0",
+  "memory": {
+    "after_build": {
+      "handles": 73,
+      "peak_private_bytes": 92622848,
+      "peak_ws_bytes": 77340672,
+      "private_bytes": 86962176,
+      "system_available_bytes": 1314156544,
+      "system_total_bytes": 8419024896,
+      "ws_bytes": 73285632
+    },
+    "before": {
+      "handles": 72,
+      "peak_private_bytes": 954368,
+      "peak_ws_bytes": 5214208,
+      "private_bytes": 933888,
+      "system_available_bytes": 1262284800,
+      "system_total_bytes": 8419024896,
+      "ws_bytes": 5214208
+    },
+    "checkpoints": [],
+    "final": {
+      "handles": 74,
+      "peak_private_bytes": 124649472,
+      "peak_ws_bytes": 110870528,
+      "private_bytes": 14356480,
+      "system_available_bytes": 1356816384,
+      "system_total_bytes": 8419024896,
+      "ws_bytes": 20221952
+    }
+  },
+  "operations": [],
+  "ops_requested": 0,
+  "outcome": "PASS",
+  "reloads": 1,
+  "run_id": "OFS-20261223-CINEMATIC-4H-SAVE-02",
+  "scale": 1,
+  "seed": 12648430,
+  "skipped": 0,
+  "started_unix": 1797971113,
+  "warnings": []
+}
