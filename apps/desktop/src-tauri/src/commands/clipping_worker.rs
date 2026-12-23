@@ -53,8 +53,31 @@ pub(crate) fn run(
                 .arg("-i").arg(source).arg("-vn")
                 .arg("-c:a").arg("pcm_s16le").arg("-ar").arg("16000").arg("-ac").arg("1")
                 .arg(&wav)
-                .status()
-                .map_err(|e| ClippingError::MediaIo(format!("ffmpeg spawn failed: {e}")))?
+                .stderr(std::process::Stdio::piped());
+            let mut child = cmd
+                .spawn()
+                .map_err(|e| ClippingError::MediaIo(format!("ffmpeg spawn failed: {e}")))?;
+            let stderr = child.stderr.take();
+            // Bounded wait (Increment G2): cancellation or the wedge
+            // bound now terminates the conversion child instead of
+            // blocking this worker until ffmpeg exits on its own.
+            let is_cancelled = || cancel.load(Ordering::SeqCst);
+            match super::media::wait_child_bounded(
+                &mut child,
+                stderr,
+                super::media::AUDIO_CONVERSION_TIMEOUT,
+                Some(&is_cancelled),
+                "ffmpeg audio conversion",
+            ) {
+                Ok((status, _stderr)) => status,
+                Err(e) => {
+                    return Err(if cancel.load(Ordering::SeqCst) {
+                        ClippingError::Cancelled
+                    } else {
+                        ClippingError::MediaIo(e)
+                    })
+                }
+            }
         };
         if !status.success() {
             return Err(ClippingError::MediaIo("audio conversion failed".to_string()));
