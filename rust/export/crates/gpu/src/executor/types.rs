@@ -420,6 +420,136 @@ pub struct RenderGraphExecutor {
     /// `last_good_media`, `output_texture`, or `before_texture`) are returned
     /// at the end of `execute_to_textures`, guaranteeing zero aliasing.
     pub(crate) texture_pool: std::cell::RefCell<HashMap<TexturePoolKey, Vec<Arc<wgpu::Texture>>>>,
+    /// Batched submission state (Phase 5) behind `Arc<Mutex>` so the RAII
+    /// batch guard can hold the state without borrowing the executor
+    /// (execute helpers take `&mut self`) while keeping the executor
+    /// `Send` (runtime pipelines hold it across awaits). While depth > 0,
+    /// pass helpers record into the state's encoder instead of submitting
+    /// per pass; the batch flushes as ONE submit on commit / before
+    /// CPU readback.
+    pub(crate) batch: Arc<std::sync::Mutex<SubmissionBatchState>>,
+    /// Bounded uniform-data ring (Phase 5): one lazily created buffer whose
+    /// aligned slots are handed out round-robin by `next_uniform_slot`.
+    pub(crate) uniform_ring: std::cell::RefCell<Option<UniformRingState>>,
+}
+
+/// State of the uniform ring buffer: fixed-size slots at a device-aligned
+/// stride, handed out in rotation. Queue FIFO ordering makes slot reuse
+/// safe ACROSS submissions (a later `write_buffer` cannot affect an
+/// already-submitted draw); within one unsubmitted batch,
+/// `next_uniform_slot` flushes at capacity instead of wrapping (Phase 5.1).
+pub(crate) struct UniformRingState {
+    pub buffer: Arc<wgpu::Buffer>,
+    pub stride: u64,
+    pub capacity: u64,
+    pub next_offset: u64,
+}
+
+/// Texture-pool bounds shared by both refill paths (end-of-execute drain
+/// and `recycle_texture_if_unused`) so admission policy cannot diverge.
+pub(crate) const MAX_POOL_PER_SIZE: usize = 4;
+pub(crate) const MAX_POOL_TOTAL: usize = 16;
+pub(crate) const MAX_POOL_BYTES: usize = 64 * 1024 * 1024;
+
+/// Pressure- and device-adjusted pool byte budget: full at Normal,
+/// halved at Elevated, zero (clear/hold nothing) at Critical; integrated
+/// GPUs (shared system memory) halve again at every tier (Phase 7).
+pub(crate) fn pool_max_bytes(
+    tier: ner_protocol::resource_pressure::ResourcePressureTier,
+    integrated_gpu: bool,
+) -> usize {
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    let base = match tier {
+        ResourcePressureTier::Normal => MAX_POOL_BYTES,
+        ResourcePressureTier::Elevated => MAX_POOL_BYTES / 2,
+        ResourcePressureTier::Critical => 0,
+    };
+    if integrated_gpu {
+        base / 2
+    } else {
+        base
+    }
+}
+
+/// Mutable batched-submission state (Phase 5), shared between the executor
+/// and its RAII guard via `Arc` (see the `batch` field).
+#[derive(Default)]
+pub(crate) struct SubmissionBatchState {
+    pub encoder: Option<wgpu::CommandEncoder>,
+    pub depth: usize,
+    /// Uniform-ring slots handed out to draws in the CURRENT unsubmitted
+    /// batch. Queue writes land BEFORE the batch submit executes, so a
+    /// slot must never be re-handed within the same batch — earlier
+    /// recorded draws would read the later values. `next_uniform_slot`
+    /// flushes the batch at ring capacity (the proven-safe boundary)
+    /// instead of wrapping inside one batch. Reset on every submit.
+    pub uniform_slots_used: usize,
+    /// Lifetime submissions through this state (batched + standalone).
+    /// Diagnostic/test observability for the batching guarantee; not a
+    /// performance claim by itself.
+    pub submissions: u64,
+}
+
+/// Lock the shared batch state, recovering from poison like every other
+/// lock in this subsystem (a panicked holder must not wedge execution).
+pub(crate) fn lock_batch(
+    state: &Arc<std::sync::Mutex<SubmissionBatchState>>,
+) -> std::sync::MutexGuard<'_, SubmissionBatchState> {
+    state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// RAII submission-batch scope for one `execute` call (Phase 5).
+///
+/// Holds shared batch state by `Arc` clone — deliberately NOT a borrow of
+/// the executor, whose node helpers take `&mut self`. `begin` opens (or
+/// nests) a batch; `commit` closes it, submitting the accumulated encoder
+/// at depth zero. Dropping without commit discards the encoder
+/// unsubmitted — the failing execute returns `Err` and its frame is never
+/// presented, so no half-built work can leak into a later frame.
+pub(crate) struct SubmissionBatchGuard {
+    state: Arc<std::sync::Mutex<SubmissionBatchState>>,
+    /// Cloned device handle (wgpu 0.19 `Queue` is not `Clone`; `GpuDevice`
+    /// shares one inner device) so commit can submit without borrowing the
+    /// executor.
+    device: crate::device::GpuDevice,
+    committed: bool,
+}
+
+impl SubmissionBatchGuard {
+    pub(crate) fn begin(executor: &RenderGraphExecutor) -> Self {
+        lock_batch(&executor.batch).depth += 1;
+        Self {
+            state: Arc::clone(&executor.batch),
+            device: executor.device.clone(),
+            committed: false,
+        }
+    }
+
+    pub(crate) fn commit(mut self) {
+        let mut state = lock_batch(&self.state);
+        state.depth = state.depth.saturating_sub(1);
+        if state.depth == 0 {
+            state.uniform_slots_used = 0;
+            if let Some(encoder) = state.encoder.take() {
+                self.device.queue.submit(Some(encoder.finish()));
+                state.submissions += 1;
+            }
+        }
+        self.committed = true;
+    }
+}
+
+impl Drop for SubmissionBatchGuard {
+    fn drop(&mut self) {
+        if !self.committed {
+            let mut state = lock_batch(&self.state);
+            state.depth = 0;
+            state.uniform_slots_used = 0;
+            let _ = state.encoder.take();
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
