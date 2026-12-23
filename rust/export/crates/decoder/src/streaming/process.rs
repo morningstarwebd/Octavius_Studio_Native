@@ -2,7 +2,7 @@
 use std::io::Read;
 use std::process::{ChildStdout, Command as StdCommand, Stdio};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use anyhow::{Context, Result};
 use tracing::debug;
@@ -12,6 +12,75 @@ use crate::{
 };
 
 use super::types::*;
+
+/// Host-supplied containment for decoder-spawned children: assign `pid` to a
+/// kill-on-job-close job so the OS terminates the child when the host
+/// process exits for any reason (including a hard kill that cannot run
+/// `Drop`). Returns whether assignment succeeded.
+///
+/// The decoder crate deliberately carries no Windows dependency: the shell
+/// owns the job-object mechanism and registers it here once at startup.
+/// Hosts that never register get [`ContainmentOutcome::NoHook`] and rely on
+/// graceful kill/reap alone — containment is best-effort hardening layered
+/// over the existing teardown, never a replacement for it.
+pub type ChildContainmentHook = fn(u32) -> bool;
+
+static CHILD_CONTAINMENT_HOOK: RwLock<Option<ChildContainmentHook>> = RwLock::new(None);
+
+/// Install (or clear, with `None`) the child containment hook. Called once
+/// by the host at startup, before any streaming child can spawn;
+/// last-write-wins so a host cannot stack hooks.
+pub fn register_child_containment_hook(hook: Option<ChildContainmentHook>) {
+    *CHILD_CONTAINMENT_HOOK
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = hook;
+}
+
+/// Whether a containment hook is currently registered.
+pub fn child_containment_registered() -> bool {
+    CHILD_CONTAINMENT_HOOK
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .is_some()
+}
+
+/// Outcome of [`contain_child_process`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContainmentOutcome {
+    /// No hook registered: containment unavailable on this host.
+    NoHook,
+    /// The hook assigned the child to kill-on-job-close containment.
+    Assigned,
+    /// A hook is registered but assignment failed. Graceful kill/reap and
+    /// thread joins still apply; the caller logs the failure.
+    Failed,
+}
+
+/// Contain one spawned child through the registered hook, if any.
+pub fn contain_child_process(pid: u32) -> ContainmentOutcome {
+    let hook = *CHILD_CONTAINMENT_HOOK
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match hook {
+        None => ContainmentOutcome::NoHook,
+        Some(hook) => {
+            if hook(pid) {
+                ContainmentOutcome::Assigned
+            } else {
+                ContainmentOutcome::Failed
+            }
+        }
+    }
+}
+
+/// Whether a new window must pass the aggregate admission gate before
+/// spawning, or is admitted unconditionally (canonical precision path)
+/// while still counting toward the aggregate total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GlobalAdmission {
+    Gated,
+    Essential,
+}
 
 impl StreamingVideoProvider {
     /// True when the installed render-generation flag (if any) has been set:
@@ -80,6 +149,7 @@ impl StreamingVideoProvider {
             StreamPixelFormat::Rgba8,
             (stream_w, stream_h),
             PREFETCH_CAP,
+            GlobalAdmission::Gated,
         )
     }
 
@@ -101,6 +171,7 @@ impl StreamingVideoProvider {
             StreamPixelFormat::Rgba16,
             (stream_w, stream_h),
             canonical_stream_capacity(frame_bytes),
+            GlobalAdmission::Essential,
         )
     }
 
@@ -113,6 +184,7 @@ impl StreamingVideoProvider {
         format: StreamPixelFormat,
         (stream_w, stream_h): (u32, u32),
         max_buffered_frames: usize,
+        global_admission: GlobalAdmission,
     ) -> Result<Stream> {
         let ffmpeg = find_ffmpeg()?;
         // v13 Phase 1: the cause is attached at the DECISION point and carried
@@ -144,6 +216,31 @@ impl StreamingVideoProvider {
                 ..Default::default()
             });
         }
+        // Aggregate admission (Phase 4.2): the per-provider limit bounds one
+        // provider; this gate bounds ALL simultaneously live streaming
+        // children across providers. The guard moves into the Stream on
+        // success and releases on every early-error return via Drop, so a
+        // failed spawn can never leak a slot. Essential admissions (the
+        // canonical precision path) are counted but never denied.
+        let window_guard = match global_admission {
+            GlobalAdmission::Gated => {
+                let ceiling = global_live_stream_ceiling(
+                    ner_protocol::resource_pressure::current_pressure_tier(),
+                );
+                match GlobalWindowGuard::try_acquire(&GLOBAL_WINDOW_LIMITER, ceiling) {
+                    Some(guard) => guard,
+                    None => {
+                        self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
+                        ner_protocol::perf::perf().decoder_capacity_deferred();
+                        return Err(anyhow::anyhow!(
+                            "{CAPACITY_EXHAUSTED}: global live-window ceiling ({ceiling}) \
+                             reached across providers; the request for {seek_ms} ms is DEFERRED"
+                        ));
+                    }
+                }
+            }
+            GlobalAdmission::Essential => GlobalWindowGuard::counted(&GLOBAL_WINDOW_LIMITER),
+        };
         let seek_sec = (seek_ms / 1000.0).max(0.0);
         let mut cmd = StdCommand::new(&ffmpeg);
         crate::ffmpeg::no_window::no_window(&mut cmd);
@@ -205,17 +302,39 @@ impl StreamingVideoProvider {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut child = cmd.spawn().context("streaming ffmpeg spawn failed")?;
+        // Hard-exit containment (Phase 4.2): hand the child to the host's
+        // kill-on-job-close job, if one is registered, before starting any
+        // plumbing threads. Failure is logged, never fatal — graceful
+        // kill/reap below remains the primary teardown.
+        match contain_child_process(child.id()) {
+            ContainmentOutcome::Assigned | ContainmentOutcome::NoHook => {}
+            ContainmentOutcome::Failed => {
+                tracing::warn!(
+                    target: "ner_decoder",
+                    pid = child.id(),
+                    "streaming child could not be assigned to kill-on-job-close containment; \
+                     graceful kill/reap still applies"
+                );
+            }
+        }
         let stdout: ChildStdout = child.stdout.take().context("streaming stdout not piped")?;
         let mut stderr = child.stderr.take().context("streaming stderr not piped")?;
         // Drain stderr so the child can never block on a full pipe (same
-        // rationale as `run_ffmpeg_bounded`).
-        let stderr_handle = std::thread::Builder::new()
+        // rationale as `run_ffmpeg_bounded`). A failed drain thread is a
+        // hard spawn failure: keeping the child would let it stall on a
+        // full stderr pipe with nobody reading.
+        let stderr_handle = match std::thread::Builder::new()
             .name("ffmpeg-stream-stderr".into())
             .spawn(move || {
                 let mut sink = Vec::new();
                 let _ = stderr.read_to_end(&mut sink);
-            })
-            .ok();
+            }) {
+            Ok(handle) => Some(handle),
+            Err(error) => {
+                kill_child_tree(&mut child);
+                return Err(error).context("streaming stderr drain spawn failed");
+            }
+        };
         let frame_duration_ms = self.frame_duration_ms();
         let shared = Arc::new(Shared {
             buf: Mutex::new(VecDeque::new()),
@@ -279,6 +398,7 @@ impl StreamingVideoProvider {
             shared,
             consumer: consumer.to_string(),
             _opened_at_read_seq: self.read_seq.load(Ordering::Relaxed),
+            window_guard: Some(window_guard),
         })
     }
 
@@ -294,6 +414,11 @@ impl StreamingVideoProvider {
         }
         if let Some(handle) = stream.stderr.take() {
             let _ = handle.join();
+        }
+        // The child is dead and its threads joined: return the aggregate
+        // window slot now (the guard's Drop remains the backstop).
+        if let Some(guard) = &stream.window_guard {
+            guard.release();
         }
         // The decoder cursor is gone: the child is dead and the reader has
         // stopped. The live level drops here so a report shows decoders that
