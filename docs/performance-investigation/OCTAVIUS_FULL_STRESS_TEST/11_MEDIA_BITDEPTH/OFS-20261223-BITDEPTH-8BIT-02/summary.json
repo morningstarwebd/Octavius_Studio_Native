@@ -1,0 +1,55 @@
+{
+  "commit": "b4e0e5af2",
+  "dimension": "media-bit-depth",
+  "errors": 0,
+  "expect_min_levels": 200,
+  "media": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\media-fixtures\\ramp8_ffv1.mkv",
+  "media_bytes": 49083,
+  "outcome": "PASS",
+  "records": [
+    {
+      "canonical": {
+        "bits_per_component": 8,
+        "distinct_green": 220,
+        "distinct_rgb": 220,
+        "format": "Rgba8",
+        "source_color": "Some(DecodedColorMetadata { source: SourceColorMetadata { range: Known(Limited), matrix: Unspecified, transfer: Unspecified, primaries: Unspecified, raw: RawColorTags { range: Some(\"tv\"), matrix: Some(\"unknown\"), transfer: Some(\"unknown\"), primaries: Some(\"unknown\") } }, conversion: ConversionRecord { backend: FfmpegSwscale, yuv_to_rgb: true, matrix: BackendDefault(Bt601), range: SourceTag(Limited), transfer_applied: false, primaries_converted: false }, color: ColorInfo { matrix: Bt709, transfer: Srgb, primaries: Bt709, range: Full }, assumptions: ColorAssumptions { transfer_assumed_srgb: true, primaries_assumed_rec709: true, source_metadata_missing: false } })"
+      },
+      "legacy8": {
+        "distinct_green": 220,
+        "distinct_rgb": 220
+      },
+      "time_ms": 0.0
+    },
+    {
+      "canonical": {
+        "bits_per_component": 8,
+        "distinct_green": 220,
+        "distinct_rgb": 220,
+        "format": "Rgba8",
+        "source_color": "Some(DecodedColorMetadata { source: SourceColorMetadata { range: Known(Limited), matrix: Unspecified, transfer: Unspecified, primaries: Unspecified, raw: RawColorTags { range: Some(\"tv\"), matrix: Some(\"unknown\"), transfer: Some(\"unknown\"), primaries: Some(\"unknown\") } }, conversion: ConversionRecord { backend: FfmpegSwscale, yuv_to_rgb: true, matrix: BackendDefault(Bt601), range: SourceTag(Limited), transfer_applied: false, primaries_converted: false }, color: ColorInfo { matrix: Bt709, transfer: Srgb, primaries: Bt709, range: Full }, assumptions: ColorAssumptions { transfer_assumed_srgb: true, primaries_assumed_rec709: true, source_metadata_missing: false } })"
+      },
+      "legacy8": {
+        "distinct_green": 220,
+        "distinct_rgb": 220
+      },
+      "time_ms": 1000.0
+    },
+    {
+      "canonical": {
+        "bits_per_component": 8,
+        "distinct_green": 220,
+        "distinct_rgb": 220,
+        "format": "Rgba8",
+        "source_color": "Some(DecodedColorMetadata { source: SourceColorMetadata { range: Known(Limited), matrix: Unspecified, transfer: Unspecified, primaries: Unspecified, raw: RawColorTags { range: Some(\"tv\"), matrix: Some(\"unknown\"), transfer: Some(\"unknown\"), primaries: Some(\"unknown\") } }, conversion: ConversionRecord { backend: FfmpegSwscale, yuv_to_rgb: true, matrix: BackendDefault(Bt601), range: SourceTag(Limited), transfer_applied: false, primaries_converted: false }, color: ColorInfo { matrix: Bt709, transfer: Srgb, primaries: Bt709, range: Full }, assumptions: ColorAssumptions { transfer_assumed_srgb: true, primaries_assumed_rec709: true, source_metadata_missing: false } })"
+      },
+      "legacy8": {
+        "distinct_green": 220,
+        "distinct_rgb": 220
+      },
+      "time_ms": 1999.0
+    }
+  ],
+  "run_id": "OFS-20261223-BITDEPTH-8BIT-02",
+  "worst_canonical_distinct_green": 220
+}
