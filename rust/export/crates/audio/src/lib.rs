@@ -42,14 +42,210 @@ static CACHE_MISSES: AtomicUsize = AtomicUsize::new(0);
 struct DecodedCacheEntry {
     fingerprint: (SystemTime, u64),
     data: Arc<DecodedAudioData>,
-    byte_size: usize,
+    /// ACTUAL retained allocation: `samples.capacity() * size_of::<f32>()`.
+    /// Not `len * 4` — a Vec can retain spare capacity far above its len,
+    /// and the allocation is what lives in RAM.
+    retained_bytes: usize,
     last_access: Instant,
 }
 
-static DECODED_AUDIO_CACHE: std::sync::LazyLock<Mutex<HashMap<PathBuf, DecodedCacheEntry>>> =
-    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The process-wide decoded-PCM cache plus its RAII accounting.
+///
+/// Scope: ONE global instance per process (`DECODED_AUDIO_CACHE`), fixed
+/// `MAX_CACHE_BYTES` budget, independent of the global pressure hard
+/// ceiling (but every growth consults `request_memory_admission`). The
+/// `SubsystemAccounting` is a field, so an instance used in tests returns
+/// its bytes on drop; the production static lives for the process and
+/// therefore never drops.
+struct DecodedAudioCache {
+    entries: HashMap<PathBuf, DecodedCacheEntry>,
+    accounting: ner_protocol::resource_pressure::SubsystemAccounting,
+}
+
+impl DecodedAudioCache {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            accounting: ner_protocol::resource_pressure::SubsystemAccounting::new(
+                ner_protocol::resource_pressure::SubsystemMemory::DecodedAudioCache,
+            ),
+        }
+    }
+
+    fn retained_bytes(&self) -> usize {
+        self.entries.values().map(|e| e.retained_bytes).sum()
+    }
+
+    fn sync_accounting(&self) {
+        self.accounting.set(self.retained_bytes() as u64);
+    }
+
+    /// Cached PCM for `path` at the matching fingerprint; a hit refreshes
+    /// LRU recency and returns a DEEP CLONE (consumer-owned, never the
+    /// cached allocation itself).
+    fn lookup(&mut self, path: &Path, fingerprint: (SystemTime, u64)) -> Option<DecodedAudioData> {
+        let entry = self.entries.get_mut(path)?;
+        if entry.fingerprint != fingerprint {
+            return None;
+        }
+        entry.last_access = Instant::now();
+        Some((*entry.data).clone())
+    }
+
+    /// Insert or replace one decoded buffer. Same-key replacement counts only
+    /// the latest allocation (the old entry leaves the total first). Evicts
+    /// oldest-first until the byte budget holds. Returns false (no mutation)
+    /// when the single allocation exceeds the budget.
+    fn insert_decoded(
+        &mut self,
+        path: PathBuf,
+        fingerprint: (SystemTime, u64),
+        decoded: &DecodedAudioData,
+    ) -> bool {
+        self.insert_data(path, fingerprint, Arc::new(decoded.clone()))
+    }
+
+    /// Insert an already-owned buffer. The accounted size is the capacity
+    /// of the allocation actually stored in this entry — a `Vec` clone owns
+    /// its own allocation sized for the elements it holds, so the caller's
+    /// source buffer capacity is NOT what is retained.
+    fn insert_data(
+        &mut self,
+        path: PathBuf,
+        fingerprint: (SystemTime, u64),
+        data: Arc<DecodedAudioData>,
+    ) -> bool {
+        let retained = data.samples.capacity() * std::mem::size_of::<f32>();
+        if retained > MAX_CACHE_BYTES {
+            return false;
+        }
+        self.entries.remove(&path);
+        self.evict_lru_to(MAX_CACHE_BYTES.saturating_sub(retained));
+        self.entries.insert(
+            path,
+            DecodedCacheEntry {
+                fingerprint,
+                data,
+                retained_bytes: retained,
+                last_access: Instant::now(),
+            },
+        );
+        self.sync_accounting();
+        true
+    }
+
+    /// Evict least-recently-used entries until retained bytes ≤ target.
+    /// Returns the bytes released. Used by the 128 MiB budget on insert and
+    /// by the pressure reclaimer.
+    fn evict_lru_to(&mut self, target_bytes: usize) -> usize {
+        let before = self.retained_bytes();
+        while self.retained_bytes() > target_bytes {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, e)| e.last_access)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+        let released = before - self.retained_bytes();
+        self.sync_accounting();
+        released
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.accounting.set(0);
+    }
+}
+
+static DECODED_AUDIO_CACHE: std::sync::LazyLock<Mutex<DecodedAudioCache>> =
+    std::sync::LazyLock::new(|| {
+        // Registered once for the process lifetime (no guard: the cache is a
+        // static). The reclaimer locks the cache; no code path calls
+        // admission while holding that lock, so this cannot self-deadlock.
+        let _ = ner_protocol::resource_pressure::register_reclaimer(
+            "decoded_audio_cache",
+            reclaim_decoded_audio,
+        );
+        Mutex::new(DecodedAudioCache::new())
+    });
 
 const MAX_CACHE_BYTES: usize = 128 * 1024 * 1024; // 128 MB
+
+/// Retained-byte target for a pressure tier: Normal keeps the full budget,
+/// Elevated halves it, Critical quarters it.
+fn reclaim_target_bytes(tier: ner_protocol::resource_pressure::ResourcePressureTier) -> usize {
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    match tier {
+        ResourcePressureTier::Normal => MAX_CACHE_BYTES,
+        ResourcePressureTier::Elevated => MAX_CACHE_BYTES / 2,
+        ResourcePressureTier::Critical => MAX_CACHE_BYTES / 4,
+    }
+}
+
+/// Registered pressure reclaimer: evict LRU PCM down to the tier target and
+/// report the released bytes. Deliberately performs NO admission call (that
+/// would recurse into `enforce_pressure_policy`).
+fn reclaim_decoded_audio(tier: ner_protocol::resource_pressure::ResourcePressureTier) -> u64 {
+    let Ok(mut guard) = DECODED_AUDIO_CACHE.lock() else {
+        return 0;
+    };
+    guard.evict_lru_to(reclaim_target_bytes(tier)) as u64
+}
+
+/// Admission for growing the cache by `delta` bytes through the shared
+/// hard-ceiling policy (NonEssential: reclaim first, then reject).
+fn cache_growth_admitted(delta: u64) -> bool {
+    use ner_protocol::resource_pressure::{
+        request_memory_admission, AdmissionOutcome, AdmissionPriority,
+    };
+    !matches!(
+        request_memory_admission(
+            "decoded_audio_cache",
+            delta,
+            AdmissionPriority::NonEssential
+        ),
+        AdmissionOutcome::RejectedHardCeiling { .. }
+    )
+}
+
+/// Cache `decoded` for `path`, admission-gated on the NET growth over any
+/// existing entry. Returns whether an entry was stored; rejection leaves
+/// existing entries and accounting untouched.
+fn cache_decoded_into(
+    cache: &Mutex<DecodedAudioCache>,
+    path: PathBuf,
+    fingerprint: (SystemTime, u64),
+    decoded: &DecodedAudioData,
+) -> bool {
+    // Build the stored representation ONCE: its allocation is what will be
+    // retained, so admission is decided against its real size.
+    let data = Arc::new(decoded.clone());
+    let retained = data.samples.capacity() * std::mem::size_of::<f32>();
+    if retained > MAX_CACHE_BYTES {
+        return false;
+    }
+    let delta = match cache.lock() {
+        Ok(guard) => {
+            retained.saturating_sub(guard.entries.get(&path).map_or(0, |e| e.retained_bytes))
+        }
+        Err(_) => return false,
+    };
+    if delta > 0 && !cache_growth_admitted(delta as u64) {
+        return false;
+    }
+    match cache.lock() {
+        Ok(mut guard) => guard.insert_data(path, fingerprint, data),
+        Err(_) => false,
+    }
+}
+
+fn cache_decoded(path: PathBuf, fingerprint: (SystemTime, u64), decoded: &DecodedAudioData) {
+    let _ = cache_decoded_into(&DECODED_AUDIO_CACHE, path, fingerprint, decoded);
+}
 
 /// True when a Symphonia track carries audio codec parameters.
 ///
@@ -104,9 +300,7 @@ pub fn decoded_cache_stats() -> DecodedCacheStats {
     let hits = CACHE_HITS.load(Ordering::Relaxed);
     let misses = CACHE_MISSES.load(Ordering::Relaxed);
     let (entries, bytes) = if let Ok(guard) = DECODED_AUDIO_CACHE.lock() {
-        let count = guard.len();
-        let total_b = guard.values().map(|e| e.byte_size).sum();
-        (count, total_b)
+        (guard.entries.len(), guard.retained_bytes())
     } else {
         (0, 0)
     };
@@ -2149,49 +2343,17 @@ impl AudioMixer {
 
         if let Some(fp) = fingerprint {
             if let Ok(mut guard) = DECODED_AUDIO_CACHE.lock() {
-                if let Some(entry) = guard.get_mut(&path_buf) {
-                    if entry.fingerprint == fp {
-                        CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-                        entry.last_access = Instant::now();
-                        return Ok((*entry.data).clone());
-                    }
+                if let Some(data) = guard.lookup(&path_buf, fp) {
+                    CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+                    return Ok(data);
                 }
             }
         }
         CACHE_MISSES.fetch_add(1, Ordering::Relaxed);
 
         let decoded = self.decode_audio_file_uncached(path)?;
-        let byte_size = decoded.samples.len() * std::mem::size_of::<f32>();
-        if byte_size > MAX_CACHE_BYTES {
-            return Ok(decoded);
-        }
-
         if let Some(fp) = fingerprint {
-            if let Ok(mut guard) = DECODED_AUDIO_CACHE.lock() {
-                let mut current_bytes: usize = guard.values().map(|e| e.byte_size).sum();
-                while current_bytes + byte_size > MAX_CACHE_BYTES && !guard.is_empty() {
-                    if let Some(oldest_key) = guard
-                        .iter()
-                        .min_by_key(|(_, e)| e.last_access)
-                        .map(|(k, _)| k.clone())
-                    {
-                        if let Some(evicted) = guard.remove(&oldest_key) {
-                            current_bytes = current_bytes.saturating_sub(evicted.byte_size);
-                        }
-                    } else {
-                        break;
-                    }
-                }
-                guard.insert(
-                    path_buf,
-                    DecodedCacheEntry {
-                        fingerprint: fp,
-                        data: Arc::new(decoded.clone()),
-                        byte_size,
-                        last_access: Instant::now(),
-                    },
-                );
-            }
+            cache_decoded(path_buf, fp, &decoded);
         }
 
         Ok(decoded)
@@ -3989,5 +4151,307 @@ mod tests {
         assert!(c7.iter().all(|&s| s == 0.0));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod decoded_cache_accounting_tests {
+    use super::*;
+    use ner_protocol::resource_pressure::{
+        aggregate_memory_snapshot, set_memory_ceilings, ResourcePressureTier,
+        DEFAULT_HARD_CEILING_BYTES, DEFAULT_SOFT_CEILING_BYTES,
+    };
+    use std::sync::MutexGuard;
+
+    /// Serializes tests that assert on the process-global audio cache or
+    /// on global pressure counters.
+    fn serial_lock() -> MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn fingerprint() -> (SystemTime, u64) {
+        (SystemTime::UNIX_EPOCH, 1)
+    }
+
+    fn path(name: &str) -> PathBuf {
+        PathBuf::from(format!("test://decoded-audio/{name}.wav"))
+    }
+
+    /// PCM whose LEN and CAPACITY differ, so capacity-based accounting is
+    /// distinguishable from len-based accounting.
+    fn decoded(len: usize, capacity: usize) -> DecodedAudioData {
+        let mut samples = Vec::with_capacity(capacity);
+        samples.resize(len, 0.25);
+        DecodedAudioData {
+            sample_rate: 48_000,
+            channels: 2,
+            samples,
+            duration_secs: 0.0,
+        }
+    }
+
+    /// What an entry retains: the cache stores a CLONE, whose allocation is
+    /// sized for the elements it holds (a Vec clone does not inherit the
+    /// source's spare capacity), so the expectation is derived from the
+    /// same operation rather than from the caller's buffer.
+    fn retained_of(d: &DecodedAudioData) -> usize {
+        d.clone().samples.capacity() * std::mem::size_of::<f32>()
+    }
+
+    fn sum_entries(cache: &DecodedAudioCache) -> usize {
+        cache
+            .entries
+            .values()
+            .map(|e| e.data.samples.capacity() * std::mem::size_of::<f32>())
+            .sum()
+    }
+
+    #[test]
+    fn empty_cache_accounts_zero() {
+        let cache = DecodedAudioCache::new();
+        assert_eq!(cache.retained_bytes(), 0);
+        assert_eq!(cache.accounting.get(), 0);
+    }
+
+    #[test]
+    fn single_allocation_accounts_stored_allocation() {
+        let mut cache = DecodedAudioCache::new();
+        let d = decoded(900, 1000);
+        assert!(cache.insert_decoded(path("one"), fingerprint(), &d));
+        let stored = cache.entries[&path("one")].data.samples.capacity() as u64;
+        assert_eq!(cache.retained_bytes(), stored as usize * 4);
+        assert_eq!(cache.accounting.get(), stored * 4);
+        assert_eq!(
+            cache.entries[&path("one")].data.samples,
+            d.samples,
+            "cached payload matches the decoded samples"
+        );
+        assert!(stored >= 900, "stored allocation holds every sample");
+    }
+
+    #[test]
+    fn multiple_sizes_sum_exactly() {
+        let mut cache = DecodedAudioCache::new();
+        let mut expected = 0usize;
+        for (i, (len, cap)) in [(100usize, 250usize), (10, 10), (777, 800)]
+            .into_iter()
+            .enumerate()
+        {
+            let d = decoded(len, cap);
+            expected += retained_of(&d);
+            assert!(cache.insert_decoded(path(&format!("m{i}")), fingerprint(), &d));
+        }
+        assert_eq!(cache.retained_bytes(), expected);
+        assert_eq!(cache.accounting.get() as usize, expected);
+        assert_eq!(cache.retained_bytes(), sum_entries(&cache));
+    }
+
+    #[test]
+    fn same_key_replacement_counts_latest_once() {
+        let mut cache = DecodedAudioCache::new();
+        let d = decoded(100, 1000);
+        let expected = retained_of(&d) as u64;
+        assert!(cache.insert_decoded(path("k"), fingerprint(), &d));
+        assert!(cache.insert_decoded(path("k"), fingerprint(), &d));
+        assert_eq!(cache.entries.len(), 1, "same key must not duplicate");
+        assert_eq!(cache.retained_bytes() as u64, expected);
+        assert_eq!(cache.accounting.get(), expected);
+    }
+
+    #[test]
+    fn smaller_replacement_shrinks() {
+        let mut cache = DecodedAudioCache::new();
+        assert!(cache.insert_decoded(path("k"), fingerprint(), &decoded(300, 300)));
+        assert!(cache.insert_decoded(path("k"), fingerprint(), &decoded(100, 100)));
+        let expected = retained_of(&decoded(100, 100)) as u64;
+        assert_eq!(cache.accounting.get(), expected);
+        assert_eq!(cache.retained_bytes() as u64, expected);
+    }
+
+    #[test]
+    fn larger_replacement_grows() {
+        let mut cache = DecodedAudioCache::new();
+        assert!(cache.insert_decoded(path("k"), fingerprint(), &decoded(100, 100)));
+        assert!(cache.insert_decoded(path("k"), fingerprint(), &decoded(300, 300)));
+        let expected = retained_of(&decoded(300, 300)) as u64;
+        assert_eq!(cache.accounting.get(), expected);
+        assert_eq!(cache.retained_bytes() as u64, expected);
+    }
+
+    #[test]
+    fn rejected_admission_preserves_existing() {
+        let _lock = serial_lock();
+        let cache = Mutex::new(DecodedAudioCache::new());
+        let kept = decoded(1000, 1000);
+        assert!(cache_decoded_into(
+            &cache,
+            path("kept"),
+            fingerprint(),
+            &kept
+        ));
+        set_memory_ceilings(1, 1);
+        let admitted =
+            cache_decoded_into(&cache, path("rejected"), fingerprint(), &decoded(500, 500));
+        set_memory_ceilings(DEFAULT_SOFT_CEILING_BYTES, DEFAULT_HARD_CEILING_BYTES);
+        assert!(!admitted, "admission must reject at a 1-byte ceiling");
+        let guard = cache.lock().unwrap();
+        assert!(guard.entries.contains_key(&path("kept")));
+        assert!(!guard.entries.contains_key(&path("rejected")));
+        assert_eq!(guard.retained_bytes() as u64, retained_of(&kept) as u64);
+        assert_eq!(guard.accounting.get() as usize, sum_entries(&guard));
+    }
+
+    #[test]
+    fn lru_eviction_respects_byte_budget() {
+        let mut cache = DecodedAudioCache::new();
+        for name in ["a", "b", "c"] {
+            assert!(cache.insert_decoded(path(name), fingerprint(), &decoded(500, 500)));
+            // Distinct access order: a oldest, c newest.
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        // 3 × 500 f32 = 3 × 2000 bytes = 6000 retained.
+        let reclaimed = cache.evict_lru_to(5000);
+        assert_eq!(reclaimed, 2000, "one 500-sample frame released");
+        assert!(cache.retained_bytes() <= 5000);
+        assert!(
+            cache.lookup(&path("a"), fingerprint()).is_none(),
+            "LRU evicted"
+        );
+        assert!(
+            cache.lookup(&path("c"), fingerprint()).is_some(),
+            "newest kept"
+        );
+        assert_eq!(cache.accounting.get() as usize, sum_entries(&cache));
+    }
+
+    #[test]
+    fn explicit_invalidation_clears_accounting() {
+        let _lock = serial_lock();
+        let mut cache = DecodedAudioCache::new();
+        assert!(cache.insert_decoded(path("x"), fingerprint(), &decoded(800, 800)));
+        cache.clear();
+        assert_eq!(cache.retained_bytes(), 0);
+        assert_eq!(cache.accounting.get(), 0);
+        assert!(cache.entries.is_empty());
+
+        clear_decoded_cache();
+        let stats = decoded_cache_stats();
+        assert_eq!(stats.entries, 0);
+        assert_eq!(stats.bytes, 0);
+    }
+
+    #[test]
+    fn clear_and_drop_return_accounting_to_zero() {
+        let _lock = serial_lock();
+        // Hold the real cache lock so no concurrent insert can mutate the
+        // global accounting between the measurements below.
+        let global = DECODED_AUDIO_CACHE.lock().unwrap();
+        let before = aggregate_memory_snapshot().decoded_audio_cache_bytes;
+        {
+            let mut local = DecodedAudioCache::new();
+            assert!(local.insert_decoded(path("d"), fingerprint(), &decoded(800, 800)));
+            assert_eq!(local.accounting.get(), 3200);
+            assert!(aggregate_memory_snapshot().decoded_audio_cache_bytes >= before + 3200);
+        }
+        let after = aggregate_memory_snapshot().decoded_audio_cache_bytes;
+        drop(global);
+        assert_eq!(after, before, "destruction returns the global counter");
+    }
+
+    #[test]
+    fn consumers_receive_deep_clones_not_shared_allocations() {
+        let mut cache = DecodedAudioCache::new();
+        let d = decoded(10, 100);
+        assert!(cache.insert_decoded(path("s"), fingerprint(), &d));
+        let mut hit = cache.lookup(&path("s"), fingerprint()).expect("hit");
+        let cached_ptr = cache.entries[&path("s")].data.samples.as_ptr();
+        assert_ne!(hit.samples.as_ptr(), cached_ptr, "lookup must not alias");
+        hit.samples[0] = 99.0;
+        assert_eq!(
+            cache.entries[&path("s")].data.samples[0],
+            0.25,
+            "consumer mutation must not reach the cache"
+        );
+        assert_eq!(
+            cache.retained_bytes() as u64,
+            retained_of(&d) as u64,
+            "counted once, not per clone"
+        );
+    }
+
+    #[test]
+    fn concurrent_insert_lookup_and_eviction_reconcile() {
+        let cache = std::sync::Arc::new(Mutex::new(DecodedAudioCache::new()));
+        let mut handles = Vec::new();
+        for t in 0..4u64 {
+            let cache = std::sync::Arc::clone(&cache);
+            handles.push(std::thread::spawn(move || {
+                for i in 0..40usize {
+                    let p = path(&format!("t{t}-{i}"));
+                    let mut guard = cache.lock().unwrap();
+                    let _ = guard.insert_decoded(p.clone(), fingerprint(), &decoded(50, 60));
+                    let _ = guard.lookup(&p, fingerprint());
+                    if i % 5 == 0 {
+                        let _ = guard.evict_lru_to(900);
+                    }
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        let guard = cache.lock().unwrap();
+        assert_eq!(guard.retained_bytes(), sum_entries(&guard));
+        assert_eq!(guard.accounting.get() as usize, sum_entries(&guard));
+    }
+
+    #[test]
+    fn global_accounting_reconciles_with_entries() {
+        let _lock = serial_lock();
+        // `decoded_cache_stats` locks the cache itself: call it BEFORE
+        // taking the lock below (holding it across the call would
+        // self-deadlock on the non-reentrant Mutex).
+        let stats = decoded_cache_stats();
+        let guard = DECODED_AUDIO_CACHE.lock().unwrap();
+        let sum = sum_entries(&guard);
+        let snap = aggregate_memory_snapshot();
+        assert_eq!(snap.decoded_audio_cache_bytes as usize, sum);
+        assert!(snap.total_bytes >= snap.decoded_audio_cache_bytes);
+        assert_eq!(stats.bytes, sum);
+    }
+
+    #[test]
+    fn pressure_tier_targets_scale_and_reclaim_reconciles() {
+        let _lock = serial_lock();
+        assert_eq!(
+            reclaim_target_bytes(ResourcePressureTier::Normal),
+            MAX_CACHE_BYTES
+        );
+        assert_eq!(
+            reclaim_target_bytes(ResourcePressureTier::Elevated),
+            MAX_CACHE_BYTES / 2
+        );
+        assert_eq!(
+            reclaim_target_bytes(ResourcePressureTier::Critical),
+            MAX_CACHE_BYTES / 4
+        );
+
+        let mut local = DecodedAudioCache::new();
+        for name in ["p", "q", "r"] {
+            assert!(local.insert_decoded(path(name), fingerprint(), &decoded(500, 500)));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let reclaimed = local.evict_lru_to(5000);
+        assert_eq!(reclaimed, 2000);
+        assert!(local.retained_bytes() <= 5000);
+
+        // Global reclaimer path: runs, returns a byte count, and leaves the
+        // accounting reconciled with the entries.
+        let _ = reclaim_decoded_audio(ResourcePressureTier::Elevated);
+        let guard = DECODED_AUDIO_CACHE.lock().unwrap();
+        assert_eq!(guard.accounting.get() as usize, sum_entries(&guard));
     }
 }
