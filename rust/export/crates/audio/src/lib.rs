@@ -377,6 +377,21 @@ pub struct MixedAudio {
 /// therefore O(window), independent of timeline duration.
 pub const AUDIO_EXPORT_WINDOW_FRAMES: usize = 240_000;
 
+/// Adaptive export audio window (Phase 7): smaller windows under pressure
+/// bound mixer/voice buffering tighter (60k frames ≈ 1.25 s at 48 kHz);
+/// never above the historical cap. Sample-accurate continuity is
+/// window-size independent (voices pull sequentially across windows).
+pub fn adaptive_audio_window_frames(
+    tier: ner_protocol::resource_pressure::ResourcePressureTier,
+) -> usize {
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    match tier {
+        ResourcePressureTier::Normal => AUDIO_EXPORT_WINDOW_FRAMES,
+        ResourcePressureTier::Elevated => AUDIO_EXPORT_WINDOW_FRAMES / 2,
+        ResourcePressureTier::Critical => AUDIO_EXPORT_WINDOW_FRAMES / 4,
+    }
+}
+
 /// Source frames buffered per decode/resample chunk inside a clip voice.
 const AUDIO_STREAM_SOURCE_CHUNK_FRAMES: usize = 16_384;
 
@@ -398,10 +413,11 @@ pub struct StreamingAudioStats {
 }
 
 /// Sequential source reader for one clip: Symphonia packets decoded in
-/// order (bounded by the caller's chunk size), falling back to the
-/// whole-file decoder for containers Symphonia cannot carry. The fallback
-/// is the only path that materializes a whole clip, and only for exotic
-/// containers — WAV/MP3/FLAC/MP4 audio stream packet-by-packet.
+/// order (bounded by the caller's chunk size). Containers Symphonia
+/// cannot probe fall back to a bounded ffmpeg pipe decode (Phase 6.1) —
+/// still windowed, never whole-file. A source neither decoder can read
+/// fails the open explicitly (fail-closed); there is no whole-clip
+/// materialization path left in streaming playback/export.
 enum SourceKind {
     Symphonia {
         reader: Box<dyn symphonia::core::formats::FormatReader>,
@@ -410,9 +426,12 @@ enum SourceKind {
         buffer: std::collections::VecDeque<f32>,
         eof: bool,
     },
-    Whole {
-        data: DecodedAudioData,
-        pos_frames: usize,
+    FfmpegPipe {
+        child: std::process::Child,
+        stdout: std::process::ChildStdout,
+        stderr_drain: Option<std::thread::JoinHandle<Vec<u8>>>,
+        buffer: std::collections::VecDeque<f32>,
+        eof: bool,
     },
 }
 
@@ -423,28 +442,227 @@ struct SourceReader {
 }
 
 impl SourceReader {
-    fn open(mixer: &AudioMixer, path: &Path) -> Result<Self> {
+    fn open(_mixer: &AudioMixer, path: &Path) -> Result<Self> {
         match Self::open_symphonia(path) {
             Ok(reader) => Ok(reader),
             Err(symphonia_err) => {
-                let _ = mixer;
                 debug!(
-                    "streaming source {} not symphonia-readable ({symphonia_err:#}); whole-file fallback",
+                    "streaming source {} not symphonia-readable ({symphonia_err:#}); bounded ffmpeg pipe fallback",
                     path.display()
                 );
-                let data = mixer.decode_audio_file(path)?;
-                let sample_rate = data.sample_rate;
-                let channels = data.channels.max(1);
-                Ok(Self {
-                    kind: SourceKind::Whole {
-                        data,
-                        pos_frames: 0,
-                    },
-                    sample_rate,
-                    channels,
+                Self::open_ffmpeg_pipe(path).map_err(|pipe_err| {
+                    anyhow::anyhow!(
+                        "audio source {} cannot be decoded in bounded streaming mode \
+                         (symphonia: {symphonia_err:#}; ffmpeg pipe: {pipe_err:#})",
+                        path.display()
+                    )
                 })
             }
         }
+    }
+
+    /// Bounded fallback decoder (Phase 6.1): ffmpeg decodes the source to
+    /// raw f32le at its NATIVE rate/channels on stdout; samples are pulled
+    /// in caller-bounded chunks exactly like the Symphonia path, so a
+    /// multi-hour exotic-container clip never materializes in RAM.
+    /// Fails explicitly when the source yields no samples at all.
+    fn open_ffmpeg_pipe(path: &Path) -> Result<Self> {
+        let (sample_rate, channels) = Self::probe_ffmpeg_params(path)?;
+        let ffmpeg = ner_decoder::find_ffmpeg()
+            .context("ffmpeg not found for bounded audio fallback decode")?;
+        let mut cmd = std::process::Command::new(&ffmpeg);
+        cmd.arg("-v")
+            .arg("error")
+            .arg("-i")
+            .arg(path)
+            .args([
+                "-f",
+                "f32le",
+                "-acodec",
+                "pcm_f32le",
+                "-ac",
+                &channels.to_string(),
+                "-ar",
+                &sample_rate.to_string(),
+                "pipe:1",
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let mut child = cmd
+            .spawn()
+            .with_context(|| format!("failed to spawn ffmpeg pipe decoder for {path:?}"))?;
+        // Hard-exit containment where the host registered it (best-effort;
+        // Drop below kills + reaps on every graceful path).
+        match ner_decoder::streaming::process::contain_child_process(child.id()) {
+            ner_decoder::streaming::process::ContainmentOutcome::Failed => {
+                warn!(
+                    "audio pipe decoder {} could not be assigned to kill-on-job-close containment",
+                    child.id()
+                );
+            }
+            ner_decoder::streaming::process::ContainmentOutcome::Assigned
+            | ner_decoder::streaming::process::ContainmentOutcome::NoHook => {}
+        }
+        let stdout = child
+            .stdout
+            .take()
+            .context("ffmpeg pipe decoder stdout not piped")?;
+        let mut stderr = child.stderr.take();
+        let stderr_drain = std::thread::Builder::new()
+            .name("audio-ffmpeg-stderr".into())
+            .spawn(move || {
+                use std::io::Read as _;
+                // Bounded tail: keep only the last 8 KiB for diagnostics.
+                let mut tail: std::collections::VecDeque<u8> = std::collections::VecDeque::new();
+                let mut buf = [0u8; 8192];
+                if let Some(ref mut s) = stderr {
+                    loop {
+                        match s.read(&mut buf) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                tail.extend(&buf[..n]);
+                                while tail.len() > 8192 {
+                                    tail.pop_front();
+                                }
+                            }
+                        }
+                    }
+                }
+                tail.into_iter().collect::<Vec<u8>>()
+            })
+            .ok();
+        let mut reader = Self {
+            kind: SourceKind::FfmpegPipe {
+                child,
+                stdout,
+                stderr_drain,
+                buffer: std::collections::VecDeque::new(),
+                eof: false,
+            },
+            sample_rate,
+            channels,
+        };
+        // Probe one chunk now: a source yielding nothing is an explicit
+        // unsupported-format failure, not a silent empty voice. Probed
+        // samples stay in the buffer (nothing is consumed or lost).
+        let probed_empty = match &mut reader.kind {
+            SourceKind::FfmpegPipe {
+                stdout,
+                buffer,
+                eof,
+                ..
+            } => {
+                Self::fill_pipe(stdout, buffer, eof, channels as usize, 8192)?;
+                buffer.is_empty()
+            }
+            SourceKind::Symphonia { .. } => unreachable!("pipe reader just constructed"),
+        };
+        if probed_empty {
+            let stderr_tail = reader.kill_pipe_and_collect_stderr();
+            anyhow::bail!(
+                "ffmpeg pipe decoder produced no samples{}",
+                if stderr_tail.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", String::from_utf8_lossy(&stderr_tail).trim())
+                }
+            );
+        }
+        Ok(reader)
+    }
+
+    fn probe_ffmpeg_params(path: &Path) -> Result<(u32, u16)> {
+        let ffprobe = ner_decoder::find_ffprobe()
+            .context("ffprobe not found for bounded audio fallback decode")?;
+        let out = std::process::Command::new(&ffprobe)
+            .arg("-v")
+            .arg("error")
+            .arg("-select_streams")
+            .arg("a:0")
+            .arg("-show_entries")
+            .arg("stream=sample_rate,channels")
+            .arg("-of")
+            .arg("default=noprint_wrappers=1")
+            .arg(path)
+            .output()
+            .with_context(|| format!("failed to run ffprobe on {path:?}"))?;
+        if !out.status.success() {
+            anyhow::bail!(
+                "ffprobe failed for {path:?}: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut sample_rate: Option<u32> = None;
+        let mut channels: Option<u16> = None;
+        for line in text.lines() {
+            if let Some(v) = line.strip_prefix("sample_rate=") {
+                sample_rate = v.trim().parse().ok();
+            } else if let Some(v) = line.strip_prefix("channels=") {
+                channels = v.trim().parse().ok();
+            }
+        }
+        match (sample_rate, channels) {
+            (Some(sr), Some(ch)) if sr > 0 && ch > 0 => Ok((sr, ch)),
+            _ => anyhow::bail!(
+                "ffprobe reported no usable audio stream in {path:?}: {}",
+                text.trim()
+            ),
+        }
+    }
+
+    /// Top the pipe buffer up to `max_frames` frames (bounded read), at
+    /// EOF fewer. Partial trailing samples at EOF are dropped (truncation).
+    fn fill_pipe(
+        stdout: &mut std::process::ChildStdout,
+        buffer: &mut std::collections::VecDeque<f32>,
+        eof: &mut bool,
+        channels: usize,
+        max_frames: usize,
+    ) -> Result<()> {
+        use std::io::Read as _;
+        let ch = channels.max(1);
+        while buffer.len() < max_frames * ch && !*eof {
+            let need = (max_frames * ch - buffer.len()) * 4;
+            let mut bytes = vec![0u8; need];
+            let mut filled = 0usize;
+            while filled < need {
+                match stdout.read(&mut bytes[filled..]) {
+                    Ok(0) => {
+                        *eof = true;
+                        break;
+                    }
+                    Ok(n) => filled += n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e).context("ffmpeg pipe decoder read failed"),
+                }
+            }
+            for chunk in bytes[..filled].chunks_exact(4) {
+                buffer.push_back(f32::from_le_bytes([
+                    chunk[0], chunk[1], chunk[2], chunk[3],
+                ]));
+            }
+            if *eof {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn kill_pipe_and_collect_stderr(&mut self) -> Vec<u8> {
+        if let SourceKind::FfmpegPipe {
+            child, stderr_drain, ..
+        } = &mut self.kind
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            return stderr_drain
+                .take()
+                .and_then(|h| h.join().ok())
+                .unwrap_or_default();
+        }
+        Vec::new()
     }
 
     fn open_symphonia(path: &Path) -> Result<Self> {
@@ -487,12 +705,15 @@ impl SourceReader {
     fn next_frames(&mut self, mixer: &AudioMixer, max_frames: usize) -> Result<Vec<f32>> {
         let ch = self.channels.max(1) as usize;
         match &mut self.kind {
-            SourceKind::Whole { data, pos_frames } => {
-                let total = data.samples.len() / ch;
-                let start = (*pos_frames).min(total);
-                let end = (start + max_frames).min(total);
-                *pos_frames = end;
-                Ok(data.samples[start * ch..end * ch].to_vec())
+            SourceKind::FfmpegPipe {
+                stdout,
+                buffer,
+                eof,
+                ..
+            } => {
+                Self::fill_pipe(stdout, buffer, eof, ch, max_frames)?;
+                let take = (max_frames * ch).min(buffer.len());
+                Ok(buffer.drain(..take).collect())
             }
             SourceKind::Symphonia {
                 reader,
@@ -537,6 +758,24 @@ impl SourceReader {
                 }
                 let take = (max_frames * ch).min(buffer.len());
                 Ok(buffer.drain(..take).collect())
+            }
+        }
+    }
+}
+
+impl Drop for SourceReader {
+    fn drop(&mut self) {
+        // Reap the ffmpeg pipe child on every path (voice end, error,
+        // cancel): kill + wait + join the bounded stderr drain so no
+        // decoder process or thread outlives its voice.
+        if let SourceKind::FfmpegPipe {
+            child, stderr_drain, ..
+        } = &mut self.kind
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            if let Some(h) = stderr_drain.take() {
+                let _ = h.join();
             }
         }
     }
@@ -3401,6 +3640,155 @@ mod tests {
         assert!(stats.windows > 1, "must actually window: {}", stats.windows);
         assert!(max_chunk <= 4800 * 2, "chunk bound violated: {max_chunk}");
         assert_eq!(stats.frames_written, streamed.len() as u64);
+    }
+
+    // ── Phase 6.1: bounded ffmpeg-pipe fallback (no whole-file decode) ──
+
+    #[test]
+    fn ffmpeg_pipe_decodes_wav_bounded_with_continuity() {
+        let Some(ffmpeg) = ner_decoder::find_ffmpeg().ok() else { return };
+        let _ = ffmpeg;
+        let dir = std::env::temp_dir().join("ner-audio-pipe-wav");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("pipe-tone.wav");
+        write_wav_stereo(&wav, 48000, 144_000, 440.0, 16000);
+        let mixer = AudioMixer::new(48000, 2);
+        let mut reader = SourceReader::open_ffmpeg_pipe(&wav).expect("pipe open");
+        assert_eq!(reader.sample_rate, 48000);
+        assert_eq!(reader.channels, 2);
+        let mut collected: Vec<f32> = Vec::new();
+        loop {
+            let chunk = reader.next_frames(&mixer, 8192).expect("pipe read");
+            if chunk.is_empty() {
+                break;
+            }
+            collected.extend_from_slice(&chunk);
+        }
+        let frames = collected.len() / 2;
+        assert!(
+            frames.abs_diff(144_000) <= 8,
+            "pipe must deliver the whole wav sample-exactly, got {frames} frames"
+        );
+        // No splice jumps at chunk boundaries: 440 Hz sine at amp ~0.49
+        // moves < 0.03/sample/channel.
+        let mut max_step = 0.0f32;
+        for i in 2..collected.len() {
+            max_step = max_step.max((collected[i] - collected[i - 2]).abs());
+        }
+        assert!(max_step < 0.05, "sample discontinuity {max_step} across pipe chunks");
+        let rms = (collected.iter().map(|s| (*s as f64) * (*s as f64)).sum::<f64>()
+            / collected.len() as f64)
+            .sqrt();
+        assert!(rms > 0.3, "tone RMS {rms} too low — pipe produced silence?");
+    }
+
+    #[test]
+    fn streaming_fallback_decodes_wma_without_whole_file() {
+        let _cache_lock = decode_cache_test_lock();
+        let Some(ffmpeg) = ner_decoder::find_ffmpeg().ok() else { return };
+        let dir = std::env::temp_dir().join("ner-audio-pipe-wma");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wma = dir.join("tone.wma");
+        let status = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000:duration=6:amplitude=0.5",
+                "-ac",
+                "2",
+                "-c:a",
+                "wmav2",
+            ])
+            .arg(&wma)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if !status.map(|s| s.success()).unwrap_or(false) {
+            eprintln!("SKIP wma fallback test: this ffmpeg build cannot encode wmav2");
+            return;
+        }
+        // Symphonia cannot probe ASF/WMA: the streaming render must come
+        // through the bounded ffmpeg pipe, with no clip failures recorded.
+        let mut snapshot = mix_snapshot_with_src(&wma.to_string_lossy());
+        snapshot.clips = vec![custom_clip("a1", "a1t", &wma, 0.0, 6000.0, 0.0, &[])];
+        let mixer = AudioMixer::new(48000, 2);
+        let (streamed, stats, _max_chunk) = collect_streaming(&mixer, &snapshot, &dir, 48_000);
+        assert!(
+            stats.failures.is_empty(),
+            "wma clip must decode via pipe, failures: {:?}",
+            stats.failures.iter().map(|f| f.describe()).collect::<Vec<_>>()
+        );
+        let frames = stats.frames_written / 2;
+        assert!(
+            frames.abs_diff(288_000) <= 24_000,
+            "6s wma at 48k stereo must yield ~288k frames, got {frames}"
+        );
+        assert_eq!(stats.frames_written, streamed.len() as u64);
+        let second_half = &streamed[streamed.len() / 2..];
+        let rms = (second_half.iter().map(|s| (*s as f64) * (*s as f64)).sum::<f64>()
+            / second_half.len() as f64)
+            .sqrt();
+        assert!(rms > 0.2, "second-half RMS {rms} too low — pipe died mid-stream?");
+    }
+
+    #[test]
+    fn adaptive_audio_window_shrinks_under_pressure() {
+        use ner_protocol::resource_pressure::ResourcePressureTier;
+        assert_eq!(
+            adaptive_audio_window_frames(ResourcePressureTier::Normal),
+            AUDIO_EXPORT_WINDOW_FRAMES
+        );
+        assert_eq!(
+            adaptive_audio_window_frames(ResourcePressureTier::Elevated),
+            AUDIO_EXPORT_WINDOW_FRAMES / 2
+        );
+        assert_eq!(
+            adaptive_audio_window_frames(ResourcePressureTier::Critical),
+            AUDIO_EXPORT_WINDOW_FRAMES / 4
+        );
+    }
+
+    #[test]
+    fn unsupported_audio_source_fails_explicitly() {
+        let dir = std::env::temp_dir().join("ner-audio-unsupported");
+        std::fs::create_dir_all(&dir).unwrap();
+        let junk = dir.join("not-audio.bin");
+        std::fs::write(&junk, b"this is not an audio file at all").unwrap();
+        let mixer = AudioMixer::new(48000, 2);
+        let err = match SourceReader::open(&mixer, &junk) {
+            Ok(_) => panic!("unsupported source must fail closed, not open silently"),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            err.contains("bounded streaming mode"),
+            "unsupported source must fail closed with a named error, got: {err}"
+        );
+    }
+
+    #[test]
+    fn streaming_long_tone_stays_continuous_across_windows() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = std::env::temp_dir().join("ner-audio-stream-long");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone12.wav");
+        write_wav_stereo(&wav, 48000, 576_000, 440.0, 16000);
+        let mut snapshot = mix_snapshot_with_src(&wav.to_string_lossy());
+        snapshot.clips = vec![custom_clip("a1", "a1t", &wav, 0.0, 12000.0, 0.0, &[])];
+        let mixer = AudioMixer::new(48000, 2);
+        let reference = mixer.render_audio(&snapshot, &dir).expect("reference mix");
+        let (streamed, stats, _max_chunk) = collect_streaming(&mixer, &snapshot, &dir, 48_000);
+        assert!(stats.windows >= 12, "must cross many windows: {}", stats.windows);
+        assert_streaming_close("12s tone", &streamed, &reference.samples);
+        let mut max_step = 0.0f32;
+        for i in 2..streamed.len() {
+            max_step = max_step.max((streamed[i] - streamed[i - 2]).abs());
+        }
+        assert!(
+            max_step < 0.05,
+            "window-boundary discontinuity {max_step} in long streaming mix"
+        );
     }
 
     fn custom_clip(
