@@ -1,0 +1,27 @@
+{
+  "commit": "b4e0e5af2",
+  "dimension": "media-bit-depth",
+  "errors": 2,
+  "expect_min_levels": 512,
+  "media": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\media-fixtures\\ramp10_hevc.mkv",
+  "media_bytes": 3324,
+  "outcome": "FAIL",
+  "records": [
+    {
+      "canonical": {
+        "bits_per_component": 16,
+        "distinct_green": 854,
+        "distinct_rgb": 854,
+        "format": "Rgba16",
+        "source_color": "Some(DecodedColorMetadata { source: SourceColorMetadata { range: Known(Limited), matrix: Unspecified, transfer: Unspecified, primaries: Unspecified, raw: RawColorTags { range: Some(\"tv\"), matrix: Some(\"unknown\"), transfer: Some(\"unknown\"), primaries: Some(\"unknown\") } }, conversion: ConversionRecord { backend: FfmpegSwscale, yuv_to_rgb: true, matrix: BackendDefault(Bt601), range: SourceTag(Limited), transfer_applied: false, primaries_converted: false }, color: ColorInfo { matrix: Bt709, transfer: Srgb, primaries: Bt709, range: Full }, assumptions: ColorAssumptions { transfer_assumed_srgb: true, primaries_assumed_rec709: true, source_metadata_missing: false } })"
+      },
+      "legacy8": {
+        "distinct_green": 256,
+        "distinct_rgb": 732
+      },
+      "time_ms": 0.0
+    }
+  ],
+  "run_id": "OFS-20261223-BITDEPTH-10BIT-HEVC-01",
+  "worst_canonical_distinct_green": 854
+}

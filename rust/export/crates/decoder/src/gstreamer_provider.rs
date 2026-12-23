@@ -59,7 +59,9 @@ fn window_queue_capacity(frame_bytes: usize, format: StreamPixelFormat) -> usize
     }
 }
 const PULL_TIMEOUT: Duration = Duration::from_millis(100);
-const MAX_WINDOWS: usize = 2;
+/// Hard ceiling on concurrent GStreamer windows; the working limit is the
+/// adaptive preview-geometry limit computed in `reposition`.
+const MAX_WINDOWS: usize = 4;
 const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const WINDOW_ADVANCE_MAX_FRAMES: f64 = 480.0;
 const MEMO_BYTE_BUDGET: usize = 64 * 1024 * 1024;
@@ -890,6 +892,9 @@ struct GstWindow {
     /// is the wake gate (seek/close notify under it, the reader waits on it),
     /// which is what makes the revive race-free.
     resume: Arc<(Mutex<()>, Condvar)>,
+    /// Aggregate-admission hold for this window (Phase 4.2). Released by
+    /// `close`; the guard's own `Drop` backstops every other exit path.
+    window_guard: crate::streaming::types::GlobalWindowGuard,
 }
 
 impl GstWindow {
@@ -974,6 +979,9 @@ impl GstWindow {
                 "pipeline did not reach NULL during teardown: {error}"
             );
         }
+        // Pipeline is down: return the aggregate window slot (the guard's
+        // Drop remains the backstop for windows dropped without `close`).
+        self.window_guard.release();
     }
 }
 
@@ -1037,6 +1045,28 @@ fn wait_for_state(pipeline: &Pipeline, target: State, timeout: Duration) -> Resu
     Ok(())
 }
 
+/// Aggregate admission for one new GStreamer window (Phase 4.2), sharing the
+/// FFmpeg streaming gate in `streaming::types`. Essential windows (the
+/// dedicated still window) are counted but never denied; live windows defer
+/// with the typed capacity error. The returned guard moves into the built
+/// `GstWindow` and releases on build failure (via `Drop`), `close`, or drop.
+fn acquire_gst_window_guard(essential: bool) -> Result<crate::streaming::types::GlobalWindowGuard> {
+    use crate::streaming::types::{
+        global_live_stream_ceiling, GlobalWindowGuard, GLOBAL_WINDOW_LIMITER,
+    };
+    if essential {
+        return Ok(GlobalWindowGuard::counted(&GLOBAL_WINDOW_LIMITER));
+    }
+    let ceiling =
+        global_live_stream_ceiling(ner_protocol::resource_pressure::current_pressure_tier());
+    GlobalWindowGuard::try_acquire(&GLOBAL_WINDOW_LIMITER, ceiling).ok_or_else(|| {
+        anyhow!(
+            "decoder-cursor-capacity-exhausted: global live-window ceiling ({ceiling}) \
+             reached across providers; request was DEFERRED"
+        )
+    })
+}
+
 /// Build a video-only pipeline for one consumer window, seeked to `start_ms`.
 ///
 /// Prefers the Direct3D11 convert path. If that pipeline cannot be built (no
@@ -1057,6 +1087,7 @@ fn build_window(
     epoch: u64,
     fps: f64,
     format: StreamPixelFormat,
+    essential: bool,
 ) -> Result<GstWindow> {
     let forced_software = std::env::var("OCTAVIUS_PREVIEW_CONVERT")
         .map(|value| value.eq_ignore_ascii_case("software"))
@@ -1069,7 +1100,8 @@ fn build_window(
         && ElementFactory::find("d3d11convert").is_some()
         && ElementFactory::find("d3d11download").is_some();
     if gpu_available {
-        match build_window_path(path, width, height, start_ms, consumer, epoch, true, fps, format) {
+        let guard = acquire_gst_window_guard(essential)?;
+        match build_window_path(path, width, height, start_ms, consumer, epoch, true, fps, format, guard) {
             Ok(window) => return Ok(window),
             Err(error) => {
                 tracing::warn!(
@@ -1081,7 +1113,8 @@ fn build_window(
             }
         }
     }
-    build_window_path(path, width, height, start_ms, consumer, epoch, false, fps, format)
+    let guard = acquire_gst_window_guard(essential)?;
+    build_window_path(path, width, height, start_ms, consumer, epoch, false, fps, format, guard)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1095,6 +1128,7 @@ fn build_window_path(
     use_gpu: bool,
     fps: f64,
     format: StreamPixelFormat,
+    window_guard: crate::streaming::types::GlobalWindowGuard,
 ) -> Result<GstWindow> {
     let caps = gstreamer::Caps::builder("video/x-raw")
         .field(
@@ -1325,6 +1359,7 @@ fn build_window_path(
         width,
         height,
         resume,
+        window_guard,
     })
 }
 
@@ -1635,6 +1670,10 @@ pub struct GStreamerVideoProvider {
     /// precision-aware path; deeper sources are rejected instead of being
     /// silently down-converted.
     source_bit_depth: u8,
+    /// Probe `codec_name` captured at open (same ffprobe header query as
+    /// `source_bit_depth`). Feeds the codec-aware window cap in
+    /// `reposition`; empty when the probe reported none.
+    source_codec: String,
     decode_config: Mutex<PreviewDecodeConfig>,
     /// Still-path-only decode geometry, installed by the still wrapper via
     /// `set_still_decode_config`. Separate from `decode_config` so a still's
@@ -1696,6 +1735,7 @@ impl GStreamerVideoProvider {
         gstreamer_init()?;
         let info = crate::ffmpeg::probe_video_sync_with_timeout(path, timeout)?;
         let source_bit_depth = info.decode_info().bit_depth;
+        let source_codec = info.decode_info().codec;
         let source_identity = crate::media_identity::SourceIdentity::open(path);
         Ok(Self {
             path: path.to_path_buf(),
@@ -1707,6 +1747,7 @@ impl GStreamerVideoProvider {
             last_pts_ms: info.last_pts_ms.unwrap_or(0.0),
             color: info.decoded_color(ConversionBackend::GStreamerConvert),
             source_bit_depth,
+            source_codec,
             decode_config: Mutex::new(crate::preview_decode_config()),
             still_decode_config: Mutex::new(None),
             still_window: Mutex::new(None),
@@ -1958,6 +1999,19 @@ impl GStreamerVideoProvider {
     fn reposition(&self, consumer: &str, target_ms: f64) -> Result<()> {
         let target_ms = target_ms.max(0.0);
         let (width, height) = self.preview_dims();
+        let window_limit = crate::streaming::types::adaptive_live_stream_limit(
+            width,
+            height,
+            self.source_bit_depth,
+            crate::video_provider::cpu_decode_threads(),
+            None,
+            ner_protocol::resource_pressure::current_pressure_tier(),
+        )
+        // Codec term (Phase 4.2): heavy software-decode codecs (AV1/VP9, from
+        // the existing probe codec captured at open) hold one window.
+        .min(crate::streaming::types::codec_window_cap(
+            &self.source_codec,
+        ));
         // Measurement only: per-rebuild cost attribution. `close_us` is the
         // teardown of a recycled window, `build_us` the new pipeline's
         // construction/startup; both are reported with the prior window state
@@ -2027,7 +2081,7 @@ impl GStreamerVideoProvider {
         let mut victim = None;
         // Capacity counts published windows PLUS in-flight two-phase builds
         // (WP2.3): a builder that released the lock still owns its slot.
-        if windows.len() + self.windows_reserved.load(Ordering::Relaxed) < MAX_WINDOWS {
+        if windows.len() + self.windows_reserved.load(Ordering::Relaxed) < window_limit {
             // No victim needed; a new window will be appended.
         } else {
             // At capacity. An ended/dead window can never produce again, so it
@@ -2053,7 +2107,7 @@ impl GStreamerVideoProvider {
                 None => {
                     self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
                     return Err(anyhow!(
-                        "decoder-cursor-capacity-exhausted: {MAX_WINDOWS} live source windows are open; request for {target_ms:.1} ms was DEFERRED"
+                        "decoder-cursor-capacity-exhausted: {window_limit} live source windows are open; request for {target_ms:.1} ms was DEFERRED"
                     ));
                 }
             }
@@ -2155,6 +2209,7 @@ impl GStreamerVideoProvider {
             epoch,
             self.fps,
             self.preview_format(),
+            false,
         );
         let build_us = build_t0.elapsed().as_micros() as u64;
         let window = match built {
@@ -2170,7 +2225,7 @@ impl GStreamerVideoProvider {
         let consumer_has_window = windows.iter().any(|w| {
             *w.consumer.lock().unwrap() == consumer && !w.dead.load(Ordering::Acquire)
         });
-        if windows.len() >= MAX_WINDOWS || consumer_has_window {
+        if windows.len() >= window_limit || consumer_has_window {
             drop(windows);
             window.close();
             tracing::info!(
@@ -2387,6 +2442,7 @@ impl GStreamerVideoProvider {
             epoch,
             self.fps,
             self.preview_format(),
+            true,
         )?);
         let lease = window.queue.access_lease.load(Ordering::Acquire);
         let mut slot = self.still_window.lock().unwrap();
@@ -3659,6 +3715,7 @@ mod still_memo_accounting_tests {
             last_pts_ms: 0.0,
             color: ner_color::source::DecodedColorMetadata::transport_default(),
             source_bit_depth: 8,
+            source_codec: String::new(),
             decode_config: Mutex::new(crate::preview_decode_config()),
             still_decode_config: Mutex::new(None),
             still_window: Mutex::new(None),

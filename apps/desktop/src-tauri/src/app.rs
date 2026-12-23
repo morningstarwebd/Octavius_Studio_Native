@@ -435,6 +435,15 @@ pub fn run() {
             "release"
         },
     );
+    // Phase 4.2: streaming FFmpeg children spawned inside the decoder crate
+    // get the shell's Windows kill-on-job-close containment through a
+    // registration hook — the decoder itself gains no Windows dependency.
+    // Registered before `AppState::new()` so no provider can spawn first.
+    // Off Windows there is nothing to register: graceful kill/reap applies.
+    #[cfg(windows)]
+    ner_decoder::streaming::process::register_child_containment_hook(Some(
+        crate::process_lifecycle::assign_kill_on_close,
+    ));
     // Stage B edit-chain tracing: disableable via OCTAVIUS_EDIT_TRACE=0.
     crate::preview_edit_trace::init_from_env();
     let probe = startup_probe::StartupProbe::install();

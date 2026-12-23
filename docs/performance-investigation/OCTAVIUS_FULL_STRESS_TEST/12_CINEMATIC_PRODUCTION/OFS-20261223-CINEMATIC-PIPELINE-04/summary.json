@@ -1,0 +1,50 @@
+{
+  "clips": 2640,
+  "commit": "b4e0e5af2",
+  "dimension": "cinematic-render",
+  "frames_empty": 3,
+  "frames_failed": 0,
+  "frames_ok": 3,
+  "frames_requested": 3,
+  "memory": {
+    "after_private_bytes": 20439040,
+    "after_ws_bytes": 27009024,
+    "before_ws_bytes": 24489984,
+    "handles": 84,
+    "system_available_bytes": 1325654016,
+    "system_total_bytes": 8419024896
+  },
+  "outcome": "PASS",
+  "project": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\12_CINEMATIC_PRODUCTION\\project-4h-v2.json",
+  "provider_open_ms": 1455,
+  "providers": 16,
+  "records": [
+    {
+      "non_black_px": 0,
+      "ok": true,
+      "rgba_bytes": 8294400,
+      "time_ms": 2400000.0,
+      "us": 246259
+    },
+    {
+      "non_black_px": 0,
+      "ok": true,
+      "rgba_bytes": 8294400,
+      "time_ms": 7200000.0,
+      "us": 330499
+    },
+    {
+      "non_black_px": 0,
+      "ok": true,
+      "rgba_bytes": 8294400,
+      "time_ms": 12000000.0,
+      "us": 264840
+    }
+  ],
+  "render_max_us": 330499,
+  "render_p50_us": 264840,
+  "render_p95_us": 330499,
+  "run_id": "OFS-20261223-CINEMATIC-PIPELINE-04",
+  "timeline_end_ms": 14400000.0,
+  "tracks": 16
+}

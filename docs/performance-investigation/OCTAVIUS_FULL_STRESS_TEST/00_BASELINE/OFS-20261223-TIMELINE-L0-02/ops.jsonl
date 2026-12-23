@@ -1,0 +1,24 @@
+{"clips":30,"kind":"TRIM_EDGE","ok":true,"op":0,"probe":"pass","revision":45,"tracks":3,"us":480}
+{"clips":30,"kind":"KEYFRAMES","ok":true,"op":1,"probe":"FAIL: redo did not restore the exact post-state [$.keyframesByClip.v0_3.opacity.keyframes[1].value: 0.4363473478339595 != 0.43634734783395956]","revision":48,"tracks":3,"us":5356}
+{"clips":30,"kind":"SLIDE","ok":true,"op":2,"probe":"pass","revision":51,"tracks":3,"us":1825}
+{"clips":29,"kind":"DELETE","ok":true,"op":3,"probe":"pass","revision":54,"tracks":3,"us":150}
+{"clips":28,"kind":"DELETE","ok":true,"op":4,"probe":"pass","revision":57,"tracks":3,"us":86}
+{"clips":28,"kind":"REDO","ok":false,"op":5,"probe":"skip","revision":57,"tracks":3,"us":0}
+{"clips":28,"kind":"MOVE","ok":true,"op":6,"probe":"pass","revision":60,"tracks":3,"us":126}
+{"clips":28,"kind":"UNDO","ok":true,"op":7,"probe":"skip","revision":61,"tracks":3,"us":137}
+{"clips":28,"kind":"TRANSFORM","ok":true,"op":8,"probe":"pass","revision":64,"tracks":3,"us":127}
+{"clips":29,"kind":"SPLIT","ok":true,"op":9,"probe":"pass","revision":67,"tracks":3,"us":414}
+{"clips":30,"kind":"SPLIT","ok":true,"op":10,"probe":"pass","revision":70,"tracks":3,"us":196}
+{"clips":30,"kind":"KEYFRAMES","ok":true,"op":12,"probe":"pass","revision":73,"tracks":3,"us":1005}
+{"clips":30,"kind":"KEYFRAMES","ok":true,"op":13,"probe":"FAIL: redo did not restore the exact post-state [$.keyframesByClip.v1_9.opacity.keyframes[1].time: 971.8975039788792 != 971.8975039788791; $.keyframesByClip.v1_9.opacity.keyframes[1].value: 0.17705739817060415 != 0.17705739817060417]","revision":76,"tracks":3,"us":1287}
+{"clips":30,"kind":"UNDO","ok":true,"op":14,"probe":"skip","revision":77,"tracks":3,"us":2075}
+{"clips":30,"kind":"TRANSFORM","ok":true,"op":15,"probe":"pass","revision":80,"tracks":3,"us":83}
+{"clips":30,"kind":"TRANSFORM","ok":true,"op":16,"probe":"pass","revision":83,"tracks":3,"us":61}
+{"clips":30,"kind":"MOVE","ok":true,"op":17,"probe":"pass","revision":86,"tracks":3,"us":62}
+{"clips":30,"kind":"REDO","ok":false,"op":18,"probe":"skip","revision":86,"tracks":3,"us":0}
+{"clips":30,"kind":"MOVE","ok":true,"op":19,"probe":"pass","revision":89,"tracks":3,"us":75}
+{"clips":30,"kind":"ROLL","ok":true,"op":20,"probe":"pass","revision":92,"tracks":3,"us":990}
+{"clips":30,"kind":"UNDO","ok":true,"op":21,"probe":"skip","revision":93,"tracks":3,"us":2424}
+{"clips":30,"kind":"REDO","ok":true,"op":22,"probe":"skip","revision":94,"tracks":3,"us":2444}
+{"clips":31,"kind":"SPLIT","ok":true,"op":23,"probe":"pass","revision":97,"tracks":3,"us":304}
+{"clips":32,"kind":"SPLIT","ok":true,"op":24,"probe":"pass","revision":100,"tracks":3,"us":243}

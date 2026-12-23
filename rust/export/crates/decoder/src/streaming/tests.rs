@@ -3,6 +3,149 @@ use super::lag::{REANCHOR_COOLDOWN_MS, REANCHOR_LAG_FRAMES};
 use super::windows::discard_is_lag;
 
 #[test]
+fn adaptive_live_stream_limit_is_bounded_by_resolution_threads_and_pressure() {
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    // 1080p software on the default two decode threads keeps today's cap.
+    assert_eq!(
+        adaptive_live_stream_limit(1920, 1080, 8, 2, None, ResourcePressureTier::Normal),
+        2
+    );
+    // More CPU decode budget widens small-source concurrency to the ceiling.
+    assert_eq!(
+        adaptive_live_stream_limit(1920, 1080, 8, 4, None, ResourcePressureTier::Normal),
+        MAX_LIVE_STREAMS
+    );
+    // 4K-class sources stay at two even with threads available.
+    assert_eq!(
+        adaptive_live_stream_limit(3840, 2160, 8, 4, None, ResourcePressureTier::Normal),
+        2
+    );
+    // Beyond 4K a single window; high bit depth never exceeds two.
+    assert_eq!(
+        adaptive_live_stream_limit(7680, 4320, 8, 4, None, ResourcePressureTier::Normal),
+        1
+    );
+    assert_eq!(
+        adaptive_live_stream_limit(1920, 1080, 10, 4, None, ResourcePressureTier::Normal),
+        2
+    );
+    // Pressure only ever narrows the limit.
+    assert_eq!(
+        adaptive_live_stream_limit(1920, 1080, 8, 4, None, ResourcePressureTier::Elevated),
+        2
+    );
+    assert_eq!(
+        adaptive_live_stream_limit(
+            1920,
+            1080,
+            8,
+            4,
+            Some("cuda"),
+            ResourcePressureTier::Critical
+        ),
+        1
+    );
+}
+
+static CONTAINED_PID: AtomicU64 = AtomicU64::new(0);
+static CONTAIN_RESULT: AtomicBool = AtomicBool::new(true);
+
+fn recording_hook(pid: u32) -> bool {
+    CONTAINED_PID.store(pid as u64, Ordering::Relaxed);
+    CONTAIN_RESULT.load(Ordering::Relaxed)
+}
+
+#[test]
+fn containment_hook_reports_absence_success_and_failure() {
+    use super::process::{
+        child_containment_registered, contain_child_process, register_child_containment_hook,
+        ContainmentOutcome,
+    };
+    register_child_containment_hook(None);
+    assert!(!child_containment_registered());
+    assert_eq!(contain_child_process(4242), ContainmentOutcome::NoHook);
+
+    CONTAIN_RESULT.store(true, Ordering::Relaxed);
+    register_child_containment_hook(Some(recording_hook));
+    assert!(child_containment_registered());
+    assert_eq!(contain_child_process(4242), ContainmentOutcome::Assigned);
+    assert_eq!(CONTAINED_PID.load(Ordering::Relaxed), 4242);
+
+    // A registered hook whose assignment fails is reported as Failed (the
+    // spawn site logs it and keeps graceful teardown), never as Assigned.
+    CONTAIN_RESULT.store(false, Ordering::Relaxed);
+    assert_eq!(contain_child_process(777), ContainmentOutcome::Failed);
+    assert_eq!(CONTAINED_PID.load(Ordering::Relaxed), 777);
+
+    register_child_containment_hook(None);
+    assert_eq!(contain_child_process(4242), ContainmentOutcome::NoHook);
+}
+
+#[test]
+fn global_window_limiter_enforces_ceiling_and_releases_once() {
+    // Leaked so the guards can hold &'static references, as the process-wide
+    // limiter does. Test-only: one smallpage allocation for the process.
+    let limiter: &'static WindowLimiter = Box::leak(Box::new(WindowLimiter::new()));
+    let first = GlobalWindowGuard::try_acquire(limiter, 2).expect("first slot");
+    let _second = GlobalWindowGuard::try_acquire(limiter, 2).expect("second slot");
+    assert_eq!(limiter.live(), 2);
+    assert!(
+        GlobalWindowGuard::try_acquire(limiter, 2).is_none(),
+        "the ceiling must be enforced at admission, not just calculated"
+    );
+    assert_eq!(limiter.live(), 2, "a denied admission must not take a slot");
+
+    first.release();
+    assert_eq!(limiter.live(), 1);
+    first.release();
+    assert_eq!(limiter.live(), 1, "double release must not underflow");
+
+    let third = GlobalWindowGuard::try_acquire(limiter, 2).expect("released slot re-admits");
+    drop(third);
+    assert_eq!(limiter.live(), 1, "Drop must release the guard");
+
+    // Essential admissions count but are never denied, even at ceiling zero.
+    let essential = GlobalWindowGuard::counted(limiter);
+    assert_eq!(limiter.live(), 2);
+    drop(essential);
+    assert_eq!(limiter.live(), 1);
+}
+
+#[test]
+fn global_live_stream_ceiling_shrinks_under_pressure() {
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    assert_eq!(global_live_stream_ceiling(ResourcePressureTier::Normal), 16);
+    assert_eq!(
+        global_live_stream_ceiling(ResourcePressureTier::Elevated),
+        8
+    );
+    assert_eq!(
+        global_live_stream_ceiling(ResourcePressureTier::Critical),
+        4
+    );
+    // Pressure only ever narrows aggregate admission.
+    assert!(
+        global_live_stream_ceiling(ResourcePressureTier::Critical)
+            < global_live_stream_ceiling(ResourcePressureTier::Normal)
+    );
+}
+
+#[test]
+fn codec_window_cap_limits_only_heavy_software_codecs() {
+    // AV1/VP9 software decode costs the most per window: cap at one.
+    assert_eq!(codec_window_cap("av1"), 1);
+    assert_eq!(codec_window_cap("vp9"), 1);
+    // Probe strings are normalised (case/whitespace) before matching.
+    assert_eq!(codec_window_cap(" AV1 "), 1);
+    assert_eq!(codec_window_cap("VP9"), 1);
+    // Everything else — including unknown/empty codecs — is uncapped here
+    // and governed by the adaptive per-provider limit alone.
+    assert_eq!(codec_window_cap("h264"), usize::MAX);
+    assert_eq!(codec_window_cap("hevc"), usize::MAX);
+    assert_eq!(codec_window_cap(""), usize::MAX);
+}
+
+#[test]
 fn canonical_stream_capacity_is_byte_bounded_and_never_zero() {
     // 1080p 16-bit frame = 16.6 MB: the 64 MiB budget admits four raw frames.
     assert_eq!(canonical_stream_capacity(1920 * 1080 * 8), 4);

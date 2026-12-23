@@ -59,9 +59,13 @@ impl VideoEncoder {
     /// Store a single RGBA frame for later muxing.
     pub fn encode_frame(&mut self, rgba: &[u8], pts: u64) -> Result<()> {
         let expected_size = (self.width * self.height * 4) as usize;
-        if rgba.len() < expected_size {
+        // EXACT length (Phase 6): accepting an oversized (e.g. row-padded)
+        // buffer and prefix-truncating it silently skews every following
+        // row. A pitched producer must strip to tight rows before this
+        // boundary; anything else is a loud geometry error, never a guess.
+        if rgba.len() != expected_size {
             anyhow::bail!(
-                "RGBA buffer too small: expected {} bytes, got {}",
+                "RGBA buffer size mismatch: expected {} bytes, got {} (exact length required)",
                 expected_size,
                 rgba.len()
             );
@@ -249,6 +253,17 @@ mod canonical_frame_tests {
         let mut enc = VideoEncoder::new(1, 1, 30);
         let err = enc.encode_canonical_frame(&frame, 0).unwrap_err().to_string();
         assert!(err.contains("tightly packed"), "{err}");
+        assert_eq!(enc.frame_count(), 0);
+    }
+
+    #[test]
+    fn oversized_frame_is_rejected_not_prefix_truncated() {
+        // A row-padded buffer at a pitch-aligned width is LONGER than the
+        // tight frame. Prefix acceptance would skew the picture; exact
+        // admission rejects it before anything is stored.
+        let mut enc = VideoEncoder::new(2, 2, 30);
+        let err = enc.encode_frame(&vec![7u8; 17], 0).unwrap_err().to_string();
+        assert!(err.contains("expected 16 bytes, got 17"), "{err}");
         assert_eq!(enc.frame_count(), 0);
     }
 }

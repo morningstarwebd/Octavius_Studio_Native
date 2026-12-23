@@ -7,7 +7,6 @@ use crate::export_diag;
 use crate::lifecycle::LifecycleManager;
 use ner_audio::AudioMixer;
 use ner_decoder::AssetStore;
-use ner_encoder::VideoEncoder;
 use ner_evaluation::{CancellationToken as EvalCancellationToken, EvaluationEngine, FrameContext};
 use ner_muxer::Mp4Muxer;
 use ner_preflight::{analyze_project_requirements, CapabilityRegistry, PreflightChecker};
@@ -601,7 +600,9 @@ pub(crate) async fn run_export_pipeline(
             &snapshot,
             &assets_dir,
             Some((start_frame, u64::from(snapshot.end_frame), fps_num, fps_den)),
-            ner_audio::AUDIO_EXPORT_WINDOW_FRAMES,
+            ner_audio::adaptive_audio_window_frames(
+                ner_protocol::resource_pressure::current_pressure_tier(),
+            ),
             &|| cancellation.is_cancelled(),
             &mut |chunk: &[f32]| {
                 let mut bytes = Vec::with_capacity(chunk.len() * 4);
@@ -675,8 +676,30 @@ pub(crate) async fn run_export_pipeline(
 
     // Phase 3: Rendering frames
     // Renderer is created after font download (below).
-    let mut encoder =
-        VideoEncoder::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
+    // Streaming encode (Phase 6): frames pipe straight into ffmpeg as they
+    // render — this path previously buffered every frame in RAM.
+    let mut muxer_base =
+        Mp4Muxer::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
+    // D9: signal SAR only for storage-faithful exports (see pipeline.rs).
+    if settings.width == snapshot.width && settings.height == snapshot.height {
+        if let Some(pa) = snapshot.pixel_aspect {
+            muxer_base = muxer_base.with_pixel_aspect(pa.num, pa.den);
+        }
+    }
+    let muxer = muxer_base
+        .try_with_settings(&settings)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let is_sequence = muxer.is_sequence();
+    let mut stream: Option<ner_muxer::StreamHandle> = None;
+    let mut sequence_stream: Option<ner_muxer::SequenceStreamHandle> = None;
+    if is_sequence {
+        sequence_stream = Some(muxer.begin_sequence_stream(std::path::Path::new(&output_path))?);
+    } else {
+        stream = Some(match &audio_temp {
+            Some(f) => muxer.begin_stream_with_audio_file(&f.0, 48000, 2, &output_path, false)?,
+            None => muxer.begin_stream(None, &output_path, false)?,
+        });
+    }
 
     send_progress(
         &progress_tx,
@@ -1155,7 +1178,23 @@ pub(crate) async fn run_export_pipeline(
         )?;
 
         let t_encode = std::time::Instant::now();
-        encoder.encode_canonical_frame(&canonical, frame_idx)?;
+        // Explicit RGBA8 delivery boundary (exact-length handles reject
+        // any padded buffer instead of prefix-truncating it).
+        let converted: Vec<u8>;
+        let rgba8: &[u8] = if canonical.descriptor.is_renderer_rgba8() {
+            &canonical.data
+        } else {
+            converted = canonical
+                .to_rgba8_srgb_straight()
+                .map_err(|e| anyhow::anyhow!("canonical frame rejected: {e}"))?
+                .data;
+            &converted
+        };
+        match (stream.as_mut(), sequence_stream.as_mut()) {
+            (Some(handle), _) => handle.write_frame(rgba8)?,
+            (None, Some(seq)) => seq.write_frame(rgba8)?,
+            (None, None) => anyhow::bail!("no encoder stream configured for this export"),
+        }
         let encode_ms = t_encode.elapsed().as_millis();
         diag_reached.encoder_enter = true;
         diag_reached.encoder_exit = true;
@@ -1219,11 +1258,7 @@ pub(crate) async fn run_export_pipeline(
 
     // SUBSYSTEM PROBE: Runtime EXIT
     diag_reached.runtime_exit = true;
-    tracing::info!(
-        "[DIAG] job={} RUNTIME EXIT frames={}",
-        job_id,
-        encoder.frame_count()
-    );
+    tracing::info!("[DIAG] job={} RUNTIME EXIT frames={}", job_id, total_frames);
 
     // Print DIAGNOSTIC SUMMARY
     diag_reached.print_summary(&job_id);
@@ -1231,7 +1266,7 @@ pub(crate) async fn run_export_pipeline(
     // non-diagnostic job never inherits diag logging.
     export_diag::set_diagnostic_per_job(false);
 
-    info!("Rendered {} frames", encoder.frame_count());
+    info!("Rendered {} frames", total_frames);
 
     send_log(
         &log_tx,
@@ -1239,7 +1274,7 @@ pub(crate) async fn run_export_pipeline(
         Some(total_frames),
         "rendering",
         LogLevel::Info,
-        &format!("Rendered {} frames", encoder.frame_count()),
+        &format!("Rendered {} frames", total_frames),
     )
     .await;
 
@@ -1251,14 +1286,12 @@ pub(crate) async fn run_export_pipeline(
         LogLevel::Info,
         &format!(
             "[VERIFY-3] Renderer produced {} frames ({}x{})",
-            encoder.frame_count(),
-            settings.width,
-            settings.height
+            total_frames, settings.width, settings.height
         ),
     )
     .await;
 
-    if encoder.frame_count() > 0 {
+    if total_frames > 0 {
         send_log(
             &log_tx,
             &job_id,
@@ -1321,19 +1354,7 @@ pub(crate) async fn run_export_pipeline(
     )
     .await;
 
-    let frames = encoder.take_frames();
     let encode_elapsed = encode_start.elapsed().as_millis();
-    let mut muxer_base =
-        Mp4Muxer::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
-    // D9: signal SAR only for storage-faithful exports (see pipeline.rs).
-    if settings.width == snapshot.width && settings.height == snapshot.height {
-        if let Some(pa) = snapshot.pixel_aspect {
-            muxer_base = muxer_base.with_pixel_aspect(pa.num, pa.den);
-        }
-    }
-    let muxer = muxer_base
-        .try_with_settings(&settings)
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
 
     send_log(
         &log_tx,
@@ -1343,34 +1364,35 @@ pub(crate) async fn run_export_pipeline(
         LogLevel::Info,
         &format!(
             "[ENCODE] frames={} encode_time_ms={} size={}x{} fps={}",
-            frames.len(),
-            encode_elapsed,
-            settings.width,
-            settings.height,
-            fps
+            total_frames, encode_elapsed, settings.width, settings.height, fps
         ),
     )
     .await;
 
     info!(
         "[EXPORT] Writing MP4 to: '{}' ({} frames, audio={} samples)",
-        output_path,
-        frames.len(),
-        audio_sample_count
+        output_path, total_frames, audio_sample_count
     );
 
     let mux_start = std::time::Instant::now();
 
-    match &audio_temp {
-        Some(f) => muxer.mux_with_audio_file(
-            &frames,
-            &f.0,
-            48000,
-            2,
-            &output_path,
-            Some(&cancellation),
-        )?,
-        None => muxer.mux(&frames, None, 48000, 2, &output_path, Some(&cancellation))?,
+    match (stream.take(), sequence_stream.take()) {
+        (Some(handle), _) => {
+            handle.finish()?;
+        }
+        (None, Some(seq)) => {
+            let written = seq.finish()?;
+            if written as u64 != total_frames {
+                ner_muxer::remove_sequence_files(
+                    std::path::Path::new(&output_path),
+                    muxer.profile().extension(),
+                );
+                anyhow::bail!(
+                    "sequence file count {written} does not match rendered frames {total_frames}"
+                );
+            }
+        }
+        (None, None) => anyhow::bail!("no encoder stream configured for this export"),
     }
 
     let mux_elapsed = mux_start.elapsed().as_millis();
@@ -1387,7 +1409,7 @@ pub(crate) async fn run_export_pipeline(
 
     // Stage 16: Mux Summary
     export_diag::log_mux_summary(
-        frames.len(),
+        total_frames as usize,
         audio_sample_count,
         &output_path,
         output_size,
@@ -1509,7 +1531,7 @@ pub(crate) async fn run_export_pipeline(
     diag.push_stage(
         "Frame Rendering",
         export_diag::StageStatus::Pass,
-        Some(format!("{} frames", encoder.frame_count())),
+        Some(format!("{} frames", total_frames)),
     );
     diag.push_stage("Encoding", export_diag::StageStatus::Pass, None);
     diag.push_stage("Mux", export_diag::StageStatus::Pass, None);

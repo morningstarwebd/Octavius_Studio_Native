@@ -1,0 +1,254 @@
+{
+  "commit": "b4e0e5af2",
+  "defects": [
+    "op 60 SLIDE: FAIL: undo did not restore the exact pre-state [$.keyframesByClip.v0_27.opacity.keyframes[1].value: 0.011846631084665328 != 0.011846631084665327]",
+    "op 105 REMOVE_EFFECT: FAIL: undo did not restore the exact pre-state [$.keyframesByClip.v30_144.opacity.keyframes[1].time: 2180.867856805211 != 2180.8678568052114; $.keyframesByClip.v30_144.opacity.keyframes[1].value: 0.04379018141159496 != 0.043790181411594964]",
+    "op 150 ADD_EFFECT: FAIL: undo did not restore the exact pre-state [$.clips.v2_9.transform.opacity: 0.929242919448988 != 0.9292429194489881]",
+    "op 220 KEYFRAMES: FAIL: undo did not restore the exact pre-state [$.keyframesByClip.v20_80.opacity.keyframes[2].time: 3766.828332926748 != 3766.8283329267483]",
+    "op 350 ADD_EFFECT: FAIL: undo did not restore the exact pre-state [$.keyframesByClip.v30_11.opacity.keyframes[1].time: 985.6012790718844 != 985.6012790718843]",
+    "op 355 ROLL: FAIL: undo did not restore the exact pre-state [$.keyframesByClip.v4_96.opacity.keyframes[2].value: 0.23030599499144225 != 0.23030599499144222]",
+    "op 385 ROLL: FAIL: undo did not restore the exact pre-state [$.clips.v13_65.transform.opacity: 0.940370808548224 != 0.9403708085482241]",
+    "op 410 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.v23_95.opacity.keyframes[1].value: 0.23202579278410465 != 0.23202579278410462]",
+    "op 460 ROLL: FAIL: undo did not restore the exact pre-state [$.keyframesByClip.a9_53.opacity.keyframes[2].value: 0.9945477427315552 != 0.9945477427315551]",
+    "op 495 ADD_EFFECT: FAIL: undo did not restore the exact pre-state [$.keyframesByClip.a7_111.opacity.keyframes[1].value: 0.2380518942428345 != 0.23805189424283446]"
+  ],
+  "dimension": "A-timeline",
+  "final": {
+    "clips": 7712,
+    "history_bytes": 0,
+    "history_depth": 0,
+    "tracks": 48
+  },
+  "finished_unix": 1797967582,
+  "fixture": {
+    "build_ms": 13708,
+    "clips": 7680,
+    "tracks": 48
+  },
+  "level": "L4",
+  "memory": {
+    "after_build": {
+      "handles": 72,
+      "peak_private_bytes": 122875904,
+      "peak_ws_bytes": 113893376,
+      "private_bytes": 100249600,
+      "system_available_bytes": 2164424704,
+      "system_total_bytes": 8419024896,
+      "ws_bytes": 93040640
+    },
+    "before": {
+      "handles": 71,
+      "peak_private_bytes": 942080,
+      "peak_ws_bytes": 5160960,
+      "private_bytes": 921600,
+      "system_available_bytes": 2208698368,
+      "system_total_bytes": 8419024896,
+      "ws_bytes": 5160960
+    },
+    "checkpoints": [
+      {
+        "handles": 73,
+        "op": 250,
+        "private_bytes": 90710016,
+        "system_available_bytes": 1953751040,
+        "ws_bytes": 88748032
+      }
+    ],
+    "final": {
+      "handles": 73,
+      "peak_private_bytes": 250699776,
+      "peak_ws_bytes": 241889280,
+      "private_bytes": 37007360,
+      "system_available_bytes": 930803712,
+      "system_total_bytes": 8419024896,
+      "ws_bytes": 40620032
+    }
+  },
+  "operations": [
+    {
+      "count": 33,
+      "kind": "ADD_EFFECT",
+      "max_us": 390408,
+      "ok": 33,
+      "p50_us": 200213,
+      "p90_us": 253636,
+      "p95_us": 259620,
+      "p99_us": 390408,
+      "rejected": 0
+    },
+    {
+      "count": 12,
+      "kind": "BATCH",
+      "max_us": 157997,
+      "ok": 12,
+      "p50_us": 77734,
+      "p90_us": 93439,
+      "p95_us": 93439,
+      "p99_us": 157997,
+      "rejected": 0
+    },
+    {
+      "count": 14,
+      "kind": "DELETE",
+      "max_us": 3820,
+      "ok": 14,
+      "p50_us": 2758,
+      "p90_us": 3573,
+      "p95_us": 3573,
+      "p99_us": 3820,
+      "rejected": 0
+    },
+    {
+      "count": 28,
+      "kind": "KEYFRAMES",
+      "max_us": 266401,
+      "ok": 28,
+      "p50_us": 194318,
+      "p90_us": 250007,
+      "p95_us": 262028,
+      "p99_us": 266401,
+      "rejected": 0
+    },
+    {
+      "count": 48,
+      "kind": "MOVE",
+      "max_us": 6449,
+      "ok": 48,
+      "p50_us": 2503,
+      "p90_us": 3778,
+      "p95_us": 5584,
+      "p99_us": 6449,
+      "rejected": 0
+    },
+    {
+      "count": 45,
+      "kind": "REDO",
+      "max_us": 342345,
+      "ok": 7,
+      "p50_us": 0,
+      "p90_us": 268615,
+      "p95_us": 327176,
+      "p99_us": 342345,
+      "rejected": 38
+    },
+    {
+      "count": 6,
+      "kind": "REMOVE_EFFECT",
+      "max_us": 221620,
+      "ok": 6,
+      "p50_us": 196113,
+      "p90_us": 221620,
+      "p95_us": 221620,
+      "p99_us": 221620,
+      "rejected": 0
+    },
+    {
+      "count": 26,
+      "kind": "ROLL",
+      "max_us": 285758,
+      "ok": 26,
+      "p50_us": 197568,
+      "p90_us": 239137,
+      "p95_us": 266279,
+      "p99_us": 285758,
+      "rejected": 0
+    },
+    {
+      "count": 19,
+      "kind": "SLIDE",
+      "max_us": 255263,
+      "ok": 19,
+      "p50_us": 203097,
+      "p90_us": 221999,
+      "p95_us": 229285,
+      "p99_us": 255263,
+      "rejected": 0
+    },
+    {
+      "count": 22,
+      "kind": "SLIP",
+      "max_us": 336332,
+      "ok": 22,
+      "p50_us": 196062,
+      "p90_us": 222563,
+      "p95_us": 248926,
+      "p99_us": 336332,
+      "rejected": 0
+    },
+    {
+      "count": 49,
+      "kind": "SPLIT",
+      "max_us": 12118,
+      "ok": 49,
+      "p50_us": 2706,
+      "p90_us": 4425,
+      "p95_us": 4736,
+      "p99_us": 12118,
+      "rejected": 0
+    },
+    {
+      "count": 4,
+      "kind": "TOGGLE_EFFECT",
+      "max_us": 254864,
+      "ok": 4,
+      "p50_us": 200550,
+      "p90_us": 254864,
+      "p95_us": 254864,
+      "p99_us": 254864,
+      "rejected": 0
+    },
+    {
+      "count": 30,
+      "kind": "TRANSFORM",
+      "max_us": 7028,
+      "ok": 30,
+      "p50_us": 2426,
+      "p90_us": 4347,
+      "p95_us": 6284,
+      "p99_us": 7028,
+      "rejected": 0
+    },
+    {
+      "count": 47,
+      "kind": "TRIM_EDGE",
+      "max_us": 597554,
+      "ok": 47,
+      "p50_us": 2757,
+      "p90_us": 250957,
+      "p95_us": 484672,
+      "p99_us": 597554,
+      "rejected": 0
+    },
+    {
+      "count": 66,
+      "kind": "UNDO",
+      "max_us": 621421,
+      "ok": 61,
+      "p50_us": 341,
+      "p90_us": 322596,
+      "p95_us": 350942,
+      "p99_us": 456129,
+      "rejected": 5
+    },
+    {
+      "count": 12,
+      "kind": "UPDATE_EFFECT",
+      "max_us": 5058,
+      "ok": 12,
+      "p50_us": 2434,
+      "p90_us": 4293,
+      "p95_us": 4293,
+      "p99_us": 5058,
+      "rejected": 0
+    }
+  ],
+  "ops_requested": 500,
+  "outcome": "FAIL",
+  "reloads": 5,
+  "run_id": "OFS-20261223-TIMELINE-L4-02",
+  "scale": 16,
+  "seed": 12648430,
+  "skipped": 39,
+  "started_unix": 1797967487,
+  "warnings": []
+}

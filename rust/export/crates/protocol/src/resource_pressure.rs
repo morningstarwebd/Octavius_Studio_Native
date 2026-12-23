@@ -460,6 +460,125 @@ pub fn set_memory_ceilings(soft_bytes: u64, hard_bytes: u64) {
     HARD_CEILING_BYTES.store(hard, Ordering::Relaxed);
 }
 
+/// Coarse machine memory class, derived ONLY from total physical RAM the
+/// governor published (never from device names or guessed tiers).
+///
+/// `0` (unpublished) maps to `Standard`: unknown machines keep the
+/// historical mid behavior and never the most permissive one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum MemoryClass {
+    /// Under 12 GiB total — includes the 8 GB baseline the default
+    /// ceilings were tuned on.
+    Constrained,
+    /// 12–24 GiB, plus the unknown-machine fallback.
+    Standard,
+    /// 24 GiB and above.
+    Large,
+}
+
+pub fn machine_memory_class(total_physical_bytes: u64) -> MemoryClass {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    match total_physical_bytes {
+        0 => MemoryClass::Standard,
+        t if t < 12 * GIB => MemoryClass::Constrained,
+        t if t < 24 * GIB => MemoryClass::Standard,
+        _ => MemoryClass::Large,
+    }
+}
+
+/// RAM-scaled tracked-memory ceilings (Phase 7).
+///
+/// The defaults (512/768 MiB) were tuned on an 8 GB host and stay the
+/// FLOOR on every machine — scaling only ever widens them: hard ceiling =
+/// total/10 clamped to [default, 2 GiB], soft = 2/3 of hard. A 32 GiB+
+/// machine gets ≈2 GiB of tracked headroom instead of being held to
+/// 8 GB-era budgets; a smaller machine never shrinks below what was
+/// already proven. `0` (unpublished) returns the defaults unchanged.
+pub fn scaled_memory_ceilings(total_physical_bytes: u64) -> (u64, u64) {
+    if total_physical_bytes == 0 {
+        return (DEFAULT_SOFT_CEILING_BYTES, DEFAULT_HARD_CEILING_BYTES);
+    }
+    let hard = (total_physical_bytes / 10)
+        .max(DEFAULT_HARD_CEILING_BYTES)
+        .min(2 * 1024 * 1024 * 1024);
+    let soft = (hard * 2 / 3).max(DEFAULT_SOFT_CEILING_BYTES).min(hard);
+    (soft, hard)
+}
+
+/// Detected machine profile: the facts adaptation policies key on.
+/// GPU facts deliberately stay in the gpu crate (`GpuDevice` adapter
+/// info) — this profile is the CPU/RAM half, owned here with headroom.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct MachineProfile {
+    pub memory_class: MemoryClass,
+    /// Total physical RAM in bytes; 0 when the governor has not published.
+    pub total_ram_bytes: u64,
+    pub logical_cores: usize,
+    /// Best-effort CPU model string (platform source; `None` when the
+    /// platform does not expose one without new dependencies).
+    pub cpu_model: Option<String>,
+}
+
+impl MachineProfile {
+    /// Snapshot the current profile. Total RAM comes from the last
+    /// governor publication (0 until the first tick); cores/model are
+    /// detected once and cached.
+    pub fn detect() -> Self {
+        let total = SYS_TOTAL_PHYS.load(Ordering::Relaxed);
+        Self {
+            memory_class: machine_memory_class(total),
+            total_ram_bytes: total,
+            logical_cores: logical_cores(),
+            cpu_model: cpu_model_cached().clone(),
+        }
+    }
+}
+
+fn logical_cores() -> usize {
+    static CORES: OnceLock<usize> = OnceLock::new();
+    *CORES.get_or_init(|| {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .max(1)
+    })
+}
+
+fn cpu_model_cached() -> Option<String> {
+    static MODEL: OnceLock<Option<String>> = OnceLock::new();
+    MODEL.get_or_init(detect_cpu_model).clone()
+}
+
+fn detect_cpu_model() -> Option<String> {
+    #[cfg(windows)]
+    {
+        std::env::var("PROCESSOR_IDENTIFIER")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/proc/cpuinfo")
+            .ok()
+            .and_then(|text| parse_cpu_model_linux(&text))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Extract the `model name` value from /proc/cpuinfo-shaped text.
+fn parse_cpu_model_linux(cpuinfo: &str) -> Option<String> {
+    cpuinfo.lines().find_map(|line| {
+        line.strip_prefix("model name")
+            .and_then(|rest| rest.split(':').nth(1))
+            .map(|v| v.trim().to_string())
+            .filter(|s| !s.is_empty())
+    })
+}
+
 /// Register a subsystem reclamation callback invoked when pressure rises.
 pub fn register_reclaimer(
     tag: &'static str,
@@ -1157,5 +1276,58 @@ mod headroom_tests {
             latch.observe(ResourcePressureTier::Critical),
             ResourcePressureTier::Critical
         );
+    }
+
+    #[test]
+    fn memory_class_boundaries_are_by_total_ram_only() {
+        assert_eq!(machine_memory_class(0), MemoryClass::Standard);
+        assert_eq!(machine_memory_class(8 * GIB), MemoryClass::Constrained);
+        assert_eq!(machine_memory_class(12 * GIB - 1), MemoryClass::Constrained);
+        assert_eq!(machine_memory_class(12 * GIB), MemoryClass::Standard);
+        assert_eq!(machine_memory_class(16 * GIB), MemoryClass::Standard);
+        assert_eq!(machine_memory_class(24 * GIB - 1), MemoryClass::Standard);
+        assert_eq!(machine_memory_class(24 * GIB), MemoryClass::Large);
+        assert_eq!(machine_memory_class(128 * GIB), MemoryClass::Large);
+    }
+
+    #[test]
+    fn scaled_ceilings_never_shrink_below_defaults_and_grow_with_ram() {
+        assert_eq!(
+            scaled_memory_ceilings(0),
+            (DEFAULT_SOFT_CEILING_BYTES, DEFAULT_HARD_CEILING_BYTES)
+        );
+        let (soft8, hard8) = scaled_memory_ceilings(8 * GIB);
+        assert!(hard8 >= DEFAULT_HARD_CEILING_BYTES);
+        assert!(soft8 >= DEFAULT_SOFT_CEILING_BYTES && soft8 <= hard8);
+        let (soft16, hard16) = scaled_memory_ceilings(16 * GIB);
+        assert!(hard16 > hard8, "16 GiB must widen the hard ceiling");
+        assert!(soft16 > soft8);
+        let (_soft_t, hard_t) = scaled_memory_ceilings(1024 * GIB);
+        assert_eq!(hard_t, 2 * GIB, "hard ceiling caps at 2 GiB");
+        // Monotonic non-decreasing across the whole range.
+        let mut prev = scaled_memory_ceilings(0);
+        for gib in [4u64, 8, 12, 16, 24, 32, 64] {
+            let cur = scaled_memory_ceilings(gib * GIB);
+            assert!(cur.0 >= prev.0 && cur.1 >= prev.1, "non-monotonic at {gib} GiB");
+            assert!(cur.0 <= cur.1);
+            prev = cur;
+        }
+    }
+
+    #[test]
+    fn cpu_model_parse_reads_linux_model_name() {
+        let cpuinfo = "processor\t: 0\nmodel name\t: AMD Ryzen 7 7800X3D 8-Core Processor\n";
+        assert_eq!(
+            parse_cpu_model_linux(cpuinfo).as_deref(),
+            Some("AMD Ryzen 7 7800X3D 8-Core Processor")
+        );
+        assert_eq!(parse_cpu_model_linux("no model here\n"), None);
+    }
+
+    #[test]
+    fn machine_profile_detect_reports_cores_and_class() {
+        let profile = MachineProfile::detect();
+        assert!(profile.logical_cores >= 1);
+        assert_eq!(profile.memory_class, machine_memory_class(profile.total_ram_bytes));
     }
 }

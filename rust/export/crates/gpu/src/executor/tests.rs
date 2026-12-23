@@ -4,17 +4,30 @@ use super::*;
 
 #[tokio::test]
 async fn texture_pool_never_reuses_other_format() {
-    let Some(device) = GpuDevice::new().await.unwrap() else { return };
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
     let executor = RenderGraphExecutor::new(device);
-    let (fp16, _) = executor.create_render_target_for_format(8, 8, "fp16", TextureFormat::Rgba16Float);
-    assert!(executor.readback_texture(&fp16, 8, 8, 0).unwrap_err().to_string().contains("does not support"));
+    let (fp16, _) =
+        executor.create_render_target_for_format(8, 8, "fp16", TextureFormat::Rgba16Float);
+    assert!(executor
+        .readback_texture(&fp16, 8, 8, 0)
+        .unwrap_err()
+        .to_string()
+        .contains("does not support"));
     let fp16 = Arc::new(fp16);
     let key = TexturePoolKey::from_texture(&fp16);
-    executor.texture_pool.borrow_mut().entry(key).or_default().push(fp16);
+    executor
+        .texture_pool
+        .borrow_mut()
+        .entry(key)
+        .or_default()
+        .push(fp16);
     let (rgba8, _) = executor.create_render_target(8, 8, "rgba8");
     assert_eq!(rgba8.format(), TextureFormat::Rgba8UnormSrgb);
     assert_eq!(executor.texture_pool.borrow().get(&key).unwrap().len(), 1);
-    let (fp16_again, _) = executor.create_render_target_for_format(8, 8, "fp16_again", TextureFormat::Rgba16Float);
+    let (fp16_again, _) =
+        executor.create_render_target_for_format(8, 8, "fp16_again", TextureFormat::Rgba16Float);
     assert_eq!(fp16_again.format(), TextureFormat::Rgba16Float);
     assert_eq!(RenderGraphExecutor::texture_bytes(&rgba8), 8 * 8 * 4);
     assert_eq!(RenderGraphExecutor::texture_bytes(&fp16_again), 8 * 8 * 8);
@@ -23,21 +36,30 @@ async fn texture_pool_never_reuses_other_format() {
 
 #[tokio::test]
 async fn readback_ring_keeps_format_specific_slots() {
-    let Some(device) = GpuDevice::new().await.unwrap() else { return };
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
     let ring = ReadbackRing::with_capacity(4);
-    let (rgba8, pitch8) = ring.acquire_for_format(&device.device, 40, 2, TextureFormat::Rgba8UnormSrgb);
+    let (rgba8, pitch8) =
+        ring.acquire_for_format(&device.device, 40, 2, TextureFormat::Rgba8UnormSrgb);
     assert_eq!(pitch8, 256);
     ring.release_for_format(rgba8, 40, 2, pitch8, TextureFormat::Rgba8UnormSrgb);
     assert_eq!(ring.free_bytes(), 512);
-    let (fp16, pitch16) = ring.acquire_for_format(&device.device, 40, 2, TextureFormat::Rgba16Float);
+    let (fp16, pitch16) =
+        ring.acquire_for_format(&device.device, 40, 2, TextureFormat::Rgba16Float);
     assert_eq!(pitch16, 512);
     assert_eq!(ring.free_slots(), 1, "FP16 must not consume an RGBA8 slot");
     ring.release_for_format(fp16, 40, 2, pitch16, TextureFormat::Rgba16Float);
     assert_eq!(ring.free_bytes(), 1536);
-    let (invalid, pitch) = ring.acquire_for_format(&device.device, 40, 2, TextureFormat::Rgba8UnormSrgb);
+    let (invalid, pitch) =
+        ring.acquire_for_format(&device.device, 40, 2, TextureFormat::Rgba8UnormSrgb);
     let parked = ring.free_slots();
     ring.release_for_format(invalid, 40, 2, pitch * 2, TextureFormat::Rgba8UnormSrgb);
-    assert_eq!(ring.free_slots(), parked, "invalid row pitch must not enter the pool");
+    assert_eq!(
+        ring.free_slots(),
+        parked,
+        "invalid row pitch must not enter the pool"
+    );
 }
 
 #[cfg(test)]
@@ -129,7 +151,9 @@ mod transform_regression_tests {
         let dev = match GpuDevice::new().await.expect("GpuDevice::new panicked") {
             Some(d) => d,
             None => {
-                eprintln!("SKIP f02_gpu_transform_quadrants_match_cpu_contract: no GPU adapter available");
+                eprintln!(
+                    "SKIP f02_gpu_transform_quadrants_match_cpu_contract: no GPU adapter available"
+                );
                 return;
             }
         };
@@ -196,7 +220,11 @@ mod transform_regression_tests {
                 )
                 .expect("render_transform failed");
             let (ow, oh) = (out.size().width, out.size().height);
-            assert_eq!((ow, oh), (6, 12), "rotated AABB must be 6x12, got {ow}x{oh}");
+            assert_eq!(
+                (ow, oh),
+                (6, 12),
+                "rotated AABB must be 6x12, got {ow}x{oh}"
+            );
             let pixels = exec
                 .readback_texture(&out, ow, oh, 0)
                 .expect("readback failed");
@@ -209,10 +237,30 @@ mod transform_regression_tests {
                     .zip(want.iter())
                     .all(|(g, w)| (*g as i16 - *w as i16).abs() <= 2)
             };
-            assert!(near(px(1, 2), nw), "rotate {rotate} NW: got {:?} want {:?}", px(1, 2), nw);
-            assert!(near(px(4, 2), ne), "rotate {rotate} NE: got {:?} want {:?}", px(4, 2), ne);
-            assert!(near(px(4, 9), se), "rotate {rotate} SE: got {:?} want {:?}", px(4, 9), se);
-            assert!(near(px(1, 9), swc), "rotate {rotate} SW: got {:?} want {:?}", px(1, 9), swc);
+            assert!(
+                near(px(1, 2), nw),
+                "rotate {rotate} NW: got {:?} want {:?}",
+                px(1, 2),
+                nw
+            );
+            assert!(
+                near(px(4, 2), ne),
+                "rotate {rotate} NE: got {:?} want {:?}",
+                px(4, 2),
+                ne
+            );
+            assert!(
+                near(px(4, 9), se),
+                "rotate {rotate} SE: got {:?} want {:?}",
+                px(4, 9),
+                se
+            );
+            assert!(
+                near(px(1, 9), swc),
+                "rotate {rotate} SW: got {:?} want {:?}",
+                px(1, 9),
+                swc
+            );
         }
     }
 }
@@ -251,13 +299,17 @@ mod effect_stack_regression_tests {
         let mut move_params = EffectParams::default();
         move_params.move_from_x = -100.0;
         move_params.move_to_x = 0.0;
-        move_params.move_progress = 0.5;        // F-08-Alias: plain "edge-glow" is pinned CPU-only now (donor kernel,
-        // no generic-shader equivalent); its fi-* sibling below still runs here.
+        move_params.move_progress = 0.5; // F-08-Alias: plain "edge-glow" is pinned CPU-only now (donor kernel,
+                                         // no generic-shader equivalent); its fi-* sibling below still runs here.
         for &kind in &["posterize", "move", "gaussian-blur", "ocx-fx-halo-edge"] {
             let op = EffectOp {
                 effect_id: format!("test_{kind}"),
                 kind: kind.to_string(),
-                params: if kind == "move" { move_params } else { EffectParams::default() },
+                params: if kind == "move" {
+                    move_params
+                } else {
+                    EffectParams::default()
+                },
                 pipeline_stage: PipelineStage::PreCrop,
                 masks: Vec::new(),
             };
@@ -266,7 +318,9 @@ mod effect_stack_regression_tests {
             let out = exec
                 .render_effect_stack("fx", &Port::new("src"), &[op], &prev)
                 .unwrap_or_else(|e| panic!("{kind} render failed: {e:?}"));
-            let pixels = exec.readback_texture(&out, sw, sh, 0).expect("readback failed");
+            let pixels = exec
+                .readback_texture(&out, sw, sh, 0)
+                .expect("readback failed");
             assert!(
                 pixels.chunks(4).any(|p| p[0] > 0 && p[3] > 0),
                 "{kind} produced an entirely black/empty output"
@@ -417,4 +471,486 @@ mod effect_shader_validation_tests {
         let err = RenderGraphExecutor::effect_fragment_shader(&op("no-such-effect"));
         assert!(err.is_err(), "unknown kind must bail");
     }
+}
+
+#[tokio::test]
+async fn batched_execute_submits_once_for_multi_pass_graph() {
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
+    let mut executor = RenderGraphExecutor::new(device);
+    let transform = |node_id: &str, input: &str| RenderNode::Transform {
+        node_id: node_id.into(),
+        input: Port::new(input),
+        x: 0.0,
+        y: 0.0,
+        scale_x: 1.0,
+        scale_y: 1.0,
+        rotate: 0.0,
+        anchor_x: 0.0,
+        anchor_y: 0.0,
+        flip_x: false,
+        flip_y: false,
+        source_width: 8.0,
+        source_height: 8.0,
+    };
+    let graph = RenderGraph {
+        nodes: vec![
+            RenderNode::SolidColor {
+                node_id: "solid".into(),
+                color: [1.0, 0.0, 0.0, 1.0],
+                width: 8.0,
+                height: 8.0,
+            },
+            transform("t1", "solid"),
+            transform("t2", "t1"),
+            RenderNode::Output {
+                node_id: "output".into(),
+                input: Port::new("t2"),
+            },
+        ],
+        output_node: "output".into(),
+        frame_width: 8,
+        frame_height: 8,
+        background_color: [0.0, 0.0, 0.0, 1.0],
+        working_format: WorkingFormat::Rgba8Srgb,
+        alpha_mode: AlphaMode::Straight,
+        color_space: ColorSpace::Srgb,
+    };
+    let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    let before = executor.submission_count();
+    let (out, _) = executor
+        .execute_to_textures(&graph, &providers, 1, 0)
+        .expect("batched execute");
+    assert_eq!(
+        executor.submission_count() - before,
+        1,
+        "two transform passes must batch into ONE submission"
+    );
+    // Pixel sanity: identity transforms preserve the solid red.
+    let pixels = executor.readback_texture(&out, 8, 8, 0).expect("readback");
+    assert!(
+        pixels[0] > 200 && pixels[1] < 60 && pixels[2] < 60,
+        "expected red, got {:?}",
+        &pixels[..4]
+    );
+    let before = executor.submission_count();
+    let _ = executor
+        .execute_to_textures(&graph, &providers, 2, 0)
+        .expect("second execute");
+    assert_eq!(
+        executor.submission_count() - before,
+        1,
+        "steady-state execute also submits exactly once"
+    );
+}
+
+#[tokio::test]
+async fn uniform_ring_aligns_wraps_and_falls_back_for_oversize() {
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
+    let executor = RenderGraphExecutor::new(device);
+    let mut offsets = Vec::new();
+    for _ in 0..600 {
+        let (_buf, offset, size) = executor.next_uniform_slot(64);
+        assert_eq!(size.get(), 64);
+        assert_eq!(offset % 256, 0, "slot offsets stay device-aligned");
+        offsets.push(offset);
+        if offset == 0 && offsets.len() > 1 {
+            break;
+        }
+    }
+    assert!(
+        offsets.len() > 2,
+        "ring must hand out multiple slots before wrapping"
+    );
+    assert_eq!(*offsets.last().unwrap(), 0, "ring wraps to slot zero");
+    assert!(
+        offsets[..offsets.len() - 1].windows(2).all(|w| w[1] > w[0]),
+        "offsets ascend within a lap"
+    );
+    let (big_buf, big_offset, big_size) = executor.next_uniform_slot(8192);
+    assert_eq!(big_offset, 0);
+    assert_eq!(big_size.get(), 8192);
+    assert_eq!(
+        big_buf.size(),
+        8192,
+        "oversize gets a dedicated exact buffer"
+    );
+}
+
+#[tokio::test]
+async fn pool_recycle_refuses_shared_texture_and_admits_sole_owned() {
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
+    let executor = RenderGraphExecutor::new(device);
+    let (tex, _) = executor.create_render_target(8, 8, "recycle_probe");
+    let tex = Arc::new(tex);
+    let shared = Arc::clone(&tex);
+    executor.recycle_texture_if_unused(shared);
+    assert!(
+        executor
+            .texture_pool
+            .borrow()
+            .values()
+            .all(|b| b.is_empty()),
+        "a texture still owned elsewhere must not enter the pool"
+    );
+    executor.recycle_texture_if_unused(tex);
+    let key = TexturePoolKey {
+        width: 8,
+        height: 8,
+        format: TextureFormat::Rgba8UnormSrgb,
+        usage: RENDER_TARGET_USAGE,
+    };
+    assert_eq!(
+        executor.texture_pool.borrow().get(&key).map(|b| b.len()),
+        Some(1),
+        "sole-owned texture is pooled under its identity key"
+    );
+}
+
+// ── Phase 5.1: uniform-ring same-batch wraparound proof + batch semantics ──
+
+fn srgb_encode(linear: f32) -> f32 {
+    if linear <= 0.003_130_8 {
+        12.92 * linear
+    } else {
+        1.055 * linear.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+fn dissolve_pair(executor: &mut RenderGraphExecutor) -> Arc<PipelinePair> {
+    if executor.dissolve_pipeline.is_none() {
+        executor.create_dissolve_pipeline(false).unwrap();
+    }
+    Arc::clone(executor.dissolve_pipeline.as_ref().unwrap())
+}
+
+fn solid_texture(
+    executor: &RenderGraphExecutor,
+    rgba: [u8; 4],
+    label: &str,
+) -> (Arc<wgpu::Texture>, wgpu::TextureView) {
+    let (tex, view) = executor.create_render_target(4, 4, label);
+    let pixels: Vec<u8> = rgba.repeat(16);
+    executor.write_texture_aligned(&tex, &pixels, 4, 4, label);
+    (Arc::new(tex), view)
+}
+
+/// Record ONE dissolve draw (black→white by `progress`) into `target`.
+/// The uniform comes from the ring, exactly like production transitions.
+fn record_dissolve_into(
+    executor: &RenderGraphExecutor,
+    pair: &PipelinePair,
+    view_a: &wgpu::TextureView,
+    view_b: &wgpu::TextureView,
+    target: &wgpu::Texture,
+    target_view: &wgpu::TextureView,
+    progress: f32,
+) {
+    let _ = target;
+    let (uniform_buf, uniform_offset, uniform_size) = executor.next_uniform_slot(4);
+    executor
+        .device
+        .queue
+        .write_buffer(&uniform_buf, uniform_offset, &progress.to_le_bytes());
+    let bind_group = executor
+        .device
+        .device
+        .create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("wrap_bg"),
+            layout: &pair.1,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view_a),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(view_b),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&executor.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &uniform_buf,
+                        offset: uniform_offset,
+                        size: Some(uniform_size),
+                    }),
+                },
+            ],
+        });
+    executor.run_fullscreen_pass(&pair.0, target_view, &bind_group, 4, 4);
+}
+
+fn fresh_target(executor: &RenderGraphExecutor) -> (Arc<wgpu::Texture>, wgpu::TextureView) {
+    let (tex, view) = executor.create_render_target(4, 4, "wrap_target");
+    (Arc::new(tex), view)
+}
+
+#[tokio::test]
+async fn uniform_wrap_within_one_batch_preserves_earlier_draws() {
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
+    let mut executor = RenderGraphExecutor::new(device);
+    let pair = dissolve_pair(&mut executor);
+    let (_ta, view_a) = solid_texture(&executor, [0, 0, 0, 255], "wrap_black");
+    let (_tb, view_b) = solid_texture(&executor, [255, 255, 255, 255], "wrap_white");
+    let kept_indices = [0u32, 1, 127, 128, 255, 256, 299];
+    let mut kept: Vec<(u32, Arc<wgpu::Texture>)> = Vec::new();
+    let before = executor.submission_count();
+    let guard = SubmissionBatchGuard::begin(&executor);
+    for i in 0..300u32 {
+        let (target, target_view) = fresh_target(&executor);
+        record_dissolve_into(
+            &executor,
+            &pair,
+            &view_a,
+            &view_b,
+            &target,
+            &target_view,
+            i as f32 / 299.0,
+        );
+        if kept_indices.contains(&i) {
+            kept.push((i, target));
+        }
+    }
+    guard.commit();
+    let delta = executor.submission_count() - before;
+    assert!(
+        (1..=2).contains(&delta),
+        "300 draws over 256 ring slots must take 1-2 submissions, got {delta}"
+    );
+    for (i, tex) in &kept {
+        let px = executor.readback_texture(tex, 4, 4, 0).unwrap();
+        let expected = (255.0 * srgb_encode(*i as f32 / 299.0)).round();
+        assert!(
+            (px[0] as f32 - expected).abs() <= 3.0,
+            "draw {i}: channel {} != expected {expected} — same-batch uniform slot reuse \
+             corrupted an earlier draw",
+            px[0]
+        );
+        assert_eq!(px[0], px[1], "draw {i} must stay neutral gray");
+        assert_eq!(px[1], px[2], "draw {i} must stay neutral gray");
+    }
+}
+
+#[tokio::test]
+async fn uniform_oversize_dedicated_buffer_lives_through_execution() {
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
+    let mut executor = RenderGraphExecutor::new(device);
+    let pair = dissolve_pair(&mut executor);
+    let (_ta, view_a) = solid_texture(&executor, [0, 0, 0, 255], "over_black");
+    let (_tb, view_b) = solid_texture(&executor, [255, 255, 255, 255], "over_white");
+    let (target, target_view) = fresh_target(&executor);
+    let guard = SubmissionBatchGuard::begin(&executor);
+    let (over_buf, off, size) = executor.next_uniform_slot(8192);
+    assert_eq!(off, 0);
+    assert_eq!(size.get(), 8192);
+    assert_eq!(over_buf.size(), 8192);
+    let mut data = vec![0u8; 8192];
+    data[..4].copy_from_slice(&1.0f32.to_le_bytes());
+    executor.device.queue.write_buffer(&over_buf, 0, &data);
+    let bind_group = executor
+        .device
+        .device
+        .create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("oversize_bg"),
+            layout: &pair.1,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view_a),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view_b),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&executor.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &over_buf,
+                        offset: 0,
+                        size: Some(size),
+                    }),
+                },
+            ],
+        });
+    // Drop our Arc BEFORE execution: the bind group must keep the
+    // dedicated buffer alive through the submitted draw.
+    drop(over_buf);
+    executor.run_fullscreen_pass(&pair.0, &target_view, &bind_group, 4, 4);
+    drop(bind_group);
+    guard.commit();
+    let px = executor.readback_texture(&target, 4, 4, 0).unwrap();
+    assert!(
+        px[0] > 250,
+        "progress=1.0 must render white, got {:?}",
+        &px[..4]
+    );
+}
+
+#[tokio::test]
+async fn discarded_batch_never_exposes_partial_frame_and_standalone_submits() {
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
+    let mut executor = RenderGraphExecutor::new(device);
+    let pair = dissolve_pair(&mut executor);
+    let (_ta, view_a) = solid_texture(&executor, [0, 0, 0, 255], "disc_black");
+    let (_tb, view_b) = solid_texture(&executor, [255, 255, 255, 255], "disc_white");
+    let (target, target_view) = fresh_target(&executor);
+
+    // Standalone (no batch): submits immediately, exactly once per draw.
+    let before = executor.submission_count();
+    record_dissolve_into(
+        &executor,
+        &pair,
+        &view_a,
+        &view_b,
+        &target,
+        &target_view,
+        1.0,
+    );
+    assert_eq!(
+        executor.submission_count() - before,
+        1,
+        "standalone submits at once"
+    );
+    let px = executor.readback_texture(&target, 4, 4, 0).unwrap();
+    assert!(
+        px[0] > 250,
+        "standalone white draw must be visible, got {:?}",
+        &px[..4]
+    );
+
+    // Discarded batch: recorded black draw must never become visible.
+    let before = executor.submission_count();
+    {
+        let guard = SubmissionBatchGuard::begin(&executor);
+        record_dissolve_into(
+            &executor,
+            &pair,
+            &view_a,
+            &view_b,
+            &target,
+            &target_view,
+            0.0,
+        );
+        drop(guard);
+    }
+    assert_eq!(
+        executor.submission_count() - before,
+        0,
+        "discarded batch must submit nothing"
+    );
+    let px = executor.readback_texture(&target, 4, 4, 0).unwrap();
+    assert!(
+        px[0] > 250,
+        "discarded draw must not overwrite, got {:?}",
+        &px[..4]
+    );
+}
+
+#[tokio::test]
+async fn readback_during_batch_flushes_and_observes_frame() {
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
+    let mut executor = RenderGraphExecutor::new(device);
+    let pair = dissolve_pair(&mut executor);
+    let (_ta, view_a) = solid_texture(&executor, [0, 0, 0, 255], "rb_black");
+    let (_tb, view_b) = solid_texture(&executor, [255, 255, 255, 255], "rb_white");
+    let (target, target_view) = fresh_target(&executor);
+    let before = executor.submission_count();
+    let guard = SubmissionBatchGuard::begin(&executor);
+    record_dissolve_into(
+        &executor,
+        &pair,
+        &view_a,
+        &view_b,
+        &target,
+        &target_view,
+        1.0,
+    );
+    let px = executor.readback_texture(&target, 4, 4, 0).unwrap();
+    assert!(
+        px[0] > 250,
+        "readback mid-batch must observe the flushed frame, got {:?}",
+        &px[..4]
+    );
+    // Flush submit + readback's own copy submit = 2; commit adds none.
+    assert_eq!(
+        executor.submission_count() - before,
+        2,
+        "flush + readback copy are the two submissions"
+    );
+    guard.commit();
+    assert_eq!(
+        executor.submission_count() - before,
+        2,
+        "commit after flush submits nothing more"
+    );
+}
+
+#[test]
+fn pool_budget_shrinks_under_pressure() {
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    assert_eq!(
+        pool_max_bytes(ResourcePressureTier::Normal, false),
+        MAX_POOL_BYTES
+    );
+    assert_eq!(
+        pool_max_bytes(ResourcePressureTier::Elevated, false),
+        MAX_POOL_BYTES / 2
+    );
+    assert_eq!(pool_max_bytes(ResourcePressureTier::Critical, false), 0);
+    // Integrated GPUs share system memory: halved again at every tier.
+    assert_eq!(
+        pool_max_bytes(ResourcePressureTier::Normal, true),
+        MAX_POOL_BYTES / 2
+    );
+    assert_eq!(
+        pool_max_bytes(ResourcePressureTier::Elevated, true),
+        MAX_POOL_BYTES / 4
+    );
+    assert_eq!(pool_max_bytes(ResourcePressureTier::Critical, true), 0);
+}
+
+#[tokio::test]
+async fn pool_repeated_recycle_stays_bounded() {
+    let Some(device) = GpuDevice::new().await.unwrap() else {
+        return;
+    };
+    let executor = RenderGraphExecutor::new(device);
+    let texes: Vec<Arc<wgpu::Texture>> = (0..6)
+        .map(|_| Arc::new(executor.create_render_target(8, 8, "bound_probe").0))
+        .collect();
+    for tex in texes {
+        executor.recycle_texture_if_unused(tex);
+    }
+    let key = TexturePoolKey {
+        width: 8,
+        height: 8,
+        format: TextureFormat::Rgba8UnormSrgb,
+        usage: RENDER_TARGET_USAGE,
+    };
+    assert_eq!(
+        executor.texture_pool.borrow().get(&key).map(|b| b.len()),
+        Some(MAX_POOL_PER_SIZE),
+        "pool admits at most MAX_POOL_PER_SIZE per identity under repeated recycle"
+    );
 }

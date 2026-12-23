@@ -142,13 +142,11 @@ impl RenderGraphExecutor {
         );
         let param_data = bytemuck::bytes_of(&params);
 
-        let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(&format!("transform_ubo_{}", node_id)),
-            size: std::mem::size_of::<shaders::TransformParams>() as u64,
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.device.queue.write_buffer(&uniform_buf, 0, param_data);
+        let (uniform_buf, uniform_offset, uniform_size) =
+            self.next_uniform_slot(std::mem::size_of::<shaders::TransformParams>());
+        self.device
+            .queue
+            .write_buffer(&uniform_buf, uniform_offset, param_data);
 
         let bind_group = self
             .device
@@ -167,7 +165,11 @@ impl RenderGraphExecutor {
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: uniform_buf.as_entire_binding(),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buf,
+                            offset: uniform_offset,
+                            size: Some(uniform_size),
+                        }),
                     },
                 ],
             });
@@ -425,15 +427,11 @@ impl RenderGraphExecutor {
                     false,
                     false,
                 );
-                let identity_ubo = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("test_transform_identity_ubo_{}", node_id)),
-                    size: std::mem::size_of::<shaders::TransformParams>() as u64,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (identity_ubo, uniform_offset, uniform_size) =
+                    self.next_uniform_slot(std::mem::size_of::<shaders::TransformParams>());
                 self.device.queue.write_buffer(
                     &identity_ubo,
-                    0,
+                    uniform_offset,
                     bytemuck::bytes_of(&identity_params),
                 );
 
@@ -454,7 +452,11 @@ impl RenderGraphExecutor {
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 2,
-                                    resource: identity_ubo.as_entire_binding(),
+                                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                        buffer: &identity_ubo,
+                                        offset: uniform_offset,
+                                        size: Some(uniform_size),
+                                    }),
                                 },
                             ],
                         });
@@ -653,15 +655,14 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         );
 
         let params: [f32; 4] = [uv_min_x, uv_min_y, uv_max_x, uv_max_y];
-        let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(&format!("crop_ubo_{}", node_id)),
-            size: 16,
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(16);
         self.device
             .queue
-            .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&params[..]));
+            .write_buffer(
+            &uniform_buf,
+            uniform_offset,
+            bytemuck::cast_slice(&params[..]),
+            );
 
         let bind_group = self
             .device
@@ -680,7 +681,11 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: uniform_buf.as_entire_binding(),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buf,
+                            offset: uniform_offset,
+                            size: Some(uniform_size),
+                        }),
                     },
                 ],
             });

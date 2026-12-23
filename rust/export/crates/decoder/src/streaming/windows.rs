@@ -106,6 +106,18 @@ impl StreamingVideoProvider {
         }
     }
 
+    /// This provider's current adaptive live-window limit.
+    fn adaptive_window_limit(&self) -> usize {
+        adaptive_live_stream_limit(
+            self.width,
+            self.height,
+            self.source_bit_depth,
+            self.decode_policy.threads,
+            self.decode_policy.hwaccel,
+            ner_protocol::resource_pressure::current_pressure_tier(),
+        )
+    }
+
     /// How many requests were DEFERRED because the live-window pool was full.
     ///
     /// A non-zero count is the capacity diagnosis: the project asked for more
@@ -627,6 +639,7 @@ impl StreamingVideoProvider {
         // terminal can show that the pool was rescued rather than starved.
         let mut recycled: Option<Stream> = None;
         let mut repositioned = false;
+        let window_limit = self.adaptive_window_limit();
         let old = {
             let mut state = lock_state(&self.state, "ensure_live_shared.slow-path");
             match &mut *state {
@@ -646,7 +659,7 @@ impl StreamingVideoProvider {
                         recycled = Some(streams.remove(index));
                         repositioned = true;
                         None
-                    } else if streams.len() < MAX_LIVE_STREAMS {
+                    } else if streams.len() < window_limit {
                         // Room for one more window: open one for this consumer.
                         None
                     } else if let Some(index) = streams
@@ -666,13 +679,13 @@ impl StreamingVideoProvider {
                         ner_protocol::perf::perf().decoder_capacity_deferred();
                         return Err(anyhow::anyhow!(
                             "{CAPACITY_EXHAUSTED}: {open} live source windows are already open \
-                             (max {MAX_LIVE_STREAMS}); the request for {target_ms} ms is DEFERRED, \
+                             (max {window_limit}); the request for {target_ms} ms is DEFERRED, \
                              not served by evicting a cursor another consumer may still be reading",
                         ));
                     }
                 }
                 StreamState::Live(streams) if allow_concurrent_windows => {
-                    if streams.len() < MAX_LIVE_STREAMS {
+                    if streams.len() < window_limit {
                         None
                     } else {
                         let open = streams.len();
@@ -681,7 +694,7 @@ impl StreamingVideoProvider {
                         ner_protocol::perf::perf().decoder_capacity_deferred();
                         return Err(anyhow::anyhow!(
                             "{CAPACITY_EXHAUSTED}: {open} live source windows are already open \
-                             (max {MAX_LIVE_STREAMS}); the request for {target_ms} ms is DEFERRED, \
+                             (max {window_limit}); the request for {target_ms} ms is DEFERRED, \
                              not served by evicting a cursor another consumer may still be reading",
                         ));
                     }

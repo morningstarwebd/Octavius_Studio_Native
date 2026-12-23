@@ -209,15 +209,14 @@ impl RenderGraphExecutor {
                     0.0,
                     0.0,
                 ];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("mask_wipe_ubo_{}", node_id)),
-                    size: 64,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(64);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -239,7 +238,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -336,15 +339,14 @@ impl RenderGraphExecutor {
                     p6 as f32,
                     p7 as f32,
                 ];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("transform_ubo_{}", node_id)),
-                    size: 32,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(32);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -366,7 +368,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -417,15 +423,14 @@ impl RenderGraphExecutor {
                     0.0,
                     0.0,
                 ];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("transform_core_ubo_{}", node_id)),
-                    size: 64,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(64);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -447,7 +452,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -504,15 +513,14 @@ impl RenderGraphExecutor {
                     0.0, // pad
                     0.0,
                 ];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("distortion_ubo_{}", node_id)),
-                    size: 64,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(64);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -534,7 +542,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -576,15 +588,14 @@ impl RenderGraphExecutor {
                     0.0,
                     0.0,
                 ];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("perspective_ubo_{}", node_id)),
-                    size: 64,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(64);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -606,7 +617,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -649,15 +664,14 @@ impl RenderGraphExecutor {
                     0.0,
                     0.0,
                 ];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("overlay_ubo_{}", node_id)),
-                    size: 64,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(64);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -679,7 +693,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -789,15 +807,14 @@ impl RenderGraphExecutor {
                     glow,
                     amount,
                 ];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("wipe_ubo_{}", node_id)),
-                    size: 64,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(64);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -819,7 +836,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -836,15 +857,14 @@ impl RenderGraphExecutor {
                     .context("Additive dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let dp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("transition_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&dp[..]),
+                    );
 
                 let bind_group = self
                     .device
@@ -867,7 +887,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -886,15 +910,14 @@ impl RenderGraphExecutor {
 
                 let direction = params.get("direction").copied().unwrap_or(0.0);
                 let pp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, direction as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("push_ubo_{}", node_id)),
-                    size: 8,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(8);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
 
                 let bind_group = self
                     .device
@@ -917,7 +940,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -934,15 +961,14 @@ impl RenderGraphExecutor {
                     .context("Dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let dp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("transition_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&dp[..]),
+                    );
 
                 let bind_group = self
                     .device
@@ -965,7 +991,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -988,15 +1018,14 @@ impl RenderGraphExecutor {
                     direction as f32,
                     softness as f32,
                 ];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("wipe_ubo_{}", node_id)),
-                    size: 12,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(12);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1018,7 +1047,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1039,15 +1072,14 @@ impl RenderGraphExecutor {
                 // GLSL reference use the same law).
                 let aspect = if h > 0 { w as f32 / h as f32 } else { 1.0 };
                 let pp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, aspect];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("iris_circle_ubo_{}", node_id)),
-                    size: 8,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(8);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1069,7 +1101,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1086,15 +1122,14 @@ impl RenderGraphExecutor {
                     .context("Iris box pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("iris_box_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1116,7 +1151,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1137,15 +1176,14 @@ impl RenderGraphExecutor {
                 // renderer and the GLSL reference use the same law).
                 let aspect = if h > 0 { w as f32 / h as f32 } else { 1.0 };
                 let pp: [f32; 3] = [progress.clamp(0.0, 1.0) as f32, start_angle as f32, aspect];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("clock_wipe_ubo_{}", node_id)),
-                    size: 12,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(12);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1167,7 +1205,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1184,15 +1226,14 @@ impl RenderGraphExecutor {
                     .context("Dip to black pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("dip_to_black_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1214,7 +1255,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1242,15 +1287,14 @@ impl RenderGraphExecutor {
                     dip_g.clamp(0.0, 1.0),
                     dip_b.clamp(0.0, 1.0),
                 ];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("dip_to_white_ubo_{}", node_id)),
-                    size: 16,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(16);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1272,7 +1316,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1289,15 +1337,14 @@ impl RenderGraphExecutor {
                     .context("Star pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("star_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1319,7 +1366,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1336,15 +1387,14 @@ impl RenderGraphExecutor {
                     .context("Page peel pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("page_peel_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1366,7 +1416,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1383,15 +1437,14 @@ impl RenderGraphExecutor {
                     .context("Page turn pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("page_turn_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1413,7 +1466,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1430,15 +1487,14 @@ impl RenderGraphExecutor {
                     .context("Iris diamond pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("iris_diamond_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1460,7 +1516,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1477,15 +1537,14 @@ impl RenderGraphExecutor {
                     .context("Iris cross pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("iris_cross_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&pp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1507,7 +1566,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1524,15 +1587,14 @@ impl RenderGraphExecutor {
                     .context("Dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let dp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("transition_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&dp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1554,7 +1616,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1571,15 +1637,14 @@ impl RenderGraphExecutor {
                     .context("Non-additive dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let dp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("non_additive_ubo_{}", node_id)),
-                    size: 4,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(4);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&dp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1601,7 +1666,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1625,15 +1694,14 @@ impl RenderGraphExecutor {
                     .copied()
                     .unwrap_or(30.0);
                 let dp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, exposure as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("film_dissolve_ubo_{}", node_id)),
-                    size: 8,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(8);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&dp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1655,7 +1723,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });
@@ -1673,15 +1745,14 @@ impl RenderGraphExecutor {
                 let (ref pipeline, ref layout) = **arc;
                 let block_size = params.get("blockSize").copied().unwrap_or(30.0);
                 let dp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, block_size as f32];
-                let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(&format!("fi_mosaic_impact_ubo_{}", node_id)),
-                    size: 8,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let (uniform_buf, uniform_offset, uniform_size) = self.next_uniform_slot(8);
                 self.device
                     .queue
-                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                    .write_buffer(
+                    &uniform_buf,
+                    uniform_offset,
+                    bytemuck::cast_slice(&dp[..]),
+                    );
                 let bind_group = self
                     .device
                     .device
@@ -1703,7 +1774,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &uniform_buf,
+                                    offset: uniform_offset,
+                                    size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });

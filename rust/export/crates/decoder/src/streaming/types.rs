@@ -322,6 +322,10 @@ pub(crate) struct Stream {
     /// not advanced past this mark — i.e. nobody has read it since it was
     /// opened.
     pub(crate) _opened_at_read_seq: u64,
+    /// Aggregate-admission hold for this child (Phase 4.2). Released by
+    /// `kill_stream` once the child is dead and threads joined; the guard's
+    /// own `Drop` backstops every other exit path.
+    pub(crate) window_guard: Option<GlobalWindowGuard>,
 }
 
 /// Long-lived video decoder: one ffmpeg child, sequential reads, seeks by
@@ -485,10 +489,192 @@ pub(crate) enum StreamState {
     Live(Vec<Stream>),
 }
 
-/// A transition may have two clip instances backed by the same source but
-/// positioned at unrelated source times. One sequential FFmpeg cursor cannot
-/// serve both; retain a cursor per visible side and recycle stale windows.
-pub(crate) const MAX_LIVE_STREAMS: usize = 2;
+/// Hard ceiling on concurrent live FFmpeg windows per provider. The working
+/// limit is adaptive (see [`adaptive_live_stream_limit`]); this bounds it.
+pub(crate) const MAX_LIVE_STREAMS: usize = 4;
+
+/// Adaptive live-window limit for one provider.
+///
+/// Resolution is the dominant cost: a 1080p-class source may hold more
+/// concurrent windows, 4K-class sources stay at two, and anything larger at
+/// one. CPU decode threads cap software concurrency (hardware decode does
+/// not consume the same CPU budget, but its surface download still does, so
+/// it never widens the resolution cap). High-bit-depth sources stay at two.
+/// Elevated pressure caps at two; Critical at one, leaving the current
+/// consumer able to progress while optional additional windows defer.
+pub(crate) fn adaptive_live_stream_limit(
+    width: u32,
+    height: u32,
+    bit_depth: u8,
+    threads: u32,
+    hwaccel: Option<&str>,
+    pressure: ner_protocol::resource_pressure::ResourcePressureTier,
+) -> usize {
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    let pixels = u64::from(width) * u64::from(height);
+    let mut limit = if pixels <= 1920 * 1080 {
+        MAX_LIVE_STREAMS
+    } else if pixels <= 3840 * 2160 {
+        2
+    } else {
+        1
+    };
+    if bit_depth > 8 {
+        limit = limit.min(2);
+    }
+    if hwaccel.is_none() && threads <= 2 {
+        limit = limit.min(2);
+    }
+    match pressure {
+        ResourcePressureTier::Normal => limit,
+        ResourcePressureTier::Elevated => limit.min(2),
+        ResourcePressureTier::Critical => 1,
+    }
+    .clamp(1, MAX_LIVE_STREAMS)
+}
+
+/// Aggregate ceiling on simultaneously live streaming windows across ALL
+/// providers in both engines (FFmpeg children and GStreamer pipelines).
+///
+/// The per-provider limit bounds one provider; without this gate N providers
+/// could each hold their full per-provider allowance at once. The ceiling
+/// shrinks under the existing `resource_pressure` tiers (the sole pressure
+/// authority — this gate consumes its tier, it does not add a second one):
+/// Normal 16, Elevated 8, Critical 4. Admission is enforced at actual
+/// spawn/build time by [`WindowLimiter`], not merely by policy arithmetic:
+/// a denied gated admission returns the typed capacity error and spawns
+/// nothing. Canonical and still windows are Essential — counted, never
+/// denied — so a precision request cannot be starved by live-pool pressure;
+/// they still release their slot on teardown like every other window.
+pub(crate) fn global_live_stream_ceiling(
+    pressure: ner_protocol::resource_pressure::ResourcePressureTier,
+) -> usize {
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    match pressure {
+        ResourcePressureTier::Normal => 16,
+        ResourcePressureTier::Elevated => 8,
+        ResourcePressureTier::Critical => 4,
+    }
+}
+
+/// Per-codec concurrency cap for the GStreamer provider, from the probe's
+/// `codec_name` (existing pipeline information — no new source of truth).
+///
+/// AV1 and VP9 software decode are the heaviest per-window CPU costs in the
+/// supported codec set, so a software-decoded AV1/VP9 source holds ONE
+/// window; every other codec (including unknown/empty, where there is no
+/// evidence to penalise) is uncapped here and governed by
+/// [`adaptive_live_stream_limit`] alone. Returns the cap to `.min()` with
+/// the adaptive limit; `usize::MAX` means "no codec term".
+pub(crate) fn codec_window_cap(codec: &str) -> usize {
+    match codec.trim().to_ascii_lowercase().as_str() {
+        "av1" | "vp9" => 1,
+        _ => usize::MAX,
+    }
+}
+
+/// Counting admission gate for live streaming windows. Pure counter plus
+/// CAS acquire, so the policy is testable on a local instance without
+/// touching the process-wide static.
+#[derive(Debug)]
+pub(crate) struct WindowLimiter {
+    live: AtomicUsize,
+}
+
+impl WindowLimiter {
+    pub(crate) const fn new() -> Self {
+        Self {
+            live: AtomicUsize::new(0),
+        }
+    }
+
+    pub(crate) fn live(&self) -> usize {
+        self.live.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Atomically take one slot iff `live < ceiling`.
+    fn try_acquire_count(&self, ceiling: usize) -> bool {
+        use std::sync::atomic::Ordering;
+        loop {
+            let cur = self.live.load(Ordering::Relaxed);
+            if cur >= ceiling {
+                return false;
+            }
+            if self
+                .live
+                .compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+            {
+                return true;
+            }
+        }
+    }
+
+    /// Unconditionally take one slot (Essential admissions).
+    fn acquire_count(&self) {
+        self.live.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Return one slot; saturating so a double release can never underflow.
+    fn release_count(&self) {
+        let _ = self.live.fetch_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |cur| Some(cur.saturating_sub(1)),
+        );
+    }
+}
+
+/// The process-wide aggregate window limiter shared by both decoder engines.
+pub(crate) static GLOBAL_WINDOW_LIMITER: WindowLimiter = WindowLimiter::new();
+
+/// RAII hold on one aggregate window slot.
+///
+/// Created at spawn/build admission, released by [`Self::release`] on the
+/// graceful teardown path (`kill_stream` / GStreamer `close`) and by `Drop`
+/// on every other path (failed spawn, provider drop, abandoned arc), so a
+/// slot can neither leak nor be double-returned: the release is idempotent
+/// and saturating.
+pub(crate) struct GlobalWindowGuard {
+    limiter: &'static WindowLimiter,
+    released: AtomicBool,
+}
+
+impl GlobalWindowGuard {
+    /// Gated admission: `Some` guard iff a slot was taken under `ceiling`.
+    pub(crate) fn try_acquire(limiter: &'static WindowLimiter, ceiling: usize) -> Option<Self> {
+        if limiter.try_acquire_count(ceiling) {
+            Some(Self {
+                limiter,
+                released: AtomicBool::new(false),
+            })
+        } else {
+            None
+        }
+    }
+
+    /// Essential admission: always count the window, never deny it.
+    pub(crate) fn counted(limiter: &'static WindowLimiter) -> Self {
+        limiter.acquire_count();
+        Self {
+            limiter,
+            released: AtomicBool::new(false),
+        }
+    }
+
+    /// Return the slot now. Idempotent; `Drop` is the backstop.
+    pub(crate) fn release(&self) {
+        if !self.released.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            self.limiter.release_count();
+        }
+    }
+}
+
+impl Drop for GlobalWindowGuard {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
 
 /// The stable prefix of the typed capacity error.
 ///

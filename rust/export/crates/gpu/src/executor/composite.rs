@@ -93,15 +93,11 @@ impl RenderGraphExecutor {
             uniform.premultiply = if premultiply { 1.0 } else { 0.0 };
             let uniform_bytes = bytemuck::bytes_of(&uniform);
 
-            let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("mask_ubo_{}_{}", node_id, i)),
-                size: uniform_bytes.len() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let (uniform_buf, uniform_offset, uniform_size) =
+                self.next_uniform_slot(uniform_bytes.len());
             self.device
                 .queue
-                .write_buffer(&uniform_buf, 0, uniform_bytes);
+                .write_buffer(&uniform_buf, uniform_offset, uniform_bytes);
 
             // Polygon vertex storage buffer. Bound only when the mask is a
             // custom polygon (at least 3 points); otherwise a 1-point dummy is
@@ -159,7 +155,11 @@ impl RenderGraphExecutor {
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: uniform_buf.as_entire_binding(),
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &uniform_buf,
+                                offset: uniform_offset,
+                                size: Some(uniform_size),
+                            }),
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
@@ -526,15 +526,13 @@ impl RenderGraphExecutor {
                 blend_num,
                 blend_param,
             );
-            let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("composite_ubo_{}", node_id)),
-                size: std::mem::size_of::<shaders::CompositeParams>() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.device
-                .queue
-                .write_buffer(&uniform_buf, 0, bytemuck::bytes_of(&params));
+            let (uniform_buf, uniform_offset, uniform_size) =
+                self.next_uniform_slot(std::mem::size_of::<shaders::CompositeParams>());
+            self.device.queue.write_buffer(
+                &uniform_buf,
+                uniform_offset,
+                bytemuck::bytes_of(&params),
+            );
 
             let bind_group = self
                 .device
@@ -557,7 +555,11 @@ impl RenderGraphExecutor {
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
-                            resource: uniform_buf.as_entire_binding(),
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &uniform_buf,
+                                offset: uniform_offset,
+                                size: Some(uniform_size),
+                            }),
                         },
                     ],
                 });
@@ -743,15 +745,13 @@ impl RenderGraphExecutor {
         let (ref pipeline, ref layout) = *pair;
 
         let uniform_vec = params.to_uniform_vec();
-        let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(&format!("grading_ubo_{}", node_id)),
-            size: (uniform_vec.len() * 4) as u64,
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.device
-            .queue
-            .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&uniform_vec[..]));
+        let (uniform_buf, uniform_offset, uniform_size) =
+            self.next_uniform_slot(uniform_vec.len() * 4);
+        self.device.queue.write_buffer(
+            &uniform_buf,
+            uniform_offset,
+            bytemuck::cast_slice(&uniform_vec[..]),
+        );
 
         let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = self
@@ -771,7 +771,11 @@ impl RenderGraphExecutor {
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: uniform_buf.as_entire_binding(),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buf,
+                            offset: uniform_offset,
+                            size: Some(uniform_size),
+                        }),
                     },
                 ],
             });

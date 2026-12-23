@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use ner_encoder::EncodedChunk;
 use ner_protocol::messages::ColorRange;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info};
@@ -478,28 +478,7 @@ impl Mp4Muxer {
         // Prove the run exists. ffmpeg can exit zero having written nothing if
         // the pattern matched no frames, and an empty folder handed to another
         // editor looks like a successful export of nothing.
-        let dir = pattern.parent().unwrap_or(Path::new("."));
-        let stem = pattern
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or_default()
-            .split('%')
-            .next()
-            .unwrap_or_default()
-            .to_string();
-        let extension = self.profile.extension();
-        let written = fs::read_dir(dir)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .filter(|e| {
-                        let name = e.file_name();
-                        let name = name.to_string_lossy();
-                        name.starts_with(&stem) && name.ends_with(extension)
-                    })
-                    .count()
-            })
-            .unwrap_or(0);
+        let written = sequence_files(pattern, self.profile.extension()).len();
         anyhow::ensure!(
             written > 0,
             "the sequence export produced no files at '{pattern_str}'"
@@ -509,70 +488,19 @@ impl Mp4Muxer {
     }
 
     /// Stream raw RGBA into ffmpeg's `image2` muxer, one picture per frame.
+    /// Thin slice adapter over [`Self::begin_sequence_stream_with`]; the
+    /// streaming handle is the production path (Phase 6: no frame Vec).
     fn mux_sequence_streaming(
         &self,
         frames: &[EncodedChunk],
         pattern: &Path,
         ffmpeg_path: &str,
     ) -> Result<()> {
-        let mut cmd = Command::new(ffmpeg_path);
-        cmd.arg("-y")
-            .arg("-f")
-            .arg("rawvideo")
-            .arg("-pix_fmt")
-            .arg("rgba")
-            .arg("-s")
-            .arg(format!("{}x{}", self.width, self.height))
-            .arg("-framerate")
-            .arg(self.fps_arg())
-            .arg("-i")
-            .arg("pipe:0");
-        // `-start_number 0` is what makes the run start at frame 0, which is
-        // what a NLE assumes when it reads the folder.
-        cmd.arg("-start_number").arg("0");
-        cmd.arg("-c:v").arg(match self.profile.video {
-            VideoCodec::Png => "png",
-            VideoCodec::Exr => "exr",
-            VideoCodec::Dpx => "dpx",
-            VideoCodec::Jpeg => "mjpeg",
-            VideoCodec::Targa => "targa",
-            _ => "png",
-        });
-        cmd.arg("-pix_fmt").arg(
-            self.profile
-                .video_traits()
-                .map(|t| t.pixel_format)
-                .unwrap_or("rgba"),
-        );
-        cmd.arg("-f")
-            .arg("image2")
-            .arg(pattern)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-
-        let mut child = cmd
-            .spawn()
-            .context("Failed to spawn ffmpeg for sequence export")?;
-        {
-            let stdin = child
-                .stdin
-                .as_mut()
-                .context("Failed to open ffmpeg stdin")?;
-            use std::io::Write;
-            for frame in frames {
-                stdin
-                    .write_all(&frame.rgba)
-                    .context("Failed to write frame to ffmpeg stdin")?;
-            }
+        let mut handle = self.begin_sequence_stream_with(pattern, ffmpeg_path)?;
+        for frame in frames {
+            handle.write_frame(&frame.rgba)?;
         }
-        let status = child
-            .wait()
-            .context("Failed to wait for ffmpeg sequence export")?;
-        if !status.success() {
-            anyhow::bail!("ffmpeg sequence export failed with status: {status}");
-        }
-        Ok(())
+        handle.finish().map(|_| ())
     }
 
     /// Fallback: write PNGs to a temp folder, then let ffmpeg convert the run.
@@ -884,9 +812,12 @@ impl StreamHandle {
     /// Pipe one RGBA frame to the encoder.
     pub fn write_frame(&mut self, rgba: &[u8]) -> Result<()> {
         use std::io::Write;
+        // EXACT length (Phase 6): an oversized (row-padded) buffer must be
+        // rejected, never prefix-truncated — the prefix of pitched data is
+        // a skewed picture, not a frame.
         anyhow::ensure!(
-            rgba.len() >= self.frame_bytes,
-            "frame size mismatch: expected {} bytes, got {}",
+            rgba.len() == self.frame_bytes,
+            "frame size mismatch: expected {} bytes, got {} (exact length required)",
             self.frame_bytes,
             rgba.len()
         );
@@ -970,6 +901,223 @@ impl Drop for StreamHandle {
         }
         let _ = fs::remove_file(&self.tmp_path);
         self.cleanup_audio();
+    }
+}
+
+/// Files in `pattern`'s directory matching its stem (text before `%`) and
+/// `extension`, sorted. The one listing rule shared by sequence
+/// verification (`mux_sequence`, [`SequenceStreamHandle::finish`]) and the
+/// runtime pipeline's exact-count validation.
+pub fn sequence_files(pattern: &Path, extension: &str) -> Vec<PathBuf> {
+    let dir = pattern.parent().unwrap_or(Path::new("."));
+    let stem = pattern
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .split('%')
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| {
+                    let name = e.file_name();
+                    let name = name.to_string_lossy();
+                    name.starts_with(&stem) && name.ends_with(extension)
+                })
+                .map(|e| e.path())
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    files
+}
+
+/// Remove every file matching `pattern` (see [`sequence_files`]). Used to
+/// clean a failed/cancelled sequence so a partial run is never mistaken
+/// for a completed export. Production patterns are job-unique
+/// (`{job_id}-%06d.png`), so this cannot delete another job's output.
+pub fn remove_sequence_files(pattern: &Path, extension: &str) {
+    for file in sequence_files(pattern, extension) {
+        let _ = fs::remove_file(file);
+    }
+}
+
+impl Mp4Muxer {
+    /// Begin streaming a picture sequence: spawn ffmpeg's `image2` muxer
+    /// and pipe raw RGBA frames one at a time (constant memory, Phase 6).
+    /// Frames are written straight to the final pattern — a sequence has
+    /// no single temp file to promote — but [`SequenceStreamHandle`]
+    /// removes the partial run on any failure path.
+    pub fn begin_sequence_stream(&self, pattern: &Path) -> Result<SequenceStreamHandle> {
+        let ffmpeg_path = find_ffmpeg().context("ffmpeg not found for sequence export")?;
+        self.begin_sequence_stream_with(pattern, &ffmpeg_path)
+    }
+
+    fn begin_sequence_stream_with(
+        &self,
+        pattern: &Path,
+        ffmpeg_path: &str,
+    ) -> Result<SequenceStreamHandle> {
+        let pattern_str = pattern.to_string_lossy().into_owned();
+        if !pattern_str.contains('%') {
+            anyhow::bail!(
+                "a picture sequence needs a frame-number pattern like 'shot-%06d.png', \
+                 but got '{pattern_str}'"
+            );
+        }
+        if let Some(parent) = pattern.parent() {
+            fs::create_dir_all(parent).context("Failed to create output directory")?;
+        }
+        let mut cmd = Command::new(ffmpeg_path);
+        cmd.arg("-y")
+            .arg("-f")
+            .arg("rawvideo")
+            .arg("-pix_fmt")
+            .arg("rgba")
+            .arg("-s")
+            .arg(format!("{}x{}", self.width, self.height))
+            .arg("-framerate")
+            .arg(self.fps_arg())
+            .arg("-i")
+            .arg("pipe:0");
+        // `-start_number 0` is what makes the run start at frame 0, which is
+        // what a NLE assumes when it reads the folder.
+        cmd.arg("-start_number").arg("0");
+        cmd.arg("-c:v").arg(match self.profile.video {
+            VideoCodec::Png => "png",
+            VideoCodec::Exr => "exr",
+            VideoCodec::Dpx => "dpx",
+            VideoCodec::Jpeg => "mjpeg",
+            VideoCodec::Targa => "targa",
+            _ => "png",
+        });
+        cmd.arg("-pix_fmt").arg(
+            self.profile
+                .video_traits()
+                .map(|t| t.pixel_format)
+                .unwrap_or("rgba"),
+        );
+        cmd.arg("-f")
+            .arg("image2")
+            .arg(pattern)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        let mut child = cmd
+            .spawn()
+            .context("Failed to spawn ffmpeg for sequence export")?;
+        let stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
+        let mut stderr = child.stderr.take();
+        let stderr_drain = std::thread::Builder::new()
+            .name("ffmpeg-sequence-stderr".into())
+            .spawn(move || {
+                use std::io::Read;
+                let mut buf = Vec::new();
+                if let Some(ref mut s) = stderr {
+                    let _ = s.read_to_end(&mut buf);
+                }
+                buf
+            })
+            .ok();
+        let frame_bytes = (self.width as usize)
+            .checked_mul(self.height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .context("sequence frame size overflow")?;
+        Ok(SequenceStreamHandle {
+            child: Some(child),
+            stdin: Some(stdin),
+            stderr_drain,
+            pattern: pattern.to_path_buf(),
+            extension: self.profile.extension().to_string(),
+            frame_bytes,
+            completed: false,
+        })
+    }
+}
+
+/// Handle for an in-flight picture-sequence encode
+/// ([`Mp4Muxer::begin_sequence_stream`]). Mirrors [`StreamHandle`]:
+/// `finish` verifies the run exists; `Drop` kills ffmpeg and removes the
+/// partial run so a cancelled/failed export leaves no half-sequence.
+pub struct SequenceStreamHandle {
+    child: Option<std::process::Child>,
+    stdin: Option<std::process::ChildStdin>,
+    stderr_drain: Option<std::thread::JoinHandle<Vec<u8>>>,
+    pattern: PathBuf,
+    extension: String,
+    frame_bytes: usize,
+    completed: bool,
+}
+
+impl SequenceStreamHandle {
+    /// Pipe one tight RGBA frame to the sequence encoder. Exact length
+    /// only — a padded buffer is rejected, never prefix-truncated.
+    pub fn write_frame(&mut self, rgba: &[u8]) -> Result<()> {
+        use std::io::Write;
+        anyhow::ensure!(
+            rgba.len() == self.frame_bytes,
+            "frame size mismatch: expected {} bytes, got {} (exact length required)",
+            self.frame_bytes,
+            rgba.len()
+        );
+        let stdin = self
+            .stdin
+            .as_mut()
+            .context("sequence stream already finished or aborted")?;
+        stdin
+            .write_all(rgba)
+            .context("Failed to write frame to ffmpeg stdin (encoder may have died)")?;
+        Ok(())
+    }
+
+    /// Close stdin, wait for ffmpeg, and prove files were written.
+    /// Returns the written file count; on any failure the partial run is
+    /// removed before the error propagates.
+    pub fn finish(mut self) -> Result<usize> {
+        let _ = self.stdin.take();
+        let mut child = self.child.take().context("sequence stream already finished")?;
+        let status = child
+            .wait()
+            .context("Failed to wait for ffmpeg sequence export")?;
+        let stderr = self
+            .stderr_drain
+            .take()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+        if !status.success() {
+            remove_sequence_files(&self.pattern, &self.extension);
+            anyhow::bail!(
+                "ffmpeg sequence export failed: {}",
+                String::from_utf8_lossy(&stderr)
+            );
+        }
+        let written = sequence_files(&self.pattern, &self.extension).len();
+        anyhow::ensure!(
+            written > 0,
+            "the sequence export produced no files at '{}'",
+            self.pattern.display()
+        );
+        self.completed = true;
+        Ok(written)
+    }
+}
+
+impl Drop for SequenceStreamHandle {
+    fn drop(&mut self) {
+        let _ = self.stdin.take();
+        if let Some(child) = self.child.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(h) = self.stderr_drain.take() {
+            let _ = h.join();
+        }
+        if !self.completed {
+            remove_sequence_files(&self.pattern, &self.extension);
+        }
     }
 }
 

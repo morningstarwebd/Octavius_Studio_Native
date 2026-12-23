@@ -57,13 +57,11 @@ impl RenderGraphExecutor {
                 format,
             );
             let params_vec = self.build_effect_params_with_dims(effect, *dims);
-            let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("{label}_ubo{index}")),
-                size: params_vec.len() as u64,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.device.queue.write_buffer(&uniform_buf, 0, &params_vec);
+            let (uniform_buf, uniform_offset, uniform_size) =
+                self.next_uniform_slot(params_vec.len());
+            self.device
+                .queue
+                .write_buffer(&uniform_buf, uniform_offset, &params_vec);
             let input_view = input.create_view(&wgpu::TextureViewDescriptor::default());
             let bind_group =
                 self.device
@@ -82,7 +80,11 @@ impl RenderGraphExecutor {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 2,
-                                resource: uniform_buf.as_entire_binding(),
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &uniform_buf,
+                                offset: uniform_offset,
+                                size: Some(uniform_size),
+                                }),
                             },
                         ],
                     });

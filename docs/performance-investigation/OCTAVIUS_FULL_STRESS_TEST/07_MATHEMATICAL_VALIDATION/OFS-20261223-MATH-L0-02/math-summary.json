@@ -1,0 +1,53 @@
+{
+  "checks": 9063,
+  "clear_mismatches": 0,
+  "commit": "b4e0e5af2",
+  "defects": [],
+  "dimension": "G-mathematics",
+  "elapsed_ms": 30,
+  "finished_unix": 1797966667,
+  "mode": "math",
+  "near_tie_mismatches": 377,
+  "outcome": "PASS",
+  "per_rate": [
+    {
+      "checks": 1007,
+      "rate": "24000/1001"
+    },
+    {
+      "checks": 1007,
+      "rate": "24/1"
+    },
+    {
+      "checks": 1007,
+      "rate": "25/1"
+    },
+    {
+      "checks": 1007,
+      "rate": "30000/1001"
+    },
+    {
+      "checks": 1007,
+      "rate": "30/1"
+    },
+    {
+      "checks": 1007,
+      "rate": "50/1"
+    },
+    {
+      "checks": 1007,
+      "rate": "60000/1001"
+    },
+    {
+      "checks": 1007,
+      "rate": "60/1"
+    },
+    {
+      "checks": 1007,
+      "rate": "120/1"
+    }
+  ],
+  "run_id": "OFS-20261223-MATH-L0-02",
+  "seed": 12648430,
+  "started_unix": 1797966667
+}

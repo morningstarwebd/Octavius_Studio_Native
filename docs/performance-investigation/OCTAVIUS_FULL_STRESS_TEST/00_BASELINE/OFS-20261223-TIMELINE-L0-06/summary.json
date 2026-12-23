@@ -1,0 +1,276 @@
+{
+  "commit": "b4e0e5af2",
+  "defects": [
+    "op 1 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.v0_3.opacity.keyframes[1].value: 0.4363473478339595 != 0.43634734783395956]",
+    "op 13 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.v1_9.opacity.keyframes[1].time: 971.8975039788792 != 971.8975039788791; $.keyframesByClip.v1_9.opacity.keyframes[1].value: 0.17705739817060415 != 0.17705739817060417]",
+    "op 59 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.v1_6.opacity.keyframes[1].value: 0.011846631084665328 != 0.011846631084665327]",
+    "op 102 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.ba9cf8cc-629f-4911-a7a4-ecd13ccf7d81.opacity.keyframes[1].time: 1090.4339284026055 != 1090.4339284026057; $.keyframesByClip.ba9cf8cc-629f-4911-a7a4-ecd13ccf7d81.opacity.keyframes[1].value: 0.04379018141159496 != 0.043790181411594964; $.keyframesByClip.ba9cf8cc-629f-4911-a7a4-ecd13ccf7d81.opacity.keyframes[2].time: 1515.2960406850657 != 1515.2960406850655]",
+    "op 128 ADD_EFFECT: FAIL: undo did not restore the exact pre-state [$.clips.v0_8.transform.opacity: 0.929242919448988 != 0.9292429194489881]",
+    "op 142 ROLL: FAIL: undo did not restore the exact pre-state [$.clips.a0_5.transform.opacity: 0.01228686188831052 != 0.012286861888310519]",
+    "op 218 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.96352238-2a9f-4cb2-a178-12f0200e50da.opacity.keyframes[2].time: 1904.8180806843031 != 1904.8180806843034; $.keyframesByClip.96352238-2a9f-4cb2-a178-12f0200e50da.opacity.keyframes[2].value: 0.989100874292156 != 0.9891008742921561]",
+    "op 232 ROLL: FAIL: undo did not restore the exact pre-state [$.clips.e29b2ca9-c508-4524-933d-338761f9c230.transform.opacity: 0.4197788500631016 != 0.41977885006310156]",
+    "op 251 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.d6ef9da5-31fe-4356-ac28-d24069402882.opacity.keyframes[2].time: 1375.043309262927 != 1375.0433092629273]",
+    "op 268 SLIP: FAIL: undo did not restore the exact pre-state [$.clips.5012cae7-757c-4286-98e0-ce3b2a9200b2.transform.opacity: 0.9670612208622704 != 0.9670612208622703]",
+    "op 351 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.a0_8.opacity.keyframes[2].value: 0.23030599499144225 != 0.23030599499144222]",
+    "op 409 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.29c72ae9-946c-4e32-87a1-ac135bb27487.opacity.keyframes[1].value: 0.23202579278410465 != 0.23202579278410462; $.keyframesByClip.29c72ae9-946c-4e32-87a1-ac135bb27487.opacity.keyframes[2].time: 952.7285488481056 != 952.7285488481057]",
+    "op 439 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.e1cf64c2-cc70-4e9d-a9af-e0b7d30ad48a.opacity.keyframes[2].value: 0.20896947947524705 != 0.20896947947524702]",
+    "op 450 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.87f12d32-7a30-4eb6-8891-90c8cf65a7fa.opacity.keyframes[2].value: 0.9945477427315552 != 0.9945477427315551]",
+    "op 477 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.d41b9d4d-28ad-4b94-b010-f791fb68670f.opacity.keyframes[1].value: 0.9050894570315768 != 0.9050894570315767]",
+    "op 483 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.d92913f6-c572-4c46-8a5f-bea564b9181c.opacity.keyframes[1].value: 0.2380518942428345 != 0.23805189424283446]",
+    "op 527 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.29c72ae9-946c-4e32-87a1-ac135bb27487.opacity.keyframes[1].value: 0.20891674199247048 != 0.20891674199247046]",
+    "op 581 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.19307480-4ca3-46b0-b5c2-9ded2e0eb8a8.opacity.keyframes[1].time: 97.52305935309776 != 97.52305935309775]",
+    "op 585 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.7b1faa06-2827-4bd5-8c8c-56dcfd64c2eb.opacity.keyframes[1].time: 227.69249017003895 != 227.69249017003898; $.keyframesByClip.7b1faa06-2827-4bd5-8c8c-56dcfd64c2eb.opacity.keyframes[2].value: 0.4835824074354826 != 0.48358240743548253]",
+    "op 625 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.f33017ca-f0dc-46f8-8037-881c578c1b37.opacity.keyframes[2].value: 0.924628810207644 != 0.9246288102076439]",
+    "op 636 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.a9a3b190-c79e-4873-84f1-98080a18ad0f.opacity.keyframes[1].time: 1212.7920922706137 != 1212.7920922706135]",
+    "op 696 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.5397c410-a93e-4313-ad9b-8d8a20b2608f.opacity.keyframes[1].value: 0.10156746785056649 != 0.10156746785056647]",
+    "op 704 SLIP: FAIL: undo did not restore the exact pre-state [$.clips.9eeb902f-5d0d-4112-81eb-e635ce80c82f.transform.opacity: 0.907314556715864 != 0.9073145567158641]",
+    "op 730 ADD_EFFECT: FAIL: undo did not restore the exact pre-state [$.clips.7a848884-9b78-49cc-b109-f4f5cace45de.trim.from: 2594.270833333336 != 2594.2708333333358; $.clips.fb9c01ec-e017-4c87-ad66-0b5a27fad5ea.trim.to: 2594.270833333336 != 2594.2708333333358]",
+    "op 760 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.4ed58254-f169-4725-a6d8-89334b039eee.opacity.keyframes[1].time: 254.01627002711945 != 254.01627002711942]",
+    "op 795 ROLL: FAIL: undo did not restore the exact pre-state [$.clips.ead2efe1-57c4-4c7a-a4d7-a7c10cd00e62.transform.opacity: 0.05975480992270677 != 0.059754809922706764]",
+    "op 800 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.v0_1.opacity.keyframes[2].value: 0.1164706144165062 != 0.11647061441650619]",
+    "op 809 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.4456a161-f7cc-41ef-aa9c-d0f0c911ce28.opacity.keyframes[1].time: 927.8663184021524 != 927.8663184021523]",
+    "op 819 SLIP: FAIL: undo did not restore the exact pre-state [$.clips.de5cfc27-fdaf-42e8-bc05-bdce1db5e907.transform.opacity: 0.944212064833738 != 0.9442120648337379]",
+    "op 821 KEYFRAMES: FAIL: undo did not restore the exact pre-state [$.clips.37a6dee8-5b9f-4236-a078-f3d1812b54e7.transform.opacity: 0.21624340408233975 != 0.21624340408233977]",
+    "op 850 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.a9a3b190-c79e-4873-84f1-98080a18ad0f.opacity.keyframes[2].time: 957.4172418653897 != 957.4172418653895]",
+    "op 891 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.bc01f9e2-4f7a-4a97-9d42-a8f835f73720.opacity.keyframes[1].time: 401.3922110623338 != 401.39221106233373; $.keyframesByClip.bc01f9e2-4f7a-4a97-9d42-a8f835f73720.opacity.keyframes[1].value: 0.19372364849619497 != 0.19372364849619494; $.keyframesByClip.bc01f9e2-4f7a-4a97-9d42-a8f835f73720.opacity.keyframes[2].value: 0.9930091151303904 != 0.9930091151303903]",
+    "op 916 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.a4b331a8-14f6-4f39-8d32-1ffd408cde73.opacity.keyframes[1].value: 0.434314566291036 != 0.43431456629103604]",
+    "op 941 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.42257bab-0789-48cc-b338-3be9ab1c2966.opacity.keyframes[1].value: 0.09132877216681844 != 0.09132877216681845]",
+    "op 961 ADD_EFFECT: FAIL: undo did not restore the exact pre-state [$.clips.29c72ae9-946c-4e32-87a1-ac135bb27487.transform.opacity: 0.0964761233872118 != 0.09647612338721179]",
+    "op 968 KEYFRAMES: FAIL: redo did not restore the exact post-state [$.keyframesByClip.a9a3b190-c79e-4873-84f1-98080a18ad0f.opacity.keyframes[1].value: 0.2276446263038255 != 0.22764462630382554; $.keyframesByClip.a9a3b190-c79e-4873-84f1-98080a18ad0f.opacity.keyframes[2].time: 462.5561980900897 != 462.55619809008965]"
+  ],
+  "dimension": "A-timeline",
+  "final": {
+    "clips": 72,
+    "history_bytes": 0,
+    "history_depth": 0,
+    "tracks": 3
+  },
+  "finished_unix": 1797966100,
+  "fixture": {
+    "build_ms": 11,
+    "clips": 30,
+    "tracks": 3
+  },
+  "level": "L0",
+  "memory": {
+    "after_build": {
+      "peak_private_bytes": 1576960,
+      "peak_ws_bytes": 6799360,
+      "private_bytes": 1552384,
+      "ws_bytes": 6742016
+    },
+    "before": {
+      "peak_private_bytes": 942080,
+      "peak_ws_bytes": 5169152,
+      "private_bytes": 921600,
+      "ws_bytes": 5169152
+    },
+    "checkpoints": [
+      {
+        "op": 250,
+        "ws_bytes": 10141696
+      },
+      {
+        "op": 500,
+        "ws_bytes": 9314304
+      },
+      {
+        "op": 750,
+        "ws_bytes": 12124160
+      }
+    ],
+    "final": {
+      "peak_private_bytes": 7458816,
+      "peak_ws_bytes": 14200832,
+      "private_bytes": 3293184,
+      "ws_bytes": 10244096
+    }
+  },
+  "operations": [
+    {
+      "count": 74,
+      "kind": "ADD_EFFECT",
+      "max_us": 53603,
+      "ok": 74,
+      "p50_us": 2354,
+      "p90_us": 3589,
+      "p95_us": 5158,
+      "p99_us": 11645,
+      "rejected": 0
+    },
+    {
+      "count": 33,
+      "kind": "BATCH",
+      "max_us": 2547,
+      "ok": 33,
+      "p50_us": 1014,
+      "p90_us": 1542,
+      "p95_us": 1715,
+      "p99_us": 2547,
+      "rejected": 0
+    },
+    {
+      "count": 39,
+      "kind": "DELETE",
+      "max_us": 162,
+      "ok": 39,
+      "p50_us": 82,
+      "p90_us": 115,
+      "p95_us": 131,
+      "p99_us": 162,
+      "rejected": 0
+    },
+    {
+      "count": 68,
+      "kind": "KEYFRAMES",
+      "max_us": 49140,
+      "ok": 68,
+      "p50_us": 2490,
+      "p90_us": 3370,
+      "p95_us": 3429,
+      "p99_us": 4838,
+      "rejected": 0
+    },
+    {
+      "count": 105,
+      "kind": "MOVE",
+      "max_us": 250,
+      "ok": 105,
+      "p50_us": 93,
+      "p90_us": 157,
+      "p95_us": 165,
+      "p99_us": 199,
+      "rejected": 0
+    },
+    {
+      "count": 77,
+      "kind": "REDO",
+      "max_us": 6623,
+      "ok": 9,
+      "p50_us": 0,
+      "p90_us": 81,
+      "p95_us": 130,
+      "p99_us": 4732,
+      "rejected": 68
+    },
+    {
+      "count": 12,
+      "kind": "REMOVE_EFFECT",
+      "max_us": 3141,
+      "ok": 12,
+      "p50_us": 1895,
+      "p90_us": 2831,
+      "p95_us": 2831,
+      "p99_us": 3141,
+      "rejected": 0
+    },
+    {
+      "count": 49,
+      "kind": "ROLL",
+      "max_us": 4526,
+      "ok": 49,
+      "p50_us": 2077,
+      "p90_us": 3225,
+      "p95_us": 3696,
+      "p99_us": 4526,
+      "rejected": 0
+    },
+    {
+      "count": 33,
+      "kind": "SLIDE",
+      "max_us": 6412,
+      "ok": 33,
+      "p50_us": 2217,
+      "p90_us": 3480,
+      "p95_us": 4138,
+      "p99_us": 6412,
+      "rejected": 0
+    },
+    {
+      "count": 51,
+      "kind": "SLIP",
+      "max_us": 5344,
+      "ok": 51,
+      "p50_us": 2412,
+      "p90_us": 3170,
+      "p95_us": 3479,
+      "p99_us": 5344,
+      "rejected": 0
+    },
+    {
+      "count": 89,
+      "kind": "SPLIT",
+      "max_us": 753,
+      "ok": 89,
+      "p50_us": 168,
+      "p90_us": 235,
+      "p95_us": 296,
+      "p99_us": 714,
+      "rejected": 0
+    },
+    {
+      "count": 11,
+      "kind": "TOGGLE_EFFECT",
+      "max_us": 3680,
+      "ok": 11,
+      "p50_us": 2260,
+      "p90_us": 3632,
+      "p95_us": 3680,
+      "p99_us": 3680,
+      "rejected": 0
+    },
+    {
+      "count": 79,
+      "kind": "TRANSFORM",
+      "max_us": 335,
+      "ok": 79,
+      "p50_us": 92,
+      "p90_us": 143,
+      "p95_us": 159,
+      "p99_us": 189,
+      "rejected": 0
+    },
+    {
+      "count": 77,
+      "kind": "TRIM_EDGE",
+      "max_us": 4334,
+      "ok": 77,
+      "p50_us": 123,
+      "p90_us": 1198,
+      "p95_us": 2517,
+      "p99_us": 3936,
+      "rejected": 0
+    },
+    {
+      "count": 117,
+      "kind": "UNDO",
+      "max_us": 30285,
+      "ok": 109,
+      "p50_us": 170,
+      "p90_us": 4118,
+      "p95_us": 5028,
+      "p99_us": 7128,
+      "rejected": 8
+    },
+    {
+      "count": 25,
+      "kind": "UPDATE_EFFECT",
+      "max_us": 58,
+      "ok": 25,
+      "p50_us": 36,
+      "p90_us": 50,
+      "p95_us": 56,
+      "p99_us": 58,
+      "rejected": 0
+    }
+  ],
+  "ops_requested": 1000,
+  "outcome": "FAIL",
+  "reloads": 10,
+  "run_id": "OFS-20261223-TIMELINE-L0-06",
+  "scale": 1,
+  "seed": 12648430,
+  "skipped": 61,
+  "started_unix": 1797966096,
+  "warnings": []
+}

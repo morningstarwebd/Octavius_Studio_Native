@@ -1,0 +1,39 @@
+{
+  "audio": {
+    "error": "ner-audio mix: audio effect 'brightness' has no native implementation (clip s1_amb); export refused rather than silently dropping the effect",
+    "ok": false
+  },
+  "clips": 2640,
+  "commit": "b4e0e5af2",
+  "continuous": {
+    "frames_requested": 0,
+    "start_ms": 300000.0
+  },
+  "dimension": "cinematic-continuous",
+  "fps": 30.0,
+  "frames_duplicate": 0,
+  "frames_empty": 0,
+  "frames_failed": 1,
+  "frames_rendered": 0,
+  "memory": {
+    "after_private_bytes": 23949312,
+    "after_ws_bytes": 30924800,
+    "before_ws_bytes": 26013696,
+    "handles": 82,
+    "system_available_bytes": 1561862144,
+    "system_total_bytes": 8419024896
+  },
+  "outcome": "FAIL",
+  "project": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\12_CINEMATIC_PRODUCTION\\project-4h-v3.json",
+  "provider_open_ms": 1268,
+  "providers": 16,
+  "records": [],
+  "render_avg_us": 0,
+  "render_max_us": 0,
+  "render_p50_us": 0,
+  "render_p95_us": 0,
+  "render_p99_us": 0,
+  "run_id": "OFS-20261223-AUDIO-MIX-60S-01",
+  "timeline_end_ms": 14400000.0,
+  "tracks": 16
+}
