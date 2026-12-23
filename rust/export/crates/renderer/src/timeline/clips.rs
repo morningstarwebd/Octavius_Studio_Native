@@ -797,7 +797,10 @@ impl TimelineRenderer {
             chunk[0] = color[0];
             chunk[1] = color[1];
             chunk[2] = color[2];
-            chunk[3] = 255;
+            // The matte's own alpha is part of the source the effects
+            // see (mirrors a media frame's alpha); forcing 255 dropped
+            // it and made effect-bearing mattes render opaque.
+            chunk[3] = color[3];
         }
         self.apply_effects(
             &mut scratch,
@@ -849,7 +852,10 @@ impl TimelineRenderer {
                     let src_r = scratch[sidx] as f64 / 255.0;
                     let src_g = scratch[sidx + 1] as f64 / 255.0;
                     let src_b = scratch[sidx + 2] as f64 / 255.0;
-                    let src_a = opacity * mask_coverage;
+                    // Mirror the media composite: effected source alpha
+                    // (here the matte color's alpha, as possibly
+                    // modified by the stack) × opacity × mask.
+                    let src_a = (scratch[sidx + 3] as f64 / 255.0) * opacity * mask_coverage;
                     let dst_r = canvas[idx] as f64 / 255.0;
                     let dst_g = canvas[idx + 1] as f64 / 255.0;
                     let dst_b = canvas[idx + 2] as f64 / 255.0;
@@ -938,7 +944,8 @@ impl TimelineRenderer {
                 chunk[0] = color[0];
                 chunk[1] = color[1];
                 chunk[2] = color[2];
-                chunk[3] = 255;
+                // Fill alpha is part of the source (see colormatte).
+                chunk[3] = color[3];
             }
             self.apply_effects(
                 &mut scratch,
@@ -1001,7 +1008,8 @@ impl TimelineRenderer {
                         let src_r = scratch[sidx] as f64 / 255.0;
                         let src_g = scratch[sidx + 1] as f64 / 255.0;
                         let src_b = scratch[sidx + 2] as f64 / 255.0;
-                        let src_a = opacity * mask_coverage;
+                        // Effected fill alpha × opacity × mask (media mirror).
+                        let src_a = (scratch[sidx + 3] as f64 / 255.0) * opacity * mask_coverage;
                         let dst_r = canvas[idx] as f64 / 255.0;
                         let dst_g = canvas[idx + 1] as f64 / 255.0;
                         let dst_b = canvas[idx + 2] as f64 / 255.0;
