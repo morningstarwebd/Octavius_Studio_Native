@@ -1,0 +1,325 @@
+{
+  "commit": "b4e0e5af2",
+  "dimension": "C-decoder",
+  "errors": 0,
+  "frames_per_stream": 60,
+  "max_abs_seek_delta_ms": 22.40204864098814,
+  "media": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\media-fixtures\\fixture_720p30_longgop_10s.mp4",
+  "media_bytes": 3520092,
+  "memory": {
+    "after_private_bytes": 2920448,
+    "after_ws_bytes": 6156288,
+    "before_ws_bytes": 4325376,
+    "handles": 62,
+    "system_available_bytes": 1521307648,
+    "system_total_bytes": 8419024896
+  },
+  "outcome": "PASS",
+  "per_stream": [
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 4345794,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 4568526,
+      "pts_regressions": 0,
+      "restarts": 12,
+      "seek": {
+        "count": 15,
+        "max_us": 3597306,
+        "p50_us": 1604187,
+        "p90_us": 3277443,
+        "p95_us": 3277443,
+        "p99_us": 3597306,
+        "sum_us": 25360314
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 4345794,
+        "p50_us": 64829,
+        "p90_us": 142004,
+        "p95_us": 209464,
+        "p99_us": 2829963,
+        "sum_us": 11558599
+      },
+      "stream": 0,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 426135,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 2939700,
+      "pts_regressions": 0,
+      "restarts": 14,
+      "seek": {
+        "count": 15,
+        "max_us": 4241058,
+        "p50_us": 2599531,
+        "p90_us": 3640651,
+        "p95_us": 3640651,
+        "p99_us": 4241058,
+        "sum_us": 34411365
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 426135,
+        "p50_us": 83703,
+        "p90_us": 130328,
+        "p95_us": 140385,
+        "p99_us": 166001,
+        "sum_us": 5392379
+      },
+      "stream": 1,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 432195,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 2934901,
+      "pts_regressions": 0,
+      "restarts": 12,
+      "seek": {
+        "count": 15,
+        "max_us": 3983733,
+        "p50_us": 2635399,
+        "p90_us": 3652821,
+        "p95_us": 3652821,
+        "p99_us": 3983733,
+        "sum_us": 35078784
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 432195,
+        "p50_us": 31993,
+        "p90_us": 52814,
+        "p95_us": 64871,
+        "p99_us": 113660,
+        "sum_us": 2498397
+      },
+      "stream": 2,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 4220146,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 4454823,
+      "pts_regressions": 0,
+      "restarts": 13,
+      "seek": {
+        "count": 15,
+        "max_us": 4454961,
+        "p50_us": 1663929,
+        "p90_us": 3930600,
+        "p95_us": 3930600,
+        "p99_us": 4454961,
+        "sum_us": 28954412
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 4220146,
+        "p50_us": 27462,
+        "p90_us": 76993,
+        "p95_us": 120942,
+        "p99_us": 2797250,
+        "sum_us": 9373106
+      },
+      "stream": 3,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 798949,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 4209678,
+      "pts_regressions": 0,
+      "restarts": 13,
+      "seek": {
+        "count": 15,
+        "max_us": 4472479,
+        "p50_us": 2613910,
+        "p90_us": 3715949,
+        "p95_us": 3715949,
+        "p99_us": 4472479,
+        "sum_us": 35471489
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 798949,
+        "p50_us": 35408,
+        "p90_us": 62235,
+        "p95_us": 82106,
+        "p99_us": 97246,
+        "sum_us": 3078909
+      },
+      "stream": 4,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 267224,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 2908653,
+      "pts_regressions": 0,
+      "restarts": 13,
+      "seek": {
+        "count": 15,
+        "max_us": 4909033,
+        "p50_us": 2717105,
+        "p90_us": 4115592,
+        "p95_us": 4115592,
+        "p99_us": 4909033,
+        "sum_us": 34491940
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 267224,
+        "p50_us": 74467,
+        "p90_us": 135101,
+        "p95_us": 181689,
+        "p99_us": 197884,
+        "sum_us": 4977673
+      },
+      "stream": 5,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 270971,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 2875949,
+      "pts_regressions": 0,
+      "restarts": 13,
+      "seek": {
+        "count": 15,
+        "max_us": 4097202,
+        "p50_us": 2559543,
+        "p90_us": 3726956,
+        "p95_us": 3726956,
+        "p99_us": 4097202,
+        "sum_us": 36026649
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 270971,
+        "p50_us": 29375,
+        "p90_us": 41616,
+        "p95_us": 55148,
+        "p99_us": 94459,
+        "sum_us": 2128646
+      },
+      "stream": 6,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 4394911,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 4677769,
+      "pts_regressions": 0,
+      "restarts": 13,
+      "seek": {
+        "count": 15,
+        "max_us": 3933054,
+        "p50_us": 1640953,
+        "p90_us": 3510094,
+        "p95_us": 3510094,
+        "p99_us": 3933054,
+        "sum_us": 29146737
+      },
+      "seq": {
+        "count": 60,
+        "max_us": 4394911,
+        "p50_us": 25016,
+        "p90_us": 50950,
+        "p95_us": 89712,
+        "p99_us": 2729143,
+        "sum_us": 9276220
+      },
+      "stream": 7,
+      "synthetic": 0
+    }
+  ],
+  "pts_regressions": 0,
+  "run_id": "OFS-20261223-DECODE-L2-8S",
+  "seed": 12648430,
+  "seek": {
+    "count": 120,
+    "max_us": 4909033,
+    "p50_us": 2483629,
+    "p90_us": 3652821,
+    "p95_us": 3983733,
+    "p99_us": 4472479,
+    "sum_us": 258941690
+  },
+  "seeks_per_stream": 15,
+  "sequential": {
+    "count": 480,
+    "max_us": 4394911,
+    "p50_us": 38979,
+    "p90_us": 110226,
+    "p95_us": 142004,
+    "p99_us": 2729143,
+    "sum_us": 48283929
+  },
+  "streams": 8,
+  "synthetic": 0,
+  "wall_ms": 43644
+}
