@@ -249,6 +249,44 @@ mod tests {
     }
 
     #[test]
+    fn begin_shutdown_closes_admission_and_repeated_shutdown_is_idempotent() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let sup = WorkerSupervisor::new();
+        let token = sup.stop_token();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        sup.spawn_thread("cooperative", move |stop| {
+            started_tx.send(()).unwrap();
+            while !stop.is_cancelled() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        })
+        .unwrap();
+        started_rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap();
+        assert!(sup.begin_shutdown());
+        assert!(token.is_cancelled());
+        assert!(
+            sup.spawn_thread("after-begin", |_| {}).is_err(),
+            "admission must close at begin_shutdown"
+        );
+        rt.block_on(async {
+            sup.shutdown_async(std::time::Duration::from_secs(2))
+                .await
+                .unwrap();
+            // A second call observes Stopped and succeeds without touching
+            // the already-empty handle set.
+            sup.shutdown_async(std::time::Duration::from_secs(2))
+                .await
+                .unwrap();
+        });
+        assert_eq!(sup.state(), SupervisorState::Stopped);
+    }
+
+    #[test]
     fn worker_supervisor_2x2_cooperative_noncooperative_and_concurrency() {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -296,6 +334,10 @@ mod tests {
             match err {
                 ShutdownTimeout::TimedOut { survivors } => {
                     assert!(survivors.iter().any(|(id, _)| *id == w_thread));
+                    assert!(
+                        survivors.iter().any(|(_, label)| *label == "stuck-thread"),
+                        "surviving workers must be reported by label"
+                    );
                     assert_eq!(survivors.len(), 2);
                 }
                 other => panic!("expected TimedOut, got {other:?}"),
@@ -361,6 +403,10 @@ pub struct WorkerSupervisor {
     stop: tokio_util::sync::CancellationToken,
     inner: std::sync::Mutex<SupervisorInner>,
     next_id: std::sync::atomic::AtomicU64,
+    /// Serialises overlapping shutdown callers. Without it, a second caller
+    /// could drain an empty handle set while the first is still joining and
+    /// falsely mark the supervisor `Stopped`.
+    shutdown_serial: tokio::sync::Mutex<()>,
 }
 
 impl Default for WorkerSupervisor {
@@ -379,7 +425,26 @@ impl WorkerSupervisor {
                 children: Vec::new(),
             }),
             next_id: std::sync::atomic::AtomicU64::new(1),
+            shutdown_serial: tokio::sync::Mutex::new(()),
         }
+    }
+
+    /// Close worker admission and cancel the shared stop token.
+    ///
+    /// Split from [`Self::shutdown_async`] so the caller can wake workers
+    /// parked on non-token primitives (for example `PreviewWaker`) BETWEEN
+    /// cancellation and the join. Returns whether this call performed the
+    /// Running -> Stopping transition.
+    pub fn begin_shutdown(&self) -> bool {
+        {
+            let mut guard = self.inner.lock().unwrap();
+            if guard.state != SupervisorState::Running {
+                return false;
+            }
+            guard.state = SupervisorState::Stopping;
+        }
+        self.stop.cancel();
+        true
     }
 
     pub fn stop_token(&self) -> tokio_util::sync::CancellationToken {
@@ -454,18 +519,20 @@ impl WorkerSupervisor {
     }
 
     pub async fn shutdown_async(&self, timeout: std::time::Duration) -> Result<(), ShutdownTimeout> {
+        let _serial = self.shutdown_serial.lock().await;
+        // Admission closes before cancellation; a caller may already have
+        // done this to wake non-token waiters, in which case it is a no-op.
+        self.begin_shutdown();
         let (drained_handles, drained_children) = {
             let mut guard = self.inner.lock().unwrap();
             if guard.state == SupervisorState::Stopped {
                 return Ok(());
             }
-            guard.state = SupervisorState::Stopping;
             (
                 std::mem::take(&mut guard.handles),
                 std::mem::take(&mut guard.children),
             )
         };
-        self.stop.cancel();
         let deadline = tokio::time::Instant::now() + timeout;
         let mut surviving_handles = Vec::new();
         let mut surviving_children = Vec::new();
@@ -477,7 +544,17 @@ impl WorkerSupervisor {
                     let res = loop {
                         if jh_opt.as_ref().is_some_and(|h| h.is_finished()) {
                             let h = jh_opt.take().unwrap();
-                            let _ = tokio::task::spawn_blocking(move || h.join()).await;
+                            match tokio::task::spawn_blocking(move || h.join()).await {
+                                Ok(Ok(())) => {}
+                                Ok(Err(_)) => tracing::error!(
+                                    target: "lifecycle",
+                                    "[SUPERVISOR] worker {label} panicked"
+                                ),
+                                Err(error) => tracing::error!(
+                                    target: "lifecycle",
+                                    "[SUPERVISOR] worker {label} join failed: {error}"
+                                ),
+                            }
                             break Ok(());
                         }
                         if tokio::time::Instant::now() >= deadline {
@@ -491,7 +568,11 @@ impl WorkerSupervisor {
                 }
                 WorkerHandle::Task(mut jh) => {
                     match tokio::time::timeout_at(deadline, &mut jh).await {
-                        Ok(_) => {}
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) => tracing::error!(
+                            target: "lifecycle",
+                            "[SUPERVISOR] task {label} failed: {error}"
+                        ),
                         Err(_) => surviving_handles.push((id, label, WorkerHandle::Task(jh))),
                     }
                 }
