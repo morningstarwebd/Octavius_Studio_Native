@@ -1,0 +1,185 @@
+{
+  "commit": "b4e0e5af2",
+  "dimension": "C-decoder",
+  "errors": 0,
+  "frames_per_stream": 120,
+  "max_abs_seek_delta_ms": 24.806636761796653,
+  "media": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\media-fixtures\\fixture_720p30_intra_5s.mp4",
+  "media_bytes": 3680021,
+  "memory": {
+    "after_private_bytes": 2662400,
+    "after_ws_bytes": 5877760,
+    "before_ws_bytes": 4325376,
+    "handles": 62,
+    "system_available_bytes": 1562759168,
+    "system_total_bytes": 8419024896
+  },
+  "outcome": "PASS",
+  "per_stream": [
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 5000.0,
+      "errors": [],
+      "first_frame_us": 153033,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 2512460,
+      "pts_regressions": 0,
+      "restarts": 16,
+      "seek": {
+        "count": 30,
+        "max_us": 1384095,
+        "p50_us": 693395,
+        "p90_us": 1236529,
+        "p95_us": 1259850,
+        "p99_us": 1384095,
+        "sum_us": 20203575
+      },
+      "seq": {
+        "count": 120,
+        "max_us": 153033,
+        "p50_us": 28359,
+        "p90_us": 36847,
+        "p95_us": 41930,
+        "p99_us": 78168,
+        "sum_us": 3583581
+      },
+      "stream": 0,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 5000.0,
+      "errors": [],
+      "first_frame_us": 187531,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 2506509,
+      "pts_regressions": 0,
+      "restarts": 15,
+      "seek": {
+        "count": 30,
+        "max_us": 1279737,
+        "p50_us": 690002,
+        "p90_us": 1067444,
+        "p95_us": 1268940,
+        "p99_us": 1279737,
+        "sum_us": 19354324
+      },
+      "seq": {
+        "count": 120,
+        "max_us": 187531,
+        "p50_us": 27759,
+        "p90_us": 36032,
+        "p95_us": 42655,
+        "p99_us": 54484,
+        "sum_us": 3590834
+      },
+      "stream": 1,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 5000.0,
+      "errors": [],
+      "first_frame_us": 216316,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 2509401,
+      "pts_regressions": 0,
+      "restarts": 11,
+      "seek": {
+        "count": 30,
+        "max_us": 1395299,
+        "p50_us": 323494,
+        "p90_us": 1048773,
+        "p95_us": 1246980,
+        "p99_us": 1395299,
+        "sum_us": 14188479
+      },
+      "seq": {
+        "count": 120,
+        "max_us": 216316,
+        "p50_us": 31721,
+        "p90_us": 51219,
+        "p95_us": 64577,
+        "p99_us": 160865,
+        "sum_us": 4463674
+      },
+      "stream": 2,
+      "synthetic": 0
+    },
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 5000.0,
+      "errors": [],
+      "first_frame_us": 404639,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 2596189,
+      "pts_regressions": 0,
+      "restarts": 15,
+      "seek": {
+        "count": 30,
+        "max_us": 1481401,
+        "p50_us": 720176,
+        "p90_us": 1034853,
+        "p95_us": 1240558,
+        "p99_us": 1481401,
+        "sum_us": 19752582
+      },
+      "seq": {
+        "count": 120,
+        "max_us": 404639,
+        "p50_us": 31398,
+        "p90_us": 46838,
+        "p95_us": 60199,
+        "p99_us": 111478,
+        "sum_us": 4549562
+      },
+      "stream": 3,
+      "synthetic": 0
+    }
+  ],
+  "pts_regressions": 0,
+  "run_id": "OFS-20261223-DECODE-INTRA-4S",
+  "seed": 12648430,
+  "seek": {
+    "count": 120,
+    "max_us": 1481401,
+    "p50_us": 667426,
+    "p90_us": 1148399,
+    "p95_us": 1246980,
+    "p99_us": 1395299,
+    "sum_us": 73498960
+  },
+  "seeks_per_stream": 30,
+  "sequential": {
+    "count": 480,
+    "max_us": 404639,
+    "p50_us": 29554,
+    "p90_us": 42696,
+    "p95_us": 56860,
+    "p99_us": 121890,
+    "sum_us": 16187651
+  },
+  "streams": 4,
+  "synthetic": 0,
+  "wall_ms": 27281
+}
