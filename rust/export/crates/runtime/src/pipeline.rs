@@ -116,6 +116,23 @@ fn progress(
 /// computed per frame from integer frame indices (i128 numerator), never
 /// accumulated and never from a rounded integer fps — frame 24000 at
 /// 24000/1001 lands at exactly 1,001,000 ms.
+/// Stable per-job identity for the evaluation index cache (Phase 3B.1).
+///
+/// FNV-1a of the job id: stable for every frame of one job, distinct between
+/// jobs. Global collision-freedom is NOT needed and not claimed: one
+/// `EvaluationEngine` is created inside and confined to one export job over
+/// an immutable `ProjectState`, so the value only has to be stable within it.
+/// `scene_revision` is a constant 1 at every construction site and is
+/// deliberately not used as a global identity.
+pub fn index_revision_for_job(job_id: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in job_id.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
 pub fn frame_time_ms(start_frame: u64, frame_idx: u64, fps_num: u32, fps_den: u32) -> f64 {
     let frames = (start_frame + frame_idx) as i128;
     let numer = frames * i128::from(fps_den.max(1)) * 1000;
@@ -494,6 +511,9 @@ pub async fn run_export_job(
     let mut encoder =
         VideoEncoder::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
     let eval_engine = EvaluationEngine::new();
+    // Per-job index identity: this engine never outlives this job's
+    // immutable project state (see `index_revision_for_job`).
+    let index_revision = index_revision_for_job(&job_id);
 
     ner_forensic::property_trace::begin_job(&job_id);
     for clip in &project.clips {
@@ -814,7 +834,7 @@ pub async fn run_export_job(
         };
         let evaluated = {
             let _timer = crate::profile::StageGuard::new("graph_eval");
-            eval_engine.evaluate(&project, &ctx)
+            eval_engine.evaluate_indexed(&project, &ctx, index_revision)
         };
         if crate::export_diag::diag_enabled() && (frame_idx == 0 || frame_idx % 15 == 0) {
             if let Ok(diag_graph) = pipeline.graph_for(&evaluated) {
@@ -2139,6 +2159,16 @@ mod tests {
             "previous output must be byte-identical"
         );
         let _ = std::fs::remove_file(&final_path);
+    }
+
+    /// Phase 3B.1: the per-job index identity is stable within a job and
+    /// distinct between jobs.
+    #[test]
+    fn index_revision_for_job_is_stable_and_distinct() {
+        let a = index_revision_for_job("export-1");
+        assert_eq!(a, index_revision_for_job("export-1"), "stable per job");
+        assert_ne!(a, index_revision_for_job("export-2"), "distinct per job");
+        assert_ne!(a, index_revision_for_job(""));
     }
 
     /// Temp paths are unique per job, siblings of the final path (same
