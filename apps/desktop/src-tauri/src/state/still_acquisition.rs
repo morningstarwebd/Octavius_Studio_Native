@@ -253,7 +253,18 @@ impl StillExecutor {
     }
 
     /// Admit a request. Never blocks on the worker. Newest-wins on full.
+    /// After [`Self::shutdown`] every request is rejected immediately.
     pub fn submit(&self, req: StillRequest) -> StillTicket {
+        if self.inner.state.lock().shutdown {
+            self.inner.counters.add(StillCounter::Unavailable);
+            let completion = Arc::new(StillCompletion::new());
+            completion.set(Err(StillError::Cancelled));
+            return StillTicket {
+                request_id: req.request_id,
+                cancel: Arc::clone(&req.cancel),
+                completion,
+            };
+        }
         // T7: a quarantined worker used to retire permanently because nothing
         // in production called `recover()`. Restart it as soon as the old
         // thread has confirmed finished; otherwise every later still stays
@@ -413,12 +424,118 @@ impl StillExecutor {
         self.inner.state.lock().cancelled_timelines.iter().copied().collect()
     }
     pub fn worker_status(&self) -> WorkerStatus { self.inner.state.lock().status }
+
+    /// Close admission, cancel queued/in-flight stills, wake the worker and
+    /// join it within `timeout`. Returns the surviving worker label when the
+    /// deadline expires; the handle is retained for a later retry.
+    pub fn shutdown(&self, timeout: std::time::Duration) -> Vec<&'static str> {
+        {
+            let mut s = self.inner.state.lock();
+            s.shutdown = true;
+            while let Some(q) = s.pending.pop_front() {
+                q.req.cancel.store(true, Ordering::Release);
+                q.completion.set(Err(StillError::Cancelled));
+                self.inner.counters.add(StillCounter::CancelledPending);
+            }
+            if let Some(inf) = s.inflight.as_ref() {
+                inf.req.cancel.store(true, Ordering::Release);
+            }
+        }
+        self.inner.wake.notify_all();
+        let Some(handle) = self.worker.lock().take() else {
+            return Vec::new();
+        };
+        let deadline = Instant::now() + timeout;
+        loop {
+            if handle.is_finished() {
+                let _ = handle.join();
+                return Vec::new();
+            }
+            if Instant::now() >= deadline {
+                *self.worker.lock() = Some(handle);
+                return vec!["still-acquisition"];
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
 }
 
 impl Drop for StillExecutor {
     fn drop(&mut self) {
-        self.inner.state.lock().shutdown = true;
-        self.inner.wake.notify_all();
-        if let Some(h) = self.worker.lock().take() { bounded_join(h); }
+        let survivors = self.shutdown(JOIN_BUDGET);
+        if !survivors.is_empty() {
+            tracing::warn!(
+                target: "lifecycle",
+                survivors = ?survivors,
+                "StillExecutor dropped with a surviving worker"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::*;
+
+    struct IdleDecode;
+
+    impl StillDecode for IdleDecode {
+        fn decode(
+            &self,
+            _req: &StillRequest,
+            _timeline: Arc<DecodeTimeline>,
+        ) -> anyhow::Result<ner_decoder::VideoFrame> {
+            anyhow::bail!("idle worker must not decode")
+        }
+    }
+
+    struct UnusedProvider;
+
+    impl ner_decoder::FrameProvider for UnusedProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (1, 1)
+        }
+
+        fn get_frame(&self, _time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+            anyhow::bail!("shutdown admission must not reach the provider")
+        }
+    }
+
+    fn request() -> StillRequest {
+        let provider: Arc<dyn ner_decoder::FrameProvider> = Arc::new(UnusedProvider);
+        StillRequest {
+            request_id: 1,
+            generation: 1,
+            revision: 0,
+            provider_key: "clip".to_string(),
+            source_ref: ner_protocol::perf::StillSourceRef::from_source_ms(0.0),
+            source_ms: 0.0,
+            quality: crate::preview_loop::StillQuality::Delivered,
+            canonical: false,
+            cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            correlation: crate::preview_diag::Correlation::new(1, 0, 1, 0, 0.0),
+            provider,
+        }
+    }
+
+    #[test]
+    fn shutdown_closes_admission_and_is_idempotent() {
+        let executor = StillExecutor::new(Box::new(IdleDecode));
+        assert!(executor
+            .shutdown(std::time::Duration::from_secs(2))
+            .is_empty());
+        assert!(executor.worker.lock().is_none());
+        let ticket = executor.submit(request());
+        let outcome = ticket.wait(
+            &executor,
+            Instant::now() + std::time::Duration::from_millis(500),
+        );
+        assert!(matches!(outcome, Err(StillError::Cancelled)));
+        assert!(
+            executor
+                .shutdown(std::time::Duration::from_secs(2))
+                .is_empty(),
+            "repeated shutdown is safe"
+        );
     }
 }

@@ -719,3 +719,223 @@ fn test_css_fx_alpha_and_scale() {
         .unwrap();
     assert_eq!(buf2, px, "identity params leave pixels untouched");
 }
+
+// ─── Increment F: solid-source alpha parity ────────────────────────────────
+//
+// The CPU solid effect paths (render_colormatte / render_shape) filled
+// their effect scratch with alpha=255 and composited with
+// src_a = opacity × mask, dropping the source color's alpha — while
+// the fast paths and the media path use (a/255) × opacity × mask and
+// the GPU graph bakes color alpha once. A half-transparent matte with
+// ANY effect therefore rendered fully opaque on the CPU path.
+
+fn solid_identity_brightness() -> EvaluatedEffect {
+    EvaluatedEffect {
+        effect_id: "e1".to_string(),
+        kind: "brightness".to_string(),
+        params: EffectParams {
+            brightness: 1.0, // identity (offset convention: factor 1.0)
+            ..Default::default()
+        },
+        order: 0,
+        technology_family: TechnologyFamily::Native,
+        pipeline_stage: PipelineStage::PreCrop,
+        masks: Vec::new(),
+        text: String::new(),
+    }
+}
+
+fn colormatte_frame(
+    color: [u8; 4],
+    opacity: f64,
+    effects: Vec<EvaluatedEffect>,
+) -> EvaluatedFrame {
+    EvaluatedFrame {
+        global_grading: Default::default(),
+        time_ms: 0.0,
+        frame_index: 0,
+        clips: vec![EvaluatedClip {
+            clip_id: "matte-1".to_string(),
+            clip_type: ClipType::ColorMatte,
+            visible: true,
+            z_index: 0,
+            transform: EvaluatedTransform {
+                x: 0.0,
+                y: 0.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                rotate: 0.0,
+                anchor_x: 0.0,
+                anchor_y: 0.0,
+                width: 4.0,
+                height: 4.0,
+                flip_x: false,
+                flip_y: false,
+            },
+            compositing: EvaluatedCompositing {
+                opacity,
+                blend_mode: BlendMode::Normal,
+                blend_mode_param: None,
+            },
+            effects,
+            crop: None,
+            typography: None,
+            media: None,
+            transition_opacity: 1.0,
+            additive_blend: false,
+            is_adjustment: false,
+            is_colormatte: true,
+            colormatte_color: Some(color),
+            shape: None,
+            merged_clip_data: None,
+            track_type: "matte".to_string(),
+            track_order: 0,
+            masks: vec![],
+            transition_kind: None,
+            transition_params: HashMap::new(),
+            transition_pair_clip_id: None,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
+        }],
+        background_color: Some([0, 0, 0, 255]),
+    }
+}
+
+#[test]
+fn colormatte_alpha_survives_effect_stack() {
+    let renderer = TimelineRenderer::new(4, 4);
+    let plain = renderer
+        .render_frame(
+            &colormatte_frame([255, 0, 0, 128], 1.0, vec![]),
+            &HashMap::new(),
+        )
+        .unwrap();
+    let plain_px = pixel_at(&plain.rgba, 4, 0, 0);
+    // Linear-light compositing: alpha 128/255=0.502 linear -> sRGB ≈188.
+    assert!(
+        (184..=192).contains(&plain_px.0),
+        "fast path: half-alpha red over black ≈188 (linear), got {plain_px:?}"
+    );
+    let effected = renderer
+        .render_frame(
+            &colormatte_frame([255, 0, 0, 128], 1.0, vec![solid_identity_brightness()]),
+            &HashMap::new(),
+        )
+        .unwrap();
+    let effected_px = pixel_at(&effected.rgba, 4, 0, 0);
+    assert!(
+        (i32::from(effected_px.0) - i32::from(plain_px.0)).abs() <= 2,
+        "identity effect must not change matte alpha: plain={plain_px:?} effected={effected_px:?}"
+    );
+    assert_eq!(effected_px.3, plain_px.3);
+}
+
+#[test]
+fn colormatte_evaluated_opacity_applies_with_effects() {
+    // Opacity 0.5 is what clip_eval produces mid-keyframe for an
+    // opacity track; with color alpha 128 effective alpha ≈ 0.251.
+    let renderer = TimelineRenderer::new(4, 4);
+    let plain = renderer
+        .render_frame(
+            &colormatte_frame([255, 0, 0, 128], 0.5, vec![]),
+            &HashMap::new(),
+        )
+        .unwrap();
+    let plain_px = pixel_at(&plain.rgba, 4, 0, 0);
+    // 128/255 × 0.5 = 0.251 linear -> sRGB ≈137.
+    assert!(
+        (133..=141).contains(&plain_px.0),
+        "fast path: 128 alpha × 0.5 opacity ≈ 137 (linear), got {plain_px:?}"
+    );
+    let effected = renderer
+        .render_frame(
+            &colormatte_frame([255, 0, 0, 128], 0.5, vec![solid_identity_brightness()]),
+            &HashMap::new(),
+        )
+        .unwrap();
+    let effected_px = pixel_at(&effected.rgba, 4, 0, 0);
+    assert!(
+        (i32::from(effected_px.0) - i32::from(plain_px.0)).abs() <= 2,
+        "keyframed opacity must apply identically with effects: plain={plain_px:?} effected={effected_px:?}"
+    );
+}
+
+#[test]
+fn shape_alpha_survives_effect_stack() {
+    let renderer = TimelineRenderer::new(4, 4);
+    let plain_frame = shape_frame(4, 4, [255, 0, 0, 128], 0.0, vec![], 1.0);
+    let plain = renderer
+        .render_frame(&plain_frame, &HashMap::new())
+        .unwrap();
+    let plain_px = pixel_at(&plain.rgba, 4, 0, 0);
+    assert!(
+        (184..=192).contains(&plain_px.0),
+        "shape fast path ≈188 (linear), got {plain_px:?}"
+    );
+    let mut effected_frame = shape_frame(4, 4, [255, 0, 0, 128], 0.0, vec![], 1.0);
+    effected_frame.clips[0].effects = vec![solid_identity_brightness()];
+    let effected = renderer
+        .render_frame(&effected_frame, &HashMap::new())
+        .unwrap();
+    let effected_px = pixel_at(&effected.rgba, 4, 0, 0);
+    assert!(
+        (i32::from(effected_px.0) - i32::from(plain_px.0)).abs() <= 2,
+        "shape effect path must retain fill alpha: plain={plain_px:?} effected={effected_px:?}"
+    );
+}
+
+struct SolidAlphaProvider;
+
+impl FrameProvider for SolidAlphaProvider {
+    fn dimensions(&self) -> (u32, u32) {
+        (4, 4)
+    }
+
+    fn get_frame(&self, _time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+        Ok(ner_decoder::VideoFrame {
+            width: 4,
+            height: 4,
+            data: vec![255, 0, 0, 128].repeat(16),
+            pts_ms: 0.0,
+            synthetic: false,
+        })
+    }
+}
+
+/// Media reference (control): a media frame with alpha 128 under the
+/// same identity effect and 0.5 opacity must land at ≈137 (linear
+/// 0.251 -> sRGB) — the value both solid paths must match.
+#[test]
+fn media_alpha_reference_with_effects() {
+    let renderer = TimelineRenderer::new(4, 4);
+    let mut frame = colormatte_frame([0, 0, 0, 255], 0.5, vec![solid_identity_brightness()]);
+    let clip = &mut frame.clips[0];
+    clip.clip_id = "video-1".to_string();
+    clip.clip_type = ClipType::Video;
+    clip.is_colormatte = false;
+    clip.colormatte_color = None;
+    clip.media = Some(MediaRef {
+        src: "test://solid.mp4".to_string(),
+        provider_key: "test://solid.mp4".to_string(),
+        local_time_ms: 0.0,
+        width: 4.0,
+        height: 4.0,
+        frame_blend: 0.0,
+        time_interpolation: Default::default(),
+        speed_changed: false,
+        source_reversed: false,
+        trim_from_ms: 0.0,
+        trim_to_ms: 0.0,
+    });
+    let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    providers.insert(
+        "test://solid.mp4".to_string(),
+        Arc::new(SolidAlphaProvider),
+    );
+    let out = renderer.render_frame(&frame, &providers).unwrap();
+    let px = pixel_at(&out.rgba, 4, 0, 0);
+    assert!(
+        (133..=141).contains(&px.0),
+        "media reference: 128 alpha × 0.5 opacity ≈ 137 (linear), got {px:?}"
+    );
+}

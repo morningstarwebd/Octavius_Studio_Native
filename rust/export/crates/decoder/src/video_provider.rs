@@ -47,6 +47,88 @@ mod cpu_decode_threads_tests {
     }
 }
 
+#[cfg(test)]
+mod fallback_geometry_tests {
+    use super::*;
+
+    /// Regression: the truncated-data, hold-last and output-seek sites
+    /// labelled frames with the SOURCE dimensions (self.width/height)
+    /// over stream-dimension buffers. Every served frame must carry
+    /// the geometry its bytes were actually decoded at.
+    #[test]
+    fn served_frames_carry_stream_dimensions_not_source_dimensions() {
+        let frame = stream_video_frame(vec![0u8; 320 * 180 * 4], 320, 180, 42.0);
+        assert_eq!((frame.width, frame.height), (320, 180));
+        assert_eq!(frame.data.len(), 320 * 180 * 4);
+        assert_eq!(frame.pts_ms, 42.0);
+        assert!(!frame.synthetic);
+    }
+
+    /// Regression: hold-last and output-seek fallback commands omitted
+    /// the scale filter, so in scaled live configurations their
+    /// `len == expected` (stream-size) guard could never pass.
+    #[test]
+    fn fallback_scale_filter_matches_stream_geometry() {
+        let mut cmd = StdCommand::new("ffmpeg");
+        add_stream_scale_filter(&mut cmd, 640, 360, 1920, 1080);
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.iter().any(|a| a == "-vf"), "args: {args:?}");
+        assert!(
+            args.iter().any(|a| a == "scale=640:360"),
+            "args: {args:?}"
+        );
+
+        // Full geometry (stream == source): no filter, as in the main ladder.
+        let mut cmd = StdCommand::new("ffmpeg");
+        add_stream_scale_filter(&mut cmd, 1920, 1080, 1920, 1080);
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !args.iter().any(|a| a.contains("scale=")),
+            "args: {args:?}"
+        );
+    }
+}
+
+/// Build the frame served for a decode at negotiated stream geometry.
+/// `stream_w`/`stream_h` are the dimensions the buffer was actually
+/// decoded at — never the provider's source dimensions. Every return
+/// site in `decode_frame_sync_with_timeout` goes through here so the
+/// label cannot drift from the byte geometry again. (The truncated,
+/// hold-last and output-seek sites previously labelled stream buffers
+/// with source dimensions.)
+fn stream_video_frame(data: Vec<u8>, stream_w: u32, stream_h: u32, pts_ms: f64) -> VideoFrame {
+    VideoFrame {
+        width: stream_w,
+        height: stream_h,
+        data,
+        pts_ms,
+        synthetic: false,
+    }
+}
+
+/// Append `-vf scale=stream_w:stream_h` iff the negotiated stream
+/// geometry differs from the source geometry — the exact condition
+/// the main ladder has always used. Fallback commands must apply the
+/// same filter, or their byte-count guard (`len == expected` at
+/// stream size) is unreachable in scaled configurations.
+fn add_stream_scale_filter(
+    cmd: &mut StdCommand,
+    stream_w: u32,
+    stream_h: u32,
+    width: u32,
+    height: u32,
+) {
+    if stream_w != width || stream_h != height {
+        cmd.arg("-vf").arg(format!("scale={stream_w}:{stream_h}"));
+    }
+}
+
 // ─── VideoProvider (ffmpeg CLI) ──────────────────────────────────────────────
 
 /// Reject source colour tags that have no qualified high-precision decode
@@ -149,6 +231,14 @@ pub struct VideoProvider {
     pub(crate) source_identity: std::sync::Mutex<crate::media_identity::SourceIdentity>,
     pub(crate) cache: std::sync::Mutex<HashMap<(crate::media_identity::MediaContentId, i64), VideoFrame>>,
     pub(crate) cache_size: usize,
+    /// Byte accounting for `cache` (Phase 2 / Increment 2C). Same
+    /// `DecoderMemo` category as the streaming provider's memo: both are
+    /// provider-owned memoized decoded frames evicted by their owner, so
+    /// splitting them into two counters would fragment one semantic class.
+    /// `Arc` so a test can observe the RAII zeroing after the provider is
+    /// dropped.
+    pub(crate) memo_accounting:
+        std::sync::Arc<ner_protocol::resource_pressure::SubsystemAccounting>,
     /// Immutable decode configuration captured when this provider was opened.
     /// Never re-read from the process environment.
     pub(crate) decode_config: std::sync::Mutex<PreviewDecodeConfig>,
@@ -274,6 +364,11 @@ impl VideoProvider {
             source_identity: std::sync::Mutex::new(source_identity),
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: Self::DEFAULT_CACHE_SIZE,
+            memo_accounting: std::sync::Arc::new(
+                ner_protocol::resource_pressure::SubsystemAccounting::new(
+                    ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
+                ),
+            ),
             decode_config: std::sync::Mutex::new(preview_decode_config()),
             still_decode_config: std::sync::Mutex::new(None),
             // Geometry-only software policy for construction sites that did
@@ -375,6 +470,82 @@ impl VideoProvider {
         self
     }
 
+    /// Bytes retained by the memo: the sum of every entry's ACTUAL
+    /// allocation (`data.capacity()`), never width×height×4.
+    pub(crate) fn memo_retained_bytes(&self) -> usize {
+        let cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+        cache.values().map(|f| f.data.capacity()).sum()
+    }
+
+    /// Memo lookup returning a DEEP CLONE: the consumer owns it, and it is
+    /// never counted as retained by the cache.
+    pub(crate) fn memo_get(
+        &self,
+        key: &(crate::media_identity::MediaContentId, i64),
+    ) -> Option<VideoFrame> {
+        let cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+        cache.get(key).cloned()
+    }
+
+    /// Drop the memo and its accounting (source identity change, tests).
+    pub(crate) fn clear_memo(&self) {
+        let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+        cache.clear();
+        self.memo_accounting.set(0);
+    }
+
+    /// Insert a decoded frame into the memo. Returns whether it was stored.
+    ///
+    /// Admission runs OUTSIDE the cache lock so a reclaimer invoked by the
+    /// pressure policy can never wait on a lock this thread holds. Under
+    /// Critical pressure the count cap halves and the excess is evicted
+    /// (owner-side reclamation: `DecoderMemo` is an Exempt reclaimer). The
+    /// eviction policy stays oldest-min-key, byte-for-byte the historical one.
+    pub(crate) fn memo_insert(
+        &self,
+        key: (crate::media_identity::MediaContentId, i64),
+        frame: VideoFrame,
+    ) -> bool {
+        use ner_protocol::resource_pressure::{
+            current_pressure_tier, request_memory_admission, AdmissionOutcome,
+            AdmissionPriority, ResourcePressureTier,
+        };
+        let incoming = frame.data.capacity();
+        let replaced = {
+            let cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+            cache.get(&key).map_or(0, |f| f.data.capacity())
+        };
+        let delta = incoming.saturating_sub(replaced);
+        if delta > 0
+            && matches!(
+                request_memory_admission(
+                    "video_provider_memo",
+                    delta as u64,
+                    AdmissionPriority::NonEssential,
+                ),
+                AdmissionOutcome::RejectedHardCeiling { .. }
+            )
+        {
+            // Rejected: existing entries and accounting stay untouched.
+            return false;
+        }
+        let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+        let cap = match current_pressure_tier() {
+            ResourcePressureTier::Critical => (self.cache_size / 2).max(1),
+            _ => self.cache_size,
+        };
+        cache.insert(key, frame);
+        while cache.len() > cap {
+            let Some(min_key) = cache.keys().min().copied() else {
+                break;
+            };
+            cache.remove(&min_key);
+        }
+        let total: usize = cache.values().map(|f| f.data.capacity()).sum();
+        self.memo_accounting.set(total as u64);
+        true
+    }
+
     /// Current content identity, refreshing and clearing the memo when the
     /// file changed since the last observation (R0-B2 source scope).
     pub(crate) fn current_source_identity(&self) -> crate::media_identity::MediaContentId {
@@ -383,7 +554,9 @@ impl VideoProvider {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         if identity.refresh(&self.path) {
-            self.cache.lock().unwrap_or_else(|p| p.into_inner()).clear();
+            // Identity changed: no memoized frame may survive, and the
+            // retained-byte accounting must return to zero with it.
+            self.clear_memo();
         }
         identity.id
     }
@@ -687,9 +860,7 @@ impl VideoProvider {
                     .arg(format!("{:.6}", fwd_sec));
             }
 
-            if stream_w != self.width || stream_h != self.height {
-                cmd.arg("-vf").arg(format!("scale={stream_w}:{stream_h}"));
-            }
+            add_stream_scale_filter(&mut cmd, stream_w, stream_h, self.width, self.height);
 
             cmd.arg("-frames:v")
                 .arg("1")
@@ -734,8 +905,8 @@ impl VideoProvider {
                 let frame_data = data;
                 diag_capture_rgba(
                     &frame_data,
-                    self.width,
-                    self.height,
+                    stream_w,
+                    stream_h,
                     "pre_native_decoder_output",
                     &format!("t{:.0}", target_ms),
                 );
@@ -753,13 +924,7 @@ impl VideoProvider {
                 if tail_zone {
                     self.tail_resolves.fetch_add(1, Ordering::Relaxed);
                 }
-                let served = VideoFrame {
-                    width: stream_w,
-                    height: stream_h,
-                    data: frame_data,
-                    pts_ms: target_ms,
-                    synthetic: false,
-                };
+                let served = stream_video_frame(frame_data, stream_w, stream_h, target_ms);
                 self.note_success(&served, original_target_ms);
                 return Ok(served);
             }
@@ -795,13 +960,9 @@ impl VideoProvider {
             // `to_vec()` copy here is an infallible frame-sized allocation).
             let mut data = data;
             data.truncate(expected);
-            let served = VideoFrame {
-                width: self.width,
-                height: self.height,
-                data,
-                pts_ms: target_ms,
-                synthetic: false,
-            };
+            // Buffer is stream-geometry bytes (truncated to `expected`);
+            // label it with the stream dimensions, not the source's.
+            let served = stream_video_frame(data, stream_w, stream_h, target_ms);
             self.note_success(&served, original_target_ms);
             return Ok(served);
         }
@@ -859,11 +1020,20 @@ impl VideoProvider {
                 cmd.arg("-hide_banner")
                     .arg("-loglevel")
                     .arg("error")
+                    // Same bounded software policy as the main ladder:
+                    // this fallback previously omitted -threads entirely,
+                    // leaving ffmpeg's all-cores default unbounded.
+                    .arg("-threads")
+                    .arg(self.decode_policy.threads.to_string())
                     .arg("-ss")
                     .arg(format!("{:.6}", time_sec))
                     .arg("-i")
-                    .arg(&self.path)
-                    .arg("-frames:v")
+                    .arg(&self.path);
+                // Same stream geometry as the main ladder, or the
+                // `len == expected` guard below can never pass when
+                // preview scaling is active.
+                add_stream_scale_filter(&mut cmd, stream_w, stream_h, self.width, self.height);
+                cmd.arg("-frames:v")
                     .arg("1")
                     .arg("-f")
                     .arg("rawvideo")
@@ -898,14 +1068,9 @@ impl VideoProvider {
                             "video.decode-last-frame",
                         );
                         self.tail_resolves.fetch_add(1, Ordering::Relaxed);
-                        let served = VideoFrame {
-                            width: self.width,
-                            height: self.height,
-                            // len == expected (guard above): move, do not copy.
-                            data: output.stdout,
-                            pts_ms: retry_ms,
-                            synthetic: false,
-                        };
+                        // len == expected (guard above): move, do not copy.
+                        let served =
+                            stream_video_frame(output.stdout, stream_w, stream_h, retry_ms);
                         self.note_success(&served, original_target_ms);
                         return Ok(served);
                     }
@@ -942,11 +1107,16 @@ impl VideoProvider {
             cmd.arg("-hide_banner")
                 .arg("-loglevel")
                 .arg("error")
+                // Bounded software policy, as in the main ladder and the
+                // hold-last fallback above (previously omitted here too).
+                .arg("-threads")
+                .arg(self.decode_policy.threads.to_string())
                 .arg("-i")
                 .arg(&self.path)
                 .arg("-ss")
-                .arg(format!("{:.6}", time_sec))
-                .arg("-frames:v")
+                .arg(format!("{:.6}", time_sec));
+            add_stream_scale_filter(&mut cmd, stream_w, stream_h, self.width, self.height);
+            cmd.arg("-frames:v")
                 .arg("1")
                 .arg("-f")
                 .arg("rawvideo")
@@ -965,14 +1135,13 @@ impl VideoProvider {
                         attempt_elapsed_us = attempt_t0.elapsed().as_micros() as u64,
                         "video.decode-output-seek",
                     );
-                    return Ok(VideoFrame {
-                        width: self.width,
-                        height: self.height,
-                        // len == expected (guard above): move, do not copy.
-                        data: output.stdout,
-                        pts_ms: target_ms,
-                        synthetic: false,
-                    });
+                    // len == expected (guard above): move, do not copy.
+                    return Ok(stream_video_frame(
+                        output.stdout,
+                        stream_w,
+                        stream_h,
+                        target_ms,
+                    ));
                 }
                 Ok(output) => {
                     warn!(
@@ -1103,18 +1272,15 @@ impl FrameProvider for VideoProvider {
             provider_fps = self.fps,
             "video.request",
         );
-        {
-            let cache = self.cache.lock().unwrap();
-            if let Some(cached) = cache.get(&memo_key) {
-                debug!(
-                    target: "native_preview",
-                    requested_source_ms = time_ms,
-                    requested_frame_idx = frame_idx,
-                    decoded_pts_ms = cached.pts_ms,
-                    "video.cache-hit",
-                );
-                return Ok(cached.clone());
-            }
+        if let Some(cached) = self.memo_get(&memo_key) {
+            debug!(
+                target: "native_preview",
+                requested_source_ms = time_ms,
+                requested_frame_idx = frame_idx,
+                decoded_pts_ms = cached.pts_ms,
+                "video.cache-hit",
+            );
+            return Ok(cached);
         }
         // Diagnostic only: wall time of the ffmpeg decode (cache misses only).
         let decode_t0 = Instant::now();
@@ -1128,15 +1294,9 @@ impl FrameProvider for VideoProvider {
             decode_elapsed_us = decode_t0.elapsed().as_micros() as u64,
             "video.decode-result",
         );
-        {
-            let mut cache = self.cache.lock().unwrap();
-            if cache.len() >= self.cache_size {
-                if let Some(min_key) = cache.keys().min().copied() {
-                    cache.remove(&min_key);
-                }
-            }
-            cache.insert(memo_key, frame.clone());
-        }
+        // Memoization is best-effort: a rejected insertion (hard ceiling)
+        // still returns the decoded frame to the caller.
+        let _ = self.memo_insert(memo_key, frame.clone());
         Ok(frame)
     }
 
@@ -1178,7 +1338,7 @@ mod source_identity_tests {
         let provider = VideoProvider::from_parts(2, 2, 1000.0, 30.0, path.clone());
         let first = provider.current_source_identity();
         assert_ne!(first, crate::media_identity::MediaContentId::UNKNOWN);
-        provider.cache.lock().unwrap().insert(
+        assert!(provider.memo_insert(
             (first, 0),
             VideoFrame {
                 width: 2,
@@ -1187,7 +1347,8 @@ mod source_identity_tests {
                 pts_ms: 0.0,
                 synthetic: false,
             },
-        );
+        ));
+        assert!(provider.memo_accounting.get() > 0);
         // A changed size guarantees a stat change (mtime resolution may be coarse).
         std::fs::write(&path, vec![2u8; 8192]).unwrap();
         let second = provider.current_source_identity();
@@ -1196,6 +1357,209 @@ mod source_identity_tests {
             provider.cache.lock().unwrap().is_empty(),
             "a changed source must never reuse memoized frames"
         );
+        assert_eq!(
+            provider.memo_accounting.get(),
+            0,
+            "invalidation must release the memo's accounting too"
+        );
         let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod memo_accounting_tests {
+    use super::*;
+    use ner_protocol::resource_pressure::{
+        publish_system_headroom_with, ResourcePressureTier, SystemHeadroom,
+        DEFAULT_HARD_CEILING_BYTES, DEFAULT_SOFT_CEILING_BYTES,
+    };
+
+    fn provider(cache_size: usize) -> VideoProvider {
+        VideoProvider::from_parts(2, 2, 1000.0, 30.0, PathBuf::from("x.mp4"))
+            .with_cache_size(cache_size)
+    }
+
+    fn frame(capacity: usize) -> VideoFrame {
+        let mut data = Vec::with_capacity(capacity);
+        data.resize(capacity, 1u8);
+        VideoFrame {
+            width: 2,
+            height: 2,
+            data,
+            pts_ms: 0.0,
+            synthetic: false,
+        }
+    }
+
+    fn key(i: i64) -> (crate::media_identity::MediaContentId, i64) {
+        (crate::media_identity::MediaContentId::UNKNOWN, i)
+    }
+
+    /// Serializes tests asserting on process-global pressure state.
+    fn serial_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn publish_system_tier(tier: ResourcePressureTier) {
+        let avail = if tier == ResourcePressureTier::Critical {
+            0
+        } else {
+            8 * 1024 * 1024 * 1024
+        };
+        let headroom = SystemHeadroom {
+            total_physical_bytes: 8 * 1024 * 1024 * 1024,
+            available_physical_bytes: avail,
+            commit_available_bytes: avail,
+        };
+        // 4 samples satisfy both the rise (2) and fall (4) latch streaks.
+        for _ in 0..4 {
+            publish_system_headroom_with(headroom, Some(tier));
+        }
+    }
+
+    #[test]
+    fn empty_memo_accounts_zero() {
+        let p = provider(4);
+        assert_eq!(p.memo_retained_bytes(), 0);
+        assert_eq!(p.memo_accounting.get(), 0);
+    }
+
+    #[test]
+    fn single_insertion_accounts_capacity() {
+        let p = provider(4);
+        assert!(p.memo_insert(key(0), frame(1000)));
+        assert_eq!(p.memo_retained_bytes(), 1000);
+        assert_eq!(p.memo_accounting.get(), 1000);
+    }
+
+    #[test]
+    fn multiple_frames_sum_exactly() {
+        let p = provider(4);
+        assert!(p.memo_insert(key(0), frame(100)));
+        assert!(p.memo_insert(key(1), frame(2500)));
+        assert!(p.memo_insert(key(2), frame(40)));
+        assert_eq!(p.memo_retained_bytes(), 2640);
+        assert_eq!(p.memo_accounting.get(), 2640);
+    }
+
+    #[test]
+    fn replacement_counts_latest_once() {
+        let p = provider(4);
+        assert!(p.memo_insert(key(7), frame(1000)));
+        assert!(p.memo_insert(key(7), frame(300)));
+        assert_eq!(p.memo_retained_bytes(), 300);
+        assert_eq!(p.memo_accounting.get(), 300);
+        assert_eq!(p.memo_get(&key(7)).unwrap().data.capacity(), 300);
+    }
+
+    #[test]
+    fn eviction_keeps_min_key_policy_and_bytes() {
+        let p = provider(2);
+        assert!(p.memo_insert(key(5), frame(100)));
+        assert!(p.memo_insert(key(3), frame(100)));
+        assert!(p.memo_insert(key(1), frame(100)));
+        assert!(p.memo_get(&key(1)).is_none(), "min key evicted first");
+        assert!(p.memo_get(&key(5)).is_some());
+        assert_eq!(p.memo_retained_bytes(), 200);
+        assert_eq!(p.memo_accounting.get(), 200);
+    }
+
+    #[test]
+    fn rejected_admission_preserves_existing() {
+        let _lock = serial_lock();
+        let p = provider(4);
+        assert!(p.memo_insert(key(0), frame(1000)));
+        ner_protocol::resource_pressure::set_memory_ceilings(1, 1);
+        let inserted = p.memo_insert(key(1), frame(500));
+        ner_protocol::resource_pressure::set_memory_ceilings(
+            DEFAULT_SOFT_CEILING_BYTES,
+            DEFAULT_HARD_CEILING_BYTES,
+        );
+        assert!(!inserted, "admission must reject at a 1-byte ceiling");
+        assert!(p.memo_get(&key(1)).is_none());
+        assert_eq!(p.memo_retained_bytes(), 1000);
+        assert_eq!(p.memo_accounting.get(), 1000);
+    }
+
+    #[test]
+    fn consumer_clone_is_not_counted() {
+        let p = provider(4);
+        assert!(p.memo_insert(key(0), frame(800)));
+        let hit = p.memo_get(&key(0)).expect("hit");
+        assert_ne!(
+            hit.data.as_ptr(),
+            p.cache.lock().unwrap()[&key(0)].data.as_ptr(),
+            "lookup must return a deep clone, never the cached allocation"
+        );
+        assert_eq!(p.memo_accounting.get(), 800, "clone not counted");
+    }
+
+    #[test]
+    fn active_consumer_survives_clear() {
+        let p = provider(4);
+        assert!(p.memo_insert(key(0), frame(64)));
+        let held = p.memo_get(&key(0)).expect("hit");
+        p.clear_memo();
+        assert_eq!(p.memo_accounting.get(), 0);
+        assert_eq!(held.data.len(), 64, "consumer owns its clone");
+    }
+
+    #[test]
+    fn clear_and_drop_return_accounting_to_zero() {
+        let p = provider(4);
+        // Weak, not Arc: holding a strong clone would keep the accounting
+        // alive past the provider and hide whether Drop actually ran.
+        let observed = std::sync::Arc::downgrade(&p.memo_accounting);
+        assert!(p.memo_insert(key(0), frame(512)));
+        assert_eq!(observed.upgrade().unwrap().get(), 512);
+        p.clear_memo();
+        assert_eq!(observed.upgrade().unwrap().get(), 0);
+        assert!(p.memo_insert(key(0), frame(256)));
+        drop(p);
+        assert!(
+            observed.upgrade().is_none(),
+            "accounting drops with the provider, running its zeroing Drop"
+        );
+    }
+
+    #[test]
+    fn concurrent_insert_lookup_reconciles() {
+        let p = std::sync::Arc::new(provider(32));
+        let mut handles = Vec::new();
+        for t in 0..4i64 {
+            let p = std::sync::Arc::clone(&p);
+            handles.push(std::thread::spawn(move || {
+                for i in 0..40i64 {
+                    let k = key(t * 100 + i);
+                    let _ = p.memo_insert(k, frame(200));
+                    let _ = p.memo_get(&k);
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(p.memo_retained_bytes(), 32 * 200);
+        assert_eq!(p.memo_accounting.get() as usize, p.memo_retained_bytes());
+    }
+
+    #[test]
+    fn critical_pressure_halves_cap() {
+        let _lock = serial_lock();
+        let p = provider(4);
+        publish_system_tier(ResourcePressureTier::Critical);
+        for i in 0..5 {
+            let _ = p.memo_insert(key(i), frame(100));
+        }
+        publish_system_tier(ResourcePressureTier::Normal);
+        assert!(
+            p.memo_retained_bytes() <= 200,
+            "Critical halves the count cap: {}",
+            p.memo_retained_bytes()
+        );
+        assert_eq!(p.memo_accounting.get() as usize, p.memo_retained_bytes());
     }
 }

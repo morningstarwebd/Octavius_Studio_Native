@@ -714,10 +714,23 @@ let builder = builder.invoke_handler(crate::app::octavius_registered_commands!()
                         let complete_flag = shutdown_complete.clone();
                         tauri::async_runtime::spawn(async move {
                             eprintln!("[shutdown_diag] phase=exit_requested_begin pid={}", std::process::id());
-                            let mut ok = true;
                             if let Some(state) = handle.try_state::<AppState>() {
                                 state.shutdown_coordinator.request_shutdown();
-                                state.preview_render.shutdown();
+                                // Close worker admission and cancel the shared
+                                // token BEFORE waking non-token waiters.
+                                state.supervisor.begin_shutdown();
+                                // `PreviewWaker` is a condition variable: the
+                                // token alone cannot wake a parked clock or
+                                // render worker.
+                                state.preview_waker.notify();
+                                // Abort an in-flight live render at its next
+                                // supported stage boundary; a render that cannot
+                                // observe this still finishes and the join's
+                                // bounded timeout reports it.
+                                state.live_cancel_flag().store(
+                                    true,
+                                    std::sync::atomic::Ordering::Release,
+                                );
                                 {
                                     let export_guard = state.export.lock();
                                     for token in export_guard.cancel_tokens.values() {
@@ -725,17 +738,46 @@ let builder = builder.invoke_handler(crate::app::octavius_registered_commands!()
                                     }
                                 }
                                 state.playback.lock().stop();
+                                // Owned pools: signal, wake, join. Any survivor
+                                // still holds preview/decoder/GPU state, so the
+                                // same hard-exit rule as the supervisor timeout
+                                // applies below.
+                                let mut pool_survivors = Vec::new();
+                                pool_survivors.extend(state.preview_render.shutdown());
+                                pool_survivors.extend(
+                                    state.still_executor.shutdown(std::time::Duration::from_secs(3)),
+                                );
+                                pool_survivors.extend(
+                                    state.render_scheduler.shutdown(std::time::Duration::from_secs(3)),
+                                );
+                                if !pool_survivors.is_empty() {
+                                    eprintln!(
+                                        "[shutdown_diag] phase=owned_pool_timeout survivors={pool_survivors:?} pid={}",
+                                        std::process::id()
+                                    );
+                                    std::process::exit(1);
+                                }
                                 if let Some(mut rec) = state.recovery_session.lock().take() {
                                     let _ = rec.shutdown();
                                 }
                                 if let Err(err) = state.supervisor.shutdown_async(std::time::Duration::from_secs(5)).await {
                                     eprintln!("[shutdown_diag] phase=supervisor_timeout err={err:?}");
-                                    ok = false;
+                                    // Survivors may still hold AppState, preview,
+                                    // decoder or GPU handles. Do NOT continue
+                                    // normal teardown (GPU mark + graceful exit)
+                                    // while they can still access those
+                                    // resources: terminate without running
+                                    // destructors they depend on.
+                                    eprintln!(
+                                        "[shutdown_diag] phase=supervisor_timeout_hard_exit pid={}",
+                                        std::process::id()
+                                    );
+                                    std::process::exit(1);
                                 }
                             }
                             ner_gpu::mark_shutdown();
                             complete_flag.store(true, std::sync::atomic::Ordering::Release);
-                            handle.exit(if ok { 0 } else { 1 });
+                            handle.exit(0);
                         });
                     }
                 }
@@ -746,7 +788,13 @@ let builder = builder.invoke_handler(crate::app::octavius_registered_commands!()
                 ner_gpu::mark_shutdown();
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     state.shutdown_coordinator.request_shutdown();
-                    state.preview_render.shutdown();
+                    state.supervisor.begin_shutdown();
+                    state.preview_waker.notify();
+                    state.live_cancel_flag().store(
+                        true,
+                        std::sync::atomic::Ordering::Release,
+                    );
+                    let _ = state.preview_render.shutdown();
                     state.playback.lock().stop();
                     let armed = *state.hw_decode_armed.lock();
                     let marker = state.decoder_marker_path.lock().clone();

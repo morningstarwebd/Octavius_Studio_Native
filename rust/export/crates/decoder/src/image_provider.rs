@@ -111,6 +111,15 @@ fn load_with_ffmpeg(path: &Path) -> Result<image::DynamicImage> {
     let hard_cap = expected.saturating_mul(4).max(1 << 20);
     let expect_bytes = expected.min(hard_cap);
 
+    // Allocate BEFORE spawning: an allocation failure after spawn used
+    // to return with the child still running (Child drop does not kill
+    // on Windows), orphaning the decode.
+    let buf: Vec<u8> = ner_protocol::resource_pressure::try_bytes_with_capacity(
+        "decoder_image_probe",
+        expect_bytes.min(64 * 1024 * 1024),
+    )
+    .map_err(|e| anyhow::anyhow!("image decode allocation failed: {e}"))?;
+
     let mut img_cmd = StdCommand::new(&ffmpeg);
     crate::ffmpeg::no_window::no_window(&mut img_cmd);
     let mut child = img_cmd
@@ -131,31 +140,21 @@ fn load_with_ffmpeg(path: &Path) -> Result<image::DynamicImage> {
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn ffmpeg for image decode: {e}"))?;
 
-    let mut stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| anyhow::anyhow!("ffmpeg produced no stdout"))?;
-    let stderr = child.stderr.take();
-
-    let mut buf: Vec<u8> = ner_protocol::resource_pressure::try_bytes_with_capacity(
-        "decoder_image_probe",
-        expect_bytes.min(64 * 1024 * 1024),
+    // Concurrent stderr drain + bounded stdout with the standard
+    // per-frame decode deadline (see collect_piped_child_output): the
+    // previous sequential drain deadlocked on a chatty child and
+    // could orphan it (above). No cancel token exists at this sync
+    // layer, so the timeout is the operative bound.
+    let (mut buf, status, stderr_text) = crate::ffmpeg::collect_piped_child_output(
+        &mut child,
+        buf,
+        hard_cap as u64,
+        crate::ffmpeg::FFMPEG_DECODE_TIMEOUT,
+        &|| false,
+        "image-decode",
+        path,
     )
-    .map_err(|e| anyhow::anyhow!("image decode allocation failed: {e}"))?;
-    {
-        use std::io::Read;
-        let _ = (&mut stdout).take(hard_cap as u64).read_to_end(&mut buf);
-    }
-
-    let status = child
-        .wait()
-        .map_err(|e| anyhow::anyhow!("failed to wait for ffmpeg image decode: {e}"))?;
-
-    let mut stderr_text = String::new();
-    if let Some(mut e) = stderr {
-        use std::io::Read as _;
-        let _ = e.read_to_string(&mut stderr_text);
-    }
+    .context("failed to collect ffmpeg image decode output")?;
 
     if buf.len() < expected {
         let detail = if stderr_text.trim().is_empty() {

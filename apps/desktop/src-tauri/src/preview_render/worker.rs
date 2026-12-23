@@ -579,9 +579,10 @@ fn render_and_encode(
 
         let frame_index = chunk.frames.start_inclusive + frames_done as i64;
         let time_ms = time_of_frame(frame_index, fps);
-        let (rendered_rgba, rendered_w, rendered_h) =
-            match ctx.render_preview_cancellable_with_state(
+        let (rendered_rgba, rendered_w, rendered_h) = match ctx
+            .render_preview_cancellable_with_state_and_revision(
                 &isolated.state,
+                isolated.revision,
                 fps,
                 time_ms,
                 context.profile.width,

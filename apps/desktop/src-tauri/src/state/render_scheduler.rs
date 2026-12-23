@@ -154,7 +154,8 @@ struct Inner<T> {
 
 pub struct RenderScheduler<T: Send + 'static> {
     inner: Arc<(Mutex<Inner<T>>, Condvar)>,
-    workers: Vec<std::thread::JoinHandle<()>>,
+    workers: Mutex<Vec<std::thread::JoinHandle<()>>>,
+    superseded_err: &'static str,
 }
 
 impl<T: Send + 'static> RenderScheduler<T> {
@@ -185,7 +186,11 @@ impl<T: Send + 'static> RenderScheduler<T> {
             workers.push(handle);
         }
 
-        Self { inner, workers }
+        Self {
+            inner,
+            workers: Mutex::new(workers),
+            superseded_err,
+        }
     }
 
     pub fn metrics(&self) -> RenderSchedulerMetrics {
@@ -325,6 +330,11 @@ impl<T: Send + 'static> RenderScheduler<T> {
         let mut g = lock.lock().unwrap_or_else(|p| p.into_inner());
 
         g.metrics.requests_received += 1;
+        if g.shutdown {
+            g.metrics.requests_rejected += 1;
+            let _ = tx.send(Err(superseded_err.to_string()));
+            return rx;
+        }
 
         // 1. Cooperatively cancel any active job that is lower priority or
         //    belongs to an older generation/revision.
@@ -487,8 +497,11 @@ impl<T: Send + 'static> RenderScheduler<T> {
     }
 }
 
-impl<T: Send + 'static> Drop for RenderScheduler<T> {
-    fn drop(&mut self) {
+impl<T: Send + 'static> RenderScheduler<T> {
+    /// Close admission, cancel pending/active jobs and join workers within
+    /// `timeout`. Returns survivor labels; handles that outlive the deadline
+    /// stay in `workers` for a later retry.
+    pub fn shutdown(&self, timeout: std::time::Duration) -> Vec<&'static str> {
         {
             let (lock, cvar) = &*self.inner;
             let mut g = lock.lock().unwrap_or_else(|p| p.into_inner());
@@ -498,11 +511,42 @@ impl<T: Send + 'static> Drop for RenderScheduler<T> {
             }
             while let Some(job) = g.pending.pop_front() {
                 job.ctx.cancel.cancel();
+                let _ = job.reply.send(Err(self.superseded_err.to_string()));
             }
             cvar.notify_all();
         }
-        for handle in self.workers.drain(..) {
-            let _ = handle.join();
+        let mut handles = self.workers.lock().unwrap_or_else(|p| p.into_inner());
+        let deadline = std::time::Instant::now() + timeout;
+        let mut retained = Vec::new();
+        let mut survivors = Vec::new();
+        for handle in handles.drain(..) {
+            loop {
+                if handle.is_finished() {
+                    let _ = handle.join();
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    retained.push(handle);
+                    survivors.push("render-scheduler-worker");
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        *handles = retained;
+        survivors
+    }
+}
+
+impl<T: Send + 'static> Drop for RenderScheduler<T> {
+    fn drop(&mut self) {
+        let survivors = self.shutdown(std::time::Duration::from_secs(3));
+        if !survivors.is_empty() {
+            tracing::warn!(
+                target: "lifecycle",
+                survivors = ?survivors,
+                "RenderScheduler dropped with surviving workers"
+            );
         }
     }
 }
@@ -837,5 +881,52 @@ mod tests {
 
         sched.record_obsolete_discard();
         assert_eq!(sched.metrics().completed_obsolete_discarded, 1);
+    }
+
+    #[test]
+    fn shutdown_cancels_active_and_pending_rejects_new_and_is_idempotent() {
+        let sched = RenderScheduler::<u64>::new(1, 2, SUPERSEDED);
+        let active = sched.submit(
+            RenderPriority::Playback,
+            1,
+            1,
+            0.0,
+            target(RenderPriority::Playback),
+            SUPERSEDED,
+            Box::new(|ctx| {
+                while !ctx.cancel.is_cancelled() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(SUPERSEDED.to_string())
+            }),
+        );
+        std::thread::sleep(Duration::from_millis(20));
+        let pending = sched.submit(
+            RenderPriority::Interactive,
+            1,
+            1,
+            10.0,
+            RenderTargetKey { width: 640, ..target(RenderPriority::Interactive) },
+            SUPERSEDED,
+            Box::new(|_| Ok(1)),
+        );
+        let survivors = sched.shutdown(Duration::from_secs(2));
+        assert!(survivors.is_empty(), "workers must join: {survivors:?}");
+        assert!(active.blocking_recv().unwrap().is_err());
+        assert!(pending.blocking_recv().unwrap().is_err());
+        let after = sched.submit(
+            RenderPriority::Interactive,
+            1,
+            1,
+            20.0,
+            RenderTargetKey { width: 800, ..target(RenderPriority::Interactive) },
+            SUPERSEDED,
+            Box::new(|_| Ok(2)),
+        );
+        assert!(after.blocking_recv().unwrap().is_err(), "admission is closed");
+        assert!(
+            sched.shutdown(Duration::from_secs(2)).is_empty(),
+            "repeated shutdown is safe"
+        );
     }
 }

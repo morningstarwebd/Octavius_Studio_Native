@@ -49,23 +49,57 @@ impl StreamingVideoProvider {
         let shared = std::sync::Arc::clone(&slot.as_ref().expect("stream present").shared);
 
         let deadline = std::time::Instant::now() + STREAM_READ_TIMEOUT;
+        Self::await_canonical_frame(
+            &shared,
+            target_ms,
+            fd,
+            deadline,
+            &|| self.cancel_requested(),
+            &|| {},
+        )
+    }
+
+    /// Wait loop for one canonical frame: take a due frame, else park.
+    ///
+    /// Extracted verbatim from [`Self::canonical_stream_frame`] so the
+    /// waiting behaviour is testable against a hand-built `Shared`
+    /// without spawning the FFmpeg child. `cancelled` is the provider's
+    /// own cancel predicate in production; `on_park` is a no-op in
+    /// production and a park counter/signal in tests. Neither changes
+    /// the take/park/deadline semantics.
+    pub(crate) fn await_canonical_frame(
+        shared: &std::sync::Arc<Shared>,
+        target_ms: f64,
+        fd: f64,
+        deadline: std::time::Instant,
+        cancelled: &dyn Fn() -> bool,
+        on_park: &dyn Fn(),
+    ) -> Result<VideoFrame> {
         loop {
-            if self.cancel_requested() {
+            if cancelled() {
                 return Err(crate::preview_cancel_error());
             }
             if *shared.dead.lock().unwrap() {
                 return Err(anyhow!("canonical stream child died before the target frame"));
             }
-            if let Some(frame) = Self::take_canonical_frame(&shared, target_ms, fd) {
+            if let Some(frame) = Self::take_canonical_frame(shared, target_ms, fd) {
                 return Ok(frame);
             }
             if std::time::Instant::now() >= deadline {
                 return Err(anyhow!("canonical stream read timed out"));
             }
+            // Park whenever no due frame was taken — including when the
+            // buffer holds only a FUTURE frame (front PTS beyond
+            // target + fd): re-checking immediately would spin on the
+            // lock until the deadline. The reader notify_all()s on every
+            // push (process.rs), so a due frame wakes us promptly; the
+            // 10 ms slice bounds the cancel/dead/deadline re-checks at
+            // loop top. Same park-in-slices pattern as provider.rs.
+            on_park();
             let buf = shared.buf.lock().unwrap();
-            if buf.is_empty() {
-                let _ = shared.cvar.wait_timeout(buf, std::time::Duration::from_millis(10));
-            }
+            let _ = shared
+                .cvar
+                .wait_timeout(buf, std::time::Duration::from_millis(10));
         }
     }
 

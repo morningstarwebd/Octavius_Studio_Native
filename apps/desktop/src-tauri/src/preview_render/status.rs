@@ -78,6 +78,8 @@ pub struct StatusBroadcaster {
     signal: Condvar,
     app: AppHandle,
     stop: Arc<AtomicBool>,
+    /// The flusher thread, joined by `PreviewRenderService::shutdown`.
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl StatusBroadcaster {
@@ -88,10 +90,11 @@ impl StatusBroadcaster {
             signal: Condvar::new(),
             app,
             stop: Arc::new(AtomicBool::new(false)),
+            worker: Mutex::new(None),
         });
         let spawn = this.clone();
         let stop = this.stop.clone();
-        std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("preview-render-status".into())
             .spawn(move || {
                 let mut last_flush = std::time::Instant::now();
@@ -150,6 +153,7 @@ impl StatusBroadcaster {
                 }
             })
             .expect("spawn preview-render-status");
+        *this.worker.lock() = Some(worker);
         this
     }
 
@@ -157,6 +161,24 @@ impl StatusBroadcaster {
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Release);
         self.signal.notify_all();
+    }
+
+    /// Join the flusher within `timeout`. Returns its label when the deadline
+    /// expires; the handle is retained for a later retry.
+    pub fn join(&self, timeout: std::time::Duration) -> Option<&'static str> {
+        let handle = self.worker.lock().take()?;
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            if handle.is_finished() {
+                let _ = handle.join();
+                return None;
+            }
+            if std::time::Instant::now() >= deadline {
+                *self.worker.lock() = Some(handle);
+                return Some("preview-render-status");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     /// Replace the geometry context (profile + revision).

@@ -185,18 +185,37 @@ fn spawn_decoder(
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    cmd.args(codec.decoder_argv(path));
+    spawn_decoder_from(cmd)
+}
+
+/// The ONE stdio configuration for segment decode children.
+///
+/// stderr is NULL, not piped: nothing ever consumed the piped stream, and a
+/// child that filled the pipe blocked forever while this reader waited on
+/// stdout (reproduced by the controlled-child test). Null means the OS
+/// discards the writes, so the child can never block, no drain thread or
+/// buffer is needed, and memory retention is zero by construction. If
+/// diagnostics are ever wanted here, they must come with a bounded,
+/// lifecycle-owned drain - never a bare `piped()`.
+///
+/// Split out so the configuration is exercised by the controlled-child
+/// lifecycle tests without a real ffmpeg.
+fn spawn_decoder_from(mut cmd: Command) -> Result<(Child, ChildStdout), PreviewError> {
     let mut child = cmd
-        .args(codec.decoder_argv(path))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
         .map_err(|e| PreviewError::DecoderFailed(format!("spawn ffmpeg: {e}")))?;
-
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| PreviewError::DecoderFailed("ffmpeg did not expose a stdout pipe".into()))?;
+    let Some(stdout) = child.stdout.take() else {
+        // Never leave a spawned child running on an early parent error.
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(PreviewError::DecoderFailed(
+            "ffmpeg did not expose a stdout pipe".into(),
+        ));
+    };
     Ok((child, stdout))
 }
 
@@ -205,6 +224,199 @@ mod tests {
     use super::*;
     use crate::encoder::PreviewSegmentEncoder;
     use crate::fps::FpsKey;
+
+    // ─── stderr pipe-lifecycle regression ────────────────────────────────
+    //
+    // These drive the REAL spawn configuration and reader through a
+    // controlled child (this test binary re-executed with a mode env var).
+    // The child floods stderr past pipe capacity while writing marker
+    // bytes to stdout; a piped-but-undrained stderr deadlocks it.
+
+    const CHILD_MODE_ENV: &str = "OCTAVIUS_SEGMENT_READER_CHILD";
+    const CHILD_SENTINEL_ENV: &str = "OCTAVIUS_SEGMENT_READER_SENTINEL";
+    const MARKER_LEN: usize = 64;
+
+    fn serial_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Child entry point. Returns immediately in a normal test run; when a
+    /// parent spawns this binary with a mode set it acts as the decode child
+    /// and always terminates the process. A watchdog caps every mode.
+    #[test]
+    fn segment_reader_stderr_child_entry() {
+        let Some(mode) = std::env::var_os(CHILD_MODE_ENV) else {
+            return;
+        };
+        let mode = mode.to_string_lossy().into_owned();
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            std::process::exit(9);
+        });
+        use std::io::Write as _;
+        let mut out = std::io::stdout().lock();
+        let mut err = std::io::stderr().lock();
+        let flood = |err: &mut std::io::StderrLock<'_>| {
+            for _ in 0..64 {
+                let _ = err.write_all(&[b'E'; 4096]);
+                let _ = err.flush();
+            }
+        };
+        match mode.as_str() {
+            // 256 KiB stderr BEFORE any frame, marker frames, more stderr.
+            "flood" => {
+                flood(&mut err);
+                for i in 0..3u8 {
+                    let _ = out.write_all(&[0x10 + i; MARKER_LEN]);
+                    let _ = out.flush();
+                }
+                flood(&mut err);
+                std::process::exit(5);
+            }
+            // One marker frame, then a non-zero exit.
+            "short_exit" => {
+                let _ = out.write_all(&[0x20; MARKER_LEN]);
+                let _ = out.flush();
+                std::process::exit(3);
+            }
+            // Lives 2 s; writes a sentinel only if it survives that long.
+            "sentinel" => {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                if let Ok(path) = std::env::var(CHILD_SENTINEL_ENV) {
+                    let _ = std::fs::write(path, b"alive");
+                }
+                std::process::exit(0);
+            }
+            _ => std::process::exit(8),
+        }
+    }
+
+    /// Spawn this test binary as a decode child through the PRODUCTION stdio
+    /// configuration, then wrap it in the real reader (1 byte per "frame" so
+    /// every stdout byte, harness text included, can be collected).
+    fn spawn_child_reader(mode: &str, sentinel: Option<&Path>) -> SegmentSequentialReader {
+        let exe = std::env::current_exe().expect("test exe path");
+        let (child, stdout) = {
+            let _lock = serial_lock();
+            std::env::set_var(CHILD_MODE_ENV, mode);
+            if let Some(sentinel) = sentinel {
+                std::env::set_var(CHILD_SENTINEL_ENV, sentinel);
+            }
+            let mut cmd = Command::new(exe);
+            // Full harness path: this module is `reader::tests`, so the
+            // exact name carries the parent module (unlike a crate-root
+            // `tests` module).
+            cmd.args([
+                "--exact",
+                "reader::tests::segment_reader_stderr_child_entry",
+                "--nocapture",
+            ]);
+            let spawned = spawn_decoder_from(cmd);
+            std::env::remove_var(CHILD_MODE_ENV);
+            std::env::remove_var(CHILD_SENTINEL_ENV);
+            spawned.expect("spawn controlled child")
+        };
+        SegmentSequentialReader {
+            child: Some(child),
+            stdout: Some(stdout),
+            frame_bytes: 1,
+            next_ordinal: 0,
+            width: 1,
+            height: 1,
+            path: PathBuf::from("child.mp4"),
+            ffmpeg: PathBuf::from("ffmpeg"),
+            codec: PreviewCodecPolicy::ProxyH264 { crf: 18 },
+        }
+    }
+
+    /// Read every byte the child produces, stopping at stream end.
+    fn collect_all(reader: &mut SegmentSequentialReader) -> (Vec<u8>, Option<String>) {
+        let mut all = Vec::new();
+        let mut ordinal = 0u64;
+        loop {
+            match reader.frame_at(ordinal) {
+                Ok(frame) => {
+                    all.extend_from_slice(&frame.rgba);
+                    ordinal += 1;
+                }
+                Err(e) => return (all, Some(e.to_string())),
+            }
+            assert!(ordinal < 1_000_000, "bounded collection");
+        }
+    }
+
+    fn contains(stream: &[u8], marker: &[u8]) -> bool {
+        stream.windows(marker.len()).any(|w| w == marker)
+    }
+
+    #[test]
+    fn stderr_flood_does_not_deadlock_frame_delivery() {
+        // 256 KiB of stderr before the first frame: far beyond any pipe
+        // buffer. The reader must still deliver every marker frame.
+        let mut reader = spawn_child_reader("flood", None);
+        let (stream, _err) = collect_all(&mut reader);
+        reader.close();
+        for i in 0..3u8 {
+            assert!(
+                contains(&stream, &[0x10 + i; MARKER_LEN]),
+                "marker frame {i} must arrive while stderr floods (got {} bytes)",
+                stream.len()
+            );
+        }
+    }
+
+    #[test]
+    fn non_zero_child_exit_is_reported_not_hung() {
+        let mut reader = spawn_child_reader("short_exit", None);
+        let (stream, err) = collect_all(&mut reader);
+        assert!(
+            contains(&stream, &[0x20; MARKER_LEN]),
+            "the single marker frame is delivered before the exit"
+        );
+        let err = err.expect("the ended stream surfaces an error");
+        assert!(
+            err.contains("ended early"),
+            "expected the early-end error, got: {err}"
+        );
+    }
+
+    #[test]
+    fn explicit_close_terminates_and_reaps_child() {
+        let mut reader = spawn_child_reader("flood", None);
+        reader.close();
+        assert!(reader.child.is_none(), "child taken and reaped by close");
+        let err = reader
+            .frame_at(0)
+            .expect_err("a closed reader cannot read");
+        assert!(
+            err.to_string().contains("already closed"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn drop_without_close_kills_the_child() {
+        let sentinel = std::env::temp_dir().join(format!(
+            "octavius-segment-reader-sentinel-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&sentinel);
+        {
+            let reader = spawn_child_reader("sentinel", Some(&sentinel));
+            // Dropped immediately: the child would write the sentinel only
+            // after living 2 s.
+            drop(reader);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert!(
+            !sentinel.exists(),
+            "Drop must kill the child before it can finish its work"
+        );
+        let _ = std::fs::remove_file(&sentinel);
+    }
 
     #[test]
     fn encoded_canonical_chunk_can_decode_all_frames_including_marker_intervals() {

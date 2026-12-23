@@ -121,3 +121,21 @@ left untouched.
   reported result changed from a misleading `true` to `false`.
 - The `octavius-core` run was filtered to `marker` as specified; a full
   workspace test run was not part of this assignment.
+
+## Parity decision (2026-12-22, owner sprint)
+
+**Decision: the TS mirror is not changed; the divergence is a recorded
+exception.** Rationale, without a broader investigation:
+
+- The Rust store is authoritative; the TS store is a gated optimistic mirror.
+  A phantom frontend undo entry on a no-op is discarded at the next native
+  reconcile and cannot corrupt project content (the project is unchanged).
+- Editing the shared TS reducer for three no-op arms risks changing editing
+  behaviour across the whole frontend for no acceptance gain.
+- The four Rust commands now return `false` for no-ops with revision/history
+  assertions; TS parity for those arms is tracked as a known limitation, not
+  an acceptance failure.
+
+Reopening condition: if the frontend is ever the source of truth for history,
+or a user-visible defect is traced to a phantom entry, fix the TS arms with
+their own tests.

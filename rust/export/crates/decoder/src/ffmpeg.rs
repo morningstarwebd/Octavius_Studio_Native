@@ -187,6 +187,86 @@ pub(crate) fn run_ffmpeg_bounded(
     }
 }
 
+/// Collect a spawned child's piped output with a bounded lifecycle:
+/// stderr and stdout both drain on their own threads (stdout prefix
+/// of at most `cap` bytes retained, remainder sunk so the child can
+/// never block on a full pipe), while this thread polls the child
+/// against `timeout` and `cancel`. Cancellation or timeout kills and
+/// reaps the child (`kill_child_tree`) and joins both drains before
+/// returning the canonical cancel sentinel / typed `FfmpegTimeout`.
+/// Used by the one-shot audio/image decode paths, which previously
+/// read stdout to EOF before touching stderr (pipe deadlock) and had
+/// no deadline at all.
+pub(crate) fn collect_piped_child_output(
+    child: &mut std::process::Child,
+    mut stdout_buf: Vec<u8>,
+    cap: u64,
+    timeout: Duration,
+    cancel: &dyn Fn() -> bool,
+    op: &'static str,
+    path: &Path,
+) -> Result<(Vec<u8>, std::process::ExitStatus, String)> {
+    use std::io::Read as _;
+    let mut stderr = child.stderr.take();
+    let stderr_drain = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(handle) = stderr.as_mut() {
+            let _ = handle.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let Some(mut stdout) = child.stdout.take() else {
+        kill_child_tree(child);
+        let _ = stderr_drain.join();
+        anyhow::bail!("child produced no stdout");
+    };
+    let stdout_drain = std::thread::spawn(move || {
+        let _ = stdout.by_ref().take(cap).read_to_end(&mut stdout_buf);
+        let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        stdout_buf
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if cancel() {
+                    crate::still_timeline::note_cancel_observed();
+                    kill_child_tree(child);
+                    let _ = stdout_drain.join();
+                    let _ = stderr_drain.join();
+                    return Err(preview_cancel_error());
+                }
+                if Instant::now() >= deadline {
+                    kill_child_tree(child);
+                    let _ = stdout_drain.join();
+                    let _ = stderr_drain.join();
+                    return Err(FfmpegTimeout::TimedOut {
+                        op,
+                        timeout,
+                        path: path.display().to_string(),
+                    }
+                    .into());
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => {
+                kill_child_tree(child);
+                let _ = stdout_drain.join();
+                let _ = stderr_drain.join();
+                return Err(e).context("failed to wait for child");
+            }
+        }
+    };
+    let stdout_buf = stdout_drain.join().unwrap_or_default();
+    let stderr_bytes = stderr_drain.join().unwrap_or_default();
+    Ok((
+        stdout_buf,
+        status,
+        String::from_utf8_lossy(&stderr_bytes).into_owned(),
+    ))
+}
+
 /// Split a raw `PATH` value into directory entries, tolerating the malformed
 /// shapes real Windows installers leave behind.
 pub fn split_path_entries(raw: &std::ffi::OsStr) -> Vec<PathBuf> {

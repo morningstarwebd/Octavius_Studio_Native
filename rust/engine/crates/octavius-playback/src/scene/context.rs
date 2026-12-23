@@ -12,7 +12,10 @@ use ner_renderer::{
 
 use super::projection::*;
 use super::rendering::{raster_size, scale_rgba_cancellable, SceneStageTimings};
-use super::warming::{decode_warm_targets, WarmRequestQueue};
+use super::warming::{
+    decode_warm_targets_with, transitions_due_soon, WarmPolicyInputs, WarmPolicyState,
+    WarmRequestQueue, WarmRuntime,
+};
 
 /// Which renderer produced a preview frame.
 ///
@@ -195,6 +198,13 @@ pub struct PreviewRenderContext {
     /// are entering their dead tail) so a background thread can decode them
     /// off the render loop. `None` = no warming (stills, tests, harnesses).
     warm_sink: Option<Arc<WarmRequestQueue>>,
+    /// Production identities/transport/pressure for this tick. Defaults are
+    /// inert (generation 0, forward, 1x, Normal), so callers that never set it
+    /// keep warming behaviour equivalent to the legacy fixed policy.
+    warm_runtime: WarmRuntime,
+    /// Hysteresis/smoothing state for the adaptive warming policy. Persists
+    /// across frames of this context; reset on an identity discontinuity.
+    warm_policy: WarmPolicyState,
     /// Matte provider for mask entries that reference a matte sequence — the
     /// SAME seam export installs (`PipelineInput::matte_provider`), so a
     /// matte-backed mask resolves to identical coverage in preview and in the
@@ -638,6 +648,68 @@ impl PreviewRenderContext {
         cancel: &Arc<AtomicBool>,
         raster_scale: f64,
     ) -> anyhow::Result<Option<(RenderedFrame, SceneStageTimings)>> {
+        self.render_preview_with_state_impl(
+            state, fps, time_ms, width, height, providers, font_store, cancel, raster_scale, None,
+        )
+    }
+
+    /// [`render_preview_cancellable_with_state`] keyed by the immutable
+    /// snapshot identity (`RenderSnapshot::revision`).
+    ///
+    /// One revision names exactly one immutable `ProjectState`, so the
+    /// timeline interval index is built once per snapshot instead of once
+    /// per frame. Cancellation, generation fencing and every render stage
+    /// are identical to the unkeyed form; only candidate selection changes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_preview_cancellable_with_state_and_revision(
+        &mut self,
+        state: &ProjectState,
+        revision: u64,
+        fps: f64,
+        time_ms: f64,
+        width: u32,
+        height: u32,
+        providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+        font_store: &Arc<FontStore>,
+        cancel: &Arc<AtomicBool>,
+        raster_scale: f64,
+    ) -> anyhow::Result<Option<(RenderedFrame, SceneStageTimings)>> {
+        self.render_preview_with_state_impl(
+            state,
+            fps,
+            time_ms,
+            width,
+            height,
+            providers,
+            font_store,
+            cancel,
+            raster_scale,
+            Some(revision),
+        )
+    }
+
+    /// How many interval-index builds the persistent engine has done
+    /// (preview integration diagnostics/tests).
+    pub fn index_build_count(&self) -> u64 {
+        self.engine
+            .as_ref()
+            .map_or(0, |engine| engine.index_build_count())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_preview_with_state_impl(
+        &mut self,
+        state: &ProjectState,
+        fps: f64,
+        time_ms: f64,
+        width: u32,
+        height: u32,
+        providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+        font_store: &Arc<FontStore>,
+        cancel: &Arc<AtomicBool>,
+        raster_scale: f64,
+        revision: Option<u64>,
+    ) -> anyhow::Result<Option<(RenderedFrame, SceneStageTimings)>> {
         use std::sync::atomic::Ordering;
 
         if cancel.load(Ordering::Acquire) {
@@ -684,7 +756,11 @@ impl PreviewRenderContext {
         let engine = self.engine.get_or_insert_with(EvaluationEngine::new);
         engine.set_cancel_flag(Arc::clone(cancel));
         let t0 = Instant::now();
-        let Some(mut frame) = engine.evaluate_cancellable(state, &ctx) else {
+        let evaluated = match revision {
+            Some(revision) => engine.evaluate_indexed_cancellable(state, &ctx, revision),
+            None => engine.evaluate_cancellable(state, &ctx),
+        };
+        let Some(mut frame) = evaluated else {
             return Ok(None);
         };
         stages.eval_us = t0.elapsed().as_micros() as u64;
@@ -699,10 +775,34 @@ impl PreviewRenderContext {
         // warmer thread can decode them while the render loop stays free.
         // Runs before the render so the requests are issued even for a frame
         // that ends up superseded — the work is useful regardless.
-        if let Some(warm) = self.warm_sink.as_ref() {
+        let warm_sink = self.warm_sink.clone();
+        if let Some(warm) = warm_sink {
             if !cancel.load(Ordering::Acquire) {
-                for (key, time) in decode_warm_targets(&frame, state, providers, time_ms, fps) {
-                    warm.push(&key, time);
+                let runtime = self.warm_runtime;
+                let active_clips = frame.clips.iter().filter(|clip| clip.visible).count();
+                let decision = self.warm_policy.observe(&WarmPolicyInputs {
+                    direction: runtime.direction,
+                    playback_rate: runtime.playback_rate,
+                    fps,
+                    active_clips,
+                    upcoming_transitions: transitions_due_soon(state, time_ms, fps),
+                    prep_latency_ms: runtime.prep_latency_ms,
+                    cache_readiness: runtime.cache_readiness,
+                    pressure: runtime.pressure,
+                    queue_occupancy: warm.pending_len(),
+                    queue_capacity: warm.capacity(),
+                });
+                for request in decode_warm_targets_with(
+                    &frame,
+                    state,
+                    providers,
+                    time_ms,
+                    fps,
+                    runtime.direction,
+                    decision,
+                    runtime.identity,
+                ) {
+                    let _ = warm.push_request(request);
                 }
             }
         }
@@ -875,6 +975,18 @@ impl PreviewRenderContext {
         self.warm_sink = Some(sink);
     }
 
+    /// Install this tick's production warming identity and policy inputs.
+    ///
+    /// A move of the identity is a new continuity domain for the hysteresis
+    /// state; the measured preparation latency is not part of the policy
+    /// state here, it is supplied by the queue every tick.
+    pub fn set_warm_runtime(&mut self, runtime: WarmRuntime) {
+        if self.warm_runtime.identity != runtime.identity {
+            self.warm_policy.note_discontinuity();
+        }
+        self.warm_runtime = runtime;
+    }
+
     /// Drain this frame's live-underrun count from both renderers (clears).
     pub fn take_live_underruns(&mut self) -> u64 {
         let cpu = self
@@ -888,5 +1000,47 @@ impl PreviewRenderContext {
             .map(|slot| slot.pipeline.take_live_underruns())
             .unwrap_or(0);
         cpu + gpu
+    }
+}
+
+#[cfg(test)]
+mod warming_critical_tests {
+    use super::*;
+    use crate::scene::WarmIdentity;
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    use octavius_core::model::create_empty_project;
+
+    /// Critical pressure is a warming-only decision: the frame still renders
+    /// (warming is optional) and the queue stays empty (even current-frame
+    /// preparation is dropped).
+    #[test]
+    fn critical_pressure_suppresses_all_warming_and_render_still_completes() {
+        let project = create_empty_project("critical-warm");
+        let state = project_to_state(&project);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let fonts = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let queue = Arc::new(WarmRequestQueue::new());
+        let mut ctx = PreviewRenderContext::new();
+        ctx.set_warm_sink(queue.clone());
+        ctx.set_warm_runtime(WarmRuntime {
+            identity: WarmIdentity::new(9, 4),
+            pressure: ResourcePressureTier::Critical,
+            ..WarmRuntime::default()
+        });
+        let rendered = ctx
+            .render_preview_cancellable_with_state(
+                &state, 30.0, 0.0, 64, 36, &providers, &fonts, &cancel, 1.0,
+            )
+            .unwrap();
+        assert!(
+            rendered.is_some(),
+            "frame evaluation must not depend on warming"
+        );
+        assert_eq!(
+            queue.pending_len(),
+            0,
+            "Critical admits zero warming requests"
+        );
     }
 }

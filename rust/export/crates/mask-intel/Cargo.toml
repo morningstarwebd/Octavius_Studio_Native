@@ -6,6 +6,7 @@ license.workspace = true
 description = "Typed mask assets, matte sequences, registry and cache for the Mask Intelligence Engine"
 
 [dependencies]
+ner-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

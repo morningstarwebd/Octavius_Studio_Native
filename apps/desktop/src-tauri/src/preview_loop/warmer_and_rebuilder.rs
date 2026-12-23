@@ -1,5 +1,71 @@
 use crate::*;
 use super::perf::*;
+use octavius_playback::scene::{warm_priority_admitted, WarmIdentity, WarmRequest};
+
+/// Identity verdict for one warm request, shared by the pre-lookup and
+/// pre-preparation checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WarmIdentityStatus {
+    Current,
+    PlaybackSuperseded,
+    SnapshotSuperseded,
+}
+
+/// Compare a request's carried identity with the LIVE production values.
+///
+/// The snapshot half is the revision of the snapshot actually in hand, never
+/// `PreviewWaker.generation` and never a hardcoded value. A provider key that
+/// still exists in a newer snapshot cannot rescue a request derived from an
+/// older one: the revision is checked first and independently.
+fn warm_identity_status(
+    request: &WarmRequest,
+    playback_generation: u64,
+    snapshot_revision: Option<u64>,
+) -> WarmIdentityStatus {
+    if request.identity.playback_generation != playback_generation {
+        return WarmIdentityStatus::PlaybackSuperseded;
+    }
+    match snapshot_revision {
+        Some(revision) if request.identity.snapshot_revision == revision => {
+            WarmIdentityStatus::Current
+        }
+        _ => WarmIdentityStatus::SnapshotSuperseded,
+    }
+}
+
+/// One request's complete admission verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WarmDisposition {
+    Prepare,
+    PlaybackSuperseded,
+    SnapshotSuperseded,
+    PressureSuppressed,
+    MissingProvider,
+}
+
+/// Combine identity, pressure and provider presence in the order the worker
+/// applies them: identity first, then pressure, then the provider map.
+fn warm_disposition(
+    request: &WarmRequest,
+    playback_generation: u64,
+    snapshot_revision: Option<u64>,
+    provider_present: bool,
+    pressure: ner_protocol::resource_pressure::ResourcePressureTier,
+) -> WarmDisposition {
+    match warm_identity_status(request, playback_generation, snapshot_revision) {
+        WarmIdentityStatus::PlaybackSuperseded => WarmDisposition::PlaybackSuperseded,
+        WarmIdentityStatus::SnapshotSuperseded => WarmDisposition::SnapshotSuperseded,
+        WarmIdentityStatus::Current => {
+            if !warm_priority_admitted(request.priority, pressure) {
+                WarmDisposition::PressureSuppressed
+            } else if !provider_present {
+                WarmDisposition::MissingProvider
+            } else {
+                WarmDisposition::Prepare
+            }
+        }
+    }
+}
 
 /// Background decode warmer.
 ///
@@ -21,50 +87,205 @@ use super::perf::*;
 /// Deliberately NOT a render-loop inline call and NOT a timeout increase: the
 /// work happens off the time-critical path entirely.
 pub(crate) fn spawn_decode_warmer(app: tauri::AppHandle) {
-    preview_diag::diag().event("worker", "warmer-spawned", preview_diag::Correlation::default(), 0, Some("preview-decode-warmer".into()));
-    std::thread::Builder::new()
-        .name("preview-decode-warmer".into())
-        .spawn(move || {
+    let supervisor = app.state::<AppState>().supervisor.clone();
+    let registered = supervisor.spawn_thread("preview-decode-warmer", move |stop| {
             // Diagnostic guard: records an unwinding panic, then re-raises.
             preview_diag::run_guarded(move || {
-            let mut requests: Vec<(String, f64)> = Vec::new();
+            let mut requests: Vec<WarmRequest> = Vec::new();
+            let mut last_identity: Option<WarmIdentity> = None;
+            let mut last_stats = std::time::Instant::now();
             loop {
+                if stop.is_cancelled() {
+                    break;
+                }
                 let state = app.state::<AppState>();
+                // Invalidate queued work whenever either production identity
+                // moves. The snapshot half is the revision actually published
+                // (stale-while-revalidate may be serving an older one); the
+                // playback half is the transport/seek generation, never the
+                // waker's wake counter.
+                let playback_generation =
+                    state.preview_generation.load(Ordering::Acquire);
+                let snapshot_revision = state
+                    .preview_snapshot
+                    .current()
+                    .map(|snapshot| snapshot.revision);
+                let identity = WarmIdentity::new(
+                    playback_generation,
+                    snapshot_revision.unwrap_or(0),
+                );
+                if last_identity != Some(identity) {
+                    state.warm_requests.invalidate_before(identity);
+                    last_identity = Some(identity);
+                }
                 requests.clear();
-                state.warm_requests.drain_into(&mut requests);
-                if !requests.is_empty() {
-                    // Providers come from the CURRENT snapshot: warming a
-                    // source the project no longer references is pure waste.
-                    let providers = state
+                state.warm_requests.drain_requests_into(&mut requests);
+                for request in requests.iter() {
+                    let current_playback =
+                        state.preview_generation.load(Ordering::Acquire);
+                    let current_snapshot = state.preview_snapshot.current();
+                    let current_revision = current_snapshot
+                        .as_ref()
+                        .map(|snapshot| snapshot.revision);
+                    // First identity gate: before any provider resolution.
+                    match warm_identity_status(request, current_playback, current_revision) {
+                        WarmIdentityStatus::Current => {}
+                        WarmIdentityStatus::PlaybackSuperseded => {
+                            state.warm_requests.note_rejected_playback();
+                            continue;
+                        }
+                        WarmIdentityStatus::SnapshotSuperseded => {
+                            state.warm_requests.note_rejected_snapshot();
+                            continue;
+                        }
+                    }
+                    let Some(snapshot) = current_snapshot else {
+                        state.warm_requests.note_rejected_snapshot();
+                        continue;
+                    };
+                    // The request names the CLIP-SPECIFIC provider key, so the
+                    // warm-up lands on the decoder CURSOR that clip reads from.
+                    // A key present in a NEWER snapshot does not rescue an
+                    // older request: the revision gate above already refused it.
+                    let provider = snapshot.providers.get(&request.provider_key);
+                    let pressure =
+                        ner_protocol::resource_pressure::current_pressure_tier();
+                    match warm_disposition(
+                        request,
+                        current_playback,
+                        Some(snapshot.revision),
+                        provider.is_some(),
+                        pressure,
+                    ) {
+                        WarmDisposition::Prepare => {}
+                        WarmDisposition::MissingProvider => {
+                            state.warm_requests.note_missing_provider();
+                            continue;
+                        }
+                        WarmDisposition::PressureSuppressed => {
+                            state.warm_requests.note_pressure_suppressed();
+                            continue;
+                        }
+                        WarmDisposition::PlaybackSuperseded => {
+                            state.warm_requests.note_rejected_playback();
+                            continue;
+                        }
+                        WarmDisposition::SnapshotSuperseded => {
+                            state.warm_requests.note_rejected_snapshot();
+                            continue;
+                        }
+                    }
+                    let Some(provider) = provider else {
+                        state.warm_requests.note_missing_provider();
+                        continue;
+                    };
+                    // Second identity gate: immediately before preparation.
+                    // The first gate may be arbitrarily old by now, and the
+                    // pressure may have changed since the request was queued.
+                    let playback_before =
+                        state.preview_generation.load(Ordering::Acquire);
+                    let revision_before = state
                         .preview_snapshot
                         .current()
-                        .map(|snapshot| Arc::clone(&snapshot.providers));
-                    for (provider_key, time_ms) in requests.iter() {
-                        let Some(providers) = providers.as_ref() else {
-                            break;
-                        };
-                        // The request names the CLIP-SPECIFIC provider key, so
-                        // the warm-up lands on the decoder CURSOR that clip
-                        // actually reads from — not on the source's primary
-                        // cursor, which is a different cursor when the clip
-                        // conflicts with another clip of the same file.
-                        let Some(provider) = providers.get(provider_key.as_str()) else {
+                        .map(|snapshot| snapshot.revision);
+                    let pressure_before =
+                        ner_protocol::resource_pressure::current_pressure_tier();
+                    match warm_disposition(
+                        request,
+                        playback_before,
+                        revision_before,
+                        true,
+                        pressure_before,
+                    ) {
+                        WarmDisposition::Prepare => {}
+                        WarmDisposition::PressureSuppressed => {
+                            state.warm_requests.note_pressure_suppressed();
                             continue;
-                        };
-                        // Non-consuming prime (see above): safe to run
-                        // concurrently with the live tick on the same
-                        // provider. A failure is not an error: the render
-                        // loop will simply hold its last frame and try again.
-                        //
-                        // The consumer-aware prime matters: the provider may
-                        // hold source windows for more than one clip of the
-                        // same file, and this request belongs to ONE of them.
-                        // Priming "the provider" (rather than "this clip's
-                        // window") could move the cursor another clip is
-                        // reading — or, worse, leave the pool full and defer
-                        // the request forever.
-                        provider.prime_for_consumer(provider_key.as_str(), *time_ms);
+                        }
+                        WarmDisposition::PlaybackSuperseded => {
+                            state.warm_requests.note_rejected_playback();
+                            continue;
+                        }
+                        WarmDisposition::SnapshotSuperseded => {
+                            state.warm_requests.note_rejected_snapshot();
+                            continue;
+                        }
+                        WarmDisposition::MissingProvider => {
+                            state.warm_requests.note_missing_provider();
+                            continue;
+                        }
                     }
+                    // Non-consuming prime (see above): safe to run
+                    // concurrently with the live tick on the same provider.
+                    // The return type is `()`, so provider-internal failure is
+                    // not observable here and is not claimed.
+                    state.warm_requests.note_prepare_attempt();
+                    // Queue wait is measured at the START of preparation, not
+                    // after it: including the prime itself would report the
+                    // decode cost twice.
+                    let queue_wait = request.enqueued_at.map(|at| at.elapsed());
+                    let prepare_t0 = std::time::Instant::now();
+                    provider.prime_for_consumer(&request.provider_key, request.source_ms);
+                    let elapsed = prepare_t0.elapsed();
+                    // Third gate: the call is not cancellable through the
+                    // current FrameProvider contract. We can only detect that
+                    // its output belongs to a superseded era and refuse to
+                    // treat it as current.
+                    let playback_after =
+                        state.preview_generation.load(Ordering::Acquire);
+                    let revision_after = state
+                        .preview_snapshot
+                        .current()
+                        .map(|snapshot| snapshot.revision);
+                    let stale_after = !matches!(
+                        warm_identity_status(request, playback_after, revision_after),
+                        WarmIdentityStatus::Current
+                    );
+                    state
+                        .warm_requests
+                        .note_prepare(elapsed, queue_wait, stale_after);
+                    if stale_after {
+                        tracing::debug!(
+                            target: "native_preview",
+                            priority = ?request.priority,
+                            playback_before = playback_before,
+                            playback_after = playback_after,
+                            snapshot_before = ?revision_before,
+                            snapshot_after = ?revision_after,
+                            elapsed_ms = elapsed.as_millis() as u64,
+                            "warming.stale-after-prepare (cannot cancel in-flight provider call)",
+                        );
+                    }
+                }
+                if last_stats.elapsed() >= std::time::Duration::from_secs(5) {
+                    last_stats = std::time::Instant::now();
+                    let stats = state.warm_requests.stats();
+                    tracing::debug!(
+                        target: "native_preview",
+                        queue = state.warm_requests.pending_len(),
+                        admitted = stats.admitted,
+                        deduped = stats.deduped,
+                        rejected_full = stats.rejected_full,
+                        rejected_stale_enqueue = stats.rejected_stale_enqueue,
+                        evicted = stats.evicted,
+                        invalidated = stats.invalidated,
+                        high_water = stats.queue_high_water,
+                        priority_current = stats.priority_current,
+                        priority_transition = stats.priority_transition,
+                        priority_ahead = stats.priority_render_ahead,
+                        prepare_attempts = stats.prepare_attempts,
+                        prepare_returned = stats.prepare_returned,
+                        prepare_stale_after = stats.prepare_stale_after,
+                        prepare_ewma_us = stats.prepare_us_ewma,
+                        prepare_max_us = stats.prepare_us_max,
+                        queue_wait_ewma_us = stats.queue_wait_us_ewma,
+                        queue_wait_max_us = stats.queue_wait_us_max,
+                        pressure_suppressed = stats.pressure_suppressed,
+                        rejected_playback = stats.rejected_playback,
+                        rejected_snapshot = stats.rejected_snapshot,
+                        missing_provider = stats.missing_provider,
+                        "warming.stats",
+                    );
                 }
                 // Park until the render worker pushes more. The 25 ms poll
                 // (not 200 ms) bounds post-seek recovery: after a seek the
@@ -83,8 +304,20 @@ pub(crate) fn spawn_decode_warmer(app: tauri::AppHandle) {
             #[allow(unreachable_code)]
             Ok(())
             });
-        })
-        .expect("decode warmer thread spawn must succeed");
+    });
+    match registered {
+        Ok(_) => preview_diag::diag().event(
+            "worker",
+            "warmer-spawned",
+            preview_diag::Correlation::default(),
+            0,
+            Some("preview-decode-warmer".into()),
+        ),
+        Err(error) => tracing::error!(
+            target: "lifecycle",
+            "[SUPERVISOR] preview-decode-warmer registration failed: {error}"
+        ),
+    }
 }
 
 /// Snapshot rebuilder ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â owns `ensure_snapshot` off the render hot path.
@@ -97,20 +330,33 @@ pub(crate) fn spawn_decode_warmer(app: tauri::AppHandle) {
 /// (stale-while-revalidate) and this thread publishes the fresh one when it
 /// is ready.
 pub(crate) fn spawn_snapshot_rebuilder(app: tauri::AppHandle) {
-    preview_diag::diag().event("worker", "rebuilder-spawned", preview_diag::Correlation::default(), 0, Some("preview-snapshot-rebuilder".into()));
-    std::thread::Builder::new()
-        .name("preview-snapshot-rebuilder".into())
-        .spawn(move || {
-            // Diagnostic guard: records an unwinding panic, then re-raises.
-            preview_diag::run_guarded(move || {
-                snapshot_rebuilder_main(app);
-                Ok(())
-            })
+    let supervisor = app.state::<AppState>().supervisor.clone();
+    let registered = supervisor.spawn_thread("preview-snapshot-rebuilder", move |stop| {
+        // Diagnostic guard: records an unwinding panic, then re-raises.
+        preview_diag::run_guarded(move || {
+            snapshot_rebuilder_main(app, stop);
+            Ok(())
         })
-        .expect("snapshot rebuilder thread spawn must succeed");
+    });
+    match registered {
+        Ok(_) => preview_diag::diag().event(
+            "worker",
+            "rebuilder-spawned",
+            preview_diag::Correlation::default(),
+            0,
+            Some("preview-snapshot-rebuilder".into()),
+        ),
+        Err(error) => tracing::error!(
+            target: "lifecycle",
+            "[SUPERVISOR] preview-snapshot-rebuilder registration failed: {error}"
+        ),
+    }
 }
 
-pub(crate) fn snapshot_rebuilder_main(app: tauri::AppHandle) {
+pub(crate) fn snapshot_rebuilder_main(
+    app: tauri::AppHandle,
+    stop: tokio_util::sync::CancellationToken,
+) {
     // Coalesce edit bursts: a drag bumps the revision on every step, and one
     // build covering the settled end state beats one build per keystroke.
     // An edit that lands during the settle sleep is picked up by the next
@@ -122,6 +368,9 @@ pub(crate) fn snapshot_rebuilder_main(app: tauri::AppHandle) {
     // the interval elapses (the next pass re-checks and re-parks if not).
     let retry_wait = preview_pipeline::SNAPSHOT_RETRY_INTERVAL + std::time::Duration::from_secs(1);
     loop {
+        if stop.is_cancelled() {
+            break;
+        }
         let state = app.state::<AppState>();
         // Generation first: a notify landing between `rebuild_due` and the
         // wait would otherwise be lost (the check saw the old revision, the
@@ -129,6 +378,9 @@ pub(crate) fn snapshot_rebuilder_main(app: tauri::AppHandle) {
         let generation = state.preview_waker.generation();
         if state.preview_snapshot.rebuild_due() {
             std::thread::sleep(SETTLE);
+            if stop.is_cancelled() {
+                break;
+            }
             // Sync rebuild is correct here: this thread's only job. Failure
             // keeps the previous snapshot (stale-while-revalidate inside
             // `ensure_snapshot`) and the next pass retries via the interval.
@@ -300,6 +552,134 @@ pub(crate) fn ensure_snapshot_with_budget(
             // Never publish a failure: keep serving the previous snapshot
             // (stale), or `None` when no build has ever succeeded.
             fallback
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ner_protocol::resource_pressure::ResourcePressureTier;
+    use octavius_playback::scene::WarmPriority;
+
+    fn request(priority: WarmPriority, identity: WarmIdentity) -> WarmRequest {
+        WarmRequest::identified("provider-key", 100.0, priority, identity)
+    }
+
+    #[test]
+    fn seek_generation_rejects_old_request_even_when_provider_key_exists() {
+        let request = request(WarmPriority::RenderAhead, WarmIdentity::new(3, 7));
+        assert_eq!(
+            warm_identity_status(&request, 4, Some(7)),
+            WarmIdentityStatus::PlaybackSuperseded
+        );
+    }
+
+    #[test]
+    fn snapshot_revision_rejects_old_request_even_with_same_provider_key() {
+        let request = request(WarmPriority::RenderAhead, WarmIdentity::new(3, 7));
+        assert_eq!(
+            warm_identity_status(&request, 3, Some(8)),
+            WarmIdentityStatus::SnapshotSuperseded,
+            "the provider key may still exist; the originating snapshot is what is checked"
+        );
+    }
+
+    #[test]
+    fn rapid_seeks_never_validate_an_intermediate_generation() {
+        let request = request(WarmPriority::CurrentFrame, WarmIdentity::new(3, 7));
+        assert_eq!(
+            warm_identity_status(&request, 5, Some(7)),
+            WarmIdentityStatus::PlaybackSuperseded
+        );
+        assert_eq!(
+            warm_identity_status(&request, 4, Some(7)),
+            WarmIdentityStatus::PlaybackSuperseded
+        );
+        assert_eq!(
+            warm_identity_status(&request, 3, Some(7)),
+            WarmIdentityStatus::Current
+        );
+    }
+
+    #[test]
+    fn generation_change_during_preparation_is_detected_after() {
+        let request = request(WarmPriority::Transition, WarmIdentity::new(3, 7));
+        assert_eq!(
+            warm_identity_status(&request, 3, Some(7)),
+            WarmIdentityStatus::Current
+        );
+        assert_eq!(
+            warm_identity_status(&request, 3, Some(8)),
+            WarmIdentityStatus::SnapshotSuperseded,
+            "post-preparation check must not treat the primed output as current"
+        );
+        assert_eq!(
+            warm_identity_status(&request, 4, Some(7)),
+            WarmIdentityStatus::PlaybackSuperseded
+        );
+    }
+
+    #[test]
+    fn missing_snapshot_is_a_snapshot_rejection() {
+        let request = request(WarmPriority::CurrentFrame, WarmIdentity::new(3, 7));
+        assert_eq!(
+            warm_identity_status(&request, 3, None),
+            WarmIdentityStatus::SnapshotSuperseded
+        );
+    }
+
+    #[test]
+    fn removed_provider_is_not_prepared() {
+        let request = request(WarmPriority::CurrentFrame, WarmIdentity::new(3, 7));
+        assert_eq!(
+            warm_disposition(&request, 3, Some(7), false, ResourcePressureTier::Normal),
+            WarmDisposition::MissingProvider
+        );
+    }
+
+    #[test]
+    fn identity_gate_precedes_provider_presence() {
+        let request = request(WarmPriority::CurrentFrame, WarmIdentity::new(3, 7));
+        assert_eq!(
+            warm_disposition(&request, 3, Some(8), true, ResourcePressureTier::Normal),
+            WarmDisposition::SnapshotSuperseded,
+            "a provider key in the newer snapshot must not rescue the old request"
+        );
+    }
+
+    #[test]
+    fn critical_pressure_suppresses_even_current_frame_disposition() {
+        let request = request(WarmPriority::CurrentFrame, WarmIdentity::new(3, 7));
+        assert_eq!(
+            warm_disposition(&request, 3, Some(7), true, ResourcePressureTier::Critical),
+            WarmDisposition::PressureSuppressed
+        );
+    }
+
+    #[test]
+    fn pressure_tiers_bound_worker_admission() {
+        assert!(warm_priority_admitted(
+            WarmPriority::RenderAhead,
+            ResourcePressureTier::Normal
+        ));
+        assert!(!warm_priority_admitted(
+            WarmPriority::RenderAhead,
+            ResourcePressureTier::Elevated
+        ));
+        assert!(warm_priority_admitted(
+            WarmPriority::Transition,
+            ResourcePressureTier::Elevated
+        ));
+        for priority in [
+            WarmPriority::CurrentFrame,
+            WarmPriority::Transition,
+            WarmPriority::RenderAhead,
+        ] {
+            assert!(
+                !warm_priority_admitted(priority, ResourcePressureTier::Critical),
+                "Critical must admit nothing, got {priority:?}"
+            );
         }
     }
 }

@@ -1,0 +1,890 @@
+[
+  {
+    "frameIndex": 15,
+    "name": "solid",
+    "project": {
+      "assets": {},
+      "background": {
+        "type": "color",
+        "value": "transparent"
+      },
+      "captions": {},
+      "clips": {
+        "img1": {
+          "appliedEffects": [],
+          "details": {
+            "height": 64,
+            "src": "parity-solid",
+            "width": 64
+          },
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "effectIds": [],
+          "id": "img1",
+          "keyframeIds": [],
+          "name": "Solid",
+          "trackId": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "transform": {
+            "anchorX": 0.5,
+            "anchorY": 0.5,
+            "flipX": false,
+            "flipY": false,
+            "opacity": 1,
+            "rotate": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "x": 0,
+            "y": 0
+          },
+          "trim": {
+            "from": 0,
+            "to": 1000
+          },
+          "type": "image"
+        }
+      },
+      "effects": {},
+      "folders": [],
+      "fonts": [],
+      "globalGrading": {
+        "enabled": false,
+        "params": {}
+      },
+      "id": "6d0c5b2f-9c9c-4b6e-bf55-48663a310f13",
+      "keyframes": {},
+      "keyframesByClip": {},
+      "markers": {},
+      "masterVolume": 1.0,
+      "mediaAssets": [],
+      "name": "parity-scene",
+      "rootSequenceId": "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c",
+      "sequences": {
+        "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c": {
+          "background": {
+            "type": "color",
+            "value": "#000000"
+          },
+          "canvas": {
+            "height": 64,
+            "width": 64
+          },
+          "duration": 10000.0,
+          "fps": 30.0,
+          "id": "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c",
+          "name": "Main",
+          "pixelAspect": {
+            "den": 1,
+            "num": 1
+          },
+          "timebase": {
+            "den": 1,
+            "num": 30
+          },
+          "trackIds": [
+            "686b541e-7ee4-44aa-9811-a1422876d2e3",
+            "4137cd97-3a02-4cd0-be65-68b978b8a60e"
+          ]
+        }
+      },
+      "showUploadModal": false,
+      "timelineMarkers": [],
+      "tracks": {
+        "4137cd97-3a02-4cd0-be65-68b978b8a60e": {
+          "clipIds": [],
+          "group": "audio",
+          "hidden": false,
+          "id": "4137cd97-3a02-4cd0-be65-68b978b8a60e",
+          "locked": false,
+          "muted": false,
+          "name": "A1",
+          "order": 1,
+          "pairedTrackId": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "type": "audio"
+        },
+        "686b541e-7ee4-44aa-9811-a1422876d2e3": {
+          "clipIds": [
+            "img1"
+          ],
+          "group": "video",
+          "hidden": false,
+          "id": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "locked": false,
+          "muted": false,
+          "name": "V1",
+          "order": 0,
+          "pairedTrackId": "4137cd97-3a02-4cd0-be65-68b978b8a60e",
+          "type": "video"
+        }
+      },
+      "transitions": {},
+      "ui": {
+        "activeMenuItem": null,
+        "activeTool": "select",
+        "activeToolboxItem": null,
+        "audioGraphPanelOpen": false,
+        "controItemDrawerOpen": false,
+        "cropArea": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cropElement": null,
+        "cropFileLoading": false,
+        "cropScale": 1.0,
+        "cropSize": {
+          "height": 0,
+          "width": 0
+        },
+        "cropSrc": "",
+        "cropStep": 0,
+        "cropTarget": null,
+        "displayProgressModal": false,
+        "drawerOpen": false,
+        "exportCurrentFrame": 0,
+        "exportDetail": "",
+        "exportElapsedMs": 0,
+        "exportEstimatedMs": 0,
+        "exportOutput": null,
+        "exportProgress": 0.0,
+        "exportStage": "",
+        "exportTotalFrames": 0,
+        "exportType": "mp4",
+        "exporting": false,
+        "floatingControl": null,
+        "folderVideos": [],
+        "guides": {
+          "aspectRatio": {
+            "borderEnabled": true,
+            "customRatio": null,
+            "enabled": false,
+            "maskOpacity": 0.45,
+            "preset": null,
+            "ratio": null
+          },
+          "composition": {
+            "color": "rgba(255,255,255,0.85)",
+            "enabled": false,
+            "lineWidth": 1,
+            "opacity": 0.55,
+            "type": "none"
+          },
+          "customOverlay": {
+            "assetId": null,
+            "enabled": false,
+            "opacity": 1,
+            "position": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "scale": 1
+          },
+          "safeZone": {
+            "enabled": false,
+            "opacity": 0.55,
+            "presetId": null,
+            "visibleKinds": {
+              "action": true,
+              "platform": false,
+              "subtitle": false,
+              "title": true
+            }
+          },
+          "visible": true
+        },
+        "isPlaying": false,
+        "labelControlItem": "",
+        "markIn": null,
+        "markOut": null,
+        "playbackRate": 1.0,
+        "playheadTime": 0.0,
+        "projectId": "",
+        "rotoscopePanelOpen": false,
+        "scrollX": 0.0,
+        "scrollY": 0.0,
+        "selection": [],
+        "sendTextBehindRotoscopeSubject": false,
+        "showControlItem": false,
+        "showMenuItem": false,
+        "showToolboxItem": false,
+        "showVideoScopes": false,
+        "timelineVisible": true,
+        "typeControlItem": "",
+        "valueFolder": "",
+        "workspace": "edit",
+        "zoom": 0.1
+      },
+      "uploads": [],
+      "version": 2,
+      "viewTimeline": true
+    }
+  },
+  {
+    "frameIndex": 15,
+    "name": "scaled",
+    "project": {
+      "assets": {},
+      "background": {
+        "type": "color",
+        "value": "transparent"
+      },
+      "captions": {},
+      "clips": {
+        "img1": {
+          "appliedEffects": [],
+          "details": {
+            "height": 64,
+            "src": "parity-solid",
+            "width": 64
+          },
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "effectIds": [],
+          "id": "img1",
+          "keyframeIds": [],
+          "name": "Solid",
+          "trackId": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "transform": {
+            "anchorX": 0.5,
+            "anchorY": 0.5,
+            "flipX": false,
+            "flipY": false,
+            "opacity": 1,
+            "rotate": 0,
+            "scaleX": 0.5,
+            "scaleY": 0.5,
+            "x": 0,
+            "y": 0
+          },
+          "trim": {
+            "from": 0,
+            "to": 1000
+          },
+          "type": "image"
+        }
+      },
+      "effects": {},
+      "folders": [],
+      "fonts": [],
+      "globalGrading": {
+        "enabled": false,
+        "params": {}
+      },
+      "id": "6d0c5b2f-9c9c-4b6e-bf55-48663a310f13",
+      "keyframes": {},
+      "keyframesByClip": {},
+      "markers": {},
+      "masterVolume": 1.0,
+      "mediaAssets": [],
+      "name": "parity-scene",
+      "rootSequenceId": "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c",
+      "sequences": {
+        "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c": {
+          "background": {
+            "type": "color",
+            "value": "#000000"
+          },
+          "canvas": {
+            "height": 64,
+            "width": 64
+          },
+          "duration": 10000.0,
+          "fps": 30.0,
+          "id": "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c",
+          "name": "Main",
+          "pixelAspect": {
+            "den": 1,
+            "num": 1
+          },
+          "timebase": {
+            "den": 1,
+            "num": 30
+          },
+          "trackIds": [
+            "686b541e-7ee4-44aa-9811-a1422876d2e3",
+            "4137cd97-3a02-4cd0-be65-68b978b8a60e"
+          ]
+        }
+      },
+      "showUploadModal": false,
+      "timelineMarkers": [],
+      "tracks": {
+        "4137cd97-3a02-4cd0-be65-68b978b8a60e": {
+          "clipIds": [],
+          "group": "audio",
+          "hidden": false,
+          "id": "4137cd97-3a02-4cd0-be65-68b978b8a60e",
+          "locked": false,
+          "muted": false,
+          "name": "A1",
+          "order": 1,
+          "pairedTrackId": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "type": "audio"
+        },
+        "686b541e-7ee4-44aa-9811-a1422876d2e3": {
+          "clipIds": [
+            "img1"
+          ],
+          "group": "video",
+          "hidden": false,
+          "id": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "locked": false,
+          "muted": false,
+          "name": "V1",
+          "order": 0,
+          "pairedTrackId": "4137cd97-3a02-4cd0-be65-68b978b8a60e",
+          "type": "video"
+        }
+      },
+      "transitions": {},
+      "ui": {
+        "activeMenuItem": null,
+        "activeTool": "select",
+        "activeToolboxItem": null,
+        "audioGraphPanelOpen": false,
+        "controItemDrawerOpen": false,
+        "cropArea": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cropElement": null,
+        "cropFileLoading": false,
+        "cropScale": 1.0,
+        "cropSize": {
+          "height": 0,
+          "width": 0
+        },
+        "cropSrc": "",
+        "cropStep": 0,
+        "cropTarget": null,
+        "displayProgressModal": false,
+        "drawerOpen": false,
+        "exportCurrentFrame": 0,
+        "exportDetail": "",
+        "exportElapsedMs": 0,
+        "exportEstimatedMs": 0,
+        "exportOutput": null,
+        "exportProgress": 0.0,
+        "exportStage": "",
+        "exportTotalFrames": 0,
+        "exportType": "mp4",
+        "exporting": false,
+        "floatingControl": null,
+        "folderVideos": [],
+        "guides": {
+          "aspectRatio": {
+            "borderEnabled": true,
+            "customRatio": null,
+            "enabled": false,
+            "maskOpacity": 0.45,
+            "preset": null,
+            "ratio": null
+          },
+          "composition": {
+            "color": "rgba(255,255,255,0.85)",
+            "enabled": false,
+            "lineWidth": 1,
+            "opacity": 0.55,
+            "type": "none"
+          },
+          "customOverlay": {
+            "assetId": null,
+            "enabled": false,
+            "opacity": 1,
+            "position": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "scale": 1
+          },
+          "safeZone": {
+            "enabled": false,
+            "opacity": 0.55,
+            "presetId": null,
+            "visibleKinds": {
+              "action": true,
+              "platform": false,
+              "subtitle": false,
+              "title": true
+            }
+          },
+          "visible": true
+        },
+        "isPlaying": false,
+        "labelControlItem": "",
+        "markIn": null,
+        "markOut": null,
+        "playbackRate": 1.0,
+        "playheadTime": 0.0,
+        "projectId": "",
+        "rotoscopePanelOpen": false,
+        "scrollX": 0.0,
+        "scrollY": 0.0,
+        "selection": [],
+        "sendTextBehindRotoscopeSubject": false,
+        "showControlItem": false,
+        "showMenuItem": false,
+        "showToolboxItem": false,
+        "showVideoScopes": false,
+        "timelineVisible": true,
+        "typeControlItem": "",
+        "valueFolder": "",
+        "workspace": "edit",
+        "zoom": 0.1
+      },
+      "uploads": [],
+      "version": 2,
+      "viewTimeline": true
+    }
+  },
+  {
+    "frameIndex": 15,
+    "name": "offset",
+    "project": {
+      "assets": {},
+      "background": {
+        "type": "color",
+        "value": "transparent"
+      },
+      "captions": {},
+      "clips": {
+        "img1": {
+          "appliedEffects": [],
+          "details": {
+            "height": 64,
+            "src": "parity-solid",
+            "width": 64
+          },
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "effectIds": [],
+          "id": "img1",
+          "keyframeIds": [],
+          "name": "Solid",
+          "trackId": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "transform": {
+            "anchorX": 0.5,
+            "anchorY": 0.5,
+            "flipX": false,
+            "flipY": false,
+            "opacity": 1,
+            "rotate": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "x": 16,
+            "y": 0
+          },
+          "trim": {
+            "from": 0,
+            "to": 1000
+          },
+          "type": "image"
+        }
+      },
+      "effects": {},
+      "folders": [],
+      "fonts": [],
+      "globalGrading": {
+        "enabled": false,
+        "params": {}
+      },
+      "id": "6d0c5b2f-9c9c-4b6e-bf55-48663a310f13",
+      "keyframes": {},
+      "keyframesByClip": {},
+      "markers": {},
+      "masterVolume": 1.0,
+      "mediaAssets": [],
+      "name": "parity-scene",
+      "rootSequenceId": "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c",
+      "sequences": {
+        "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c": {
+          "background": {
+            "type": "color",
+            "value": "#000000"
+          },
+          "canvas": {
+            "height": 64,
+            "width": 64
+          },
+          "duration": 10000.0,
+          "fps": 30.0,
+          "id": "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c",
+          "name": "Main",
+          "pixelAspect": {
+            "den": 1,
+            "num": 1
+          },
+          "timebase": {
+            "den": 1,
+            "num": 30
+          },
+          "trackIds": [
+            "686b541e-7ee4-44aa-9811-a1422876d2e3",
+            "4137cd97-3a02-4cd0-be65-68b978b8a60e"
+          ]
+        }
+      },
+      "showUploadModal": false,
+      "timelineMarkers": [],
+      "tracks": {
+        "4137cd97-3a02-4cd0-be65-68b978b8a60e": {
+          "clipIds": [],
+          "group": "audio",
+          "hidden": false,
+          "id": "4137cd97-3a02-4cd0-be65-68b978b8a60e",
+          "locked": false,
+          "muted": false,
+          "name": "A1",
+          "order": 1,
+          "pairedTrackId": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "type": "audio"
+        },
+        "686b541e-7ee4-44aa-9811-a1422876d2e3": {
+          "clipIds": [
+            "img1"
+          ],
+          "group": "video",
+          "hidden": false,
+          "id": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "locked": false,
+          "muted": false,
+          "name": "V1",
+          "order": 0,
+          "pairedTrackId": "4137cd97-3a02-4cd0-be65-68b978b8a60e",
+          "type": "video"
+        }
+      },
+      "transitions": {},
+      "ui": {
+        "activeMenuItem": null,
+        "activeTool": "select",
+        "activeToolboxItem": null,
+        "audioGraphPanelOpen": false,
+        "controItemDrawerOpen": false,
+        "cropArea": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cropElement": null,
+        "cropFileLoading": false,
+        "cropScale": 1.0,
+        "cropSize": {
+          "height": 0,
+          "width": 0
+        },
+        "cropSrc": "",
+        "cropStep": 0,
+        "cropTarget": null,
+        "displayProgressModal": false,
+        "drawerOpen": false,
+        "exportCurrentFrame": 0,
+        "exportDetail": "",
+        "exportElapsedMs": 0,
+        "exportEstimatedMs": 0,
+        "exportOutput": null,
+        "exportProgress": 0.0,
+        "exportStage": "",
+        "exportTotalFrames": 0,
+        "exportType": "mp4",
+        "exporting": false,
+        "floatingControl": null,
+        "folderVideos": [],
+        "guides": {
+          "aspectRatio": {
+            "borderEnabled": true,
+            "customRatio": null,
+            "enabled": false,
+            "maskOpacity": 0.45,
+            "preset": null,
+            "ratio": null
+          },
+          "composition": {
+            "color": "rgba(255,255,255,0.85)",
+            "enabled": false,
+            "lineWidth": 1,
+            "opacity": 0.55,
+            "type": "none"
+          },
+          "customOverlay": {
+            "assetId": null,
+            "enabled": false,
+            "opacity": 1,
+            "position": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "scale": 1
+          },
+          "safeZone": {
+            "enabled": false,
+            "opacity": 0.55,
+            "presetId": null,
+            "visibleKinds": {
+              "action": true,
+              "platform": false,
+              "subtitle": false,
+              "title": true
+            }
+          },
+          "visible": true
+        },
+        "isPlaying": false,
+        "labelControlItem": "",
+        "markIn": null,
+        "markOut": null,
+        "playbackRate": 1.0,
+        "playheadTime": 0.0,
+        "projectId": "",
+        "rotoscopePanelOpen": false,
+        "scrollX": 0.0,
+        "scrollY": 0.0,
+        "selection": [],
+        "sendTextBehindRotoscopeSubject": false,
+        "showControlItem": false,
+        "showMenuItem": false,
+        "showToolboxItem": false,
+        "showVideoScopes": false,
+        "timelineVisible": true,
+        "typeControlItem": "",
+        "valueFolder": "",
+        "workspace": "edit",
+        "zoom": 0.1
+      },
+      "uploads": [],
+      "version": 2,
+      "viewTimeline": true
+    }
+  },
+  {
+    "frameIndex": 15,
+    "name": "opacity",
+    "project": {
+      "assets": {},
+      "background": {
+        "type": "color",
+        "value": "transparent"
+      },
+      "captions": {},
+      "clips": {
+        "img1": {
+          "appliedEffects": [],
+          "details": {
+            "height": 64,
+            "src": "parity-solid",
+            "width": 64
+          },
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "effectIds": [],
+          "id": "img1",
+          "keyframeIds": [],
+          "name": "Solid",
+          "trackId": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "transform": {
+            "anchorX": 0.5,
+            "anchorY": 0.5,
+            "flipX": false,
+            "flipY": false,
+            "opacity": 0.5,
+            "rotate": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "x": 0,
+            "y": 0
+          },
+          "trim": {
+            "from": 0,
+            "to": 1000
+          },
+          "type": "image"
+        }
+      },
+      "effects": {},
+      "folders": [],
+      "fonts": [],
+      "globalGrading": {
+        "enabled": false,
+        "params": {}
+      },
+      "id": "6d0c5b2f-9c9c-4b6e-bf55-48663a310f13",
+      "keyframes": {},
+      "keyframesByClip": {},
+      "markers": {},
+      "masterVolume": 1.0,
+      "mediaAssets": [],
+      "name": "parity-scene",
+      "rootSequenceId": "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c",
+      "sequences": {
+        "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c": {
+          "background": {
+            "type": "color",
+            "value": "#000000"
+          },
+          "canvas": {
+            "height": 64,
+            "width": 64
+          },
+          "duration": 10000.0,
+          "fps": 30.0,
+          "id": "92e0f33f-cfeb-4b8d-b39e-ed3c2b27670c",
+          "name": "Main",
+          "pixelAspect": {
+            "den": 1,
+            "num": 1
+          },
+          "timebase": {
+            "den": 1,
+            "num": 30
+          },
+          "trackIds": [
+            "686b541e-7ee4-44aa-9811-a1422876d2e3",
+            "4137cd97-3a02-4cd0-be65-68b978b8a60e"
+          ]
+        }
+      },
+      "showUploadModal": false,
+      "timelineMarkers": [],
+      "tracks": {
+        "4137cd97-3a02-4cd0-be65-68b978b8a60e": {
+          "clipIds": [],
+          "group": "audio",
+          "hidden": false,
+          "id": "4137cd97-3a02-4cd0-be65-68b978b8a60e",
+          "locked": false,
+          "muted": false,
+          "name": "A1",
+          "order": 1,
+          "pairedTrackId": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "type": "audio"
+        },
+        "686b541e-7ee4-44aa-9811-a1422876d2e3": {
+          "clipIds": [
+            "img1"
+          ],
+          "group": "video",
+          "hidden": false,
+          "id": "686b541e-7ee4-44aa-9811-a1422876d2e3",
+          "locked": false,
+          "muted": false,
+          "name": "V1",
+          "order": 0,
+          "pairedTrackId": "4137cd97-3a02-4cd0-be65-68b978b8a60e",
+          "type": "video"
+        }
+      },
+      "transitions": {},
+      "ui": {
+        "activeMenuItem": null,
+        "activeTool": "select",
+        "activeToolboxItem": null,
+        "audioGraphPanelOpen": false,
+        "controItemDrawerOpen": false,
+        "cropArea": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cropElement": null,
+        "cropFileLoading": false,
+        "cropScale": 1.0,
+        "cropSize": {
+          "height": 0,
+          "width": 0
+        },
+        "cropSrc": "",
+        "cropStep": 0,
+        "cropTarget": null,
+        "displayProgressModal": false,
+        "drawerOpen": false,
+        "exportCurrentFrame": 0,
+        "exportDetail": "",
+        "exportElapsedMs": 0,
+        "exportEstimatedMs": 0,
+        "exportOutput": null,
+        "exportProgress": 0.0,
+        "exportStage": "",
+        "exportTotalFrames": 0,
+        "exportType": "mp4",
+        "exporting": false,
+        "floatingControl": null,
+        "folderVideos": [],
+        "guides": {
+          "aspectRatio": {
+            "borderEnabled": true,
+            "customRatio": null,
+            "enabled": false,
+            "maskOpacity": 0.45,
+            "preset": null,
+            "ratio": null
+          },
+          "composition": {
+            "color": "rgba(255,255,255,0.85)",
+            "enabled": false,
+            "lineWidth": 1,
+            "opacity": 0.55,
+            "type": "none"
+          },
+          "customOverlay": {
+            "assetId": null,
+            "enabled": false,
+            "opacity": 1,
+            "position": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "scale": 1
+          },
+          "safeZone": {
+            "enabled": false,
+            "opacity": 0.55,
+            "presetId": null,
+            "visibleKinds": {
+              "action": true,
+              "platform": false,
+              "subtitle": false,
+              "title": true
+            }
+          },
+          "visible": true
+        },
+        "isPlaying": false,
+        "labelControlItem": "",
+        "markIn": null,
+        "markOut": null,
+        "playbackRate": 1.0,
+        "playheadTime": 0.0,
+        "projectId": "",
+        "rotoscopePanelOpen": false,
+        "scrollX": 0.0,
+        "scrollY": 0.0,
+        "selection": [],
+        "sendTextBehindRotoscopeSubject": false,
+        "showControlItem": false,
+        "showMenuItem": false,
+        "showToolboxItem": false,
+        "showVideoScopes": false,
+        "timelineVisible": true,
+        "typeControlItem": "",
+        "valueFolder": "",
+        "workspace": "edit",
+        "zoom": 0.1
+      },
+      "uploads": [],
+      "version": 2,
+      "viewTimeline": true
+    }
+  }
+]

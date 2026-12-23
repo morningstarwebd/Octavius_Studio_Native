@@ -126,24 +126,50 @@ fn live_presentation_decision(
 /// the compatibility fallback. Decoupling this from the renderer is what
 /// stops a busy React main thread from backpressuring the render worker.
 pub(crate) fn spawn_delivery_worker(app: tauri::AppHandle) {
-    preview_diag::diag().event(
-        "worker",
-        "delivery-spawned",
-        preview_diag::Correlation::default(),
-        0,
-        Some("preview-delivery-worker".into()),
-    );
-    std::thread::Builder::new()
-        .name("preview-delivery-worker".into())
-        .spawn(move || {
-            // Same diagnostic-only guard as the render worker: records an
-            // unwinding panic, then re-raises it.
-            preview_diag::run_guarded(move || {
-                delivery_worker_main(app);
-                Ok(())
-            });
-        })
-        .expect("delivery worker thread spawn must succeed");
+    let supervisor = app.state::<AppState>().supervisor.clone();
+    let registered = supervisor.spawn_thread("preview-delivery-worker", move |stop| {
+        // Same diagnostic-only guard as the render worker: records an
+        // unwinding panic, then re-raises it.
+        preview_diag::run_guarded(move || {
+            delivery_worker_main(app, stop);
+            Ok(())
+        });
+    });
+    match registered {
+        Ok(_) => preview_diag::diag().event(
+            "worker",
+            "delivery-spawned",
+            preview_diag::Correlation::default(),
+            0,
+            Some("preview-delivery-worker".into()),
+        ),
+        Err(error) => tracing::error!(
+            target: "lifecycle",
+            "[SUPERVISOR] preview-delivery-worker registration failed: {error}"
+        ),
+    }
+}
+
+/// Bounded ring take so shutdown can stop delivery.
+///
+/// `PreviewRing` currently exposes only an unbounded condition-variable wait,
+/// and `preview_pipeline/ring.rs` is outside this increment's authorised file
+/// set. Polling the existing non-blocking `take_latest` at 5 ms keeps the
+/// delivery thread responsive to shutdown without changing the ring's public
+/// contract. A future ring-level wake API would remove this poll.
+fn take_latest_or_stop(
+    ring: &preview_pipeline::PreviewRing,
+    stop: &tokio_util::sync::CancellationToken,
+) -> Option<(preview_pipeline::RenderedFrame, preview_pipeline::FrameDescriptor, u64)> {
+    loop {
+        if stop.is_cancelled() {
+            return None;
+        }
+        if let Some(taken) = ring.take_latest() {
+            return Some(taken);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 /// Publish-time identity predicate. A frame may only reach FrameStream while
@@ -169,19 +195,32 @@ pub(crate) fn native_result_falls_through(
     !matches!(result, Ok(ner_gpu::PresentResult::Presented))
 }
 
-pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
+pub(crate) fn delivery_worker_main(
+    app: tauri::AppHandle,
+    stop: tokio_util::sync::CancellationToken,
+) {
     use crate::monitor_presentation::PresentationDecision;
     // The throttle stamp for the PRESENTATION line (one per second).
     let last_present_line_ms = std::sync::Mutex::new(0u64);
     let mut admission_gate = OversizedAdmissionGate::default();
     loop {
+        if stop.is_cancelled() {
+            break;
+        }
         let state = app.state::<AppState>();
         let _take_t0 = std::time::Instant::now();
-        // Block until the render worker publishes. Zero wakeups while idle:
-        // `PreviewRing::publish` wakes exactly one parked taker, and the
-        // newest-wins ring means a burst of publications still delivers one
+        // Newest-wins take with a bounded shutdown poll (see
+        // `take_latest_or_stop`). A burst of publications still delivers one
         // frame.
-        let (frame, descriptor, coalesced) = state.preview_delivery.take_latest_blocking();
+        let Some((frame, descriptor, coalesced)) =
+            take_latest_or_stop(&state.preview_delivery, &stop)
+        else {
+            break;
+        };
+        if stop.is_cancelled() {
+            state.preview_delivery.release(descriptor.slot());
+            break;
+        }
         // MEASUREMENT ONLY: carry the frame's stage stamps and mark consumption.
         let mut frame_timings = descriptor.timings;
         frame_timings.delivery_take_at = Some(std::time::Instant::now());
@@ -560,6 +599,17 @@ mod tests {
         assert!(gate.admit(0, 2 * 1024 * 1024));
         assert!(gate.admit(2 * 1024 * 1024, 2 * 1024 * 1024));
         assert!(!gate.admit(3 * 1024 * 1024, 2 * 1024 * 1024));
+    }
+
+    #[test]
+    fn ring_take_exits_on_shutdown_without_a_ready_frame() {
+        let ring = preview_pipeline::PreviewRing::new();
+        let stop = tokio_util::sync::CancellationToken::new();
+        let worker_stop = stop.clone();
+        let handle = std::thread::spawn(move || take_latest_or_stop(&ring, &worker_stop));
+        stop.cancel();
+        let taken = handle.join().expect("delivery wait must not panic");
+        assert!(taken.is_none(), "shutdown must win over an empty ring");
     }
 }
 

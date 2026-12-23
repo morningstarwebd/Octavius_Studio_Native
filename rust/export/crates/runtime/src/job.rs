@@ -692,6 +692,9 @@ pub(crate) async fn run_export_pipeline(
     // Convert snapshot to ProjectState once before the loop
     let project = ProjectState::from_snapshot(snapshot.clone())?;
     let eval_engine = EvaluationEngine::new();
+    // Per-job index identity: this engine never outlives this job's
+    // immutable project state (see `index_revision_for_job`).
+    let index_revision = crate::pipeline::index_revision_for_job(&job_id);
 
     // â”€â”€â”€ PROPERTY TRACE: per-job session (always-on, plan Â§10) â”€â”€â”€
     // Begin a fresh compact trace and record the Snapshot stage for every
@@ -1118,7 +1121,7 @@ pub(crate) async fn run_export_pipeline(
         let should_log_timing = frame_idx == 0 || frame_idx % 15 == 0;
 
         let t_eval = std::time::Instant::now();
-        let evaluated = eval_engine.evaluate(&project, &ctx);
+        let evaluated = eval_engine.evaluate_indexed(&project, &ctx, index_revision);
         let eval_ms = t_eval.elapsed().as_millis();
         diag_reached.evaluation_enter = true;
         diag_reached.evaluation_exit = true;

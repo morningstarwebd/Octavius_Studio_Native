@@ -2409,6 +2409,7 @@ version = "0.1.0"
 dependencies = [
  "hex",
  "libloading 0.8.9",
+ "ner-protocol",
  "ort",
  "ort-sys",
  "serde",

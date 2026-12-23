@@ -784,6 +784,49 @@ fn gpu_policy_disabled_never_attempts_gpu_initialization() {
     assert_eq!(ctx.gpu_init_elapsed_us(), None);
 }
 
+/// Phase 3B.2: the snapshot revision keys the interval-index cache on the
+/// persistent preview engine — one build per snapshot, one rebuild per new
+/// revision, and the unkeyed entry point keeps the reference behaviour.
+#[test]
+fn snapshot_revision_keys_the_interval_index_cache() {
+    let p = project_with_clip();
+    let state = project_to_state(&p);
+    let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+    let font_store = Arc::new(FontStore::new());
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut ctx = PreviewRenderContext::new();
+    let mut render = |ctx: &mut PreviewRenderContext, revision: u64| {
+        ctx.render_preview_cancellable_with_state_and_revision(
+            &state,
+            revision,
+            scene_fps(&p),
+            2000.0,
+            64,
+            36,
+            &providers,
+            &font_store,
+            &cancel,
+            1.0,
+        )
+        .unwrap()
+        .expect("unflagged render must complete");
+    };
+    render(&mut ctx, 7);
+    assert_eq!(ctx.index_build_count(), 1);
+    render(&mut ctx, 7);
+    assert_eq!(
+        ctx.index_build_count(),
+        1,
+        "every frame of one snapshot reuses its index"
+    );
+    render(&mut ctx, 8);
+    assert_eq!(
+        ctx.index_build_count(),
+        2,
+        "a new snapshot revision rebuilds the index"
+    );
+}
+
 /// Render helper shared by the sharing tests: one unflagged frame through
 /// any context, returning its reported backend.
 fn render_one_frame(

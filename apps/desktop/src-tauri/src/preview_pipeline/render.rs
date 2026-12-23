@@ -159,17 +159,22 @@ pub fn render_frame_cancellable(
     // sampling. Reading the scene fps from the snapshot keeps the hoist honest:
     // the pixels are identical to the pre-hoist path by construction.
     let scene_fps = scene_fps_for(snapshot);
-    let Some((mut rendered, stages)) = render_ctx.render_preview_cancellable_with_state(
-        &snapshot.state,
-        scene_fps,
-        time_ms,
-        width,
-        height,
-        &snapshot.providers,
-        &snapshot.font_store,
-        cancel,
-        raster_scale,
-    )?
+    // The revision is the snapshot's own immutable identity: it names exactly
+    // this `snapshot.state`, so the interval index is built once per snapshot
+    // and every frame of the same snapshot reuses it.
+    let Some((mut rendered, stages)) = render_ctx
+        .render_preview_cancellable_with_state_and_revision(
+            &snapshot.state,
+            snapshot.revision,
+            scene_fps,
+            time_ms,
+            width,
+            height,
+            &snapshot.providers,
+            &snapshot.font_store,
+            cancel,
+            raster_scale,
+        )?
     else {
         return Ok(None);
     };
@@ -261,6 +266,12 @@ pub struct FastPathCache {
     raster_h: u32,
     plan: Option<octavius_playback::fast_path::FastPathPlan>,
     consecutive_misses: u32,
+    /// Adaptive warming policy for this worker-owned cache. The fast path has
+    /// exactly one visible clip and no transitions, so its policy inputs are
+    /// complete here without touching the generic evaluator.
+    warm_policy: octavius_playback::scene::WarmPolicyState,
+    /// Identity the policy state belongs to; a move resets the hysteresis.
+    warm_identity: Option<octavius_playback::scene::WarmIdentity>,
 }
 
 pub(crate) fn queue_fast_path_warm_requests(
@@ -270,6 +281,26 @@ pub(crate) fn queue_fast_path_warm_requests(
     duration_ms: f64,
     warm_requests: &octavius_playback::scene::WarmRequestQueue,
 ) {
+    queue_fast_path_warm_requests_identified(
+        plan,
+        target_ms,
+        fps,
+        duration_ms,
+        warm_requests,
+        octavius_playback::scene::WarmRuntime::default(),
+        octavius_playback::scene::WarmDecision::legacy(),
+    );
+}
+
+pub(crate) fn queue_fast_path_warm_requests_identified(
+    plan: &octavius_playback::fast_path::FastPathPlan,
+    target_ms: f64,
+    fps: f64,
+    duration_ms: f64,
+    warm_requests: &octavius_playback::scene::WarmRequestQueue,
+    runtime: octavius_playback::scene::WarmRuntime,
+    decision: octavius_playback::scene::WarmDecision,
+) {
     let raw = plan.trim_from + (target_ms - plan.display_from);
     let local_ms = if plan.trim_to > plan.trim_from {
         raw.clamp(plan.trim_from, plan.trim_to)
@@ -277,6 +308,10 @@ pub(crate) fn queue_fast_path_warm_requests(
         raw.max(plan.trim_from)
     };
     let frame_duration_ms = 1000.0 / fps.max(1.0);
+    let timeline_sign = match runtime.direction {
+        octavius_playback::scene::PlaybackDirection::Forward => 1.0,
+        octavius_playback::scene::PlaybackDirection::Reverse => -1.0,
+    };
     // The CLIP-SPECIFIC provider key, not the bare `src`: the key names the
     // decoder CURSOR this clip reads from. Warming the bare `src` would prime
     // the source's PRIMARY cursor — a different cursor when this clip
@@ -287,11 +322,33 @@ pub(crate) fn queue_fast_path_warm_requests(
     } else {
         plan.provider_key.as_str()
     };
-    for step in 0..=3 {
-        let source_ms = local_ms + frame_duration_ms * f64::from(step);
-        if duration_ms <= 0.0 || source_ms < duration_ms {
-            warm_requests.push(warm_key, source_ms);
+    if !decision.admit {
+        // Critical pressure: no warming requests at all, including the
+        // current frame. The render itself has already been decided and does
+        // not consume this result.
+        return;
+    }
+    let push = |source_ms: f64, priority| {
+        if duration_ms > 0.0 && source_ms >= duration_ms {
+            return;
         }
+        let _ = warm_requests.push_request(octavius_playback::scene::WarmRequest::identified(
+            warm_key,
+            source_ms,
+            priority,
+            runtime.identity,
+        ));
+    };
+    push(
+        local_ms,
+        octavius_playback::scene::WarmPriority::CurrentFrame,
+    );
+    for step in 1..=decision.frames.min(decision.speculative_budget) {
+        let source_ms = (local_ms + timeline_sign * frame_duration_ms * f64::from(step)).max(0.0);
+        push(
+            source_ms,
+            octavius_playback::scene::WarmPriority::RenderAhead,
+        );
     }
 }
 
@@ -304,6 +361,8 @@ impl FastPathCache {
             raster_h: 0,
             plan: None,
             consecutive_misses: 0,
+            warm_policy: octavius_playback::scene::WarmPolicyState::new(),
+            warm_identity: None,
         }
     }
 }
@@ -379,6 +438,7 @@ pub fn render_frame_fast(
     cancel: &Arc<AtomicBool>,
     snapshot_us: u64,
     warm_requests: Option<&octavius_playback::scene::WarmRequestQueue>,
+    warm_runtime: octavius_playback::scene::WarmRuntime,
     loop_range: Option<(f64, f64)>,
 ) -> FastTickOutcome {
     use octavius_playback::fast_path::{
@@ -421,12 +481,32 @@ pub fn render_frame_fast(
         .or_else(|| snapshot.providers.get(&plan.src));
     if let Some(provider) = provider {
         if let Some(warm_requests) = warm_requests {
-            queue_fast_path_warm_requests(
+            if cache.warm_identity != Some(warm_runtime.identity) {
+                cache.warm_policy.note_discontinuity();
+                cache.warm_identity = Some(warm_runtime.identity);
+            }
+            let decision = cache
+                .warm_policy
+                .observe(&octavius_playback::scene::WarmPolicyInputs {
+                    direction: warm_runtime.direction,
+                    playback_rate: warm_runtime.playback_rate,
+                    fps,
+                    active_clips: 1,
+                    upcoming_transitions: 0,
+                    prep_latency_ms: warm_runtime.prep_latency_ms,
+                    cache_readiness: warm_runtime.cache_readiness,
+                    pressure: warm_runtime.pressure,
+                    queue_occupancy: warm_requests.pending_len(),
+                    queue_capacity: warm_requests.capacity(),
+                });
+            queue_fast_path_warm_requests_identified(
                 &plan,
                 time_ms,
                 fps,
                 provider.duration_ms(),
                 warm_requests,
+                warm_runtime,
+                decision,
             );
         }
         // Loop-boundary retention: tell the provider which SOURCE span the
@@ -643,6 +723,80 @@ mod delivery_conversion_tests {
                 old[old.len() / 2] - new[new.len() / 2]
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod adaptive_warm_tests {
+    use super::*;
+    use octavius_playback::scene::{
+        WarmDecision, WarmIdentity, WarmPriority, WarmRequestQueue, WarmRuntime,
+    };
+
+    fn plan() -> octavius_playback::fast_path::FastPathPlan {
+        octavius_playback::fast_path::FastPathPlan {
+            src: "asset://clip.mp4".to_string(),
+            provider_key: ner_evaluation::provider_key_for("asset://clip.mp4", "clip-1"),
+            display_from: 1_000.0,
+            display_to: 2_000.0,
+            trim_from: 5_000.0,
+            trim_to: 6_000.0,
+            raster_w: 320,
+            raster_h: 180,
+        }
+    }
+
+    #[test]
+    fn fast_path_warm_requests_carry_both_identities() {
+        let queue = WarmRequestQueue::new();
+        let identity = WarmIdentity::new(7, 11);
+        queue_fast_path_warm_requests_identified(
+            &plan(),
+            1_100.0,
+            30.0,
+            10_000.0,
+            &queue,
+            WarmRuntime {
+                identity,
+                ..WarmRuntime::default()
+            },
+            WarmDecision::legacy(),
+        );
+        let mut requests = Vec::new();
+        queue.drain_requests_into(&mut requests);
+        assert!(!requests.is_empty());
+        assert!(
+            requests.iter().all(|request| request.identity == identity),
+            "both production identities ride with every fast-path request"
+        );
+        assert!(requests
+            .iter()
+            .any(|request| request.priority == WarmPriority::CurrentFrame));
+    }
+
+    #[test]
+    fn critical_fast_path_emits_no_warming_requests() {
+        let queue = WarmRequestQueue::new();
+        queue_fast_path_warm_requests_identified(
+            &plan(),
+            1_100.0,
+            30.0,
+            10_000.0,
+            &queue,
+            WarmRuntime {
+                identity: WarmIdentity::new(7, 11),
+                pressure: ner_protocol::resource_pressure::ResourcePressureTier::Critical,
+                ..WarmRuntime::default()
+            },
+            WarmDecision {
+                lookahead_ms: 0.0,
+                frames: 0,
+                speculative_budget: 0,
+                priority: WarmPriority::CurrentFrame,
+                admit: false,
+            },
+        );
+        assert_eq!(queue.pending_len(), 0);
     }
 }
 

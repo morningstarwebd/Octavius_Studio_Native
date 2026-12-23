@@ -130,6 +130,9 @@ impl AudioProvider {
 /// keeps this single-shot with no temp-path or cleanup concerns, and `-vn`
 /// guarantees only the audio stream is taken even for files that also carry a
 /// picture track.
+/// Wedge bound for one whole-file ffmpeg audio decode (see call site).
+const AUDIO_DECODE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
 pub fn decode_audio_via_ffmpeg(path: &Path) -> Result<DecodedAudio> {
     let ffmpeg = find_ffmpeg()?;
 
@@ -156,29 +159,24 @@ pub fn decode_audio_via_ffmpeg(path: &Path) -> Result<DecodedAudio> {
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn ffmpeg for audio decode: {e}"))?;
 
-    let mut stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| anyhow::anyhow!("ffmpeg produced no stdout"))?;
-    let stderr = child.stderr.take();
-
-    let mut raw: Vec<u8> = Vec::new();
-    {
-        use std::io::Read;
-        let _ = (&mut stdout)
-            .take(4 * 1024 * 1024 * 1024u64)
-            .read_to_end(&mut raw);
-    }
-
-    let status = child
-        .wait()
-        .map_err(|e| anyhow::anyhow!("failed to wait for ffmpeg audio decode: {e}"))?;
-
-    let mut stderr_text = String::new();
-    if let Some(mut e) = stderr {
-        use std::io::Read as _;
-        let _ = e.read_to_string(&mut stderr_text);
-    }
+    // Concurrent stderr drain + bounded stdout collection with a
+    // deadline (see collect_piped_child_output): reading stdout to EOF
+    // before touching stderr deadlocked whenever ffmpeg emitted more
+    // than a pipe buffer of diagnostics. Whole-file decode runs far
+    // faster than realtime; 300s is a generous wedge bound, not a
+    // quality limit. No cancel token exists at this sync layer, so
+    // the timeout is the operative bound (the collector supports
+    // cancellation for future callers).
+    let (raw, status, stderr_text) = crate::ffmpeg::collect_piped_child_output(
+        &mut child,
+        Vec::new(),
+        4 * 1024 * 1024 * 1024,
+        AUDIO_DECODE_TIMEOUT,
+        &|| false,
+        "audio-decode",
+        path,
+    )
+    .context("failed to collect ffmpeg audio decode output")?;
 
     let frame_bytes = std::mem::size_of::<f32>();
     if raw.len() < frame_bytes {

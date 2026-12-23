@@ -29,20 +29,24 @@ const SPECULATIVE_PRIME_ENABLED: bool = false;
 ///      snapshot, decode, effects, compositing, scaling, or presentation,
 ///      and the frame-rate governor adjusts the raster scale from them.
 pub(crate) fn spawn_render_worker(app: tauri::AppHandle) {
-    preview_diag::diag().worker_spawned("preview-render-worker");
-    std::thread::Builder::new()
-        .name("preview-render-worker".into())
-        .spawn(move || {
-            // Diagnostic boundary ONLY. `run_guarded` records an unwinding
-            // panic as evidence and then re-raises it, so this never converts
-            // a failure into a success or swallows a panic � it only makes a
-            // worker that silently vanished observable. No behavior change.
-            preview_diag::run_guarded(move || {
-                render_worker_main(app);
-                Ok(())
-            });
-        })
-        .expect("render worker thread spawn must succeed");
+    let supervisor = app.state::<AppState>().supervisor.clone();
+    let registered = supervisor.spawn_thread("preview-render-worker", move |stop| {
+        // Diagnostic boundary ONLY. `run_guarded` records an unwinding
+        // panic as evidence and then re-raises it, so this never converts
+        // a failure into a success or swallows a panic — it only makes a
+        // worker that silently vanished observable. No behavior change.
+        preview_diag::run_guarded(move || {
+            render_worker_main(app, stop);
+            Ok(())
+        });
+    });
+    match registered {
+        Ok(_) => preview_diag::diag().worker_spawned("preview-render-worker"),
+        Err(error) => tracing::error!(
+            target: "lifecycle",
+            "[SUPERVISOR] preview-render-worker registration failed: {error}"
+        ),
+    }
 }
 
 /// Report the interval from the first tick that observed a backward playhead
@@ -68,7 +72,25 @@ fn note_wrap_to_first_frame(
     }
 }
 
-pub(crate) fn render_worker_main(app: tauri::AppHandle) {
+/// Park on the shared preview waker until notified, but never past shutdown.
+///
+/// The generation is snapshotted by the caller BEFORE it checks its run
+/// condition, preserving `PreviewWaker`'s no-lost-wakeup contract. The token
+/// alone cannot wake a condition variable, so the shutdown sequence calls
+/// `PreviewWaker::notify()` after cancelling it.
+fn wait_for_preview_change_or_stop(
+    waker: &preview_pipeline::PreviewWaker,
+    stop: &tokio_util::sync::CancellationToken,
+    last_generation: u64,
+) -> bool {
+    if stop.is_cancelled() {
+        return false;
+    }
+    waker.wait_for_change(last_generation);
+    !stop.is_cancelled()
+}
+
+pub(crate) fn render_worker_main(app: tauri::AppHandle, stop: tokio_util::sync::CancellationToken) {
     let mut next_tick = std::time::Instant::now();
     // Frame-rate governor: a raster-scale multiplier stepped down after
     // sustained over-budget render iterations and back up after sustained
@@ -125,6 +147,11 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
     // serves the exact same immutable `Arc` the cache holds — no re-lock and
     // no re-clone per read.
     let mut snapshot_reuse = preview_pipeline::SnapshotReuse::new();
+    // Last warming identity (playback generation + served snapshot revision)
+    // this worker invalidated the decode queue for. A move is a seek,
+    // transport supersession or snapshot publication; queued work from the
+    // old era must not survive it.
+    let mut last_warm_identity: Option<octavius_playback::scene::WarmIdentity> = None;
     // Consecutive-issue accounting (diagnostic only): one failed render is
     // benign, but a STREAK with zero publications is the frozen-monitor
     // signature — and every one of these paths used to be silent at info
@@ -180,11 +207,21 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
     // the first park to warm even when the opening revision is 0.
     let mut last_warmed_revision: u64 = u64::MAX;
     loop {
+        // No new render work is admitted after shutdown begins. An
+        // already-running render is allowed to finish; the shutdown sequence
+        // also flips the live cancellation flag to abort it at a stage
+        // boundary where the renderer supports that.
+        if stop.is_cancelled() {
+            break;
+        }
         let now = std::time::Instant::now();
         if let Some(remaining) = next_tick.checked_duration_since(now) {
             if !remaining.is_zero() {
                 std::thread::sleep(remaining);
             }
+        }
+        if stop.is_cancelled() {
+            break;
         }
         let state = app.state::<AppState>();
         let want_readback = !crate::preview_surface::active_for(&*state);
@@ -282,8 +319,11 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             preview_diag::diag().worker_wait_enter(generation);
             preview_diag::diag().active_stage("worker-wait", preview_diag::Correlation::default());
             let _wait_t0 = std::time::Instant::now();
-            state.preview_waker.wait_for_change(generation);
+            let woke = wait_for_preview_change_or_stop(&state.preview_waker, &stop, generation);
             preview_diag::diag().worker_wait_exit(_wait_t0.elapsed().as_micros() as u64);
+            if !woke {
+                break;
+            }
             // Re-anchor pacing so a wake doesn't create tick debt.
             next_tick = std::time::Instant::now();
             continue;
@@ -905,6 +945,35 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // these pixels under that newer revision would make pre-edit pixels
         // look current.
         let snapshot_revision = snapshot_arc.revision;
+        // Warming identity for THIS iteration: the playback/seek generation and
+        // the revision of the snapshot actually being served (which may be a
+        // stale-while-revalidate snapshot, not the cache's newest revision).
+        // Both are existing production values; neither is a new authority.
+        let pressure = ner_protocol::resource_pressure::current_pressure_tier();
+        let warm_identity =
+            octavius_playback::scene::WarmIdentity::new(tick_generation, snapshot_revision);
+        if last_warm_identity != Some(warm_identity) {
+            state.warm_requests.invalidate_before(warm_identity);
+            last_warm_identity = Some(warm_identity);
+        }
+        let warm_runtime = octavius_playback::scene::WarmRuntime {
+            identity: warm_identity,
+            // Production transport rates are clamped positive; the sign check
+            // keeps this correct if a reverse transport ever exists.
+            direction: if transport.playback_rate < 0.0 {
+                octavius_playback::scene::PlaybackDirection::Reverse
+            } else {
+                octavius_playback::scene::PlaybackDirection::Forward
+            },
+            playback_rate: transport.playback_rate,
+            pressure,
+            prep_latency_ms: state.warm_requests.prep_latency_ms(),
+            // No provider-wide warm-hit API exists; unknown is reported as
+            // zero rather than fabricated. The policy's readiness factor is
+            // therefore 1.0 (fully conservative) today.
+            cache_readiness: 0.0,
+        };
+        render_ctx.set_warm_runtime(warm_runtime);
 
         // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ 4. Render the target frame ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
         // Correlated live tick cont'd (Task 1): fan the tick (assigned at
@@ -997,6 +1066,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             &cancel,
             snapshot_us,
             Some(&state.warm_requests),
+            warm_runtime,
             loop_range,
         );
         let fast_presented = match fast_outcome {
@@ -1964,5 +2034,32 @@ pub(crate) fn next_transition_frame_index(project: &octavius_core::model::Projec
     reps.iter()
         .find(|&&t| t > from_time_ms + 1e-6)
         .map(|&t| (t * fps / 1000.0).round() as u64)
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn preview_waker_blocked_worker_wakes_and_exits_on_shutdown() {
+        let waker = std::sync::Arc::new(preview_pipeline::PreviewWaker::new());
+        let stop = tokio_util::sync::CancellationToken::new();
+        // Snapshot BEFORE the worker starts: this is the production
+        // no-lost-wakeup contract (generation first, then run condition).
+        let generation = waker.generation();
+        let worker_waker = waker.clone();
+        let worker_stop = stop.clone();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let woke = wait_for_preview_change_or_stop(&worker_waker, &worker_stop, generation);
+            done_tx.send(woke).unwrap();
+        });
+        stop.cancel();
+        waker.notify();
+        let woke = done_rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("PreviewWaker-blocked worker must wake and exit");
+        assert!(!woke, "the wake was caused by shutdown");
+    }
 }
 

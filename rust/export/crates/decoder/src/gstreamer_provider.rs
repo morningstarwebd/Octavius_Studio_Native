@@ -1653,6 +1653,12 @@ pub struct GStreamerVideoProvider {
     /// changes. Byte-bounded by `MEMO_BYTE_BUDGET`.
     still_memo: Mutex<HashMap<(crate::media_identity::MediaContentId, i64), VideoFrame>>,
     still_memo_bytes: AtomicUsize,
+    /// Byte accounting for `still_memo` (Increment 2D). Same `DecoderMemo`
+    /// category as the live memo: both are provider-owned memoized decoded
+    /// frames evicted by their owner, and the entries are disjoint (separate
+    /// maps, deep clones), so the two instances sum without double counting.
+    /// Previously the still memo was NOT accounted at all.
+    still_memo_accounting: std::sync::Arc<ner_protocol::resource_pressure::SubsystemAccounting>,
     /// Slots reserved by in-flight two-phase window builds (WP2.3): a build
     /// that released the windows lock still counts against `MAX_WINDOWS`
     /// until it publishes or abandons its reservation.
@@ -1706,6 +1712,11 @@ impl GStreamerVideoProvider {
             still_window: Mutex::new(None),
             still_memo: Mutex::new(HashMap::new()),
             still_memo_bytes: AtomicUsize::new(0),
+            still_memo_accounting: std::sync::Arc::new(
+                ner_protocol::resource_pressure::SubsystemAccounting::new(
+                    ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
+                ),
+            ),
             windows_reserved: AtomicUsize::new(0),
             loop_range_ms: Mutex::new(None),
             windows: Mutex::new(Vec::new()),
@@ -1790,23 +1801,51 @@ impl GStreamerVideoProvider {
         self.still_memo.lock().unwrap().get(&key).cloned()
     }
 
+    /// Bytes retained by the still memo: the ACTUAL allocation
+    /// (`data.capacity()`) of every stored entry.
+    fn still_memo_retained_bytes(&self) -> usize {
+        self.still_memo
+            .lock()
+            .unwrap()
+            .values()
+            .map(|f| f.data.capacity())
+            .sum()
+    }
+
     fn still_memoize(&self, time_ms: f64, frame: &VideoFrame) {
         let key = self.memo_key(time_ms);
-        let mut map = self.still_memo.lock().unwrap();
-        if map.contains_key(&key) {
-            return;
-        }
-        let bytes = frame.data.len();
+        // Build the stored representation ONCE: its allocation (not the
+        // caller's len) is what the budget and the accounting describe.
+        let stored = frame.clone();
+        let bytes = stored.data.capacity();
         if self.still_memo_bytes.load(Ordering::Relaxed) + bytes > MEMO_BYTE_BUDGET {
             return;
         }
-        map.insert(key, frame.clone());
-        self.still_memo_bytes.fetch_add(bytes, Ordering::Relaxed);
+        // Admission outside the cache lock: a reclaimer invoked by the
+        // pressure policy must never wait on a lock this thread holds.
+        if let AdmissionOutcome::RejectedHardCeiling { .. } = request_memory_admission(
+            "ner_decoder::gstreamer_still_memo",
+            bytes as u64,
+            AdmissionPriority::NonEssential,
+        ) {
+            return;
+        }
+        let mut map = self.still_memo.lock().unwrap();
+        if map.contains_key(&key) {
+            // Existing entry wins; the prepared clone is dropped unaccounted.
+            return;
+        }
+        map.insert(key, stored);
+        let total = self.still_memo_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        self.still_memo_accounting.set(total as u64);
     }
 
     fn clear_still_memo(&self) {
         self.still_memo.lock().unwrap().clear();
         self.still_memo_bytes.store(0, Ordering::Relaxed);
+        // Invalidation (source identity change, still geometry change)
+        // must release the accounting with the frames.
+        self.still_memo_accounting.set(0);
     }
 
     fn frame_index_ms(&self, time_ms: f64) -> i64 {
@@ -3597,5 +3636,253 @@ mod tests {
             first_frame_ms,
             diag
         );
+    }
+}
+
+#[cfg(test)]
+mod still_memo_accounting_tests {
+    use super::*;
+    use ner_protocol::resource_pressure::{
+        set_memory_ceilings, DEFAULT_HARD_CEILING_BYTES, DEFAULT_SOFT_CEILING_BYTES,
+    };
+
+    /// Provider with no GStreamer objects (every window slot empty), so the
+    /// still memo is exercised without a pipeline or media file.
+    fn unopened_provider(path: PathBuf) -> GStreamerVideoProvider {
+        GStreamerVideoProvider {
+            source_identity: Mutex::new(crate::media_identity::SourceIdentity::open(&path)),
+            path,
+            width: 1920,
+            height: 1080,
+            duration_ms: 10_000.0,
+            fps: 30.0,
+            last_pts_ms: 0.0,
+            color: ner_color::source::DecodedColorMetadata::transport_default(),
+            source_bit_depth: 8,
+            decode_config: Mutex::new(crate::preview_decode_config()),
+            still_decode_config: Mutex::new(None),
+            still_window: Mutex::new(None),
+            still_memo: Mutex::new(HashMap::new()),
+            still_memo_bytes: AtomicUsize::new(0),
+            still_memo_accounting: std::sync::Arc::new(
+                ner_protocol::resource_pressure::SubsystemAccounting::new(
+                    ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
+                ),
+            ),
+            windows_reserved: AtomicUsize::new(0),
+            loop_range_ms: Mutex::new(None),
+            windows: Mutex::new(Vec::new()),
+            pending_seek: Mutex::new(HashMap::new()),
+            cancel_flag: Mutex::new(None),
+            memo: Mutex::new(HashMap::new()),
+            memo_bytes: AtomicUsize::new(0),
+            memo_accounting: ner_protocol::resource_pressure::SubsystemAccounting::new(
+                ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
+            ),
+            next_epoch: AtomicU64::new(1),
+            capacity_deferrals: AtomicU64::new(0),
+            recycled_windows: AtomicU64::new(0),
+            reassigned_windows: AtomicU64::new(0),
+            try_hits: AtomicU64::new(0),
+            try_misses: AtomicU64::new(0),
+            last_miss_reason: Mutex::new(String::new()),
+            frame_index: AtomicU64::new(0),
+            live_tick: AtomicU64::new(0),
+            restarts: AtomicU64::new(0),
+            last_peek_ms: Mutex::new(f64::NEG_INFINITY),
+            retain_repeats: AtomicBool::new(false),
+        }
+    }
+
+    fn frame(capacity: usize) -> VideoFrame {
+        let mut data = Vec::with_capacity(capacity);
+        data.resize(capacity, 3u8);
+        VideoFrame {
+            width: 64,
+            height: 36,
+            data,
+            pts_ms: 0.0,
+            synthetic: false,
+        }
+    }
+
+    /// Independent expectation: the actual allocation of every stored entry.
+    fn stored_sum(p: &GStreamerVideoProvider) -> usize {
+        p.still_memo
+            .lock()
+            .unwrap()
+            .values()
+            .map(|f| f.data.capacity())
+            .sum()
+    }
+
+    fn serial_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[test]
+    fn empty_still_memo_accounts_zero() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        assert_eq!(p.still_memo_retained_bytes(), 0);
+        assert_eq!(p.still_memo_accounting.get(), 0);
+    }
+
+    #[test]
+    fn single_still_memoize_accounts_stored_allocation() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        p.still_memoize(0.0, &frame(1000));
+        assert_eq!(p.still_memo_retained_bytes(), stored_sum(&p));
+        assert_eq!(p.still_memo_accounting.get() as usize, stored_sum(&p));
+        assert!(stored_sum(&p) > 0);
+    }
+
+    #[test]
+    fn multiple_entries_sum_exactly() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        for (i, size) in [100usize, 2500, 40].into_iter().enumerate() {
+            p.still_memoize(i as f64 * 100.0, &frame(size));
+        }
+        assert_eq!(p.still_memo_accounting.get() as usize, stored_sum(&p));
+        assert_eq!(p.still_memo_retained_bytes(), stored_sum(&p));
+    }
+
+    #[test]
+    fn replacement_is_counted_once() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        p.still_memoize(0.0, &frame(1000));
+        let first = p.still_memo_accounting.get();
+        p.still_memoize(0.0, &frame(2000));
+        assert_eq!(p.still_memo.lock().unwrap().len(), 1);
+        assert_eq!(
+            p.still_memo_accounting.get(),
+            first,
+            "an existing key is never re-inserted, so it is counted once"
+        );
+        assert_eq!(p.still_memo_accounting.get() as usize, stored_sum(&p));
+    }
+
+    #[test]
+    fn budget_refusal_leaves_accounting_intact() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        p.still_memoize(0.0, &frame(100));
+        let before = p.still_memo_accounting.get();
+        p.still_memo_bytes.store(MEMO_BYTE_BUDGET, Ordering::Relaxed);
+        p.still_memoize(33.0, &frame(100));
+        assert_eq!(p.still_memo.lock().unwrap().len(), 1);
+        assert_eq!(p.still_memo_accounting.get(), before);
+    }
+
+    #[test]
+    fn clear_releases_accounting() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        p.still_memoize(0.0, &frame(100));
+        p.still_memoize(100.0, &frame(200));
+        assert!(p.still_memo_accounting.get() > 0);
+        p.clear_still_memo();
+        assert!(p.still_memo.lock().unwrap().is_empty());
+        assert_eq!(p.still_memo_accounting.get(), 0);
+    }
+
+    #[test]
+    fn source_identity_change_invalidates_and_releases() {
+        let path = std::env::temp_dir().join(format!(
+            "octavius-gst-still-memo-{}.mp4",
+            std::process::id()
+        ));
+        std::fs::write(&path, vec![1u8; 4096]).unwrap();
+        let p = unopened_provider(path.clone());
+        let first = p.current_source_identity();
+        p.still_memoize(0.0, &frame(100));
+        assert!(p.still_memo_accounting.get() > 0);
+        // A changed size guarantees a stat change (mtime resolution may be coarse).
+        std::fs::write(&path, vec![2u8; 8192]).unwrap();
+        let second = p.current_source_identity();
+        assert_ne!(first, second);
+        assert!(p.still_memo.lock().unwrap().is_empty());
+        assert_eq!(p.still_memo_accounting.get(), 0);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn still_geometry_change_invalidates_and_releases() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        p.still_memoize(0.0, &frame(100));
+        assert!(p.still_memo_accounting.get() > 0);
+        p.set_still_decode_config(crate::PreviewDecodeConfig::with_output_box(640, 360));
+        assert_eq!(p.still_memo_accounting.get(), 0);
+        assert!(p.still_memo.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn accounting_drops_with_the_provider() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        let weak = std::sync::Arc::downgrade(&p.still_memo_accounting);
+        p.still_memoize(0.0, &frame(100));
+        assert!(weak.upgrade().unwrap().get() > 0);
+        drop(p);
+        assert!(
+            weak.upgrade().is_none(),
+            "accounting drops with the provider, running its zeroing Drop"
+        );
+    }
+
+    #[test]
+    fn lookup_returns_a_deep_clone_not_a_shared_allocation() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        p.still_memoize(0.0, &frame(100));
+        let key = p.memo_key(0.0);
+        let hit = p.still_memo_get(0.0).expect("hit");
+        let cached_ptr = p.still_memo.lock().unwrap()[&key].data.as_ptr();
+        assert_ne!(hit.data.as_ptr(), cached_ptr);
+        assert_eq!(p.still_memo_accounting.get() as usize, stored_sum(&p));
+    }
+
+    #[test]
+    fn admission_rejection_preserves_existing() {
+        let _lock = serial_lock();
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        p.still_memoize(0.0, &frame(100));
+        let before = p.still_memo_accounting.get();
+        set_memory_ceilings(1, 1);
+        p.still_memoize(33.0, &frame(100));
+        set_memory_ceilings(DEFAULT_SOFT_CEILING_BYTES, DEFAULT_HARD_CEILING_BYTES);
+        assert_eq!(p.still_memo.lock().unwrap().len(), 1);
+        assert_eq!(p.still_memo_accounting.get(), before);
+    }
+
+    #[test]
+    fn concurrent_memoize_and_lookup_reconcile() {
+        let p = std::sync::Arc::new(unopened_provider(PathBuf::from("x.mp4")));
+        let mut handles = Vec::new();
+        for t in 0..4u64 {
+            let p = std::sync::Arc::clone(&p);
+            handles.push(std::thread::spawn(move || {
+                for i in 0..40u64 {
+                    let time = t as f64 * 1000.0 + i as f64 * 34.0;
+                    p.still_memoize(time, &frame(200));
+                    let _ = p.still_memo_get(time);
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(p.still_memo_accounting.get() as usize, stored_sum(&p));
+        assert_eq!(p.still_memo_retained_bytes(), stored_sum(&p));
+    }
+
+    #[test]
+    fn live_and_still_memos_do_not_double_count() {
+        let p = unopened_provider(PathBuf::from("x.mp4"));
+        p.still_memoize(0.0, &frame(100));
+        p.memoize(0.0, &frame(300));
+        let live: usize = p.memo.lock().unwrap().values().map(|f| f.data.capacity()).sum();
+        let still = stored_sum(&p);
+        assert!(live > 0 && still > 0, "both caches populated");
+        assert_eq!(p.memo_accounting.get() as usize, live);
+        assert_eq!(p.still_memo_accounting.get() as usize, still);
     }
 }
