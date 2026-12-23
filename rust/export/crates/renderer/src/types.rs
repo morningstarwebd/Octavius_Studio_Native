@@ -424,11 +424,29 @@ pub enum FrameFetchFailureReason {
 /// at the absolute ceiling — the LRU keeps real usage far below it).
 pub(crate) const TEMPORAL_CACHE_CAPACITY: usize = 64;
 
+/// Byte budget for retained temporal frames (Phase 2 / Increment 2A).
+/// The count cap alone is not a memory bound: 64 frames are ~4 KiB at
+/// test geometry and ~512 MiB at 1080p RGBA8. 128 MiB mirrors the
+/// shared preview `FrameCache` budget precedent; under Critical
+/// pressure the effective budget halves (owner-side eviction in
+/// `put`, mirroring `FrameCache`).
+pub(crate) const TEMPORAL_CACHE_BYTE_BUDGET: usize = 128 * 1024 * 1024;
+
 /// LRU cache of decoded frames keyed by (source id, source time in ms).
 /// Time is quantized to whole milliseconds so repeated identical seeks hit.
+///
+/// Byte accounting (Increment 2A): every retained entry contributes
+/// its actual allocation (`VideoFrame::data.capacity()`) to the
+/// process-global `TemporalFrameCache` subsystem counter via an RAII
+/// `SubsystemAccounting`; clones handed out by `get` are caller-owned
+/// and not counted. Insertion is admission-gated on growth and
+/// deduplicates by key (latest allocation wins, counted once).
 pub(crate) struct TemporalFrameCache {
     pub(crate) entries: std::collections::VecDeque<((String, i64), ner_decoder::VideoFrame)>,
     pub(crate) capacity: usize,
+    pub(crate) byte_budget: usize,
+    resident_bytes: usize,
+    pub(crate) accounting: ner_protocol::resource_pressure::SubsystemAccounting,
 }
 
 impl TemporalFrameCache {
@@ -436,22 +454,89 @@ impl TemporalFrameCache {
         Self {
             entries: std::collections::VecDeque::new(),
             capacity,
+            byte_budget: TEMPORAL_CACHE_BYTE_BUDGET,
+            resident_bytes: 0,
+            accounting: ner_protocol::resource_pressure::SubsystemAccounting::new(
+                ner_protocol::resource_pressure::SubsystemMemory::TemporalFrameCache,
+            ),
         }
     }
 
+    /// Exact bytes currently retained (sum of entry allocations).
+    pub(crate) fn resident_bytes(&self) -> usize {
+        self.resident_bytes
+    }
+
     pub(crate) fn get(&mut self, key: &(String, i64)) -> Option<ner_decoder::VideoFrame> {
-        // Move-to-back LRU: find, pop, re-push, clone out.
+        // Move-to-back LRU: find, pop, re-push, clone out. The retained
+        // set is unchanged, so accounting is unchanged; the clone is
+        // caller-owned and deliberately not counted.
         let idx = self.entries.iter().position(|(k, _)| k == key)?;
         let entry = self.entries.remove(idx)?;
         self.entries.push_back(entry.clone());
         Some(entry.1)
     }
 
-    pub(crate) fn put(&mut self, key: (String, i64), frame: ner_decoder::VideoFrame) {
-        if self.entries.len() >= self.capacity {
-            self.entries.pop_front();
+    /// Insert (or replace) a frame. Returns false without mutating the
+    /// cache or its accounting when growth is rejected at the hard
+    /// memory ceiling; the caller still holds its own frame copy.
+    pub(crate) fn put(&mut self, key: (String, i64), frame: ner_decoder::VideoFrame) -> bool {
+        use ner_protocol::resource_pressure::{
+            request_memory_admission, AdmissionOutcome, AdmissionPriority,
+        };
+        let incoming = frame.data.capacity();
+        let replaced_bytes = self
+            .entries
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map_or(0, |(_, f)| f.data.capacity());
+        let delta = incoming.saturating_sub(replaced_bytes);
+        if delta > 0
+            && matches!(
+                request_memory_admission(
+                    "temporal_frame_cache_insert",
+                    delta as u64,
+                    AdmissionPriority::NonEssential,
+                ),
+                AdmissionOutcome::RejectedHardCeiling { .. }
+            )
+        {
+            return false;
         }
+        if let Some(pos) = self.entries.iter().position(|(k, _)| k == &key) {
+            self.entries.remove(pos);
+        }
+        self.resident_bytes = self
+            .resident_bytes
+            .saturating_sub(replaced_bytes)
+            .saturating_add(incoming);
         self.entries.push_back((key, frame));
+        self.evict_if_needed();
+        self.accounting.set(self.resident_bytes as u64);
+        true
+    }
+
+    /// Drop all retained frames; accounting returns to zero.
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+        self.resident_bytes = 0;
+        self.accounting.set(0);
+    }
+
+    fn evict_if_needed(&mut self) {
+        use ner_protocol::resource_pressure::{
+            current_pressure_tier, ResourcePressureTier,
+        };
+        let effective_budget = match current_pressure_tier() {
+            ResourcePressureTier::Critical => self.byte_budget / 2,
+            _ => self.byte_budget,
+        };
+        while self.entries.len() > self.capacity || self.resident_bytes > effective_budget {
+            let Some((_, evicted)) = self.entries.pop_front() else {
+                break;
+            };
+            self.resident_bytes = self.resident_bytes.saturating_sub(evicted.data.capacity());
+        }
     }
 }
 
@@ -630,5 +715,371 @@ mod alloc_failure_tests {
         let src = vec![7u8; 4096];
         let cloned = try_clone_bytes("test_clone", &src).expect("clone succeeds");
         assert_eq!(cloned, src);
+    }
+}
+
+#[cfg(test)]
+mod temporal_cache_accounting_tests {
+    use super::*;
+    use ner_protocol::resource_pressure::{
+        aggregate_memory_snapshot, set_memory_ceilings, set_subsystem_bytes, SubsystemMemory,
+        DEFAULT_HARD_CEILING_BYTES, DEFAULT_SOFT_CEILING_BYTES,
+    };
+
+    fn frame(capacity: usize) -> ner_decoder::VideoFrame {
+        // Vec::with_capacity gives an exact, known allocation size.
+        let mut data = Vec::with_capacity(capacity);
+        data.resize(capacity, 7);
+        ner_decoder::VideoFrame {
+            width: 4,
+            height: 4,
+            data,
+            pts_ms: 0.0,
+            synthetic: false,
+        }
+    }
+
+    fn retained_bytes(cache: &TemporalFrameCache) -> usize {
+        cache.entries.iter().map(|(_, f)| f.data.capacity()).sum()
+    }
+
+    /// Serializes tests that assert on process-global counters.
+    fn accounting_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[test]
+    fn empty_cache_accounts_zero() {
+        let cache = TemporalFrameCache::new(4);
+        assert_eq!(cache.accounting.get(), 0);
+        assert_eq!(cache.resident_bytes(), 0);
+    }
+
+    #[test]
+    fn single_insertion_accounts_actual_capacity() {
+        let mut cache = TemporalFrameCache::new(4);
+        let f = frame(1000);
+        let cap = f.data.capacity();
+        assert!(cache.put(("src".to_string(), 0), f));
+        assert_eq!(cache.accounting.get() as usize, cap);
+        assert_eq!(cache.resident_bytes(), cap);
+        assert_eq!(cache.resident_bytes(), retained_bytes(&cache));
+    }
+
+    #[test]
+    fn multiple_sizes_sum_exactly() {
+        let mut cache = TemporalFrameCache::new(8);
+        let caps: Vec<usize> = [100usize, 2500, 40]
+            .iter()
+            .map(|&n| {
+                let f = frame(n);
+                let c = f.data.capacity();
+                assert!(cache.put((format!("s{n}"), 0), f));
+                c
+            })
+            .collect();
+        assert_eq!(cache.resident_bytes(), caps.iter().sum::<usize>());
+        assert_eq!(cache.accounting.get() as usize, retained_bytes(&cache));
+    }
+
+    #[test]
+    fn replacement_counts_latest_allocation_once() {
+        let mut cache = TemporalFrameCache::new(4);
+        assert!(cache.put(("src".to_string(), 7), frame(1000)));
+        let second = frame(300);
+        let cap2 = second.data.capacity();
+        assert!(cache.put(("src".to_string(), 7), second));
+        assert_eq!(cache.entries.len(), 1, "same key must not duplicate");
+        assert_eq!(cache.resident_bytes(), cap2);
+        let got = cache.get(&("src".to_string(), 7)).expect("hit");
+        assert_eq!(got.data.capacity(), cap2, "latest frame wins");
+    }
+
+    #[test]
+    fn eviction_by_count_and_bytes() {
+        let mut cache = TemporalFrameCache::new(2);
+        assert!(cache.put(("a".to_string(), 0), frame(500)));
+        assert!(cache.put(("b".to_string(), 0), frame(500)));
+        assert!(cache.put(("c".to_string(), 0), frame(500)));
+        assert_eq!(cache.entries.len(), 2, "count cap evicts oldest");
+        assert_eq!(cache.resident_bytes(), retained_bytes(&cache));
+        assert_eq!(cache.accounting.get() as usize, retained_bytes(&cache));
+
+        // Byte budget binds below the count cap.
+        let mut cache = TemporalFrameCache::new(64);
+        cache.byte_budget = 1200;
+        assert!(cache.put(("a".to_string(), 0), frame(500)));
+        assert!(cache.put(("b".to_string(), 0), frame(500)));
+        assert!(cache.put(("c".to_string(), 0), frame(500)));
+        assert_eq!(cache.entries.len(), 2, "byte budget evicts oldest");
+        assert!(cache.resident_bytes() <= 1200);
+        assert_eq!(cache.accounting.get() as usize, retained_bytes(&cache));
+    }
+
+    #[test]
+    fn clear_and_drop_return_accounting_to_zero() {
+        let _lock = accounting_lock();
+        let mut cache = TemporalFrameCache::new(4);
+        assert!(cache.put(("src".to_string(), 0), frame(800)));
+        assert!(cache.accounting.get() > 0);
+        cache.clear();
+        assert_eq!(cache.accounting.get(), 0);
+        assert_eq!(cache.resident_bytes(), 0);
+        assert!(cache.entries.is_empty());
+
+        let before = aggregate_memory_snapshot().temporal_frame_cache_bytes;
+        {
+            let mut scoped = TemporalFrameCache::new(4);
+            assert!(scoped.put(("src".to_string(), 0), frame(800)));
+            assert!(scoped.accounting.get() > 0);
+        }
+        let after = aggregate_memory_snapshot().temporal_frame_cache_bytes;
+        assert_eq!(after, before, "destruction returns the global counter");
+    }
+
+    #[test]
+    fn rejected_insertion_leaks_no_accounting() {
+        let _lock = accounting_lock();
+        set_memory_ceilings(1, 1);
+        let mut cache = TemporalFrameCache::new(4);
+        let inserted = cache.put(("src".to_string(), 0), frame(500));
+        set_memory_ceilings(DEFAULT_SOFT_CEILING_BYTES, DEFAULT_HARD_CEILING_BYTES);
+        assert!(!inserted, "admission must reject at a 1-byte ceiling");
+        assert_eq!(cache.accounting.get(), 0);
+        assert_eq!(cache.resident_bytes(), 0);
+        assert!(cache.entries.is_empty());
+    }
+
+    #[test]
+    fn clone_out_is_not_double_counted() {
+        let mut cache = TemporalFrameCache::new(4);
+        let f = frame(1000);
+        let cap = f.data.capacity();
+        assert!(cache.put(("src".to_string(), 0), f));
+        let cloned = cache.get(&("src".to_string(), 0)).expect("hit");
+        assert_eq!(cache.accounting.get() as usize, cap, "clone-out not counted");
+        drop(cloned);
+        assert_eq!(cache.accounting.get() as usize, cap, "clone drop not counted");
+        assert_eq!(cache.resident_bytes(), retained_bytes(&cache));
+    }
+
+    #[test]
+    fn concurrent_put_get_reconciles_exactly() {
+        let cache = std::sync::Arc::new(std::sync::Mutex::new(TemporalFrameCache::new(32)));
+        let mut handles = Vec::new();
+        for t in 0..4 {
+            let cache = std::sync::Arc::clone(&cache);
+            handles.push(std::thread::spawn(move || {
+                for i in 0..50i64 {
+                    let mut guard = cache.lock().unwrap();
+                    let _ = guard.put((format!("t{t}"), i), frame(200));
+                    let _ = guard.get(&(format!("t{t}"), i.saturating_sub(1)));
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        let guard = cache.lock().unwrap();
+        assert_eq!(guard.accounting.get() as usize, retained_bytes(&guard));
+        assert_eq!(guard.resident_bytes(), retained_bytes(&guard));
+        assert!(guard.entries.len() <= 32);
+    }
+
+    #[test]
+    fn critical_tier_halves_byte_budget() {
+        let _lock = accounting_lock();
+        let mut cache = TemporalFrameCache::new(64);
+        cache.byte_budget = 1200;
+        assert!(cache.put(("a".to_string(), 0), frame(500)));
+        assert!(cache.put(("b".to_string(), 0), frame(500)));
+        // Force Critical via the SYSTEM signal (admission reads only
+        // the accounted total, so the put below is still admitted and
+        // the halved byte budget is what evicts). Restore BEFORE
+        // asserting: a panic here must not poison later tests.
+        let dry = ner_protocol::resource_pressure::SystemHeadroom {
+            total_physical_bytes: 8 * 1024 * 1024 * 1024,
+            available_physical_bytes: 0,
+            commit_available_bytes: 0,
+        };
+        let critical = ner_protocol::resource_pressure::ResourcePressureTier::Critical;
+        ner_protocol::resource_pressure::publish_system_headroom_with(dry, Some(critical));
+        let tier = ner_protocol::resource_pressure::publish_system_headroom_with(
+            dry,
+            Some(critical),
+        );
+        assert_eq!(tier, critical, "latch must rise after 2 samples");
+        let inserted = cache.put(("c".to_string(), 0), frame(500));
+        // Fall back to Normal (4 samples) before any assert.
+        let healthy = ner_protocol::resource_pressure::SystemHeadroom {
+            total_physical_bytes: 8 * 1024 * 1024 * 1024,
+            available_physical_bytes: 8 * 1024 * 1024 * 1024,
+            commit_available_bytes: 8 * 1024 * 1024 * 1024,
+        };
+        for _ in 0..4 {
+            ner_protocol::resource_pressure::publish_system_headroom_with(
+                healthy,
+                Some(ner_protocol::resource_pressure::ResourcePressureTier::Normal),
+            );
+        }
+        assert!(inserted);
+        assert!(
+            cache.resident_bytes() <= 600,
+            "Critical halves the byte budget, resident={}",
+            cache.resident_bytes()
+        );
+        assert_eq!(cache.accounting.get() as usize, retained_bytes(&cache));
+    }
+
+    #[test]
+    fn retained_bytes_visible_in_global_snapshot() {
+        let _lock = accounting_lock();
+        let mut cache = TemporalFrameCache::new(4);
+        let f = frame(1000);
+        let cap = f.data.capacity() as u64;
+        assert!(cache.put(("src".to_string(), 0), f));
+        let snap = aggregate_memory_snapshot();
+        assert!(
+            snap.temporal_frame_cache_bytes >= cap,
+            "instance bytes must be visible in the aggregate: {} < {cap}",
+            snap.temporal_frame_cache_bytes
+        );
+        assert!(snap.total_bytes >= snap.temporal_frame_cache_bytes);
+    }
+
+    // ─── Increment 2A.1: replacement admission + budget verification ───
+
+    /// Position the global accounted total exactly `headroom` bytes
+    /// below a fresh hard ceiling (FrameCache bytes as filler).
+    /// Caller holds `accounting_lock` and must call `restore_globals`
+    /// before asserting (panic-safe ordering).
+    fn position_below_ceiling(hard: u64, headroom: u64) {
+        set_memory_ceilings(hard, hard);
+        let snap = aggregate_memory_snapshot();
+        let others = snap.total_bytes - snap.frame_cache_bytes;
+        set_subsystem_bytes(
+            SubsystemMemory::FrameCache,
+            hard - headroom - others,
+        );
+    }
+
+    fn restore_globals() {
+        set_subsystem_bytes(SubsystemMemory::FrameCache, 0);
+        set_memory_ceilings(DEFAULT_SOFT_CEILING_BYTES, DEFAULT_HARD_CEILING_BYTES);
+    }
+
+    fn publish_system_tier(tier: ner_protocol::resource_pressure::ResourcePressureTier) {
+        use ner_protocol::resource_pressure::{
+            publish_system_headroom_with, SystemHeadroom,
+        };
+        let avail = match tier {
+            ner_protocol::resource_pressure::ResourcePressureTier::Critical => 0,
+            _ => 8 * 1024 * 1024 * 1024,
+        };
+        let headroom = SystemHeadroom {
+            total_physical_bytes: 8 * 1024 * 1024 * 1024,
+            available_physical_bytes: avail,
+            commit_available_bytes: avail,
+        };
+        // 4 samples satisfy both the rise (2) and fall (4) latch streaks.
+        for _ in 0..4 {
+            publish_system_headroom_with(headroom, Some(tier));
+        }
+    }
+
+    #[test]
+    fn replacement_equal_capacity_admitted_at_threshold() {
+        let _lock = accounting_lock();
+        let mut cache = TemporalFrameCache::new(4);
+        assert!(cache.put(("src".to_string(), 0), frame(1000)));
+        // Headroom 500 < full incoming 1000: a gross-size check would
+        // reject; the net delta is 0, so admission must not gate it.
+        position_below_ceiling(1_000_000, 500);
+        let admitted = cache.put(("src".to_string(), 0), frame(1000));
+        restore_globals();
+        assert!(admitted, "zero net delta must not be admission-gated");
+        assert_eq!(cache.resident_bytes(), 1000);
+        assert_eq!(cache.accounting.get() as usize, retained_bytes(&cache));
+    }
+
+    #[test]
+    fn replacement_smaller_shrinks_accounting() {
+        let _lock = accounting_lock();
+        let mut cache = TemporalFrameCache::new(4);
+        assert!(cache.put(("src".to_string(), 0), frame(1000)));
+        position_below_ceiling(1_000_000, 0);
+        let admitted = cache.put(("src".to_string(), 0), frame(300));
+        restore_globals();
+        assert!(admitted, "shrinking replacement has zero net delta");
+        assert_eq!(cache.resident_bytes(), 300);
+        assert_eq!(cache.accounting.get() as usize, retained_bytes(&cache));
+    }
+
+    #[test]
+    fn replacement_larger_admitted_within_headroom() {
+        let _lock = accounting_lock();
+        let mut cache = TemporalFrameCache::new(4);
+        assert!(cache.put(("src".to_string(), 0), frame(1000)));
+        position_below_ceiling(1_000_000, 500);
+        // Net delta 400 <= headroom 500.
+        let admitted = cache.put(("src".to_string(), 0), frame(1400));
+        restore_globals();
+        assert!(admitted);
+        assert_eq!(cache.resident_bytes(), 1400);
+        assert_eq!(cache.accounting.get() as usize, retained_bytes(&cache));
+    }
+
+    #[test]
+    fn replacement_larger_rejected_preserves_existing_entry() {
+        let _lock = accounting_lock();
+        let mut cache = TemporalFrameCache::new(4);
+        assert!(cache.put(("src".to_string(), 0), frame(1000)));
+        position_below_ceiling(1_000_000, 500);
+        // Net delta 800 > headroom 500: genuine insufficient capacity.
+        let admitted = cache.put(("src".to_string(), 0), frame(1800));
+        let kept = cache.get(&("src".to_string(), 0)).map(|f| f.data.capacity());
+        restore_globals();
+        assert!(!admitted);
+        assert_eq!(kept, Some(1000), "existing entry survives rejection intact");
+        assert_eq!(cache.resident_bytes(), 1000);
+        assert_eq!(cache.accounting.get() as usize, retained_bytes(&cache));
+        assert_eq!(cache.entries.len(), 1);
+    }
+
+    #[test]
+    fn critical_budget_restores_when_pressure_falls() {
+        let _lock = accounting_lock();
+        let mut cache = TemporalFrameCache::new(64);
+        cache.byte_budget = 1200;
+        assert!(cache.put(("a".to_string(), 0), frame(500)));
+        assert!(cache.put(("b".to_string(), 0), frame(500)));
+        publish_system_tier(ner_protocol::resource_pressure::ResourcePressureTier::Critical);
+        let inserted_c = cache.put(("c".to_string(), 0), frame(500));
+        publish_system_tier(ner_protocol::resource_pressure::ResourcePressureTier::Normal);
+        assert!(inserted_c);
+        assert_eq!(cache.resident_bytes(), 500, "halved budget evicted a+b");
+        assert!(cache.put(("d".to_string(), 0), frame(500)));
+        assert!(cache.put(("e".to_string(), 0), frame(500)));
+        // Budget restored to 1200: c+d+e=1500 evicts only c, leaving 1000.
+        // (Still-halved 600 would leave at most 500.)
+        assert_eq!(cache.resident_bytes(), 1000);
+        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.accounting.get() as usize, retained_bytes(&cache));
+    }
+
+    #[test]
+    fn oversized_single_frame_evicts_without_corrupting_accounting() {
+        let mut cache = TemporalFrameCache::new(64);
+        cache.byte_budget = 100;
+        assert!(cache.put(("big".to_string(), 0), frame(500)));
+        // Admitted globally, then immediately evicted by the byte
+        // budget (sole entry over budget; mirrors FrameCache).
+        assert_eq!(cache.resident_bytes(), 0);
+        assert_eq!(cache.accounting.get(), 0);
+        assert_eq!(cache.resident_bytes(), retained_bytes(&cache));
+        assert!(cache.get(&("big".to_string(), 0)).is_none());
     }
 }
