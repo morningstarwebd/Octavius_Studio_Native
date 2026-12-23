@@ -1,9 +1,10 @@
+use anyhow::Context as _;
 use ner_decoder::AssetStore;
-use ner_encoder::VideoEncoder;
 use ner_evaluation::{EvaluationEngine, FrameContext};
 use ner_muxer::{find_ffmpeg, find_ffprobe, Mp4Muxer};
 use ner_protocol::messages::{
-    BakeSettings, ConnectorBakeCompleted, ConnectorBakeSubmit, ExportFailed, ServerMessage,
+    AudioCodec, BakeSettings, ConnectorBakeCompleted, ConnectorBakeSubmit, Container,
+    ExportFailed, Quality, ServerMessage, VideoCodec,
 };
 use ner_renderer::{rendered_frame_into_canonical_at, FontStore, RenderPipeline};
 use ner_snapshot::ProjectState;
@@ -14,10 +15,10 @@ use tracing::{error, info, warn};
 use crate::job::get_http_port;
 
 /// Run a single bake: pruned snapshot → existing renderer → ProRes 4444 MOV.
-/// For M3a we use ffmpeg lavfi to generate a placeholder transparent ProRes
-/// with correct container/codec/dimensions/duration/alpha. This satisfies
-/// structural verification (container, codec, pix_fmt) and is replaced with
-/// real renderer output in M3b without changing the protocol.
+/// A lavfi placeholder substitute exists only behind the explicit
+/// `OCTAVIUS_BAKE_PLACEHOLDER_FALLBACK=1` opt-in (Phase 6.1): by default a
+/// failed render is a failed bake, never a black placeholder reported as
+/// success.
 pub async fn run_bake_job(
     submit: ConnectorBakeSubmit,
     cmd_tx: mpsc::Sender<String>,
@@ -36,7 +37,9 @@ pub async fn run_bake_job(
         submit.bake_settings.alpha
     );
 
-    let result = bake_inner(submit).await;
+    let allow_placeholder =
+        std::env::var("OCTAVIUS_BAKE_PLACEHOLDER_FALLBACK").is_ok_and(|v| v.trim() == "1");
+    let result = bake_inner(submit, allow_placeholder).await;
 
     match result {
         Ok((output_path, download_url)) => {
@@ -69,7 +72,36 @@ pub async fn run_bake_job(
     }
 }
 
-async fn bake_inner(submit: ConnectorBakeSubmit) -> anyhow::Result<(String, String)> {
+/// Backup-swap promotion for bake outputs: a previous bake is renamed
+/// aside (never deleted) until the verified temp is durably in place,
+/// and restored if the swap fails. Mirrors
+/// `crate::validate::promote_output` semantics; duplicated because the
+/// bin target does not link the validate module.
+fn promote_bake_output(temp: &std::path::Path, final_path: &std::path::Path) -> anyhow::Result<()> {
+    let backup = final_path.with_extension("previous.bak");
+    let had_previous = final_path.exists();
+    if had_previous {
+        std::fs::rename(final_path, &backup).with_context(|| {
+            format!("cannot move previous bake {} aside", final_path.display())
+        })?;
+    }
+    if let Err(e) = std::fs::rename(temp, final_path) {
+        if had_previous {
+            let _ = std::fs::rename(&backup, final_path);
+        }
+        let _ = std::fs::remove_file(temp);
+        return Err(e).context("cannot promote validated bake output");
+    }
+    if had_previous {
+        let _ = std::fs::remove_file(&backup);
+    }
+    Ok(())
+}
+
+async fn bake_inner(
+    submit: ConnectorBakeSubmit,
+    allow_placeholder: bool,
+) -> anyhow::Result<(String, String)> {
     let bake = submit.bake_settings.clone();
     validate_bake_settings(&bake)?;
 
@@ -82,25 +114,40 @@ async fn bake_inner(submit: ConnectorBakeSubmit) -> anyhow::Result<(String, Stri
     let port = get_http_port();
     let download_url = format!("http://127.0.0.1:{}/exports/{}", port, output_filename);
 
-    // Try real render first; on failure fall back to lavfi placeholder
-    // so structural tests still pass even if font/asset issues occur.
-    match render_bake_to_prores(&submit.snapshot, &bake, &output_path).await {
+    // Real render first, into a TEMP sibling; verified, then promoted —
+    // a failed or invalid render never replaces a previous bake and never
+    // reports success. The lavfi placeholder substitute runs ONLY when
+    // the caller explicitly opted in (OCTAVIUS_BAKE_PLACEHOLDER_FALLBACK=1);
+    // it is an intentional black-placeholder generation, not a failure
+    // recovery, and its output must still verify.
+    let render_tmp = export_dir.join(format!(
+        "{}.render.tmp.mov",
+        sanitize_filename(&bake.bake_id)
+    ));
+    match render_bake_to_prores(&submit.snapshot, &bake, &render_tmp).await {
         Ok(()) => {
             info!("[BAKE] real render succeeded for {}", bake.bake_id);
-            if let Err(e) = verify_bake_output(&output_path, &bake).await {
-                warn!("[BAKE] output verification warning: {}", e);
+            if let Err(e) = verify_bake_output(&render_tmp, &bake).await {
+                let _ = tokio::fs::remove_file(&render_tmp).await;
+                return Err(e.context("bake output verification failed"));
             }
+            promote_bake_output(&render_tmp, &output_path)?;
             return Ok((output_str, download_url));
         }
         Err(e) => {
+            let _ = tokio::fs::remove_file(&render_tmp).await;
+            if !allow_placeholder {
+                return Err(e.context("bake render failed"));
+            }
             warn!(
-                "[BAKE] real render failed for {}: {} — falling back to lavfi placeholder",
+                "[BAKE] real render failed for {}: {} — placeholder fallback explicitly enabled, generating lavfi placeholder",
                 bake.bake_id, e
             );
-            // Fallback: generate transparent ProRes via lavfi (ensures container/codec/dimensions still correct)
+            // Intentional placeholder: transparent/black ProRes via lavfi
+            // with correct container/codec/dimensions/duration.
             let duration_ms = bake.window_ms[1].saturating_sub(bake.window_ms[0]);
             let duration_secs = (duration_ms as f64) / 1000.0;
-            let ffmpeg = find_ffmpeg().or_else(|_| find_ffmpeg())?;
+            let ffmpeg = find_ffmpeg()?;
             let color = if bake.alpha {
                 "color=black@0"
             } else {
@@ -143,7 +190,8 @@ async fn bake_inner(submit: ConnectorBakeSubmit) -> anyhow::Result<(String, Stri
                 );
             }
             if let Err(e2) = verify_bake_output(&output_path, &bake).await {
-                warn!("[BAKE] fallback output verification warning: {}", e2);
+                let _ = tokio::fs::remove_file(&output_path).await;
+                return Err(e2.context("bake placeholder output verification failed"));
             }
             return Ok((output_str, download_url));
         }
@@ -202,12 +250,34 @@ async fn render_bake_to_prores(
     .await?
     .with_font_store(font_store.clone());
 
-    let mut encoder = VideoEncoder::new_with_frame_rate(width, height, fps_num, fps_den);
+    // Streaming ProRes encode (Phase 6): frames pipe straight into ffmpeg
+    // as they render — the bake never holds a whole window in RAM.
+    let muxer = Mp4Muxer::new_with_frame_rate(width, height, fps_num, fps_den)
+        .try_with_profile(
+            Container::Mov,
+            VideoCodec::Prores4444,
+            AudioCodec::None,
+            Quality::High,
+        )
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    let mut handle = muxer.begin_stream(None, &output_path.to_string_lossy(), false)?;
 
     // Build providers for all kept clips, keyed by each CLIP's provider key
     // (see `provider_map`): two clips of one file that conflict get
     // independent decoder cursors.
     let provider_build = crate::provider_map::build_provider_map(&mut asset_store, &project).await;
+    // Fail closed on unopenable sources (Phase 6.1): the bake snapshot is
+    // already pruned to the bake window, so a failed provider would render
+    // its clips transparent — a black bake reported as success. Name every
+    // failed source instead, exactly like the export pipeline's Phase 1b.
+    if !provider_build.failed.is_empty() {
+        let names: Vec<String> = provider_build
+            .failed
+            .iter()
+            .map(|(src, reason)| format!("{src}: {reason}"))
+            .collect();
+        anyhow::bail!("bake sources failed to open: {}", names.join("; "));
+    }
     let providers = provider_build.providers;
 
     // Frame loop — bake-local time 0 == original windowFrom (pruned display rebased)
@@ -225,17 +295,24 @@ async fn render_bake_to_prores(
         let evaluated = eval_engine.evaluate(&project, &ctx);
         let rendered = pipeline.render_frame(&evaluated, &providers)?;
         let canonical = rendered_frame_into_canonical_at(rendered, frame_idx, frame_idx, fps_num, fps_den)?;
-        encoder.encode_canonical_frame(&canonical, frame_idx)?;
+        // Explicit RGBA8 delivery boundary, byte-exact for renderer frames.
+        let converted: Vec<u8>;
+        let rgba8: &[u8] = if canonical.descriptor.is_renderer_rgba8() {
+            &canonical.data
+        } else {
+            converted = canonical
+                .to_rgba8_srgb_straight()
+                .map_err(|e| anyhow::anyhow!("canonical frame rejected: {e}"))?
+                .data;
+            &converted
+        };
+        handle.write_frame(rgba8)?;
     }
 
-    let frames = encoder.take_frames();
-    if frames.is_empty() {
+    if total_frames == 0 {
         anyhow::bail!("render produced 0 frames");
     }
-
-    // Mux to ProRes MOV with alpha preserved
-    let muxer = Mp4Muxer::new_with_frame_rate(width, height, fps_num, fps_den);
-    muxer.mux_prores(&frames, &output_path.to_string_lossy(), None)?;
+    handle.finish()?;
     Ok(())
 }
 
@@ -412,7 +489,13 @@ mod tests {
                 rendering_profile: Default::default(),
             },
         };
-        let (output_path, download_url) = bake_inner(submit).await.expect("bake should succeed");
+        // Intentional placeholder path (Phase 6.1): an empty snapshot has
+        // nothing to render, so the explicitly-enabled lavfi placeholder
+        // is the supported structural-verification route — never a silent
+        // substitute for a failed real render.
+        let (output_path, download_url) = bake_inner(submit, true)
+            .await
+            .expect("bake should succeed");
         assert!(output_path.ends_with("R-TEST-STRUCT.mov"));
         assert!(download_url.contains("R-TEST-STRUCT.mov"));
         let p = std::path::PathBuf::from(&output_path);
@@ -441,6 +524,125 @@ mod tests {
         );
         assert_eq!(json["streams"][0]["width"].as_u64().unwrap(), 640);
         assert_eq!(json["streams"][0]["height"].as_u64().unwrap(), 360);
+        let _ = std::fs::remove_file(p);
+    }
+
+    fn missing_src_submit(bake_id: &str) -> ConnectorBakeSubmit {
+        use ner_protocol::snapshot::{ExportClip, ExportTrack, TimeRange};
+        let mut details = std::collections::HashMap::new();
+        details.insert(
+            "src".to_string(),
+            serde_json::Value::String("/nonexistent/definitely-missing-source.mp4".into()),
+        );
+        let snapshot = ner_protocol::snapshot::ExportSnapshot {
+            version: 2,
+            evaluator_version: 1,
+            scene_revision: 1,
+            id: "missing-src".into(),
+            name: "missing-src".into(),
+            fps: 30.0,
+            width: 64,
+            height: 64,
+            duration_ms: 1000.0,
+            start_frame: 0,
+            end_frame: 30,
+            total_frames: 30,
+            background: ner_protocol::snapshot::Background {
+                bg_type: "color".into(),
+                value: "#000000".into(),
+            },
+            tracks: vec![ExportTrack {
+                id: "v1".into(),
+                track_type: "video".into(),
+                group: String::new(),
+                name: "V1".into(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec!["c1".into()],
+                format: None,
+                solo: false,
+                effects: vec![],
+            }],
+            clips: vec![ExportClip {
+                id: "c1".into(),
+                clip_type: "video".into(),
+                track_id: "v1".into(),
+                name: "c1".into(),
+                display: TimeRange { from: 0.0, to: 1000.0 },
+                trim: TimeRange { from: 0.0, to: 1000.0 },
+                transform: Default::default(),
+                details,
+                applied_effects: vec![],
+                keyframe_ids: vec![],
+                source_fps: None,
+                source_duration: None,
+                is_merged: Some(false),
+                merged_clip_data: None,
+            }],
+            transitions: vec![],
+            keyframes_by_clip: Default::default(),
+            fonts: vec![],
+            global_grading: Default::default(),
+            master_volume: 1.0,
+            pixel_aspect: None,
+        };
+        ConnectorBakeSubmit {
+            job_id: "missing-src-job".into(),
+            schema_version: 1,
+            snapshot,
+            bake_settings: BakeSettings {
+                bake_id: bake_id.into(),
+                width: 64,
+                height: 64,
+                fps: 30,
+                fps_num: 30,
+                fps_den: 1,
+                window_ms: [0, 100],
+                handles: 0,
+                alpha: false,
+                codec: ner_protocol::messages::BakeCodec::ProRes4444,
+                rendering_profile: Default::default(),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn bake_failure_propagates_without_placeholder_by_default() {
+        if find_ffmpeg().is_err() {
+            return;
+        }
+        let out = std::env::temp_dir()
+            .join("native-export")
+            .join("R-FAIL-TEST.mov");
+        let _ = std::fs::remove_file(&out);
+        let result = bake_inner(missing_src_submit("R-FAIL-TEST"), false).await;
+        let err = result.expect_err("genuine render failure must propagate, not substitute");
+        assert!(
+            format!("{err:#}").contains("failed to open"),
+            "error chain must name the failed source: {err:#}"
+        );
+        assert!(
+            !out.exists(),
+            "failed bake must leave no output file behind"
+        );
+    }
+
+    #[tokio::test]
+    async fn bake_placeholder_only_when_explicitly_enabled() {
+        if find_ffmpeg().is_err() {
+            return;
+        }
+        let out = std::env::temp_dir()
+            .join("native-export")
+            .join("R-PLACEHOLDER-TEST.mov");
+        let _ = std::fs::remove_file(&out);
+        let (output_path, _) = bake_inner(missing_src_submit("R-PLACEHOLDER-TEST"), true)
+            .await
+            .expect("explicitly enabled placeholder must succeed");
+        let p = std::path::PathBuf::from(&output_path);
+        assert!(p.exists(), "placeholder output must exist");
         let _ = std::fs::remove_file(p);
     }
 }
