@@ -126,6 +126,9 @@ pub fn projection_for(
 /// snapshot's interior mutability, and every field is a cheap `Arc` clone.
 pub struct IsolatedChunk {
     pub state: Arc<octavius_playback::scene::ProjectState>,
+    /// Immutable identity of the snapshot `state` came from
+    /// (`RenderSnapshot::revision`) — the interval-index cache key.
+    pub revision: u64,
     pub providers: Arc<HashMap<String, Arc<dyn ner_decoder::FrameProvider>>>,
     pub font_store: Arc<ner_renderer::FontStore>,
     /// The clip's job-cancel flag. NOT the preview generation's flag:
@@ -153,6 +156,7 @@ pub fn isolate_chunk(
     }
     Some(IsolatedChunk {
         state: snapshot.state.clone(),
+        revision: snapshot.revision,
         providers: snapshot.providers.clone(),
         font_store: snapshot.font_store.clone(),
         cancel: job_cancel.clone(),
