@@ -375,8 +375,8 @@ struct SharedIo {
     /// Counted separately from the pre-render drop so each guard is
     /// independently assertable.
     laneb_postrender_dropped: AtomicU64,
-    block_durations_ns: Mutex<Vec<u64>>,
-    callback_durations_ns: Mutex<Vec<u64>>,
+    block_durations_ns: DurationRecorder,
+    callback_durations_ns: DurationRecorder,
     callback_count: AtomicU64,
     block_durations_1s: Mutex<BlockDurationRing375>,
     underrun_window_count: AtomicU32,
@@ -450,6 +450,50 @@ impl BlockDurationRing375 {
     }
 }
 
+/// Bounded lock-free ring of duration samples (ns) for block/callback
+/// telemetry. `record` is two atomic ops — no lock, no allocation — so
+/// it is safe on the real-time audio callback path. `snapshot`
+/// allocates and is for control-thread diagnostics only
+/// (`stream_stats`); concurrent recording during a snapshot yields a
+/// mix of old/new slot values, which is acceptable for statistics.
+///
+/// Semantics vs the former `Mutex<Vec<u64>>` (capacity `1 << 16`):
+/// the retained window is the most recent `DURATION_RECORDER_CAPACITY`
+/// samples instead of the first samples frozen at capacity; the
+/// summary statistics are order-independent, so slot order after
+/// wraparound does not matter.
+struct DurationRecorder {
+    slots: Box<[AtomicU64]>,
+    next: AtomicUsize,
+}
+
+const DURATION_RECORDER_CAPACITY: usize = 1 << 16;
+
+impl DurationRecorder {
+    fn new() -> Self {
+        Self {
+            slots: (0..DURATION_RECORDER_CAPACITY)
+                .map(|_| AtomicU64::new(0))
+                .collect(),
+            next: AtomicUsize::new(0),
+        }
+    }
+
+    fn record(&self, ns: u64) {
+        let i = self.next.fetch_add(1, Ordering::Relaxed);
+        self.slots[i & (DURATION_RECORDER_CAPACITY - 1)].store(ns, Ordering::Relaxed);
+    }
+
+    fn recorded(&self) -> u64 {
+        self.next.load(Ordering::Relaxed) as u64
+    }
+
+    fn snapshot(&self) -> Vec<u64> {
+        let n = (self.recorded() as usize).min(DURATION_RECORDER_CAPACITY);
+        (0..n).map(|i| self.slots[i].load(Ordering::Relaxed)).collect()
+    }
+}
+
 impl SharedIo {
     fn new(ring_blocks: usize) -> Arc<Self> {
         let cap = ring_blocks.clamp(4, 64) * BLOCK_FRAMES;
@@ -486,8 +530,8 @@ impl SharedIo {
             last_fallback_swap_frame: AtomicU64::new(u64::MAX),
             laneb_stale_dropped: AtomicU64::new(0),
             laneb_postrender_dropped: AtomicU64::new(0),
-            block_durations_ns: Mutex::new(Vec::with_capacity(1 << 16)),
-            callback_durations_ns: Mutex::new(Vec::with_capacity(1 << 16)),
+            block_durations_ns: DurationRecorder::new(),
+            callback_durations_ns: DurationRecorder::new(),
             callback_count: AtomicU64::new(0),
             block_durations_1s: Mutex::new(BlockDurationRing375::new()),
             underrun_window_count: AtomicU32::new(0),
@@ -562,22 +606,14 @@ impl SharedIo {
             g.push(ns);
         }
         if self.record_perf.load(Ordering::Relaxed) {
-            if let Ok(mut g) = self.block_durations_ns.lock() {
-                if g.len() < g.capacity() {
-                    g.push(ns);
-                }
-            }
+            self.block_durations_ns.record(ns);
         }
     }
 
     fn record_callback_duration(&self, ns: u64) {
         self.callback_count.fetch_add(1, Ordering::Relaxed);
         if self.record_perf.load(Ordering::Relaxed) {
-            if let Ok(mut g) = self.callback_durations_ns.lock() {
-                if g.len() < g.capacity() {
-                    g.push(ns);
-                }
-            }
+            self.callback_durations_ns.record(ns);
         }
     }
 }
@@ -3758,9 +3794,10 @@ impl AudioSession {
     /// Immutable snapshot of the streaming path for benchmarks/acceptance.
     pub fn stream_stats(&self) -> StreamStats {
         let rs = self.shared.ring.stats();
-        let (b_mean, b_max, b_p50, b_p95, b_p99) = duration_summary(&self.shared.block_durations_ns);
+        let (b_mean, b_max, b_p50, b_p95, b_p99) =
+            duration_summary(&self.shared.block_durations_ns.snapshot());
         let (c_mean, c_max, _c_p50, _c_p95, _c_p99) =
-            duration_summary(&self.shared.callback_durations_ns);
+            duration_summary(&self.shared.callback_durations_ns.snapshot());
         let p99_1s = self.shared.block_durations_1s.lock().map(|r| r.p99_us()).unwrap_or(0.0);
         let tap_age = self.last_tap.lock().ok().and_then(|t| t.as_ref().map(|inst| inst.elapsed().as_secs_f64() * 1000.0)).unwrap_or(0.0);
         let active_c = self.state.lock().ok().map(|s| s.clips.len()).unwrap_or(0);
@@ -6210,17 +6247,118 @@ fn mix_block_clip(
 }
 
 /// (mean_ns, max_ns, p50, p95, p99) over the recorded durations.
-fn duration_summary(samples: &Mutex<Vec<u64>>) -> (f64, u64, u64, u64, u64) {
-    let g = samples.lock().unwrap();
-    if g.is_empty() {
+fn duration_summary(samples: &[u64]) -> (f64, u64, u64, u64, u64) {
+    if samples.is_empty() {
         return (0.0, 0, 0, 0, 0);
     }
-    let mut v = g.clone();
+    let mut v = samples.to_vec();
     v.sort_unstable();
     let mean = v.iter().sum::<u64>() as f64 / v.len() as f64;
     let max = v[v.len() - 1];
     let pct = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
     (mean, max, pct(0.50), pct(0.95), pct(0.99))
+}
+
+#[cfg(test)]
+mod duration_recorder_tests {
+    use super::*;
+
+    #[test]
+    fn recorder_summarizes_recorded_values() {
+        let recorder = DurationRecorder::new();
+        for ns in [10u64, 20, 30, 40] {
+            recorder.record(ns);
+        }
+        assert_eq!(recorder.recorded(), 4);
+        let mut snap = recorder.snapshot();
+        snap.sort_unstable();
+        assert_eq!(snap, vec![10, 20, 30, 40]);
+        let (mean, max, _p50, _p95, _p99) = duration_summary(&recorder.snapshot());
+        assert_eq!(max, 40);
+        assert!((mean - 25.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn recorder_wraps_and_stays_bounded() {
+        let recorder = DurationRecorder::new();
+        let total = DURATION_RECORDER_CAPACITY as u64 + 100;
+        for ns in 1..=total {
+            recorder.record(ns);
+        }
+        assert_eq!(recorder.recorded(), total);
+        let mut snap = recorder.snapshot();
+        assert_eq!(snap.len(), DURATION_RECORDER_CAPACITY);
+        snap.sort_unstable();
+        // Only the most recent CAPACITY samples survive.
+        assert_eq!(snap[0], 101);
+        assert_eq!(snap[snap.len() - 1], total);
+    }
+
+    #[test]
+    fn recorder_concurrent_producers_record_every_sample() {
+        let recorder = Arc::new(DurationRecorder::new());
+        let mut handles = Vec::new();
+        for t in 0..8u64 {
+            let r = Arc::clone(&recorder);
+            handles.push(std::thread::spawn(move || {
+                for i in 0..1000u64 {
+                    r.record(t * 100_000 + i);
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(recorder.recorded(), 8000);
+        let mut snap = recorder.snapshot();
+        snap.sort_unstable();
+        for t in 0..8u64 {
+            for i in 0..1000u64 {
+                assert!(
+                    snap.binary_search(&(t * 100_000 + i)).is_ok(),
+                    "missing sample thread {t} seq {i}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn recorder_never_blocks_behind_snapshot() {
+        let recorder = Arc::new(DurationRecorder::new());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let r = Arc::clone(&recorder);
+        let producer = std::thread::spawn(move || {
+            for ns in 0..50_000u64 {
+                r.record(ns);
+            }
+            let _ = tx.send(());
+        });
+        let mut snapshots = 0usize;
+        while snapshots < 200 {
+            let _ = recorder.snapshot();
+            snapshots += 1;
+        }
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("producer completes while snapshots run");
+        producer.join().unwrap();
+        assert_eq!(recorder.recorded(), 50_000);
+    }
+
+    #[test]
+    fn callback_recording_is_perf_gated_and_counted() {
+        let shared = SharedIo::new(4);
+        shared.record_callback_duration(123);
+        assert_eq!(shared.callback_count.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            shared.callback_durations_ns.recorded(),
+            0,
+            "perf gate off: nothing retained"
+        );
+        shared.record_perf.store(true, Ordering::Relaxed);
+        shared.record_callback_duration(456);
+        assert_eq!(shared.callback_count.load(Ordering::Relaxed), 2);
+        assert_eq!(shared.callback_durations_ns.snapshot(), vec![456]);
+    }
 }
 
 #[cfg(all(test, feature = "audio-device"))]
