@@ -1,0 +1,277 @@
+{
+  "audio": null,
+  "clips": 2640,
+  "commit": "b4e0e5af2",
+  "continuous": {
+    "frames_requested": 30,
+    "start_ms": 1800000.0
+  },
+  "dimension": "cinematic-continuous",
+  "fps": 30.0,
+  "frames_duplicate": 0,
+  "frames_empty": 0,
+  "frames_failed": 0,
+  "frames_rendered": 30,
+  "memory": {
+    "after_private_bytes": 440401920,
+    "after_ws_bytes": 435634176,
+    "before_ws_bytes": 25722880,
+    "handles": 111,
+    "system_available_bytes": 1180614656,
+    "system_total_bytes": 8419024896
+  },
+  "outcome": "PASS",
+  "project": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\12_CINEMATIC_PRODUCTION\\project-4h-v3.json",
+  "provider_open_ms": 2928,
+  "providers": 16,
+  "records": [
+    {
+      "frame": 0,
+      "hash": "95fdeec5d83d2bfa",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800000.0,
+      "us": 2057906
+    },
+    {
+      "frame": 1,
+      "hash": "21c47f130f37a82f",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800033.3333333333,
+      "us": 2264795
+    },
+    {
+      "frame": 2,
+      "hash": "05eb3dad34b20204",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800066.6666666667,
+      "us": 1631979
+    },
+    {
+      "frame": 3,
+      "hash": "fe6469f8dfa94f08",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1800100.0,
+      "us": 1382003
+    },
+    {
+      "frame": 4,
+      "hash": "41e05334846658f6",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800133.3333333333,
+      "us": 1188099
+    },
+    {
+      "frame": 5,
+      "hash": "7cd1ab7c82a868a1",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1800166.6666666667,
+      "us": 1244801
+    },
+    {
+      "frame": 6,
+      "hash": "987633da54fd60ab",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800200.0,
+      "us": 1301883
+    },
+    {
+      "frame": 7,
+      "hash": "452b4fb15f6f5409",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800233.3333333333,
+      "us": 1321917
+    },
+    {
+      "frame": 8,
+      "hash": "d43ed96ebd803602",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1800266.6666666667,
+      "us": 1079194
+    },
+    {
+      "frame": 9,
+      "hash": "cd76a48fec7e7218",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800300.0,
+      "us": 1066287
+    },
+    {
+      "frame": 10,
+      "hash": "1bcc9c2c63935e2b",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1800333.3333333333,
+      "us": 1427911
+    },
+    {
+      "frame": 11,
+      "hash": "c1b3616e056567f4",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1800366.6666666667,
+      "us": 1427030
+    },
+    {
+      "frame": 12,
+      "hash": "5abab21a8e818ecc",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800400.0,
+      "us": 1285976
+    },
+    {
+      "frame": 13,
+      "hash": "67f580f7db545365",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800433.3333333333,
+      "us": 1142382
+    },
+    {
+      "frame": 14,
+      "hash": "7e138964505466a1",
+      "non_black_px": 777600,
+      "ok": true,
+      "time_ms": 1800466.6666666667,
+      "us": 1421522
+    },
+    {
+      "frame": 15,
+      "hash": "daf0ce54e854f82d",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1800500.0,
+      "us": 1394463
+    },
+    {
+      "frame": 16,
+      "hash": "716536268e157dfd",
+      "non_black_px": 777599,
+      "ok": true,
+      "time_ms": 1800533.3333333333,
+      "us": 1196712
+    },
+    {
+      "frame": 17,
+      "hash": "b075dff06ab4ff7f",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1800566.6666666667,
+      "us": 1397298
+    },
+    {
+      "frame": 18,
+      "hash": "b2a1aa3db1a02346",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800600.0,
+      "us": 1317741
+    },
+    {
+      "frame": 19,
+      "hash": "831c98d9bde7db5a",
+      "non_black_px": 777596,
+      "ok": true,
+      "time_ms": 1800633.3333333333,
+      "us": 1154495
+    },
+    {
+      "frame": 20,
+      "hash": "50d015698aceadb2",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800666.6666666667,
+      "us": 983943
+    },
+    {
+      "frame": 21,
+      "hash": "056b2cb773b4bb69",
+      "non_black_px": 777593,
+      "ok": true,
+      "time_ms": 1800700.0,
+      "us": 990020
+    },
+    {
+      "frame": 22,
+      "hash": "bd80c1cdbb08ec22",
+      "non_black_px": 777592,
+      "ok": true,
+      "time_ms": 1800733.3333333333,
+      "us": 1021481
+    },
+    {
+      "frame": 23,
+      "hash": "63dec30beec8d316",
+      "non_black_px": 777594,
+      "ok": true,
+      "time_ms": 1800766.6666666667,
+      "us": 987569
+    },
+    {
+      "frame": 24,
+      "hash": "8e4b4eb99d5589ca",
+      "non_black_px": 777595,
+      "ok": true,
+      "time_ms": 1800800.0,
+      "us": 1190689
+    },
+    {
+      "frame": 25,
+      "hash": "889e234c43afe790",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800833.3333333333,
+      "us": 1139021
+    },
+    {
+      "frame": 26,
+      "hash": "fb0308afd723d24c",
+      "non_black_px": 777597,
+      "ok": true,
+      "time_ms": 1800866.6666666667,
+      "us": 1024819
+    },
+    {
+      "frame": 27,
+      "hash": "c32c1d96ecaf7505",
+      "non_black_px": 777594,
+      "ok": true,
+      "time_ms": 1800900.0,
+      "us": 1085204
+    },
+    {
+      "frame": 28,
+      "hash": "bd6954cc73d6f8bb",
+      "non_black_px": 777594,
+      "ok": true,
+      "time_ms": 1800933.3333333333,
+      "us": 1130308
+    },
+    {
+      "frame": 29,
+      "hash": "8355b5a23a1909f7",
+      "non_black_px": 777595,
+      "ok": true,
+      "time_ms": 1800966.6666666667,
+      "us": 1254773
+    }
+  ],
+  "render_avg_us": 1283740,
+  "render_max_us": 2264795,
+  "render_p50_us": 1244801,
+  "render_p95_us": 2057906,
+  "render_p99_us": 2264795,
+  "run_id": "OFS-20261223-CONTINUOUS-30F-01",
+  "timeline_end_ms": 14400000.0,
+  "tracks": 16
+}
