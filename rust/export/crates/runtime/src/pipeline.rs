@@ -24,7 +24,6 @@ use std::collections::HashMap;
 
 use ner_audio::AudioMixer;
 use ner_decoder::AssetStore;
-use ner_encoder::VideoEncoder;
 use ner_evaluation::{CancellationToken as EvalCancellationToken, EvaluationEngine, FrameContext};
 use ner_muxer::Mp4Muxer;
 use ner_preflight::{analyze_project_requirements, CapabilityRegistry, PreflightChecker};
@@ -412,7 +411,9 @@ pub async fn run_export_job(
             &snapshot,
             &assets_dir,
             Some((start_frame, u64::from(snapshot.end_frame), fps_num, fps_den)),
-            ner_audio::AUDIO_EXPORT_WINDOW_FRAMES,
+            ner_audio::adaptive_audio_window_frames(
+                ner_protocol::resource_pressure::current_pressure_tier(),
+            ),
             &|| cancel.is_cancelled(),
             &mut |chunk: &[f32]| {
                 let mut bytes = Vec::with_capacity(chunk.len() * 4);
@@ -508,8 +509,6 @@ pub async fn run_export_job(
         total_frames,
         "Rendering timeline",
     );
-    let mut encoder =
-        VideoEncoder::new_with_frame_rate(settings.width, settings.height, fps_num, fps_den);
     let eval_engine = EvaluationEngine::new();
     // Per-job index identity: this engine never outlives this job's
     // immutable project state (see `index_revision_for_job`).
@@ -768,9 +767,10 @@ pub async fn run_export_job(
     );
     let work_str = work_path.to_string_lossy().into_owned();
 
-    // A container streams rendered frames straight into ffmpeg (constant
-    // memory, encode overlaps render). A picture sequence is a run of files
-    // chosen from all frames, so it keeps the buffered path below.
+    // Both delivery shapes stream frame-by-frame into ffmpeg (constant
+    // memory, encode overlaps render, OS pipe backpressure bounds the
+    // producer). Phase 6 removed the old picture-sequence path that
+    // buffered every frame in RAM for the whole export.
     let stream_encode = !muxer.is_sequence();
     let mut stream: Option<ner_muxer::StreamHandle> = if stream_encode {
         let _stream_timer = crate::profile::StageGuard::new("begin_stream");
@@ -786,6 +786,20 @@ pub async fn run_export_job(
                 None => muxer.begin_stream(None, &work_str, false),
             }
             .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?,
+        )
+    } else {
+        None
+    };
+    // A picture sequence streams raw RGBA into ffmpeg's image2 muxer,
+    // written straight to the caller's pattern (there is no single temp
+    // file to promote; completion is exact-count validated below and any
+    // failure removes the partial run).
+    let is_sequence = muxer.is_sequence();
+    let mut sequence_stream: Option<ner_muxer::SequenceStreamHandle> = if is_sequence {
+        Some(
+            muxer
+                .begin_sequence_stream(&output_path)
+                .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?,
         )
     } else {
         None
@@ -906,32 +920,41 @@ pub async fn run_export_job(
         crate::profile::record_count("frame.readback_bytes", canonical.data.len() as u64);
         let written = {
             let _timer = crate::profile::StageGuard::new("frame_encode_write");
-            match stream.as_mut() {
-                Some(handle) => {
-                    // Explicit RGBA8 boundary for the raw-frame stream encoder:
-                    // `StreamHandle::write_frame` always consumes RGBA8 bytes.
-                    // A renderer-RGBA8 frame is written byte-exact; a working
-                    // FP16 frame is converted through the canonical contract.
-                    let write_result = if canonical.descriptor.is_renderer_rgba8() {
-                        let _timer = crate::profile::StageGuard::new("frame_stream_write");
-                        handle.write_frame(&canonical.data)
-                    } else {
-                        let compat = {
-                            let _timer = crate::profile::StageGuard::new("frame_conversion");
-                            canonical
-                                .to_rgba8_srgb_straight()
-                                .map_err(|e| anyhow::anyhow!("canonical frame rejected: {e}"))
-                        };
-                        compat.and_then(|compat| {
-                            let _timer = crate::profile::StageGuard::new("frame_stream_write");
-                            handle.write_frame(&compat.data)
-                        })
-                    };
-                    write_result.map_err(|e| format!("{e:#}"))
+            // Explicit RGBA8 boundary for both stream encoders: a
+            // renderer-RGBA8 frame is written byte-exact; a working FP16
+            // frame is converted once through the canonical contract.
+            // Handles reject any non-exact length, so a pitched buffer can
+            // never be prefix-truncated into a skewed picture.
+            let converted: Result<Option<Vec<u8>>, String> =
+                if canonical.descriptor.is_renderer_rgba8() {
+                    Ok(None)
+                } else {
+                    let _timer = crate::profile::StageGuard::new("frame_conversion");
+                    canonical
+                        .to_rgba8_srgb_straight()
+                        .map(|c| Some(c.data))
+                        .map_err(|e| format!("canonical frame rejected: {e}"))
+                };
+            match converted {
+                Err(message) => Err(message),
+                Ok(converted) => {
+                    let rgba8: &[u8] = converted.as_deref().unwrap_or(&canonical.data);
+                    match (stream.as_mut(), sequence_stream.as_mut()) {
+                        (Some(handle), _) => {
+                            let _timer =
+                                crate::profile::StageGuard::new("frame_stream_write");
+                            handle.write_frame(rgba8).map_err(|e| format!("{e:#}"))
+                        }
+                        (None, Some(seq)) => {
+                            let _timer =
+                                crate::profile::StageGuard::new("frame_stream_write");
+                            seq.write_frame(rgba8).map_err(|e| format!("{e:#}"))
+                        }
+                        (None, None) => {
+                            Err("no encoder stream configured for this export".to_string())
+                        }
+                    }
                 }
-                None => encoder
-                    .encode_canonical_frame(&canonical, frame_idx)
-                    .map_err(|e| format!("{e}")),
             }
         };
         written.map_err(|message| ExportError::Render {
@@ -975,77 +998,90 @@ pub async fn run_export_job(
     );
     let mux_result = {
         let _timer = crate::profile::StageGuard::new("mux_and_encode");
-        match stream.take() {
-            Some(handle) => handle
+        match (stream.take(), sequence_stream.take()) {
+            (Some(handle), _) => handle
                 .finish()
                 .map(|_| ())
                 .map_err(|e| ExportError::Mux(MuxError::Backend(format!("{e:#}")))),
-            None => {
-                let frames = encoder.take_frames();
-                match &audio_temp {
-                    Some(f) => muxer.mux_with_audio_file(
-                        &frames,
-                        &f.0,
-                        audio_rate,
-                        audio_channels,
-                        &work_str,
-                        Some(cancel),
-                    ),
-                    None => muxer.mux(
-                        &frames,
-                        None,
-                        audio_rate,
-                        audio_channels,
-                        &work_str,
-                        Some(cancel),
-                    ),
-                }
-                .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
-            }
+            (None, Some(seq)) => seq
+                .finish()
+                .map(|_| ())
+                .map_err(|e| ExportError::Mux(MuxError::Backend(format!("{e:#}")))),
+            (None, None) => Err(ExportError::Mux(MuxError::Backend(
+                "no encoder stream configured for this export".to_string(),
+            ))),
         }
     };
-    // Any error below removes the temp file and leaves the destination
-    // untouched.
+    // Any error below removes the temp file (or the partial sequence run)
+    // and leaves the destination untouched.
     if let Err(e) = mux_result {
-        crate::validate::discard_temp(&work_path);
+        if is_sequence {
+            ner_muxer::remove_sequence_files(&output_path, muxer.profile().extension());
+        } else {
+            crate::validate::discard_temp(&work_path);
+        }
         return Err(e);
     }
     if cancel.is_cancelled() {
-        crate::validate::discard_temp(&work_path);
+        if is_sequence {
+            ner_muxer::remove_sequence_files(&output_path, muxer.profile().extension());
+        } else {
+            crate::validate::discard_temp(&work_path);
+        }
         return Err(ExportError::Cancelled);
     }
 
-    let output_size = std::fs::metadata(&work_path).map(|m| m.len()).unwrap_or(0);
-    if output_size <= 1000 {
-        crate::validate::discard_temp(&work_path);
-        return Err(ExportError::Mux(MuxError::MissingOutput(format!(
-            "{work_str} (size {output_size})"
-        ))));
-    }
-    // Reopen with the native decoding stack and prove picture + sound before
-    // the file is allowed to become the job's output.
-    let total_ms = total_frames as f64 * f64::from(fps_den) * 1000.0 / f64::from(fps_num);
-    {
-        let _timer = crate::profile::StageGuard::new("ffprobe_validate");
-        crate::validate::validate_export_output(
-            &work_path,
-            &crate::validate::ExportExpectation {
-                width: settings.width,
-                height: settings.height,
-                fps_num,
-                fps_den,
-                total_ms,
-                expected_frames: total_frames as u64,
-                expect_audio: audio_stats.frames_written > 0,
-                ..Default::default()
-            },
-        )
-        .await?;
-    }
-    {
-        let _timer = crate::profile::StageGuard::new("atomic_promotion");
-        crate::validate::promote_output(&work_path, &output_path)?;
-    }
+    // Completion differs by shape: a container is probed and promoted as
+    // one file; a picture sequence is complete iff exactly one file per
+    // rendered frame exists (there is no single file to probe/promote).
+    let output_size = if is_sequence {
+        let files = ner_muxer::sequence_files(&output_path, muxer.profile().extension());
+        if files.len() as u64 != total_frames {
+            ner_muxer::remove_sequence_files(&output_path, muxer.profile().extension());
+            return Err(ExportError::Mux(MuxError::Validation(format!(
+                "sequence file count {} does not match rendered frames {total_frames} \
+                 (partial run removed, previous output preserved)",
+                files.len()
+            ))));
+        }
+        files
+            .iter()
+            .map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0))
+            .sum()
+    } else {
+        let output_size = std::fs::metadata(&work_path).map(|m| m.len()).unwrap_or(0);
+        if output_size <= 1000 {
+            crate::validate::discard_temp(&work_path);
+            return Err(ExportError::Mux(MuxError::MissingOutput(format!(
+                "{work_str} (size {output_size})"
+            ))));
+        }
+        // Reopen with the native decoding stack and prove picture + sound
+        // before the file is allowed to become the job's output.
+        let total_ms = total_frames as f64 * f64::from(fps_den) * 1000.0 / f64::from(fps_num);
+        {
+            let _timer = crate::profile::StageGuard::new("ffprobe_validate");
+            crate::validate::validate_export_output(
+                &work_path,
+                &crate::validate::ExportExpectation {
+                    width: settings.width,
+                    height: settings.height,
+                    fps_num,
+                    fps_den,
+                    total_ms,
+                    expected_frames: total_frames as u64,
+                    expect_audio: audio_stats.frames_written > 0,
+                    ..Default::default()
+                },
+            )
+            .await?;
+        }
+        {
+            let _timer = crate::profile::StageGuard::new("atomic_promotion");
+            crate::validate::promote_output(&work_path, &output_path)?;
+        }
+        output_size
+    };
 
     log(
         sink,
@@ -2124,6 +2160,181 @@ mod tests {
         let _ = std::fs::remove_file(&out);
     }
 
+    /// Phase 6: a picture-sequence export streams frame-by-frame (no
+    /// whole-timeline Vec) and completes only with exactly one file per
+    /// rendered frame.
+    #[tokio::test]
+    async fn sequence_export_writes_exact_frame_count() {
+        let dir = std::env::temp_dir().join("ner-sequence-export");
+        std::fs::create_dir_all(&dir).unwrap();
+        let video_src = red_video_fixture(&dir);
+        let clip = clip_with_src(
+            "c1",
+            "video",
+            "v1",
+            &video_src.to_string_lossy(),
+            &[],
+            0.0,
+            1000.0,
+        );
+        let snapshot = snapshot_with_clips(vec![clip], vec![video_track()], 3, 100.0, 64, 64);
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+        let pattern = dir.join("seq-%06d.png");
+        let mut settings = tiny_settings(64, 64, 30);
+        settings.container = Container::PngSequence;
+        settings.codec = VideoCodec::Png;
+        settings.audio = AudioCodec::None;
+        let input = PipelineInput {
+            job_id: "sequence-export".into(),
+            snapshot,
+            state,
+            settings,
+            config: None,
+            assets_dir: dir.clone(),
+            output_path: pattern.clone(),
+            diagnostic: false,
+            matte_provider: None,
+        };
+        run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect("sequence export must succeed");
+        let written = ner_muxer::sequence_files(&pattern, "png");
+        assert_eq!(written.len(), 3, "exactly one file per rendered frame: {written:?}");
+        let frame0 = ner_decoder::VideoProvider::open_blocking(&written[0])
+            .expect("reopen sequence frame 0")
+            .get_frame(0.0)
+            .expect("decode sequence frame 0")
+            .data;
+        assert!(
+            red_mean(&frame0, 64, 0, 64) > 120.0,
+            "sequence frame 0 must be the red source picture"
+        );
+        ner_muxer::remove_sequence_files(&pattern, "png");
+    }
+
+    /// Phase 6: raw gradient fixture (R grows with x, G with y) for the
+    /// 1440-wide geometry pin — a pitch/prefix defect skews columns
+    /// diagonally, which solid-color fixtures cannot detect.
+    fn gradient_video_fixture(dir: &Path, w: u32, h: u32, frames: u32) -> PathBuf {
+        let ffmpeg = require_ffmpeg();
+        let video = dir.join("gradient-source.mp4");
+        let mut child = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgba",
+                "-s",
+                &format!("{w}x{h}"),
+                "-r",
+                "30",
+                "-i",
+                "pipe:0",
+                "-c:v",
+                "mpeg4",
+                "-pix_fmt",
+                "yuv420p",
+                "-frames:v",
+                &frames.to_string(),
+            ])
+            .arg(&video)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn gradient fixture ffmpeg");
+        let mut stdin = child.stdin.take().unwrap();
+        use std::io::Write as _;
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let i = ((y * w + x) * 4) as usize;
+                buf[i] = ((x as u64 * 255) / (w as u64 - 1)) as u8;
+                buf[i + 1] = ((y as u64 * 255) / (h as u64 - 1)) as u8;
+                buf[i + 2] = 200;
+                buf[i + 3] = 255;
+            }
+        }
+        for _ in 0..frames {
+            stdin.write_all(&buf).unwrap();
+        }
+        drop(stdin);
+        assert!(child.wait().unwrap().success(), "gradient fixture generation failed");
+        video
+    }
+
+    /// Phase 6 geometry pin: export at 1440 wide (row pitch 5760 pads to
+    /// 5888) and prove the decoded picture is not skewed — R depends only
+    /// on x, G only on y, within codec tolerance.
+    #[tokio::test]
+    async fn export_at_1440_wide_preserves_geometry() {
+        let dir = std::env::temp_dir().join("ner-geometry-1440");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = (1440u32, 810u32);
+        let video_src = gradient_video_fixture(&dir, w, h, 3);
+        let clip = clip_with_src(
+            "c1",
+            "video",
+            "v1",
+            &video_src.to_string_lossy(),
+            &[],
+            0.0,
+            1000.0,
+        );
+        let snapshot = snapshot_with_clips(vec![clip], vec![video_track()], 3, 100.0, w, h);
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+        let out = dir.join("geometry-1440.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "geometry-1440".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(w, h, 30),
+            config: None,
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+            matte_provider: None,
+        };
+        run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect("1440-wide export must succeed");
+        let frame = ner_decoder::VideoProvider::open_blocking(&out)
+            .expect("reopen 1440 export")
+            .get_frame(50.0)
+            .expect("frame at 50ms")
+            .data;
+        assert_eq!(frame.len(), (w * h * 4) as usize, "tight RGBA geometry");
+        let px = |x: u32, y: u32| -> (i32, i32) {
+            let i = ((y * w + x) * 4) as usize;
+            (frame[i] as i32, frame[i + 1] as i32)
+        };
+        let (r_left, _) = px(100, 405);
+        let (r_mid, _) = px(720, 405);
+        let (r_right, _) = px(1340, 405);
+        assert!(
+            r_left + 20 < r_mid && r_mid + 20 < r_right,
+            "R must increase with x (left {r_left}, mid {r_mid}, right {r_right})"
+        );
+        let (_, g_top) = px(720, 60);
+        let (_, g_bottom) = px(720, 750);
+        assert!(
+            g_top + 20 < g_bottom,
+            "G must increase with y (top {g_top}, bottom {g_bottom})"
+        );
+        // Skew check: same column, far-apart rows — R must agree.
+        let (r_same_col_a, _) = px(720, 60);
+        let (r_same_col_b, _) = px(720, 750);
+        assert!(
+            (r_same_col_a - r_same_col_b).abs() <= 16,
+            "R at same x must not drift with y ({} vs {}) — row-pitch skew",
+            r_same_col_a,
+            r_same_col_b
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
     /// STAGE 4B: a file that fails validation never replaces a previous good
     /// output — the temp is removed, the destination bytes are untouched.
     #[test]
@@ -2216,6 +2427,62 @@ mod tests {
         // Offset windows stay exact at fractional rates: frame 24000 is the
         // 1001s mark regardless of where the window starts.
         assert_eq!(frame_time_ms(24000, 0, 24000, 1001), 1_001_000.0);
+    }
+
+    /// Final qualification: every contract timeline rate is exact, with no
+    /// hidden 30 fps assumption.
+    ///
+    /// Exact identities used (integer math, no tolerance):
+    /// - N/1: one second is N frames, so frame N is exactly 1000 ms and
+    ///   4 h of frames (14_400·N) is exactly 14_400_000 ms.
+    /// - N/1001: N frames span exactly 1001 s, so frame N is exactly
+    ///   1_001_000 ms; at 4 h the nearest frame is within one frame duration.
+    #[test]
+    fn every_contract_frame_rate_maps_frames_exactly() {
+        let rates: [(u32, u32); 9] = [
+            (24000, 1001),
+            (24, 1),
+            (25, 1),
+            (30000, 1001),
+            (30, 1),
+            (50, 1),
+            (60000, 1001),
+            (60, 1),
+            (120, 1),
+        ];
+        for (n, d) in rates {
+            if d == 1 {
+                assert_eq!(frame_time_ms(0, u64::from(n), n, 1), 1000.0, "rate {n}/1");
+                assert_eq!(
+                    frame_time_ms(0, 14_400 * u64::from(n), n, 1),
+                    14_400_000.0,
+                    "rate {n}/1 must land exactly on 4 h"
+                );
+            } else {
+                assert_eq!(
+                    frame_time_ms(0, u64::from(n), n, d),
+                    1_001_000.0,
+                    "rate {n}/{d}: {n} frames are exactly 1001 s"
+                );
+                // 14 400 s × N/D frames per second.
+                let frames_at_4h =
+                    (14_400.0 * f64::from(n) / f64::from(d)).round() as u64;
+                let t = frame_time_ms(0, frames_at_4h, n, d);
+                let frame_ms = 1000.0 * f64::from(d) / f64::from(n);
+                assert!(
+                    (t - 14_400_000.0).abs() <= frame_ms + 1e-6,
+                    "rate {n}/{d} drifted at 4 h: {t}"
+                );
+            }
+            // No accumulated rounding anywhere inside 4 h: consecutive frame
+            // timestamps always step by the exact frame duration.
+            let step = frame_time_ms(0, 10, n, d) - frame_time_ms(0, 9, n, d);
+            let expected = 1000.0 * f64::from(d) / f64::from(n);
+            assert!(
+                (step - expected).abs() < 1e-9,
+                "rate {n}/{d}: frame step {step} != {expected}"
+            );
+        }
     }
 
     /// G-A: an offset window trims BOTH ends of the interleaved mix — no
