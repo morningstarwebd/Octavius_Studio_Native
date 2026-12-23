@@ -90,6 +90,8 @@ impl RenderGraphExecutor {
             pipeline_builds: std::cell::Cell::new(0),
             upload_scratch: std::cell::RefCell::new(Vec::new()),
             texture_pool: std::cell::RefCell::new(HashMap::new()),
+            batch: Arc::new(std::sync::Mutex::new(SubmissionBatchState::default())),
+            uniform_ring: std::cell::RefCell::new(None),
             node_timings: GpuNodeTimings::default(),
             text_supersample: {
                 // Bisect default is 1.0 (see field doc). Override via env for
@@ -262,6 +264,10 @@ impl RenderGraphExecutor {
             anyhow::bail!("GPU execution cancelled");
         }
 
+        // Phase 5: record every node pass into ONE encoder and submit once
+        // (flush-before-readback inside helpers still applies). Any bail
+        // below drops the guard, discarding the unsubmitted batch.
+        let batch_guard = SubmissionBatchGuard::begin(self);
         let node_map: HashMap<&str, &RenderNode> =
             graph.nodes.iter().map(|n| (n.node_id(), n)).collect();
         let sorted = topological_order(graph)?;
@@ -331,6 +337,7 @@ impl RenderGraphExecutor {
             }
         }
 
+        batch_guard.commit();
         self.node_timings.pipeline_builds = self.pipeline_builds.get();
 
         {
@@ -347,15 +354,8 @@ impl RenderGraphExecutor {
         // `output_texture`, not `before_texture`, not `last_good_media`).
         // `Arc::strong_count(&tex) == 1` guarantees zero resource aliasing.
         {
-            const MAX_POOL_PER_SIZE: usize = 4;
-            const MAX_POOL_TOTAL: usize = 16;
-            const MAX_POOL_BYTES: usize = 64 * 1024 * 1024;
             let tier = ner_protocol::resource_pressure::current_pressure_tier();
-            let max_pool_bytes = match tier {
-                ner_protocol::resource_pressure::ResourcePressureTier::Normal => MAX_POOL_BYTES,
-                ner_protocol::resource_pressure::ResourcePressureTier::Elevated => MAX_POOL_BYTES / 2,
-                ner_protocol::resource_pressure::ResourcePressureTier::Critical => 0,
-            };
+            let max_pool_bytes = self.pool_budget(tier);
             let mut pool = self.texture_pool.borrow_mut();
             if tier == ner_protocol::resource_pressure::ResourcePressureTier::Critical {
                 pool.clear();
@@ -386,37 +386,69 @@ impl RenderGraphExecutor {
                 if total >= MAX_POOL_TOTAL || pool_bytes >= max_pool_bytes {
                     break;
                 }
-                if Arc::strong_count(&tex) == 1 {
-                    let key = TexturePoolKey::from_texture(&tex);
-                    let Some(tex_bytes) = key.bytes()
-                    else {
-                        continue;
-                    };
-                    if pool_bytes.checked_add(tex_bytes).is_none_or(|b| b > max_pool_bytes) {
-                        continue;
-                    }
-                    if matches!(
-                        ner_protocol::resource_pressure::request_memory_admission(
-                            "gpu_texture_pool",
-                            tex_bytes as u64,
-                            ner_protocol::resource_pressure::AdmissionPriority::NonEssential,
-                        ),
-                        ner_protocol::resource_pressure::AdmissionOutcome::RejectedHardCeiling { .. }
-                    ) {
-                        continue;
-                    }
-                    let bucket = pool.entry(key).or_default();
-                    if bucket.len() < MAX_POOL_PER_SIZE {
-                        bucket.push(tex);
-                        total += 1;
-                        pool_bytes += tex_bytes;
-                    }
-                }
+                self.pool_try_insert(&mut pool, &mut total, &mut pool_bytes, max_pool_bytes, tex);
             }
             self.pool_accounting.set(pool_bytes as u64);
         }
 
         Ok((output_texture, before_texture))
+    }
+
+    /// This executor's pool byte budget for a tier (Phase 7): integrated
+    /// GPUs share system memory, so their pool is halved vs discrete.
+    fn pool_budget(&self, tier: ner_protocol::resource_pressure::ResourcePressureTier) -> usize {
+        pool_max_bytes(
+            tier,
+            self.device.adapter_info.device_type == wgpu::DeviceType::IntegratedGpu,
+        )
+    }
+
+    /// Shared pool admission for both refill paths (end-of-execute drain and
+    /// `recycle_texture_if_unused`): sole-owner check, format byte count,
+    /// total/per-size/budget caps, and the existing hard-ceiling memory
+    /// admission. Returns true iff the texture was pooled (and accounted).
+    fn pool_try_insert(
+        &self,
+        pool: &mut HashMap<TexturePoolKey, Vec<Arc<wgpu::Texture>>>,
+        total: &mut usize,
+        pool_bytes: &mut usize,
+        max_pool_bytes: usize,
+        texture: Arc<wgpu::Texture>,
+    ) -> bool {
+        if Arc::strong_count(&texture) != 1 {
+            return false;
+        }
+        let key = TexturePoolKey::from_texture(&texture);
+        let Some(tex_bytes) = key.bytes() else {
+            return false;
+        };
+        if *total >= MAX_POOL_TOTAL || *pool_bytes >= max_pool_bytes {
+            return false;
+        }
+        if pool_bytes
+            .checked_add(tex_bytes)
+            .is_none_or(|b| b > max_pool_bytes)
+        {
+            return false;
+        }
+        if matches!(
+            ner_protocol::resource_pressure::request_memory_admission(
+                "gpu_texture_pool",
+                tex_bytes as u64,
+                ner_protocol::resource_pressure::AdmissionPriority::NonEssential,
+            ),
+            ner_protocol::resource_pressure::AdmissionOutcome::RejectedHardCeiling { .. }
+        ) {
+            return false;
+        }
+        let bucket = pool.entry(key).or_default();
+        if bucket.len() >= MAX_POOL_PER_SIZE {
+            return false;
+        }
+        bucket.push(texture);
+        *total += 1;
+        *pool_bytes += tex_bytes;
+        true
     }
 
     /// Return a texture to the EXISTING render-target pool when it has no
@@ -435,57 +467,27 @@ impl RenderGraphExecutor {
         if Arc::strong_count(&texture) != 1 {
             return;
         }
-        const MAX_POOL_PER_SIZE: usize = 4;
-        const MAX_POOL_TOTAL: usize = 16;
-        const MAX_POOL_BYTES: usize = 64 * 1024 * 1024;
         let tier = ner_protocol::resource_pressure::current_pressure_tier();
         if tier == ner_protocol::resource_pressure::ResourcePressureTier::Critical {
             return;
         }
-        let max_pool_bytes = match tier {
-            ner_protocol::resource_pressure::ResourcePressureTier::Normal => MAX_POOL_BYTES,
-            _ => MAX_POOL_BYTES / 2,
-        };
-        let key = TexturePoolKey::from_texture(&texture);
-        let Some(tex_bytes) = key.bytes()
-        else {
-            return;
-        };
-        if tex_bytes > max_pool_bytes {
-            return;
-        }
+        let max_pool_bytes = self.pool_budget(tier);
         let mut pool = self.texture_pool.borrow_mut();
-        let total: usize = pool.values().map(|v| v.len()).sum();
-        let pool_bytes: usize = pool
+        let mut total: usize = pool.values().map(|v| v.len()).sum();
+        let mut pool_bytes: usize = pool
             .values()
             .flatten()
             .filter_map(|t| TexturePoolKey::from_texture(t).bytes())
             .sum();
-        if total >= MAX_POOL_TOTAL || pool_bytes >= max_pool_bytes {
-            return;
-        }
-        if pool_bytes
-            .checked_add(tex_bytes)
-            .is_none_or(|b| b > max_pool_bytes)
-        {
-            return;
-        }
-        if matches!(
-            ner_protocol::resource_pressure::request_memory_admission(
-                "gpu_texture_pool",
-                tex_bytes as u64,
-                ner_protocol::resource_pressure::AdmissionPriority::NonEssential,
-            ),
-            ner_protocol::resource_pressure::AdmissionOutcome::RejectedHardCeiling { .. }
+        if self.pool_try_insert(
+            &mut pool,
+            &mut total,
+            &mut pool_bytes,
+            max_pool_bytes,
+            texture,
         ) {
-            return;
+            self.pool_accounting.set(pool_bytes as u64);
         }
-        let bucket = pool.entry(key).or_default();
-        if bucket.len() >= MAX_POOL_PER_SIZE {
-            return;
-        }
-        bucket.push(texture);
-        self.pool_accounting.set((pool_bytes + tex_bytes) as u64);
     }
 
     /// Materialize the builder's "__composite_accumulator" placeholder for
