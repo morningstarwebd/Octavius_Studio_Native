@@ -407,13 +407,21 @@ impl ProxyEncoder for FfmpegProxyEncoder {
                     break EncodeOutcome::Failed(format!("ffmpeg exited with {status}: {tail}"));
                 }
                 Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
-                Err(e) => break EncodeOutcome::Failed(format!("wait for ffmpeg: {e}")),
+                Err(e) => {
+                    // Polling itself failed: the child may still be
+                    // running. Kill and reap before reporting, or the
+                    // encode outlives its job (Increment G2).
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break EncodeOutcome::Failed(format!("wait for ffmpeg: {e}"));
+                }
             }
         };
-        if let EncodeOutcome::Succeeded = outcome {
-            if let Some(handle) = stderr_tail {
-                let _ = handle.join();
-            }
+        // Join on every outcome: on the cancelled path the kill above
+        // closes the pipe, so the drain thread ends promptly; leaving
+        // it detached leaked a thread per cancelled encode.
+        if let Some(handle) = stderr_tail {
+            let _ = handle.join();
         }
         outcome
     }
