@@ -12,7 +12,10 @@ use ner_snapshot::{Clip, KeyframeTrack};
 
 use crate::keyframe_eval;
 
-pub(crate) struct SourceTime {
+/// Resolved source position plus the trim in-point and reverse flag that
+/// produced it. Public so the preview warming policy can ask for the SAME
+/// mapping instead of approximating it.
+pub struct SourceTime {
     /// Source-media time in ms after trim/speed/reverse, clamped to the trim
     /// window (the same value handed to the media provider).
     pub local_ms: f64,
@@ -49,7 +52,10 @@ pub(crate) fn speed_is_changed(
     (factor - 1.0).abs() >= 1e-9
 }
 
-pub(crate) fn resolve_source_time(
+/// The single display-relative → source-time mapping (see module docs).
+/// Public so warming derives upcoming source timestamps from the exact
+/// evaluator math rather than a re-creation of it.
+pub fn resolve_source_time(
     clip: &Clip,
     keyframe_data: Option<&HashMap<String, KeyframeTrack>>,
     ctx_time_ms: f64,
