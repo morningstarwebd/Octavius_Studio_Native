@@ -79,7 +79,14 @@ pub(crate) fn lock_audio_lane(
 /// on a helper thread so a chatty child cannot block on a full pipe. On
 /// deadline or cancellation the child is killed and reaped before returning
 /// the error, which releases the global media slot instead of leaking it.
-fn wait_child_bounded(
+/// Wedge bound for whole-file audio conversions (clipping/captions
+/// wav extraction): decode-only ffmpeg runs far faster than realtime,
+/// so 600s bounds a wedged child without constraining legitimate
+/// long sources. Distinct from AUDIO_EXTRACT_TIMEOUT (30s), which
+/// covers bounded-range extractions.
+pub(crate) const AUDIO_CONVERSION_TIMEOUT: Duration = Duration::from_secs(600);
+
+pub(crate) fn wait_child_bounded(
     child: &mut std::process::Child,
     stderr: Option<std::process::ChildStderr>,
     budget: Duration,
