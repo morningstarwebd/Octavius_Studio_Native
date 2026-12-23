@@ -904,3 +904,273 @@ fn reanchor_cooldown_is_provider_wide_so_a_new_child_inherits_it() {
     );
     assert!(provider.reanchor_cooldown_ok());
 }
+
+use crate::VideoFrame;
+
+// ─── Canonical wait-loop regression tests ────────────────────────────────────
+//
+// These exercise the REAL `await_canonical_frame` loop (the same code
+// `canonical_stream_frame` runs with a live child) against a hand-built
+// `Shared` — the queue the production reader thread fills. No FFmpeg
+// child is spawned: filling `Shared.buf` + `notify_all` is exactly the
+// publication the reader performs (process.rs). The `on_park` seam
+// signals every condvar park, which makes "waiting vs spinning"
+// observable deterministically: spin ⇒ the first-park signal never
+// arrives; park ⇒ it arrives, and park counts stay slice-bounded.
+
+fn canonical_test_frame(pts_ms: f64) -> VideoFrame {
+    VideoFrame {
+        width: 64,
+        height: 36,
+        data: vec![7u8; 64 * 36 * 8],
+        pts_ms,
+        synthetic: false,
+    }
+}
+
+fn canonical_shared_with_frames(target_ms: f64, fd: f64, frames: Vec<VideoFrame>) -> Arc<Shared> {
+    let mut sh = shared_seeked_to(target_ms, fd);
+    sh.pixel_format = StreamPixelFormat::Rgba16;
+    let shared = Arc::new(sh);
+    {
+        let mut buf = shared.buf.lock().unwrap();
+        for frame in frames {
+            buf.push_back(frame);
+        }
+    }
+    shared
+}
+
+/// Spawn the production wait loop on `shared`. Returns the result
+/// channel, a first-park signal channel, and the live park counter.
+fn spawn_canonical_waiter(
+    shared: Arc<Shared>,
+    target_ms: f64,
+    fd: f64,
+    deadline: std::time::Instant,
+    cancelled: Arc<AtomicBool>,
+) -> (
+    std::sync::mpsc::Receiver<anyhow::Result<VideoFrame>>,
+    std::sync::mpsc::Receiver<()>,
+    Arc<AtomicU64>,
+) {
+    let (result_tx, result_rx) = std::sync::mpsc::channel();
+    let (park_tx, park_rx) = std::sync::mpsc::channel::<()>();
+    let parks = Arc::new(AtomicU64::new(0));
+    let parks_in_waiter = Arc::clone(&parks);
+    let on_park = move || {
+        if parks_in_waiter.fetch_add(1, Ordering::SeqCst) == 0 {
+            let _ = park_tx.send(());
+        }
+    };
+    std::thread::spawn(move || {
+        let result = StreamingVideoProvider::await_canonical_frame(
+            &shared,
+            target_ms,
+            fd,
+            deadline,
+            &move || cancelled.load(Ordering::Relaxed),
+            &on_park,
+        );
+        let _ = result_tx.send(result);
+    });
+    (result_rx, park_rx, parks)
+}
+
+/// Future-frame-only buffer (the busy-spin condition): the waiter must
+/// PARK, then wake promptly when the due frame is published ahead of
+/// the buffered future frame.
+#[test]
+fn canonical_wait_parks_on_future_frame_then_wakes_for_due_frame() {
+    let fd = 1000.0 / 30.0;
+    let target = 1000.0;
+    let shared =
+        canonical_shared_with_frames(target, fd, vec![canonical_test_frame(target + 5.0 * fd)]);
+    let (result_rx, park_rx, parks) = spawn_canonical_waiter(
+        Arc::clone(&shared),
+        target,
+        fd,
+        std::time::Instant::now() + Duration::from_secs(30),
+        Arc::new(AtomicBool::new(false)),
+    );
+
+    // The regression: with only a future frame buffered, the pre-fix
+    // loop never parked, so this signal never arrived and the loop
+    // spun on the buffer lock until the deadline.
+    park_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter must park while only a future frame is buffered");
+
+    // Parked in 10 ms slices: ~12 parks in 120 ms, never a spin.
+    std::thread::sleep(Duration::from_millis(120));
+    let park_count = parks.load(Ordering::SeqCst);
+    assert!(
+        (2..=40).contains(&park_count),
+        "expected slice-bounded parks (~12), got {park_count}"
+    );
+
+    // Publish the due frame ahead of the future frame, exactly as the
+    // reader thread does: push + notify_all.
+    {
+        let mut buf = shared.buf.lock().unwrap();
+        buf.push_front(canonical_test_frame(target));
+    }
+    shared.cvar.notify_all();
+
+    let frame = result_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter must wake promptly for the due frame")
+        .expect("due frame is delivered");
+    assert!((frame.pts_ms - target).abs() < 1e-9, "got pts {}", frame.pts_ms);
+}
+
+/// Cancellation set without a notify (the production path): the waiter
+/// observes it at the next 10 ms slice boundary and returns the
+/// canonical preview-cancel error.
+#[test]
+fn canonical_wait_observes_cancellation_at_park_slice() {
+    let fd = 1000.0 / 30.0;
+    let target = 1000.0;
+    let shared =
+        canonical_shared_with_frames(target, fd, vec![canonical_test_frame(target + 5.0 * fd)]);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let (result_rx, park_rx, _parks) = spawn_canonical_waiter(
+        shared,
+        target,
+        fd,
+        std::time::Instant::now() + Duration::from_secs(30),
+        Arc::clone(&cancelled),
+    );
+    park_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter parks before cancellation");
+
+    cancelled.store(true, Ordering::SeqCst);
+    let err = result_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter exits after cancellation")
+        .expect_err("cancellation is an error, never a fabricated frame");
+    assert!(
+        crate::is_preview_cancel_error(&err),
+        "expected preview-cancel error, got: {err:#}"
+    );
+}
+
+/// Provider termination (`dead`) published with a notify: the waiter
+/// returns the child-died error instead of waiting out the deadline.
+#[test]
+fn canonical_wait_observes_provider_termination() {
+    let fd = 1000.0 / 30.0;
+    let target = 1000.0;
+    let shared =
+        canonical_shared_with_frames(target, fd, vec![canonical_test_frame(target + 5.0 * fd)]);
+    let (result_rx, park_rx, _parks) = spawn_canonical_waiter(
+        Arc::clone(&shared),
+        target,
+        fd,
+        std::time::Instant::now() + Duration::from_secs(30),
+        Arc::new(AtomicBool::new(false)),
+    );
+    park_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter parks before termination");
+
+    *shared.dead.lock().unwrap() = true;
+    shared.cvar.notify_all();
+
+    let err = result_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter exits after termination")
+        .expect_err("termination is an error, never a fabricated frame");
+    assert!(
+        err.to_string().contains("died"),
+        "expected child-died error, got: {err:#}"
+    );
+}
+
+/// Deadline expiration with only a future frame buffered: the waiter
+/// times out, and the park count proves it slept in slices instead of
+/// spinning for the whole window.
+#[test]
+fn canonical_wait_deadline_expires_without_spinning() {
+    let fd = 1000.0 / 30.0;
+    let target = 1000.0;
+    let shared =
+        canonical_shared_with_frames(target, fd, vec![canonical_test_frame(target + 5.0 * fd)]);
+    let started = std::time::Instant::now();
+    let (result_rx, park_rx, parks) = spawn_canonical_waiter(
+        shared,
+        target,
+        fd,
+        started + Duration::from_millis(400),
+        Arc::new(AtomicBool::new(false)),
+    );
+    park_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter parks while only a future frame is buffered");
+
+    let err = result_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter exits at the deadline")
+        .expect_err("deadline expiry is an error, never a fabricated frame");
+    let elapsed = started.elapsed();
+    assert!(
+        err.to_string().contains("timed out"),
+        "expected timeout error, got: {err:#}"
+    );
+    assert!(
+        elapsed >= Duration::from_millis(350) && elapsed < Duration::from_secs(3),
+        "deadline honored loosely, elapsed {elapsed:?}"
+    );
+    let park_count = parks.load(Ordering::SeqCst);
+    assert!(
+        (2..=400).contains(&park_count),
+        "400 ms at 10 ms slices parks ~40 times; {park_count} means it is not parking"
+    );
+}
+
+/// Future frames filling the whole queue capacity: existing semantics
+/// preserved — the waiter still times out and consumes nothing.
+#[test]
+fn canonical_wait_future_frames_at_capacity_time_out_without_consuming() {
+    let fd = 1000.0 / 30.0;
+    let target = 1000.0;
+    let frame_bytes = 64 * 36 * 8;
+    let capacity = canonical_stream_capacity(frame_bytes);
+    assert!(capacity >= 2, "test geometry must admit multiple frames");
+    // Start at +2·fd: +1·fd is exactly the due-window upper bound
+    // (take_canonical_frame accepts pts <= target + fd), so it would
+    // legitimately be taken instead of parked on.
+    let frames: Vec<VideoFrame> = (2..=capacity + 1)
+        .map(|i| canonical_test_frame(target + i as f64 * fd))
+        .collect();
+    let shared = canonical_shared_with_frames(target, fd, frames);
+    let (result_rx, park_rx, parks) = spawn_canonical_waiter(
+        Arc::clone(&shared),
+        target,
+        fd,
+        std::time::Instant::now() + Duration::from_millis(400),
+        Arc::new(AtomicBool::new(false)),
+    );
+    park_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter parks at a full future-frame queue");
+
+    let err = result_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter exits at the deadline")
+        .expect_err("full future-frame queue still times out");
+    assert!(
+        err.to_string().contains("timed out"),
+        "expected timeout error, got: {err:#}"
+    );
+    assert_eq!(
+        shared.buf.lock().unwrap().len(),
+        capacity,
+        "no future frame is consumed or dropped on timeout"
+    );
+    assert!(
+        parks.load(Ordering::SeqCst) >= 2,
+        "waiter parked in slices at a full queue"
+    );
+}
