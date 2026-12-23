@@ -1,0 +1,80 @@
+{
+  "commit": "b4e0e5af2",
+  "dimension": "C-decoder",
+  "errors": 0,
+  "frames_per_stream": 120,
+  "max_abs_seek_delta_ms": 16.090578398798243,
+  "media": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\media-fixtures\\fixture_720p30_longgop_10s.mp4",
+  "media_bytes": 3520092,
+  "memory": {
+    "after_private_bytes": 2363392,
+    "after_ws_bytes": 6483968,
+    "before_ws_bytes": 4833280,
+    "handles": 65,
+    "system_available_bytes": 1263263744,
+    "system_total_bytes": 8419024896
+  },
+  "outcome": "PASS",
+  "per_stream": [
+    {
+      "dimensions": [
+        1280,
+        720
+      ],
+      "duration_ms": 10000.0,
+      "errors": [],
+      "first_frame_us": 74142,
+      "fps": 30.0,
+      "hw_demotions": 0,
+      "last_miss": "",
+      "open_us": 2816922,
+      "pts_regressions": 0,
+      "restarts": 13,
+      "seek": {
+        "count": 30,
+        "max_us": 981353,
+        "p50_us": 297115,
+        "p90_us": 599568,
+        "p95_us": 707460,
+        "p99_us": 981353,
+        "sum_us": 10110552
+      },
+      "seq": {
+        "count": 120,
+        "max_us": 74279,
+        "p50_us": 13472,
+        "p90_us": 16838,
+        "p95_us": 18528,
+        "p99_us": 74142,
+        "sum_us": 1826698
+      },
+      "stream": 0,
+      "synthetic": 0
+    }
+  ],
+  "pts_regressions": 0,
+  "run_id": "OFS-20261223-DECODE-L0-01",
+  "seed": 12648430,
+  "seek": {
+    "count": 30,
+    "max_us": 981353,
+    "p50_us": 297115,
+    "p90_us": 599568,
+    "p95_us": 707460,
+    "p99_us": 981353,
+    "sum_us": 10110552
+  },
+  "seeks_per_stream": 30,
+  "sequential": {
+    "count": 120,
+    "max_us": 74279,
+    "p50_us": 13472,
+    "p90_us": 16838,
+    "p95_us": 18528,
+    "p99_us": 74142,
+    "sum_us": 1826698
+  },
+  "streams": 1,
+  "synthetic": 0,
+  "wall_ms": 15012
+}
