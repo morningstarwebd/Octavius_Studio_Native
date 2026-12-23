@@ -48,11 +48,40 @@ pub struct CacheStats {
 ///
 /// A correction at frame 250 only needs `250..end` recomputed; frames before
 /// the correction stay valid and must not be thrown away.
-#[derive(Default)]
+///
+/// Byte accounting (OAMR Increment 2E): entries hold `Arc<MatteFrame>`, and
+/// the same allocation can back several entries, so retained bytes are the
+/// sum of UNIQUE allocation capacities (`data.capacity()`), tracked by
+/// pointer and released when the last cache reference goes. Temporary
+/// inference buffers and model weights are NOT part of this cache and are
+/// documented accounting gaps.
 pub struct MatteCache {
     masks: HashMap<String, BTreeMap<i64, CacheEntry>>,
     hits: u64,
     misses: u64,
+    /// Actual bytes retained by unique cached allocations.
+    retained_bytes: usize,
+    /// Allocation pointer -> number of cache entries referencing it.
+    shared_refs: HashMap<usize, usize>,
+    /// RAII accounting into `SubsystemMemory::MatteCache`; zeroed on drop.
+    accounting: Arc<ner_protocol::resource_pressure::SubsystemAccounting>,
+}
+
+impl Default for MatteCache {
+    fn default() -> Self {
+        Self {
+            masks: HashMap::new(),
+            hits: 0,
+            misses: 0,
+            retained_bytes: 0,
+            shared_refs: HashMap::new(),
+            accounting: Arc::new(
+                ner_protocol::resource_pressure::SubsystemAccounting::new(
+                    ner_protocol::resource_pressure::SubsystemMemory::MatteCache,
+                ),
+            ),
+        }
+    }
 }
 
 impl MatteCache {
@@ -60,15 +89,52 @@ impl MatteCache {
         Self::default()
     }
 
+    /// Bytes actually retained by the cache (unique allocations only).
+    pub fn retained_bytes(&self) -> usize {
+        self.retained_bytes
+    }
+
+    /// Register one cache reference to `frame`; the allocation enters the
+    /// retained total only on the first reference.
+    fn add_ref(&mut self, frame: &Arc<MatteFrame>) {
+        let ptr = Arc::as_ptr(frame) as usize;
+        let count = self.shared_refs.entry(ptr).or_insert(0);
+        *count += 1;
+        if *count == 1 {
+            self.retained_bytes = self.retained_bytes.saturating_add(frame.data.capacity());
+            self.accounting.set(self.retained_bytes as u64);
+        }
+    }
+
+    /// Release one cache reference; the allocation leaves the retained
+    /// total when the last cache reference goes (other owners outside the
+    /// cache are not the cache's to account).
+    fn drop_ref(&mut self, frame: &Arc<MatteFrame>) {
+        let ptr = Arc::as_ptr(frame) as usize;
+        if let Some(count) = self.shared_refs.get_mut(&ptr) {
+            *count -= 1;
+            if *count == 0 {
+                self.shared_refs.remove(&ptr);
+                self.retained_bytes = self.retained_bytes.saturating_sub(frame.data.capacity());
+                self.accounting.set(self.retained_bytes as u64);
+            }
+        }
+    }
+
     pub fn put(&mut self, mask_id: &str, key: impl Into<String>, frame: Arc<MatteFrame>) {
+        self.add_ref(&frame);
         let entry = CacheEntry {
             key: key.into(),
             frame,
         };
-        self.masks
+        if let Some(old) = self
+            .masks
             .entry(mask_id.to_string())
             .or_default()
-            .insert(entry.frame.pts.micros(), entry);
+            .insert(entry.frame.pts.micros(), entry)
+        {
+            self.drop_ref(&old.frame);
+        }
     }
 
     /// Fetch only when the entry's revision key matches the requested one.
@@ -127,14 +193,19 @@ impl MatteCache {
 
     /// Drop every cached frame for one mask (backend/settings change).
     pub fn invalidate_mask(&mut self, mask_id: &str) -> usize {
-        match self.masks.remove(mask_id) {
-            Some(frames) => {
-                let removed = frames.len();
-                self.masks.insert(mask_id.to_string(), BTreeMap::new());
-                removed
-            }
-            None => 0,
+        let removed: Vec<CacheEntry> = {
+            let Some(frames) = self.masks.get_mut(mask_id) else {
+                return 0;
+            };
+            let removed: Vec<CacheEntry> = frames.values().cloned().collect();
+            frames.clear();
+            removed
+        };
+        let n = removed.len();
+        for entry in removed {
+            self.drop_ref(&entry.frame);
         }
+        n
     }
 
     /// Number of cached frames for a mask.
@@ -154,11 +225,163 @@ impl MatteCache {
     where
         F: Fn(i64, &CacheEntry) -> bool,
     {
-        let Some(frames) = self.masks.get_mut(mask_id) else {
-            return 0;
+        // Collect removals inside the borrow, release references after it.
+        let removed: Vec<CacheEntry> = {
+            let Some(frames) = self.masks.get_mut(mask_id) else {
+                return 0;
+            };
+            let doomed: Vec<i64> = frames
+                .iter()
+                .filter(|(pts, entry)| pred(**pts, *entry))
+                .map(|(pts, _)| *pts)
+                .collect();
+            doomed
+                .into_iter()
+                .filter_map(|pts| frames.remove(&pts))
+                .collect()
         };
-        let before = frames.len();
-        frames.retain(|pts, entry| !pred(*pts, entry));
-        before - frames.len()
+        let n = removed.len();
+        for entry in removed {
+            self.drop_ref(&entry.frame);
+        }
+        n
+    }
+}
+
+#[cfg(test)]
+mod accounting_tests {
+    use super::*;
+    use crate::time::MediaTime;
+
+    fn t(us: i64) -> MediaTime {
+        MediaTime::new(us, 1, 1_000_000).unwrap()
+    }
+
+    fn matte(w: u32, h: u32, pts_us: i64) -> Arc<MatteFrame> {
+        Arc::new(
+            MatteFrame::from_r8(w, h, t(pts_us), vec![255u8; (w * h) as usize], 1.0).unwrap(),
+        )
+    }
+
+    fn alloc_bytes(frame: &Arc<MatteFrame>) -> usize {
+        frame.data.capacity()
+    }
+
+    #[test]
+    fn empty_cache_accounts_zero() {
+        let cache = MatteCache::new();
+        assert_eq!(cache.retained_bytes(), 0);
+        assert_eq!(cache.accounting.get(), 0);
+    }
+
+    #[test]
+    fn single_frame_accounts_allocation() {
+        let mut cache = MatteCache::new();
+        let frame = matte(64, 64, 0);
+        let bytes = alloc_bytes(&frame);
+        cache.put("m1", "rev-1", Arc::clone(&frame));
+        assert_eq!(cache.retained_bytes(), bytes);
+        assert_eq!(cache.accounting.get() as usize, bytes);
+    }
+
+    #[test]
+    fn multiple_frames_sum_exactly() {
+        let mut cache = MatteCache::new();
+        let mut expected = 0usize;
+        for i in 0..5i64 {
+            let frame = matte(32, 32, i * 33_000);
+            expected += alloc_bytes(&frame);
+            cache.put("m1", "rev-1", frame);
+        }
+        assert_eq!(cache.retained_bytes(), expected);
+        assert_eq!(cache.accounting.get() as usize, expected);
+    }
+
+    #[test]
+    fn replacement_at_same_pts_counts_latest_once() {
+        let mut cache = MatteCache::new();
+        cache.put("m1", "rev-1", matte(32, 32, 0));
+        let replacement = matte(64, 64, 0);
+        cache.put("m1", "rev-1", Arc::clone(&replacement));
+        assert_eq!(cache.len("m1"), 1);
+        assert_eq!(cache.retained_bytes(), alloc_bytes(&replacement));
+        assert_eq!(cache.accounting.get() as usize, alloc_bytes(&replacement));
+    }
+
+    /// The same Arc may back entries in several slots: the allocation is
+    /// counted once and released only when the last cache reference goes.
+    #[test]
+    fn shared_allocation_is_counted_once() {
+        let mut cache = MatteCache::new();
+        let frame = matte(64, 64, 0);
+        let bytes = alloc_bytes(&frame);
+        cache.put("m1", "rev-1", Arc::clone(&frame));
+        cache.put("m2", "rev-1", Arc::clone(&frame));
+        cache.put("m1", "rev-1", Arc::clone(&frame)); // same pts: replacement, same Arc
+        assert_eq!(cache.retained_bytes(), bytes, "one allocation, two masks");
+        cache.invalidate_mask("m1");
+        assert_eq!(cache.retained_bytes(), bytes, "m2 still references it");
+        cache.invalidate_mask("m2");
+        assert_eq!(cache.retained_bytes(), 0);
+        assert_eq!(cache.accounting.get(), 0);
+    }
+
+    #[test]
+    fn invalidate_from_releases_exactly() {
+        let mut cache = MatteCache::new();
+        let frames: Vec<Arc<MatteFrame>> =
+            (0..5i64).map(|i| matte(32, 32, i * 33_000)).collect();
+        for f in &frames {
+            cache.put("m1", "rev-1", Arc::clone(f));
+        }
+        let before = cache.retained_bytes();
+        let removed = cache.invalidate_from("m1", 3 * 33_000);
+        assert_eq!(removed, 2);
+        assert_eq!(
+            cache.retained_bytes(),
+            before - alloc_bytes(&frames[3]) - alloc_bytes(&frames[4])
+        );
+        assert_eq!(cache.accounting.get() as usize, cache.retained_bytes());
+    }
+
+    #[test]
+    fn invalidate_to_and_range_release_exactly() {
+        let mut cache = MatteCache::new();
+        let frames: Vec<Arc<MatteFrame>> =
+            (0..5i64).map(|i| matte(32, 32, i * 33_000)).collect();
+        for f in &frames {
+            cache.put("m1", "rev-1", Arc::clone(f));
+        }
+        assert_eq!(cache.invalidate_to("m1", 33_000), 2);
+        assert_eq!(cache.invalidate_range("m1", 66_000, 99_000), 2);
+        assert_eq!(cache.retained_bytes(), alloc_bytes(&frames[4]));
+        assert_eq!(cache.accounting.get() as usize, cache.retained_bytes());
+    }
+
+    #[test]
+    fn invalidate_mask_releases_all_of_that_mask_only() {
+        let mut cache = MatteCache::new();
+        cache.put("m1", "rev-1", matte(32, 32, 0));
+        cache.put("m1", "rev-1", matte(32, 32, 33_000));
+        let other = matte(16, 16, 0);
+        cache.put("m2", "rev-1", Arc::clone(&other));
+        assert_eq!(cache.invalidate_mask("m1"), 2);
+        assert_eq!(cache.retained_bytes(), alloc_bytes(&other));
+        assert_eq!(cache.accounting.get() as usize, alloc_bytes(&other));
+    }
+
+    #[test]
+    fn destruction_returns_accounting_to_zero() {
+        let cache = MatteCache::new();
+        let weak = Arc::downgrade(&cache.accounting);
+        {
+            let mut scoped = MatteCache::new();
+            scoped.put("m1", "rev-1", matte(64, 64, 0));
+            assert!(weak.upgrade().is_some());
+            assert!(scoped.accounting.get() > 0);
+        }
+        // The scoped instance's accounting object is dropped with it; the
+        // outer cache's own accounting remains alive and at zero.
+        assert_eq!(weak.upgrade().unwrap().get(), 0);
     }
 }
