@@ -14,7 +14,8 @@
 //! The repository historically carried several quantizations:
 //! `octavius_core::time::ms_to_frames` (round, JS-compatible),
 //! `octavius_playback::scene::frame_index_at` (floor) and
-//! `FrameKey::at_time` (round). They are left alone — they are production
+//! `FrameKey::at_time` (round until Increment E aligned it to floor;
+//! see octavius-playback frame_cache). They are left alone — they are production
 //! paths with their own tests — but the cache must not add a third that
 //! competes with the transport.
 //!
