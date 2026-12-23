@@ -1,0 +1,53 @@
+{
+  "ablation": {
+    "clips_touched": 880,
+    "differing_bytes": 0,
+    "executed": false,
+    "kind": "effects",
+    "mean_abs_diff": 0.0,
+    "time_ms": 1875000.0
+  },
+  "audio": null,
+  "clips": 2640,
+  "commit": "b4e0e5af2",
+  "continuous": {
+    "frames_requested": 1,
+    "start_ms": 1875000.0
+  },
+  "dimension": "cinematic-continuous",
+  "fps": 30.0,
+  "frames_duplicate": 0,
+  "frames_empty": 0,
+  "frames_failed": 0,
+  "frames_rendered": 1,
+  "memory": {
+    "after_private_bytes": 188334080,
+    "after_ws_bytes": 194035712,
+    "before_ws_bytes": 25993216,
+    "handles": 114,
+    "system_available_bytes": 894476288,
+    "system_total_bytes": 8419024896
+  },
+  "outcome": "PASS",
+  "project": "D:\\Octavius_Studio_Native\\docs\\performance-investigation\\OCTAVIUS_FULL_STRESS_TEST\\12_CINEMATIC_PRODUCTION\\project-4h-v3.json",
+  "provider_open_ms": 4584,
+  "providers": 16,
+  "records": [
+    {
+      "frame": 0,
+      "hash": "89c47305b6e07150",
+      "non_black_px": 777598,
+      "ok": true,
+      "time_ms": 1875000.0,
+      "us": 3230548
+    }
+  ],
+  "render_avg_us": 3230548,
+  "render_max_us": 3230548,
+  "render_p50_us": 3230548,
+  "render_p95_us": 3230548,
+  "render_p99_us": 3230548,
+  "run_id": "OFS-20261223-BRANCH-PROFILE-01",
+  "timeline_end_ms": 14400000.0,
+  "tracks": 16
+}
